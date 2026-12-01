@@ -264,19 +264,26 @@ function alter(hex, scale) {
   return new T.Color(hex).multiplyScalar(scale)
 }
 const tau = Math.PI * 2
+const accessorySphere = new T.SphereGeometry(0.5, 8, 6)
+class PoseRoot extends T.Group {
+  updateMatrixWorld() {
+    // Crowd.ship computes each visible rig once for all rendering passes.
+  }
+}
 
 export class Crowd {
   constructor(scene) {
     this.scene = scene
     this.parts = new Map()
     this.actors = []
-    this.nodes = group(scene)
+    this.nodes = new PoseRoot()
+    scene.add(this.nodes)
   }
   part(parent, geo, color, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
     const node = group(parent, x, y, z)
     node.scale.set(sx, sy, sz)
     if (!this.parts.has(geo)) this.parts.set(geo, [])
-    this.parts.get(geo).push({ node, color })
+    this.parts.get(geo).push({ node, color: new T.Color(color), actor: this.actors.length })
     return node
   }
   add(opts) {
@@ -292,7 +299,14 @@ export class Crowd {
       mesh.frustumCulled = false
       mesh.castShadow = true
       mesh.receiveShadow = true
-      for (let i = 0; i < parts.length; i++) mesh.setColorAt(i, new T.Color(parts[i].color))
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i]
+        mesh.setColorAt(i, part.color)
+        if (part.node !== this.actors[part.actor].skirt) {
+          part.node.updateMatrix()
+          part.node.matrixAutoUpdate = false
+        }
+      }
       this.scene.add(mesh)
       this.batches.push({ parts, mesh })
     }
@@ -314,21 +328,56 @@ export class Crowd {
     this.shadowDummy.rotation.x = -Math.PI / 2
     this.ship()
   }
-  ship() {
-    this.nodes.updateWorldMatrix(true, true)
-    for (const { parts, mesh } of this.batches) {
-      for (let i = 0; i < parts.length; i++) mesh.setMatrixAt(i, parts[i].node.matrixWorld)
-      mesh.instanceMatrix.needsUpdate = true
+  animate(dt, time, beat, amp, camera, driving) {
+    const pos = camera.position,
+      yaw = camera.rotation.y,
+      sin = Math.sin(yaw),
+      cos = Math.cos(yaw),
+      width = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect
+    for (const a of this.actors) {
+      const dx = a.root.position.x - pos.x,
+        dz = a.root.position.z - pos.z,
+        depth = -dx * sin - dz * cos
+      a.root.visible =
+        !(driving && a.role === 'player') &&
+        depth > -2.2 &&
+        depth < 90 &&
+        Math.abs(dx * cos - dz * sin) < Math.max(depth, 0) * width + 2.7
+      if (a.root.visible) a.update(dt, time, beat, amp)
     }
-    this.actors.forEach((a, i) => {
+    this.ship()
+  }
+  ship() {
+    let dirty = false,
+      n = 0
+    for (const a of this.actors) {
+      if (a.drawn !== a.root.visible) {
+        a.drawn = a.root.visible
+        dirty = true
+      }
+      if (!a.drawn) continue
+      a.root.updateWorldMatrix(false, true)
       const d = this.shadowDummy
       d.position.copy(a.root.position)
       d.position.y += 0.013
       d.scale.set(1.1 + a.speed * 0.035, 0.7, 1)
       d.updateMatrix()
-      this.shadows.setMatrixAt(i, d.matrix)
-    })
+      this.shadows.setMatrixAt(n++, d.matrix)
+    }
+    this.shadows.count = n
     this.shadows.instanceMatrix.needsUpdate = true
+    for (const { parts, mesh } of this.batches) {
+      let index = 0
+      for (const part of parts) {
+        if (!this.actors[part.actor].drawn) continue
+        mesh.setMatrixAt(index, part.node.matrixWorld)
+        if (dirty) mesh.setColorAt(index, part.color)
+        index++
+      }
+      mesh.count = index
+      mesh.instanceMatrix.needsUpdate = true
+      if (dirty) mesh.instanceColor.needsUpdate = true
+    }
   }
 }
 
@@ -396,7 +445,7 @@ export class Character {
       trim = hero ? '#dec99f' : alter(top, 0.65)
     const part = (...args) => crowd.part(...args)
     const b = (p, x, y, z, w, h, d, col) => part(p, unitBox, col, x, y, z, w, h, d)
-    const el = (p, x, y, z, w, h, d, col) => part(p, unitSphere, col, x, y, z, w, h, d)
+    const el = (p, x, y, z, w, h, d, col) => part(p, accessorySphere, col, x, y, z, w, h, d)
     const disk = (p, x, y, z, w, h, d, col) => part(p, cylGeo(1, 12), col, x, y, z, w, h, d)
     const line = (p, a, end, wide, col) => {
       const delta = new T.Vector3(...end).sub(new T.Vector3(...a)),
@@ -693,6 +742,8 @@ export class Character {
       dance ? -0.32 * sway : -step * 0.128,
       dance ? -0.135 * sway : idle * 0.014
     )
+    const flinch = Math.max(0, (this.flinchUntil ?? 0) - time) / 0.8
+    this.torso.rotation.x -= 0.4 * flinch
     this.head.rotation.set(
       dance ? 0.05 + 0.16 * Math.sin(beatAngle - 0.45) : walk ? 0.025 * step : idle * 0.024,
       dance ? 0.22 * Math.sin(beatAngle * 0.25 + p) : 0.099 * Math.sin(time * 0.57 + p),
@@ -754,6 +805,17 @@ export class Character {
         ax = -0.31 + 0.25 * Math.sin(time * 3 + s)
         ex = -0.6 - 0.3 * Math.cos(time * 2 + p)
         az = s * 0.28
+      }
+      if (this.armed && s === -1) {
+        ax = -1.19
+        az = -0.25
+        ex = -0.33
+        ay = 0.07
+      }
+      if (flinch > 0) {
+        ax -= 0.8 * flinch
+        az += s * 0.48 * flinch
+        ex -= 0.6 * flinch
       }
       arm.rotation.set(ax, ay, az)
       elbow.rotation.set(ex, 0, s * (dance ? 0.2 : 0.035))

@@ -1,3 +1,5 @@
+import { version } from '../package.json'
+import { loadout } from './arcade.js'
 import { icon } from './icons.js'
 import { tracks } from './sound.js'
 import { points, legalMoves } from './cards.js'
@@ -49,6 +51,8 @@ const line = (name, key) =>
 export class Interface {
   constructor(game) {
     this.g = game
+    $('version').textContent = 'v' + version
+    this.mapZoom = 'city'
     this.mode = ''
     this.selected = 'floor'
     this.mapArea = 'club'
@@ -83,7 +87,10 @@ export class Interface {
         x = e.clientX - rect.left,
         y = e.clientY - rect.top
       const pin = this.pins?.find((p) => Math.hypot(x - p.x, y - p.y) < 16)
-      if (pin) this.action('select-' + pin.id)
+      if (pin) {
+        if (pin.cluster) this.mapZoom = 'local'
+        this.action('select-' + pin.id)
+      }
     })
     this.controls()
     this.hud()
@@ -143,16 +150,29 @@ export class Interface {
       this.wasEnabled = m.enabled
     }
     $('game').classList.toggle('playing', m.enabled && !g.paused)
+    $('game').classList.toggle('driving', g.driving)
+    const armed = g.weapon > 0 && g.area === 'street' && !g.driving,
+      weapon = loadout[g.weapon]
+    if (this.shownWeapon !== g.weapon) {
+      $('gear-symbol').innerHTML = icon(g.weapon ? weapon.icon : 'target')
+      $('gear-name').textContent = g.weapon ? weapon.name : 'Loadout'
+      this.shownWeapon = g.weapon
+    }
+    $('gear-hud').style.setProperty('--gear', weapon.color)
+    $('charge').hidden = !armed
+    $('charge').firstElementChild.style.transform = 'scaleX(' + g.energy / 100 + ')'
+    $('touch-fire').hidden = !armed
+    $('reticle').hidden = !armed || !!this.mode
+
     $('prompt-key').textContent = ctx.key || 'E'
     $('prompt-zone').textContent = ctx.zone
     $('prompt-text').textContent = ctx.label
-    $('location').textContent =
-      g.area === 'club' ? 'Club Eclipse' : g.driving ? 'Comet GT' : 'Neon Mile'
+    $('location').textContent = g.district
     $('district').textContent =
       g.area === 'club'
         ? 'NEON MILE'
         : g.driving
-          ? Math.round(Math.abs(g.city.car.speed) * 3.6) + ' KM/H'
+          ? 'COMET GT · ' + Math.round(Math.abs(g.city.car.speed) * 3.6) + ' KM/H'
           : 'VESPER CITY'
     if (this.heat !== g.heat) {
       $('wanted').innerHTML = Array.from({ length: 5 }, (_, i) =>
@@ -162,8 +182,10 @@ export class Interface {
       this.heat = g.heat
     }
     $('objective-text').textContent = g.objective()
-    drawMap($('radar'), g, g.area)
-    compass(this.compass, g.yaw)
+    if (!this.mode) {
+      drawMap($('radar'), g, g.area)
+      compass(this.compass, g.yaw)
+    }
     if (this.mode === 'map') this.paintMap()
   }
   open(mode) {
@@ -171,6 +193,7 @@ export class Interface {
     if (!this.mode) this.returnFocus = document.activeElement
     if (this.mode === 'pause' && mode !== 'pause') g.pause(false)
     this.mode = mode
+    $('reticle').hidden = true
     g.clearKeys()
     if (mode === 'pause') g.pause(true)
     if (mode === 'map' && !this.mapPreset) {
@@ -238,6 +261,39 @@ export class Interface {
           g.music.enabled ? 'On' : 'Off'
         ) +
         '</div>'
+    } else if (m === 'loadout') {
+      const selected = loadout[g.weapon]
+      html =
+        title('EQUIPMENT', 'Weapon wheel') +
+        '<div class="weapon-wheel"><div class="wheel-hub">' +
+        icon(selected.icon) +
+        '</div>' +
+        loadout
+          .map(
+            (w, i) =>
+              '<button data-act="equip-' +
+              i +
+              '" class="wheel-slot slot-' +
+              i +
+              (g.weapon === i ? ' selected' : '') +
+              '" style="--item:' +
+              w.color +
+              '" aria-pressed="' +
+              (g.weapon === i) +
+              '"><kbd>' +
+              (i + 1) +
+              '</kbd>' +
+              icon(w.icon) +
+              '<strong>' +
+              w.name +
+              '</strong></button>'
+          )
+          .join('') +
+        '</div><div class="gear-caption"><span>' +
+        selected.detail +
+        '</span><b>' +
+        g.tags +
+        ' tags</b></div><p class="panel-note">Equip with 1–4. Outside on foot, click to fire or use F at the reticle. Tag the floating holograms at Pulse Yard.</p>'
     } else if (m === 'help') {
       html =
         title('NIGHTSHIFT', 'Controls') +
@@ -253,6 +309,8 @@ export class Interface {
           ['Handbrake in car', 'Space'],
           ['City map', 'M'],
           ['Club radio', 'R'],
+          ['Weapon wheel / select', 'Q / 1–4'],
+          ['Fire / repeat', 'Click / F'],
           ['Pause / close', 'Esc'],
           ['This guide', '?'],
         ]
@@ -263,7 +321,7 @@ export class Interface {
       const places = g.places(this.mapArea)
       if (!places.some((v) => v.id === this.selected)) this.selected = places[0].id
       html =
-        title('VESPER CITY', 'City map') +
+        title(this.mapArea === 'street' ? 'VESPER CITY · 4 KM × 4 KM' : 'VESPER CITY', 'City map') +
         '<div class="map-tabs">' +
         ['club', 'street']
           .map(
@@ -273,10 +331,15 @@ export class Interface {
               '" data-act="area-' +
               a +
               '">' +
-              (a === 'club' ? 'Club Eclipse' : 'Neon Mile') +
+              (a === 'club' ? 'Club Eclipse' : 'Vesper City') +
               '</button>'
           )
           .join('') +
+        (this.mapArea === 'street'
+          ? '<button class="pill map-zoom" data-act="zoom">' +
+            (this.mapZoom === 'city' ? 'District zoom +' : 'City overview −') +
+            '</button>'
+          : '') +
         '</div><div class="map-layout"><canvas id="fullmap" class="big-map" aria-label="Overhead venue map"></canvas><div class="places">' +
         places
           .map((v) =>
@@ -285,6 +348,9 @@ export class Interface {
           .join('') +
         '</div></div><div class="map-actions">' +
         act('waypoint', 'Set waypoint') +
+        (!g.driving && places.find((v) => v.id === this.selected)?.parking
+          ? act('start-drive', 'Start a drive')
+          : '') +
         act('travel', 'Go there ' + icon('arrow'), true) +
         '</div>'
     } else if (m === 'table') html = this.blackjack()
@@ -513,7 +579,23 @@ export class Interface {
       this.close()
       return
     }
-    if (['map', 'help', 'radio', 'pause'].includes(a)) {
+    if (a === 'zoom') {
+      this.mapZoom = this.mapZoom === 'city' ? 'local' : 'city'
+      this.paint()
+      return
+    }
+    if (a.startsWith('equip-')) {
+      this.close()
+      g.unlock()
+      g.equip(Number(a.slice(6)))
+      return
+    }
+    if (a === 'fire') {
+      g.unlock()
+      g.fire()
+      return
+    }
+    if (['map', 'help', 'radio', 'pause', 'loadout'].includes(a)) {
       if (this.mode === a) this.close()
       else this.open(a)
       return
@@ -557,15 +639,22 @@ export class Interface {
     }
     if (a.startsWith('select-')) {
       this.selected = a.slice(7)
+      if (this.mapArea === 'street' && this.mapZoom === 'city' && this.selected !== 'club') {
+        const place = g.places('street').find((v) => v.id === this.selected)
+        if (place) {
+          const p = g.locationOf(place)
+          if (Math.hypot(p.x, p.z) < 146) this.mapZoom = 'local'
+        }
+      }
       this.paint()
       return
     }
-    if (a === 'travel' || a === 'waypoint') {
+    if (a === 'travel' || a === 'start-drive' || a === 'waypoint') {
       const area = this.mapArea,
         id = this.selected
       this.close()
-      if (a === 'travel') g.goTo(area, id)
-      else g.mark(area, id)
+      if (a === 'waypoint') g.mark(area, id)
+      else g.goTo(area, id, a === 'start-drive')
       return
     }
     if (a.startsWith('track-')) {
@@ -626,6 +715,18 @@ export class Interface {
       return true
     }
     if (!this.mode) return false
+    if (this.mode === 'loadout' && !e.repeat) {
+      if (/^Digit[1-4]$/.test(e.code)) {
+        e.preventDefault()
+        this.action('equip-' + (Number(e.code.at(-1)) - 1))
+        return true
+      }
+      if (e.code === 'KeyQ') {
+        e.preventDefault()
+        this.close()
+        return true
+      }
+    }
     if (e.key === 'Tab') {
       const items = [...$('panel').querySelectorAll('button:not(:disabled),input:not(:disabled)')]
       if (!items.length) return true

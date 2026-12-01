@@ -194,7 +194,18 @@ export class Soundtrack {
   cue(kind) {
     if (!this.enabled || !this.ctx || this.paused) return
     const t = this.ctx.currentTime + 0.01
-    if (kind === 'cheer') {
+    if (['pulse', 'ion', 'nova', 'tag'].includes(kind)) {
+      const freq = { pulse: 830, ion: 1040, nova: 340, tag: 1210 }[kind]
+      this.tone(
+        t,
+        kind === 'nova' ? 0.29 : 0.13,
+        freq,
+        'triangle',
+        0.18,
+        2400,
+        kind === 'tag' ? freq * 1.45 : freq * 0.31
+      )
+    } else if (kind === 'cheer') {
       for (const [i, n] of [270, 335, 417].entries())
         this.tone(t + i * 0.047, 0.43, n, 'triangle', 0.085, 1550, n * 1.48)
       this.hat(t, 0.3, 850, 0.11)

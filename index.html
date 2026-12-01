@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#111019" />
     <meta
       name="description"
-      content="Play Nightshift, a third-person nightlife sandbox. Dance at Club Eclipse, take over the DJ booth, play blackjack, and drive Neon Mile."
+      content="Explore 16 square kilometres of Vesper City. Dance at Club Eclipse, play blackjack, tag holograms at Pulse Yard, or drive the Shoreline Freeway to Solana Beach."
     />
     <title>Nightshift — After Hours</title>
   </head>
@@ -49,6 +49,12 @@
         >
       </button>
       <div id="wanted" class="wanted" aria-label="No police attention"></div>
+      <button id="gear-hud" class="gear-hud" data-act="loadout" aria-label="Open weapon wheel">
+        <span id="gear-symbol"></span><span id="gear-name">Loadout</span><kbd>Q</kbd
+        ><span id="charge"><b></b></span>
+      </button>
+      <div id="reticle" hidden aria-hidden="true"></div>
+      <span id="version" aria-label="Game version"></span>
       <section class="radar-block">
         <button class="radar" data-act="map" aria-label="Open map">
           <canvas id="radar" width="420" height="246"></canvas><span class="map-key">M</span>
@@ -84,7 +90,9 @@
       <div id="touch">
         <div id="stick" aria-label="Movement joystick"><b></b></div>
         <div class="touch-btns">
-          <button data-act="run" aria-label="Toggle sprint">RUN</button
+          <button id="touch-fire" data-act="fire" aria-label="Fire equipped weapon" hidden>
+            FIRE</button
+          ><button data-act="run" aria-label="Toggle sprint">RUN</button
           ><button data-act="alt" aria-label="Secondary action">ACT</button>
         </div>
       </div>

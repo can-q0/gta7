@@ -14,14 +14,18 @@ import {
   bake,
   flare,
   point,
-  reflectiveFloor,
   bounds,
 } from './geometry.js'
 import { windowsTexture, canvasSurface } from './art.js'
 import { Crowd } from './actors.js'
 import { seeded } from './random.js'
+import { EDGE, newPlaces, barrierClear } from './city-layout.js'
+import { buildDistricts } from './districts.js'
+import { createComet } from './comet.js'
+import { Arcade } from './arcade.js'
 
 export const streetPlaces = [
+  ...newPlaces,
   {
     id: 'club',
     name: 'Club Eclipse',
@@ -90,12 +94,12 @@ function carHull(layers) {
   g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array((p.length / 3) * 2), 2))
   return g
 }
-function vehicle(scene, x, z, yaw, police = false) {
+function patrolCar(scene, x, z, yaw) {
   const root = group(scene, x, 0.015, z)
   root.rotation.y = yaw
   const body = group(root)
-  const paint = solid(police ? '#e0e2e1' : '#dc684b', 'metal'),
-    roof = solid(police ? '#273248' : '#5b3640', 'metal')
+  const paint = solid('#e0e2e1', 'metal'),
+    roof = solid('#273248', 'metal')
   put(
     body,
     carHull([
@@ -145,36 +149,19 @@ function vehicle(scene, x, z, yaw, police = false) {
       }
       cylinder(w, 0, -s * 0.17, 0, 0.108, 0.02, paint, 1, 12)
     }
-    if (police) {
-      box(body, s * 0.949, 0.66, -0.08, 0.021, 0.25, 2.54, solid('#293c61'))
-      sign(body, 'POLICE', s * 0.971, 0.685, -0.05, 1.12, 0.233, '#fff6d6', (s * Math.PI) / 2, {
-        italic: true,
-        brightness: 0.93,
-      })
-    }
+    box(body, s * 0.949, 0.66, -0.08, 0.021, 0.25, 2.54, solid('#293c61'))
+    sign(body, 'POLICE', s * 0.971, 0.685, -0.05, 1.12, 0.233, '#fff6d6', (s * Math.PI) / 2, {
+      italic: true,
+      brightness: 0.93,
+    })
   }
   box(body, 0, 0.448, 2.085, 1.14, 0.13, 0.036, black)
   box(body, 0, 0.452, -2.112, 0.45, 0.103, 0.033, solid('#f7d295'))
-  if (!police) {
-    for (const s of [-1, 1]) box(body, s * 0.53, 0.918, -1.79, 0.082, 0.175, 0.106, roof)
-    box(body, 0, 1.0, -1.83, 1.8, 0.083, 0.267, roof)
-  }
-  if (police) {
-    box(body, 0, 1.511, -0.18, 1.09, 0.112, 0.25, black)
-    for (const s of [-1, 1])
-      box(
-        body,
-        s * 0.338,
-        1.59,
-        -0.18,
-        0.395,
-        0.095,
-        0.235,
-        neon(s < 0 ? '#ff3f65' : '#5399ff', 2.2)
-      )
-  }
+  box(body, 0, 1.511, -0.18, 1.09, 0.112, 0.25, black)
+  for (const s of [-1, 1])
+    box(body, s * 0.338, 1.59, -0.18, 0.395, 0.095, 0.235, neon(s < 0 ? '#ff3f65' : '#5399ff', 2.2))
   bake(body)
-  return { root, x, z, yaw, speed: 0, steer: 0 }
+  return { root }
 }
 function palm(p, x, z, seed) {
   const r = seeded(seed),
@@ -228,20 +215,36 @@ export function createCity(art) {
     p = group(scene),
     r = seeded(71),
     colliders = bounds()
-  scene.background = new T.Color('#242337')
-  scene.fog = new T.FogExp2('#393048', 0.014)
+  const details = group(scene)
+  details.add(p)
+  scene.background = new T.Color('#39304a')
+  scene.fog = new T.FogExp2('#67526a', 0.002)
   const sky = new T.Mesh(
-    new T.SphereGeometry(128, 32, 20),
+    new T.SphereGeometry(1180, 32, 20),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
       vertexShader:
         'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying vec3 v;void main(){vec3 dir=normalize(v);float h=max(.0,dir.y);vec3 col=mix(vec3(.103,.054,.108),vec3(.007,.012,.039),smoothstep(.0,.63,h));vec2 q=floor(dir.xz/(h+.30)*330.);float star=fract(sin(dot(q,vec2(84.1,132.2)))*24856.);col+=step(.9993,star)*smoothstep(.03,.27,h)*.64;float moon=distance(dir,normalize(vec3(.32,.39,-.91)));col+=vec3(.92,.81,.77)*(1.-smoothstep(.040,.043,moon)) + vec3(.15,.085,.08)*exp(-moon*19.);gl_FragColor=vec4(col,1.);}`,
+      fragmentShader: `varying vec3 v;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);}
+      float cloudField(vec2 p){return .54*noise(p)+.28*noise(p*2.04+13.)+.13*noise(p*4.16+28.)+.05*noise(p*8.37+1.);}
+      void main(){vec3 d=normalize(v);float h=max(.0,d.y);float east=smoothstep(-.6,1.,d.x);
+      vec3 horizon=mix(vec3(.11,.072,.15),vec3(.49,.23,.24),east);
+      vec3 col=mix(horizon,vec3(.145,.118,.23),smoothstep(.012,.20,h));col=mix(col,vec3(.009,.019,.07),smoothstep(.10,.65,h));
+      vec2 uv=d.xz/(h+.115)*vec2(2.3,1.4);float cloud=cloudField(uv+vec2(8.,2.));
+      float cover=smoothstep(.39,.66,cloud)*smoothstep(.002,.075,h)*(1.-smoothstep(.34,.74,h));
+      float lip=smoothstep(.42,.62,cloudField(uv+vec2(.12,.09)+vec2(8.,2.)))-smoothstep(.42,.62,cloud);
+      vec3 vapour=mix(vec3(.089,.078,.155),vec3(.41,.23,.27),east*(1.-smoothstep(.05,.40,h)))+max(0.,lip)*vec3(.59,.28,.22);
+      col=mix(col,vapour,cover*.88);float star=hash(floor(d.xz/(h+.36)*610.));col+=step(.9993,star)*smoothstep(.08,.29,h)*.79;
+      float moon=distance(d,normalize(vec3(.99,.155,.12)));col+=vec3(1.58,1.25,.98)*(1.-smoothstep(.035,.037,moon)) +vec3(.27,.13,.12)*exp(-moon*14.);
+      gl_FragColor=vec4(col,1.);}`,
     })
   )
   scene.add(sky)
-  const floor = reflectiveFloor(scene, 72, 132, true)
+  sky.renderOrder = -50
+  sky.frustumCulled = false
   for (const s of [-1, 1]) {
     box(p, s * 10.04, 0.064, 0, 6.65, 0.128, 100, asphalt)
     box(p, s * 6.74, 0.096, 0, 0.147, 0.18, 100, solid('#8b8391'))
@@ -257,7 +260,7 @@ export function createCity(art) {
       rod(lamp, [0, 5.24, 0], [-s * 1.17, 5.62, 0], 0.053, iron)
       box(lamp, -s * 1.29, 5.6, 0, 0.76, 0.12, 0.38, iron)
       box(lamp, -s * 1.29, 5.524, 0, 0.62, 0.025, 0.31, white)
-      flare(scene, s * 7.56 - s * 1.29, 5.67, z, '#ffca98', 2.03, 0.52)
+      flare(details, s * 7.56 - s * 1.29, 5.67, z, '#ffca98', 2.03, 0.52)
       if (i % 2) palm(p, s * 8.22, z + 3.76, 300 + i + s)
     }
   }
@@ -271,6 +274,7 @@ export function createCity(art) {
     )
   )
   function building(x, z, w, h, d, i) {
+    colliders.add(x, z, w, d)
     box(p, x, h / 2, z, w, h, d, skins[i % 6])
     box(p, x, h + 0.13, z, w + 0.24, 0.26, d + 0.24, iron)
     for (let k = 5; k < h; k += 5) box(p, x, k, z, w + 0.11, 0.13, d + 0.11, iron)
@@ -281,9 +285,6 @@ export function createCity(art) {
       building(s * (17.8 + r() * 0.5), z, 10, 7 + r() * 10, 10.5, i + 5 + (s === 1 ? 1 : 0))
       building(s * (29 + r() * 7), z, 9 + r() * 6, 16 + r() * 23, 9.9, i + 5)
     }
-  for (const s of [-1, 1])
-    for (let i = -5; i <= 5; i++)
-      building(i * 8.55, s * (53 + r() * 8), 7.9, 11 + r() * 25, 8.8, i + 6)
   for (const s of [-1, 1]) {
     for (const [i, words, tint] of [
       [-3, 'SATELLITE RECORDS', '#c1adff'],
@@ -408,29 +409,10 @@ export function createCity(art) {
     box(g, 0, 0.77, -0.23, 1.94, 0.43, 0.071, solid('#886b67'))
     colliders.add(x, z, 0.62, 2.0)
   }
-  for (const z of [-43, 43]) {
-    for (const x of [-4.65, 0, 4.65]) {
-      box(p, x, 0.43, z, 3.85, 0.85, 0.69, asphalt)
-      for (const s of [-1, 1])
-        box(
-          p,
-          x + s * 1.27,
-          0.61,
-          z - Math.sign(z) * 0.351,
-          0.58,
-          0.16,
-          0.02,
-          neon('#ffab67', 1.08)
-        )
-    }
-    sign(p, 'ROADWORKS', 0, 1.32, z, 2.0, 0.42, '#ffca89', z > 0 ? Math.PI : 0, {
-      bg: '#302936',
-      brightness: 1.15,
-    })
-  }
-  bake(p)
-  const car = vehicle(scene, -5.16, 1, Math.PI, false),
-    copCar = vehicle(scene, 2.6, 16, Math.PI, true)
+  bake(p, true)
+  const districts = buildDistricts(scene, colliders)
+  const car = createComet(scene),
+    copCar = patrolCar(scene, 2.6, 16, Math.PI)
   const red = flare(copCar.root, -0.34, 1.63, -0.18, '#ff3159', 1.41, 0.66),
     blue = flare(copCar.root, 0.34, 1.63, -0.18, '#477aff', 1.43, 0.66)
   scene.add(new T.HemisphereLight('#ccd3f1', '#9b7195', 1.55))
@@ -470,6 +452,15 @@ export function createCity(art) {
     })
     walkers.push({ a, dir: i % 2 ? 1 : -1, pace: 0.47 + r() * 0.32 })
   }
+  for (const [i, x, z, label] of [
+    [0, 1628, 239, 'Cora'],
+    [1, 1791, 292, 'Rio'],
+    [2, 1808, 279, 'Maya'],
+    [3, -1280, 1151, 'Dax'],
+  ]) {
+    const a = people.add({ id: 47 + i, x, z, name: label, anim: 'walk' })
+    walkers.push({ a, dir: i % 2 ? 1 : -1, pace: 0.62, home: z, range: 11 })
+  }
   const police = people.add({
     id: 72,
     x: -8.68,
@@ -490,6 +481,7 @@ export function createCity(art) {
     name: 'Officer Lane',
     anim: 'idle',
   })
+  const arcade = new Arcade(scene, hero)
   people.prepare()
   return {
     scene,
@@ -498,13 +490,21 @@ export function createCity(art) {
     police,
     second,
     walkers,
-    colliders,
+    colliders: {
+      clear(x, z, r = 0.32) {
+        return barrierClear(x, z, r) && colliders.clear(x, z, r) && districts.clear(x, z, r)
+      },
+    },
+    traffic: districts.traffic,
+    arcade,
     car,
     copCar,
-    floor,
     places: streetPlaces,
-    limits: [-12.03, 12.03, -41.85, 41.85],
-    tick(t, dt) {
+    limits: [-EDGE, EDGE, -EDGE, EDGE],
+    tick(t, dt, focus) {
+      sky.position.set(focus.x, 0, focus.z)
+      details.visible = Math.hypot(focus.x, focus.z) < 430
+      districts.update(t, focus.x, focus.z, dt)
       red.material.opacity = Math.sin(t * 6.9) > 0.3 ? 0.81 : 0.13
       blue.material.opacity = Math.sin(t * 6.9) < -0.3 ? 0.83 : 0.13
       const theta = t * 0.075 + 1.4
@@ -512,14 +512,17 @@ export function createCity(art) {
       copCar.root.rotation.y = Math.atan2(2.75 * Math.cos(theta), -29.6 * Math.sin(theta))
       for (const w of walkers) {
         if (w.a.anim === 'talk') continue
-        let z = w.a.root.position.z + w.dir * w.pace * dt
-        if (Math.abs(z) > 35.5) {
+        const pace = t < w.startledUntil ? 3.4 : w.pace
+        let z = w.a.root.position.z + w.dir * pace * dt
+        const home = w.home || 0,
+          range = w.range || 35.5
+        if (Math.abs(z - home) > range) {
           w.dir *= -1
-          z = Math.sign(z) * 35.45
+          z = home + Math.sign(z - home) * (range - 0.05)
         }
         w.a.root.position.z = z
         w.a.root.rotation.y = w.dir > 0 ? 0 : Math.PI
-        w.a.speed = w.pace
+        w.a.speed = pace
       }
     },
   }

@@ -1,9 +1,11 @@
 import './style.css'
-import * as T from 'three'
 import { Display } from './display.js'
 import { createClub, clubPlaces } from './club.js'
 import { createCity, streetPlaces } from './city.js'
 import { Soundtrack } from './sound.js'
+import { loadout } from './arcade.js'
+import { EDGE, district, floorHeight, isWater, nearbyRoad, roadRoute } from './city-layout.js'
+import { pierHeight } from './districts.js'
 import { Interface, dances, dollars } from './interface.js'
 import { deal, play } from './cards.js'
 import { clamp, approach, angleDelta } from './random.js'
@@ -49,6 +51,12 @@ class Game {
     this.danceStyle = 0
     this.tipBeat = 0
     this.heat = 0
+    this.weapon = Number.isInteger(state.weapon) && loadout[state.weapon] ? state.weapon : 0
+    this.tags = Number.isSafeInteger(state.tags) ? Math.max(0, state.tags) : 0
+    this.energy = 100
+    this.nextShot = 0
+    this.lastShot = -100
+    this.route = null
     this.lastNoise = -100
     this.noiseCount = 0
     this.noiseCooldown = 0
@@ -81,6 +89,8 @@ class Game {
         STORAGE,
         JSON.stringify({
           cash: this.cash,
+          weapon: this.weapon,
+          tags: this.tags,
           round: this.round,
           seen: this.seen,
           job: this.job,
@@ -128,13 +138,22 @@ class Game {
         'ShiftLeft',
         'ShiftRight',
         'Slash',
+        'KeyQ',
+        'KeyF',
+        'Digit1',
+        'Digit2',
+        'Digit3',
+        'Digit4',
       ]
       if (!codes.includes(e.code)) return
       e.preventDefault()
       this.unlock()
       this.keys.add(e.code)
       if (e.repeat) return
-      if (e.code === 'KeyE') this.interact()
+      if (e.code === 'KeyQ') this.ui.open('loadout')
+      else if (/^Digit[1-4]$/.test(e.code)) this.equip(Number(e.code.slice(-1)) - 1)
+      else if (e.code === 'KeyF') this.fire()
+      else if (e.code === 'KeyE') this.interact()
       else if (e.code === 'KeyT') this.talk()
       else if (e.code === 'KeyM') this.ui.open('map')
       else if (e.code === 'KeyR') this.ui.open('radio')
@@ -147,12 +166,23 @@ class Game {
       if (this.ui.mode || this.travelling) return
       this.unlock()
       canvas.focus({ preventScroll: true })
-      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      const rect = canvas.getBoundingClientRect()
+      this.drag = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        travel: 0,
+        started: this.time,
+        shoot: e.button === 0,
+        aimX: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        aimY: 1 - ((e.clientY - rect.top) / rect.height) * 2,
+      }
       canvas.setPointerCapture(e.pointerId)
       canvas.classList.add('dragging')
     })
     canvas.addEventListener('pointermove', (e) => {
       if (!this.drag || e.pointerId !== this.drag.id) return
+      this.drag.travel += Math.abs(e.clientX - this.drag.x) + Math.abs(e.clientY - this.drag.y)
       this.yaw -= (e.clientX - this.drag.x) * 0.0054
       this.pitch = clamp(this.pitch + (e.clientY - this.drag.y) * 0.0037, -0.63, 0.53)
       this.drag.x = e.clientX
@@ -160,6 +190,17 @@ class Game {
     })
     const release = (e) => {
       if (this.drag?.id === e.pointerId) {
+        if (
+          e.type === 'pointerup' &&
+          this.drag.shoot &&
+          !this.drag.repeated &&
+          this.drag.travel < 6 &&
+          this.weapon &&
+          this.area === 'street' &&
+          !this.driving
+        ) {
+          this.fire(this.drag.aimX, this.drag.aimY)
+        }
         this.drag = null
         canvas.classList.remove('dragging')
       }
@@ -206,6 +247,18 @@ class Game {
     }
     stick.addEventListener('pointerup', up)
     stick.addEventListener('pointercancel', up)
+    const fireButton = get('touch-fire')
+    fireButton.addEventListener('pointerdown', (e) => {
+      if (this.weapon !== 2) return
+      fireButton.setPointerCapture(e.pointerId)
+      this.touchFireAt = this.time
+    })
+    const releaseFire = () => {
+      this.touchFireAt = null
+    }
+    fireButton.addEventListener('pointerup', releaseFire)
+    fireButton.addEventListener('pointercancel', releaseFire)
+    fireButton.addEventListener('lostpointercapture', releaseFire)
     window.addEventListener('resize', () => {
       this.display.resize()
       this.ui.hud()
@@ -222,6 +275,7 @@ class Game {
     this.keys.clear()
     this.stick = { x: 0, y: 0 }
     this.drag = null
+    this.touchFireAt = null
     get('world').classList.remove('dragging')
     get('stick').firstElementChild.style.transform = ''
   }
@@ -280,6 +334,86 @@ class Game {
     }
     return best
   }
+  get position() {
+    return this.driving ? this.city.car.root.position : this.world.hero.root.position
+  }
+  get district() {
+    return this.area === 'club' ? 'Club Eclipse' : district(this.position.x, this.position.z)
+  }
+  ground(x, z) {
+    return this.area === 'club' ? 0 : Math.max(floorHeight(x, z), pierHeight(x, z))
+  }
+  guidance() {
+    if (!this.waypoint || this.area !== 'street' || this.waypoint.area !== 'street') return null
+    const place = this.places('street').find((p) => p.id === this.waypoint.id)
+    if (!place) return null
+    const a = this.position,
+      b = this.locationOf(place),
+      last = this.route
+    if (
+      !last ||
+      last.id !== place.id ||
+      Math.hypot(a.x - last.x, a.z - last.z) > 35 ||
+      Math.hypot(b.x - last.ex, b.z - last.ez) > 25
+    ) {
+      this.route = {
+        id: place.id,
+        x: a.x,
+        z: a.z,
+        ex: b.x,
+        ez: b.z,
+        path: roadRoute({ x: a.x, z: a.z }, { x: b.x, z: b.z }),
+      }
+    }
+    return this.route.path
+  }
+  equip(index) {
+    if (!Number.isInteger(index) || !loadout[index]) return
+    this.weapon = index
+    this.city?.arcade.equip(this.area === 'street' && !this.driving ? index : 0)
+    if (this.city) this.city.hero.armed = this.area === 'street' && !this.driving && index > 0
+    this.save()
+    this.ui.controls()
+    this.ui.hud()
+    this.ui.toast(
+      index
+        ? loadout[index].name + (this.area === 'club' ? ' · Ready outside' : ' equipped')
+        : 'Gear holstered',
+      1500
+    )
+  }
+  fire(x = 0, y = 0) {
+    if (this.ui.mode || this.travelling || this.driving) return
+    if (!this.weapon) {
+      this.ui.open('loadout')
+      return
+    }
+    if (this.area !== 'street') {
+      this.ui.toast('Use your loadout outside Club Eclipse', 1500)
+      return
+    }
+    this.city.arcade.fire(this, x, y)
+  }
+  nextActivity() {
+    if (this.job) return { area: 'street', id: 'delivery', label: this.deliveryPlace().category }
+    if (this.area === 'street') {
+      const district = this.district
+      if (this.dist(83, 108) < 26)
+        return { area: 'street', id: 'arcade', label: 'Tag a hologram at Pulse Yard' }
+      if (district === 'Solana Beach')
+        return { area: 'street', id: 'beach', label: 'Explore Solana Pier' }
+      if (district === 'Port Calder')
+        return { area: 'street', id: 'port', label: 'Find the dockside targets' }
+      if (this.driving) return { area: 'street', id: 'beach', label: 'Drive to Solana Beach' }
+    }
+    if (!this.seen.blackjack)
+      return { area: 'club', id: 'table', label: 'Play a hand of blackjack' }
+    if (!this.seen.drive)
+      return { area: 'street', id: 'car', label: 'Take the Comet GT for a spin' }
+    if (!this.seen.courier)
+      return { area: 'street', id: 'dispatch', label: 'Pick up a night courier run' }
+    return { area: 'street', id: 'highway', label: 'Explore the Shoreline Freeway' }
+  }
   objective() {
     if (this.waypoint) {
       const w = this.places(this.waypoint.area).find((p) => p.id === this.waypoint.id)
@@ -289,27 +423,19 @@ class Game {
             (this.area === 'club' ? 'Exit to Neon Mile' : 'Enter Club Eclipse') + ' · ' + w.name
           )
         const p = this.locationOf(w)
-        return w.name + ' · ' + Math.round(this.dist(p.x, p.z)) + ' m'
+        const d = this.dist(p.x, p.z)
+        return w.name + ' · ' + (d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m')
       }
     }
-    if (this.job) return this.deliveryPlace().category
-    if (!this.seen.blackjack) return 'Play a hand of blackjack'
-    if (!this.seen.drive) return 'Take the Comet GT for a spin'
-    if (!this.seen.courier) return 'Pick up a night courier run'
-    return 'Explore Neon Mile'
+    return this.nextActivity().label
   }
   openObjective() {
     if (this.waypoint) {
       this.ui.mapTo(this.waypoint.area, this.waypoint.id)
       return
     }
-    if (this.job) {
-      this.ui.mapTo('street', 'delivery')
-      return
-    }
-    if (!this.seen.blackjack) this.ui.mapTo('club', 'table')
-    else
-      this.ui.mapTo('street', !this.seen.drive ? 'car' : !this.seen.courier ? 'dispatch' : 'club')
+    const { area, id } = this.nextActivity()
+    this.ui.mapTo(area, id)
   }
   context() {
     if (this.driving) return { id: 'leave-car', zone: 'COMET GT', label: 'Leave vehicle' }
@@ -358,7 +484,7 @@ class Game {
       }
     return {
       id: 'map',
-      zone: this.area === 'club' ? 'CLUB ECLIPSE' : 'NEON MILE',
+      zone: this.district,
       label: 'Explore the map',
       key: 'M',
     }
@@ -393,40 +519,40 @@ class Game {
     else if (this.jump <= 0.001) this.up = 4.65
   }
   mark(area, id) {
+    this.route = null
     this.waypoint = { area, id }
     this.ui.hud()
     this.ui.toast('Waypoint set · ' + this.places(area).find((v) => v.id === id).name, 1800)
   }
-  goTo(area, id) {
+  goTo(area, id, takeCar = false) {
     const p = this.places(area).find((v) => v.id === id)
     if (!p) return
     let arrival = p.arrival
     if (id === 'car' && this.city) {
-      const car = this.city.car.root.position
-      arrival = [clamp(car.x - 1.6, -11.9, 11.9), car.z, -Math.PI / 2]
+      const side = this.besideCar()
+      arrival = [side.x, side.z, this.city.car.root.rotation.y + Math.PI * 0.5]
     }
     if (id === 'police' && this.city) {
       const officer = this.city.police.root.position
-      arrival = [clamp(officer.x - 1.26, -11.9, 11.9), officer.z + 0.73, -1.13]
+      arrival = [clamp(officer.x - 1.26, -EDGE, EDGE), officer.z + 0.73, -1.13]
     }
-    this.transfer(area, arrival, p.name)
+    this.transfer(area, arrival, p.name, this.driving || takeCar ? p.parking : null)
   }
-  transfer(area, arrival, name) {
+  transfer(area, arrival, name, parking = null) {
     if (this.travelling) return
     this.travelling = true
     this.clearKeys()
     get('transition').classList.add('flash')
     setTimeout(() => {
-      if (this.driving) this.leaveCar(false)
+      if (this.driving && !parking) this.leaveCar(false)
       if (area === 'street' && !this.city) this.city = createCity(this.club.art)
       this.area = area
+      const cam = this.display.camera
+      cam.far = area === 'street' ? 1550 : 180
+      cam.updateProjectionMatrix()
       this.music.place(area === 'street')
       const hero = this.world.hero
-      hero.root.position.set(
-        arrival[0],
-        area === 'street' && Math.abs(arrival[0]) > 6.75 ? 0.13 : 0,
-        arrival[1]
-      )
+      hero.root.position.set(arrival[0], this.ground(arrival[0], arrival[1]), arrival[1])
       this.yaw = arrival[2]
       this.pitch = -0.036
       hero.root.rotation.y = this.yaw + Math.PI
@@ -438,6 +564,18 @@ class Game {
       this.vz = 0
       hero.anim = 'idle'
       hero.speed = 0
+      if (parking) {
+        const c = this.city.car
+        c.speed = 0
+        c.steer = 0
+        c.root.position.set(parking[0], this.ground(parking[0], parking[1]) + 0.022, parking[1])
+        c.root.rotation.set(0, parking[2], 0)
+        this.enterCar(false)
+      } else if (this.city) {
+        this.city.arcade.equip(area === 'street' ? this.weapon : 0)
+        this.city.hero.armed = area === 'street' && this.weapon > 0
+      }
+      if (area === 'street') this.city.tick(this.cityClock, 0, this.position)
       this.camera(1, true)
       this.display.frameIndex = 0
       this.world.people.ship()
@@ -448,30 +586,52 @@ class Game {
       this.ui.toast(name, 1400)
     }, 170)
   }
-  enterCar() {
+  enterCar(announce = true) {
     this.driving = true
+    this.city.arcade.equip(0)
+    this.city.hero.armed = false
     this.dancing = false
     this.world.hero.root.position.y = -20
     this.yaw = this.city.car.root.rotation.y + Math.PI
     this.pitch = -0.17
-    this.seen.drive = true
-    this.save()
+    if (!this.seen.drive) {
+      this.seen.drive = true
+      this.save()
+    }
     this.ui.controls()
-    this.ui.toast('W / S accelerate and reverse · A / D steer · H honks')
+    if (announce) this.ui.toast('W / S accelerate and reverse · A / D steer · H honks')
+  }
+  besideCar() {
+    const car = this.city.car.root,
+      p = car.position,
+      yaw = car.rotation.y
+    for (const [side, along] of [
+      [1.7, 0],
+      [-1.7, 0],
+      [0, -3],
+      [0, 3],
+      [2.5, 0],
+      [-2.5, 0],
+    ]) {
+      const x = clamp(
+          p.x + side * Math.cos(yaw) + along * Math.sin(yaw),
+          -EDGE + 0.35,
+          EDGE - 0.35
+        ),
+        z = clamp(p.z - side * Math.sin(yaw) + along * Math.cos(yaw), -EDGE + 0.35, EDGE - 0.35)
+      if (!isWater(x, z) && this.city.colliders.clear(x, z, 0.32)) return { x, z }
+    }
+    return { x: p.x, z: p.z }
   }
   leaveCar(announce = true) {
     const car = this.city.car,
-      p = car.root.position,
-      h = this.world.hero
+      h = this.world.hero,
+      { x, z } = this.besideCar()
     car.speed = 0
     this.driving = false
-    let x = clamp(p.x + Math.cos(car.root.rotation.y) * 1.54, -11.85, 11.85),
-      z = clamp(p.z - Math.sin(car.root.rotation.y) * 1.54, -41.2, 41.2)
-    if (!this.world.colliders.clear(x, z)) {
-      x = clamp(2 * p.x - x, -11.85, 11.85)
-      z = clamp(2 * p.z - z, -41.2, 41.2)
-    }
-    h.root.position.set(x, Math.abs(x) > 6.75 ? 0.13 : 0, z)
+    this.city.arcade.equip(this.weapon)
+    h.armed = !!this.weapon
+    h.root.position.set(x, this.ground(x, z), z)
     h.root.rotation.y = car.root.rotation.y
     this.jump = 0
     this.up = 0
@@ -504,12 +664,19 @@ class Game {
             ? 'Citrus soda for the road, midnight fizz for the dance floor.'
             : a.role === 'dealer'
               ? 'There’s a seat for you. Dealer stands on seventeen.'
-              : [
-                  'Stay for the next drop. Lux always saves the best bass line for after two.',
-                  'The floor really moves when the whole room finds the same beat.',
-                  'I came for one hand of blackjack. Then I heard this set.',
-                  'See that mirror ball? Best seat in the house is right underneath it.',
-                ][a.id % 4]
+              : this.area === 'street'
+                ? [
+                    'Follow the lights over the water. The wheel is right out on Solana Pier.',
+                    'I take Harbor Way when the freeway gets busy. It runs straight down to the docks.',
+                    'See those rings at Pulse Yard? I can never tag the last one.',
+                    'Eclipse is still open. You can hear the bass from the sidewalk.',
+                  ][a.id % 4]
+                : [
+                    'Stay for the next drop. Lux always saves the best bass line for after two.',
+                    'The floor really moves when the whole room finds the same beat.',
+                    'I came for one hand of blackjack. Then I heard this set.',
+                    'See that mirror ball? Best seat in the house is right underneath it.',
+                  ][a.id % 4]
     this.ui.open('talk')
   }
   endTalk() {
@@ -526,7 +693,7 @@ class Game {
         ? 'Night Dispatch pays for record deliveries. Look for the green kiosk across the road.'
         : this.area === 'club'
           ? 'The blackjack table is under the brass lamp on the right. Or stay here and dance for tips.'
-          : 'The orange Comet is parked by Eclipse. Take it for a spin down Neon Mile.'
+          : 'Look for the Comet on your map. Route 8 runs east from Neon Mile to the beach.'
   }
   buy(item) {
     const cost = item === 'soda' ? 10 : 25
@@ -638,7 +805,7 @@ class Game {
       v.anim = 'idle'
       v.speed = 0
     }
-    position.y = Math.abs(position.x) > 6.75 ? 0.13 : 0
+    position.y = this.ground(position.x, position.z)
     if (chase && this.time - this.lastNoise > 30 && dist > 12) {
       this.heat--
       this.lastNoise = this.time
@@ -706,7 +873,9 @@ class Game {
     this.up -= 13.5 * dt
     this.jump = Math.max(0, this.jump + this.up * dt)
     if (!this.jump) this.up = 0
-    pos.y = (this.area === 'street' && Math.abs(pos.x) > 6.75 ? 0.13 : 0) + this.jump
+    pos.y = this.ground(pos.x, pos.z) + this.jump
+    if (this.area === 'street' && isWater(pos.x, pos.z) && !pierHeight(pos.x, pos.z))
+      pos.y -= 1.05 + 0.057 * Math.sin(this.time * 1.74)
     hero.anim = this.dancing ? 'dance' : this.speed > 0.11 ? 'walk' : 'idle'
     hero.speed = this.speed
     if (this.dancing && this.music.beat - this.tipBeat >= 32) {
@@ -734,35 +903,53 @@ class Game {
         this.stick.x
       : 0
     const brake = k.has('Space') || !allow
+    const p = c.root.position,
+      road = nearbyRoad(p.x, p.z, 1)
+    const top = road?.kind === 'highway' ? 52 : road ? 35 : 16
     c.speed +=
       throttle *
-      (Math.sign(throttle) !== Math.sign(c.speed) && Math.abs(c.speed) > 1 ? 16 : 9.5) *
+      (Math.sign(throttle) !== Math.sign(c.speed) && Math.abs(c.speed) > 1 ? 21 : 12.8) *
       dt
-    c.speed *= Math.exp(-(brake ? 4.4 : throttle ? 0.35 : 1.45) * dt)
-    c.speed = clamp(c.speed, -6.4, 17.3)
+    c.speed *= Math.exp(-(brake ? 4.4 : throttle ? 0.14 : 0.74) * dt)
+    if (c.speed > top) c.speed = approach(c.speed, top, 4, dt)
+    c.speed = clamp(c.speed, -8, 53)
     c.steer = approach(c.steer, steer, 7, dt)
-    c.root.rotation.y += c.steer * (brake ? 2.1 : 1.43) * clamp(c.speed / 3, -1, 1) * dt
-    const yaw = c.root.rotation.y,
-      p = c.root.position
-    const nx = p.x + Math.sin(yaw) * c.speed * dt,
-      nz = p.z + Math.cos(yaw) * c.speed * dt
-    const ex = 0.96 * Math.abs(Math.cos(yaw)) + 2.12 * Math.abs(Math.sin(yaw)),
-      ez = 0.96 * Math.abs(Math.sin(yaw)) + 2.12 * Math.abs(Math.cos(yaw))
-    const other = this.city.copCar.root.position
+    const turn = (brake ? 2.05 : 1.55) / (1 + Math.abs(c.speed) * 0.026)
+    const previousYaw = c.root.rotation.y,
+      yaw = previousYaw + c.steer * turn * clamp(c.speed / 3, -1, 1) * dt
+    const dx = Math.sin(yaw),
+      dz = Math.cos(yaw),
+      nx = p.x + dx * c.speed * dt,
+      nz = p.z + dz * c.speed * dt
+    const free = (x, z) =>
+      Math.abs(x) < EDGE - 1 &&
+      Math.abs(z) < EDGE - 1 &&
+      !isWater(x, z) &&
+      this.city.colliders.clear(x, z, 1.06)
+    const approaching = (x, z) =>
+      Math.hypot(nx - x, nz - z) < 2.55 && Math.hypot(nx - x, nz - z) < Math.hypot(p.x - x, p.z - z)
+    const patrol = this.city.copCar.root.position
     if (
-      Math.abs(nx) > 6.7 - ex ||
-      Math.abs(nz) > 42.55 - ez ||
-      (Math.hypot(nx - other.x, nz - other.z) < 2.15 &&
-        Math.hypot(nx - other.x, nz - other.z) < Math.hypot(p.x - other.x, p.z - other.z))
+      !free(nx, nz) ||
+      !free(nx + dx * 1.35, nz + dz * 1.35) ||
+      !free(nx - dx * 1.35, nz - dz * 1.35) ||
+      approaching(patrol.x, patrol.z) ||
+      this.city.traffic.some((v) => approaching(v.x, v.z))
     ) {
-      c.speed *= -0.25
-      p.x = clamp(p.x, -6.7 + ex, 6.7 - ex)
-      p.z = clamp(p.z, -42.55 + ez, 42.55 - ez)
+      c.speed *= -0.19
     } else {
       p.x = nx
       p.z = nz
+      c.root.rotation.y = yaw
     }
-    c.root.rotation.z = approach(c.root.rotation.z, -c.steer * Math.abs(c.speed) * 0.0037, 5, dt)
+    p.y = this.ground(p.x, p.z) + 0.022
+    c.animate(dt, brake || (throttle < 0 && c.speed > 0))
+    c.root.rotation.z = approach(
+      c.root.rotation.z,
+      -c.steer * Math.min(Math.abs(c.speed), 25) * 0.0032,
+      5,
+      dt
+    )
     if (!this.drag && Math.abs(c.speed) > 0.7)
       this.yaw += angleDelta(this.yaw, yaw + Math.PI) * Math.min(1, dt * 3.1)
   }
@@ -772,7 +959,7 @@ class Game {
       isCar = this.driving
     const p = isCar ? this.city.car.root.position : world.hero.root.position
     const d = isCar ? 6.45 : this.zoom,
-      side = isCar ? 0.1 : 0.54
+      side = isCar ? 0.1 : this.weapon && this.area === 'street' ? 0.78 : 0.54
     const ox = Math.sin(this.yaw) * d + Math.cos(this.yaw) * side,
       oz = Math.cos(this.yaw) * d - Math.sin(this.yaw) * side
     const limits = world.limits
@@ -800,21 +987,42 @@ class Game {
       this.club.tick(this.time, this.music.beat, this.music.index, this.show)
     else {
       this.cityClock += dt
-      this.city.tick(this.cityClock, dt)
+      this.city.tick(this.cityClock, dt, this.position)
       this.police(dt)
     }
     if (this.driving) this.drive(dt)
     else this.move(dt)
     this.music.motor(this.driving ? this.city.car.speed : null)
-    const amp = this.cheerUntil > this.time ? 1.55 : 1
-    for (const a of this.world.people.actors) a.update(dt, this.time, this.music.beat, amp)
-    this.world.people.ship()
     this.camera(dt)
+    const amp = this.cheerUntil > this.time ? 1.55 : 1
+    if (this.time - this.lastShot > 0.5) this.energy = Math.min(100, this.energy + dt * 20)
+    if (this.area === 'street') {
+      if (this.weapon === 2 && !this.driving) {
+        if (
+          this.keys.has('KeyF') ||
+          (this.touchFireAt != null && this.time - this.touchFireAt > 0.15)
+        )
+          this.fire()
+        if (this.drag?.shoot && this.drag.travel < 6 && this.time - this.drag.started > 0.15) {
+          this.drag.repeated = true
+          this.fire(this.drag.aimX, this.drag.aimY)
+        }
+      }
+      this.city.arcade.update(dt, this, this.position)
+    }
+    this.world.people.animate(
+      dt,
+      this.time,
+      this.music.beat,
+      amp,
+      this.display.camera,
+      this.driving
+    )
     if (this.waypoint && this.waypoint.area === this.area) {
       const p = this.places(this.area).find((p) => p.id === this.waypoint.id)
       if (p && p.id !== 'delivery') {
         const w = this.locationOf(p)
-        if (this.dist(w.x, w.z) < 2.3) this.waypoint = null
+        if (this.dist(w.x, w.z) < (p.parking ? 16 : 2.3)) this.waypoint = null
       }
     }
   }
@@ -850,7 +1058,8 @@ async function start() {
       document.fonts.load('800 24px Condensed'),
       document.fonts.load('600 15px Barlow'),
     ])
-    new Game()
+    const game = new Game()
+    if (location.hash === '#coastal-drive') game.goTo('street', 'beach', true)
     get('loading').classList.add('out')
     setTimeout(() => (get('loading').hidden = true), 350)
   } catch (error) {

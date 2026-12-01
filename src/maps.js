@@ -1,3 +1,4 @@
+import { outdoorMap } from './street-map.js'
 const glyph = {
   floor: '♫',
   dj: '≋',
@@ -24,6 +25,7 @@ export function drawMap(canvas, game, area, large = false, chosen = '') {
     w = rect.width,
     h = rect.height
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
+  if (area === 'street') return outdoorMap(c, w, h, game, large, chosen)
   c.fillStyle = '#171722'
   c.fillRect(0, 0, w, h)
   const club = area === 'club',
@@ -74,17 +76,6 @@ export function drawMap(canvas, game, area, large = false, chosen = '') {
     ])
       fill(px, pz, 2.51, 1.18, '#665260')
     fill(-1.35, 11.9, 2.7, 1.08, '#799389')
-  } else {
-    fill(-6.8, -50, 13.6, 100, '#403d4a')
-    for (const s of [-1, 1]) {
-      fill(s < 0 ? -12.5 : 6.8, -50, 5.7, 100, '#302e3c')
-      fill(s * 6.75, -50, 0.13, 100, '#8d7780')
-      for (let j = -11; j < 12; j++) fill(s * 3.34, j * 4.2, 0.1, 1.8, '#666071')
-    }
-    fill(-0.07, -50, 0.14, 100, '#8d796a')
-    for (const j of [-23, 24])
-      for (let i = -5; i <= 5; i++) fill(i * 1.15 - 0.28, j, 0.5, 2.35, '#aaa2ad')
-    fill(-18.0, -1.8, 5.1, 11.5, '#614052')
   }
   if (here) {
     const crowd = game.world.people.actors

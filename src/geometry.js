@@ -90,18 +90,120 @@ export function sign(p, words, x, y, z, w, h, color = '#fff0db', rot = 0, opts =
   const tex = labelTexture(words, { fill: color, ...opts })
   return panel(p, x, y, z, w, h, textured(tex, opts.brightness || 1.8, true), rot)
 }
+// Consolidate the downtown signs, shop displays and windows into two static textures.
+function staticAtlases(root) {
+  const entries = new Map()
+  root.traverse((obj) => {
+    const m = obj.material,
+      t = m?.map
+    if (
+      !obj.isMesh ||
+      !m.isMeshBasicMaterial ||
+      !t?.isCanvasTexture ||
+      !t.image ||
+      m.transparent ||
+      t.wrapS !== T.ClampToEdgeWrapping ||
+      t.wrapT !== T.ClampToEdgeWrapping
+    )
+      return
+    const type = m.alphaTest > 0 ? 'cutout' : 'opaque'
+    if (!entries.has(type)) entries.set(type, new Set())
+    entries.get(type).add(m)
+  })
+  const packed = new Map()
+  for (const [type, mats] of entries) {
+    const rects = new Map(),
+      width = 2048
+    let x = 2,
+      y = 2,
+      row = 0
+    for (const { map } of mats) {
+      if (rects.has(map)) continue
+      const source = map.image,
+        scale = Math.min(1, 768 / source.width, 512 / source.height),
+        w = Math.max(1, Math.round(source.width * scale)),
+        h = Math.max(1, Math.round(source.height * scale))
+      if (x + w + 2 > width) {
+        x = 2
+        y += row + 4
+        row = 0
+      }
+      rects.set(map, { x, y, w, h })
+      x += w + 4
+      row = Math.max(row, h)
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = T.MathUtils.ceilPowerOfTwo(y + row + 2)
+    const ctx = canvas.getContext('2d')
+    for (const [t, r] of rects) {
+      ctx.drawImage(t.image, r.x, r.y, r.w, r.h)
+      for (const side of [0, 1]) {
+        ctx.drawImage(
+          t.image,
+          side * (t.image.width - 1),
+          0,
+          1,
+          t.image.height,
+          r.x + (side ? r.w : -2),
+          r.y,
+          2,
+          r.h
+        )
+        ctx.drawImage(
+          t.image,
+          0,
+          side * (t.image.height - 1),
+          t.image.width,
+          1,
+          r.x,
+          r.y + (side ? r.h : -2),
+          r.w,
+          2
+        )
+      }
+    }
+    const map = new T.CanvasTexture(canvas)
+    map.colorSpace = T.SRGBColorSpace
+    map.anisotropy = 4
+    const material = new T.MeshBasicMaterial({
+      map,
+      vertexColors: true,
+      side: T.DoubleSide,
+      alphaTest: type === 'cutout' ? 0.32 : 0,
+    })
+    for (const m of mats) {
+      const r = rects.get(m.map)
+      packed.set(m, {
+        material,
+        u: r.x / width,
+        v: 1 - (r.y + r.h) / canvas.height,
+        w: r.w / width,
+        h: r.h / canvas.height,
+      })
+    }
+  }
+  return packed
+}
 // Bake unmoving architecture by surface finish. Characters use separate articulated batches.
-export function bake(group) {
+export function bake(group, packTextures = false) {
+  const atlas = packTextures ? staticAtlases(group) : null
   group.updateWorldMatrix(true, true)
   const inverse = group.matrixWorld.clone().invert(),
     batches = new Map()
   group.traverse((obj) => {
     if (!obj.isMesh) return
     const m = obj.material,
-      key = m.userData.batch || m.uuid
+      entry = atlas?.get(m),
+      key = entry?.material.uuid || m.userData.batch || m.uuid
     let g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone()
     g.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, obj.matrixWorld))
-    if (m.userData.batch) {
+    if (entry) {
+      const uv = g.attributes.uv
+      for (let i = 0; i < uv.count; i++)
+        uv.setXY(i, entry.u + uv.getX(i) * entry.w, entry.v + uv.getY(i) * entry.h)
+    }
+    if (m.userData.batch || entry) {
       const colors = new Float32Array(g.attributes.position.count * 3),
         c = m.color
       for (let i = 0; i < colors.length; i += 3) {
@@ -111,7 +213,7 @@ export function bake(group) {
       }
       g.setAttribute('color', new T.BufferAttribute(colors, 3))
     }
-    if (!batches.has(key)) batches.set(key, { m, geos: [] })
+    if (!batches.has(key)) batches.set(key, { m: entry?.material || m, geos: [] })
     batches.get(key).geos.push(g)
   })
   group.clear()

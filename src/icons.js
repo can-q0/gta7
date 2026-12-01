@@ -1,4 +1,13 @@
 const paths = {
+  road: '<path d="m8 3-6 18m14-18 6 18M12 3v3m0 4v4m0 3v4"/>',
+  wave: '<path d="M2 10c4 0 6-5 11-5-2 4-1 7 3 7 2 0 4-1 6-3M2 17q3 3 6 0 3 3 6 0 3 3 8 0"/>',
+  anchor:
+    '<circle cx="12" cy="5" r="2.6"/><path d="M12 8v13M7 11h10M3 15q0 5 9 6 9-1 9-6m-18 0 3 1m15-1-3 1"/>',
+  hand: '<path d="M7 13V7a1.4 1.4 0 0 1 2.8 0v5-8a1.4 1.4 0 0 1 2.8 0v8-7a1.4 1.4 0 0 1 2.8 0v7-5a1.4 1.4 0 0 1 2.8 0v8q0 6-6 6-3 0-5-3l-4-5q-1-3 2-2z"/>',
+  pulse: '<path d="M3 7h13l4 2v4h-9l-3 5H4l2-7H3zM13 8v4m3-4v4m5-3h2"/>',
+  ion: '<path d="M2 9h3V6h12v2h5v4h-9l-2 5H7l1-5H5l-3 2zM14 7v5m3-4v3m-8-4v3"/>',
+  nova: '<path d="m3 8 4-3h10l4 3v6l-4 2-4-1-2 4H7l1-6-5-1z"/><circle cx="15" cy="10" r="2.6"/><path d="M1 6l2 1m19-2 1-2"/>',
+
   logo: '<path fill="currentColor" stroke="none" d="M2 22 10 4h5l4 10 4-10h6l-8 18h-5l-4-10-4 10z"/><path fill="currentColor" stroke="none" d="M25 22 33 4h3l-8 18z"/>',
   moon: '<path d="M20.5 14.2A8.7 8.7 0 0 1 9.8 3.5 8.8 8.8 0 1 0 20.5 14.2Z"/>',
   wallet: '<path d="M3 7h17v12H3zM3 7l13-4 1 4m3 4h-6v4h6"/><path d="M16.5 13h.1"/>',

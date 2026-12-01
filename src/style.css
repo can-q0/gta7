@@ -1405,3 +1405,220 @@ i[data-icon] {
     transition-duration: 0.001ms !important;
   }
 }
+#version {
+  position: absolute;
+  right: max(7px, env(safe-area-inset-right));
+  bottom: max(3px, env(safe-area-inset-bottom));
+  z-index: 11;
+  pointer-events: none;
+  color: #e7e4ddd4;
+  text-shadow: 0 1px 4px #080911;
+  font:
+    600 9px/1 Barlow,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.09em;
+}
+.gear-hud {
+  position: absolute;
+  z-index: 3;
+  right: var(--edge);
+  top: calc(var(--edge) + 78px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px 7px;
+  background: #141320b8;
+  border: 1px solid #f3e3f239;
+  color: #f1e8e6;
+  font-size: 12px;
+}
+.gear-hud #gear-symbol {
+  color: var(--gear);
+  font-size: 17px;
+}
+.gear-hud kbd,
+.wheel-slot kbd {
+  border: 1px solid #c5c0cd65;
+  padding: 1px 3px;
+  border-radius: 2px;
+  font: 600 9px Barlow;
+  color: #ded8de;
+}
+.gear-hud #charge {
+  height: 2px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #ffffff20;
+}
+.gear-hud #charge b {
+  display: block;
+  height: 100%;
+  background: var(--gear);
+  transform-origin: left;
+}
+#reticle {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border: 1px solid #f5ffdeb3;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 0 2px #10121b);
+}
+#reticle::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #eaffad;
+}
+.panel-open .gear-hud {
+  visibility: hidden;
+}
+.map-zoom {
+  margin-left: auto;
+}
+.places {
+  max-height: 355px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.weapon-wheel {
+  width: min(315px, 87%);
+  aspect-ratio: 1;
+  position: relative;
+  margin: 16px auto;
+  background:
+    repeating-conic-gradient(from -45deg, #aec3ba4d 0 0.55deg, transparent 0.65deg 90deg),
+    radial-gradient(
+      circle,
+      transparent 0 23%,
+      #c5d4c72b 23.4% 24%,
+      #6964771c 24.5% 69.3%,
+      #d4d0d65a 69.5% 70%,
+      transparent 70.4%
+    );
+  border-radius: 50%;
+}
+.wheel-hub,
+.wheel-slot {
+  display: flex;
+  position: absolute;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+}
+.wheel-hub {
+  inset: 37%;
+  border: 1px solid #d8d7cd4f;
+  border-radius: 50%;
+  background: #181923;
+  color: var(--acid);
+  font-size: 28px;
+}
+.wheel-slot {
+  width: 38%;
+  height: 29%;
+  gap: 3px;
+  color: #ede6e6;
+}
+.wheel-slot .icon {
+  font-size: 29px;
+  color: var(--item);
+}
+.wheel-slot strong {
+  font: 800 17px Condensed;
+}
+.wheel-slot kbd {
+  font-size: 8px;
+  line-height: 10px;
+}
+.wheel-slot.selected {
+  background: radial-gradient(ellipse, #deff771c, transparent 72%);
+}
+.wheel-slot.selected strong {
+  color: var(--acid);
+}
+.slot-0 {
+  left: 31%;
+  top: 1%;
+}
+.slot-1 {
+  right: 0;
+  top: 35.5%;
+}
+.slot-2 {
+  left: 31%;
+  bottom: 1%;
+}
+.slot-3 {
+  left: 0;
+  top: 35.5%;
+}
+.gear-caption {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #d7d2da;
+  border-top: 1px solid var(--hair);
+  padding-top: 12px;
+}
+.gear-caption b {
+  color: var(--acid);
+}
+@media (max-width: 680px) {
+  .gear-hud {
+    top: 70px;
+    font-size: 10px;
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  .gear-hud #gear-symbol {
+    font-size: 13px;
+  }
+  .map-tabs {
+    flex-wrap: wrap;
+  }
+  .map-tabs .map-zoom {
+    margin-left: 0;
+  }
+  .places {
+    max-height: 170px;
+  }
+  .panel-open #version {
+    opacity: 0.8;
+  }
+}
+@media (max-height: 530px) {
+  .gear-hud {
+    top: 82px;
+  }
+  .weapon-wheel {
+    width: 220px;
+  }
+  .wheel-slot strong {
+    font-size: 14px;
+  }
+  .wheel-slot .icon {
+    font-size: 18px;
+  }
+}
+@media (min-width: 760px) and (pointer: fine) {
+  .driving .prompt {
+    left: calc(var(--edge) + clamp(158px, 14vw, 217px) + 18px);
+    transform: none;
+    bottom: 70px;
+    min-width: 0;
+    padding-right: 16px;
+  }
+}
