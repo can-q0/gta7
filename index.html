@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#111019" />
+    <meta
+      name="description"
+      content="Play Nightshift, a third-person nightlife sandbox. Dance at Club Eclipse, take over the DJ booth, play blackjack, and drive Neon Mile."
+    />
+    <title>Nightshift — After Hours</title>
+  </head>
+  <body>
+    <main id="game" aria-label="Nightshift 3D game">
+      <canvas
+        id="world"
+        tabindex="0"
+        aria-label="3D world. Move with W A S D, drag to look, and press E to interact."
+      ></canvas>
+      <div class="shade" aria-hidden="true"></div>
+      <header class="top">
+        <div class="brand">
+          <i data-icon="logo"></i>
+          <h1>NIGHTSHIFT</h1>
+          <span class="brand-rule"></span><span class="mode"><b></b>FREE ROAM</span>
+        </div>
+        <div class="status">
+          <div class="vitals">
+            <span class="time"><i data-icon="moon"></i><b id="clock">01:42</b></span
+            ><span class="cash"><i data-icon="wallet"></i><b id="cash">$2,500</b></span>
+          </div>
+          <div class="top-tools">
+            <button class="icon-btn" id="audio" data-act="audio" aria-label="Enable sound"></button
+            ><button class="icon-btn" data-act="pause" aria-label="Pause game" title="Pause (Esc)">
+              <i data-icon="pause"></i>
+            </button>
+          </div>
+        </div>
+      </header>
+      <div id="heading" class="heading" aria-label="Compass"></div>
+      <button id="objective" class="objective" data-act="objective">
+        <span class="obj-icon"><i data-icon="diamond"></i></span
+        ><span
+          ><small>ON THE LIST</small
+          ><strong id="objective-text">Play a hand of blackjack</strong></span
+        >
+      </button>
+      <div id="wanted" class="wanted" aria-label="No police attention"></div>
+      <section class="radar-block">
+        <button class="radar" data-act="map" aria-label="Open map">
+          <canvas id="radar" width="420" height="246"></canvas><span class="map-key">M</span>
+        </button>
+        <div class="location">
+          <i data-icon="pin"></i>
+          <div>
+            <small id="district">NEON MILE</small><strong id="location">Club Eclipse</strong>
+          </div>
+        </div>
+      </section>
+      <button class="prompt" id="prompt" data-act="interact">
+        <kbd id="prompt-key">E</kbd
+        ><span
+          ><small id="prompt-zone">DANCE FLOOR</small
+          ><strong id="prompt-text">Start dancing</strong></span
+        >
+      </button>
+      <section class="radio-block">
+        <button class="track-display" data-act="radio" title="Open club radio">
+          <canvas id="album" width="144" height="144"></canvas
+          ><span class="track-info"
+            ><small><i></i>CLUB RADIO</small><strong id="track-title">Ultraviolet</strong
+            ><span id="track-artist">LUX VECTOR · 126 BPM</span></span
+          ><span class="equalizer" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span>
+        </button>
+      </section>
+      <footer class="foot">
+        <div id="controls-strip"></div>
+        <button data-act="help" class="help-button"><kbd>?</kbd> Controls</button>
+      </footer>
+      <div id="toast" role="status" aria-live="polite"></div>
+      <div id="touch">
+        <div id="stick" aria-label="Movement joystick"><b></b></div>
+        <div class="touch-btns">
+          <button data-act="run" aria-label="Toggle sprint">RUN</button
+          ><button data-act="alt" aria-label="Secondary action">ACT</button>
+        </div>
+      </div>
+      <div id="scrim" hidden>
+        <section
+          id="panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="panel-title"
+          tabindex="-1"
+        ></section>
+      </div>
+      <div id="transition"></div>
+      <div id="loading">
+        <div class="loading-word">NIGHTSHIFT</div>
+        <span id="load-msg">Opening Club Eclipse…</span>
+      </div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

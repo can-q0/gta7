@@ -1,0 +1,657 @@
+import { icon } from './icons.js'
+import { tracks } from './sound.js'
+import { points, legalMoves } from './cards.js'
+import { drawMap, compass, albumArt } from './maps.js'
+
+const $ = (s) => document.getElementById(s)
+export const dollars = (n) => '$' + n.toLocaleString('en-US')
+const act = (id, text, primary = false, disabled = false) =>
+  '<button class="' +
+  (primary ? 'action' : 'sub-action') +
+  '" data-act="' +
+  id +
+  '" ' +
+  (disabled ? 'disabled' : '') +
+  '>' +
+  text +
+  '</button>'
+const title = (cap, heading) =>
+  '<div class="panel-head"><div><p class="eyebrow">' +
+  cap +
+  '</p><h2 id="panel-title">' +
+  heading +
+  '</h2></div><button class="icon-btn" data-act="close" aria-label="Close" title="Close (Esc)">' +
+  icon('close') +
+  '</button></div>'
+const hint = (key, text, action) =>
+  '<button class="hint" data-act="' + action + '"><kbd>' + key + '</kbd>' + text + '</button>'
+const choice = (id, symbol, name, note, end = '', active = false, disabled = false) =>
+  '<button class="choice ' +
+  (active ? 'active' : '') +
+  '" data-act="' +
+  id +
+  '" ' +
+  (active ? 'aria-pressed="true"' : '') +
+  (disabled ? ' disabled' : '') +
+  '>' +
+  icon(symbol) +
+  '<span><strong>' +
+  name +
+  '</strong><small>' +
+  note +
+  '</small></span><em>' +
+  end +
+  '</em></button>'
+const dances = ['Two-step', 'Hands up', 'Shuffle']
+const line = (name, key) =>
+  '<div class="key-line"><span>' + name + '</span><kbd>' + key + '</kbd></div>'
+
+export class Interface {
+  constructor(game) {
+    this.g = game
+    this.mode = ''
+    this.selected = 'floor'
+    this.mapArea = 'club'
+    this.bet = 50
+    this.lastTrack = -1
+    document.querySelectorAll('i[data-icon]').forEach((i) => {
+      i.innerHTML = icon(i.dataset.icon)
+    })
+    this.compass = document.createElement('canvas')
+    this.compass.width = 324
+    this.compass.height = 56
+    $('heading').append(this.compass)
+    $('game').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]')
+      if (btn && !btn.disabled) {
+        this.action(btn.dataset.act)
+        return
+      }
+      if (e.target === $('scrim')) this.close()
+    })
+    $('panel').addEventListener('input', (e) => {
+      if (e.target.id === 'volume') {
+        game.music.volume = Number(e.target.value) / 100
+        game.music.level()
+        $('volume-value').value = e.target.value + '%'
+        game.save()
+      }
+    })
+    $('panel').addEventListener('click', (e) => {
+      if (e.target.id !== 'fullmap') return
+      const rect = e.target.getBoundingClientRect(),
+        x = e.clientX - rect.left,
+        y = e.clientY - rect.top
+      const pin = this.pins?.find((p) => Math.hypot(x - p.x, y - p.y) < 16)
+      if (pin) this.action('select-' + pin.id)
+    })
+    this.controls()
+    this.hud()
+  }
+  controls() {
+    const g = this.g
+    const touchRun = document.querySelector('#touch [data-act="run"]'),
+      alt = document.querySelector('#touch [data-act="alt"]')
+    touchRun.textContent = g.driving ? 'BRAKE' : 'RUN'
+    touchRun.ariaLabel = g.driving ? 'Brake' : 'Toggle sprint'
+    alt.textContent = g.driving ? 'HORN' : g.dancing ? 'MOVE' : 'ACT'
+    alt.ariaLabel = g.driving ? 'Honk' : g.dancing ? 'Change dance move' : 'Secondary action'
+    const move =
+      '<span class="hint"><span class="keyset"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>' +
+      (g.driving ? 'Drive' : 'Move') +
+      '</span>'
+    const look = '<span class="hint"><i>' + icon('mouse') + '</i> Drag to look</span>'
+    $('controls-strip').innerHTML =
+      move +
+      look +
+      (g.driving
+        ? '<span class="hint"><kbd>Space</kbd> Handbrake</span>'
+        : g.dancing
+          ? hint('Space', 'Change move', 'alt')
+          : '<span class="hint"><kbd>Shift</kbd> Sprint</span>') +
+      hint('M', 'Map', 'map') +
+      (g.driving ? hint('H', 'Horn', 'horn') : '')
+  }
+  toast(message, time = 3400) {
+    const el = $('toast')
+    el.textContent = message
+    el.classList.add('show')
+    clearTimeout(this.messageTimer)
+    this.messageTimer = setTimeout(() => el.classList.remove('show'), time)
+  }
+  hud() {
+    const g = this.g,
+      m = g.music,
+      ctx = g.context()
+    $('cash').textContent = dollars(g.cash)
+    const minutes = Math.floor(102 + g.time / 10) % 1440
+    $('clock').textContent =
+      String(Math.floor(minutes / 60)).padStart(2, '0') +
+      ':' +
+      String(minutes % 60).padStart(2, '0')
+    if (this.lastTrack !== m.index) {
+      const tr = m.track
+      $('track-title').textContent = tr.title
+      $('track-artist').textContent = tr.artist + ' · ' + tr.bpm + ' BPM'
+      albumArt($('album'), m.index)
+      this.lastTrack = m.index
+    }
+    if (this.wasEnabled !== m.enabled) {
+      $('audio').innerHTML = icon(m.enabled ? 'sound' : 'mute')
+      $('audio').ariaLabel = m.enabled ? 'Mute sound' : 'Enable sound'
+      $('audio').title = $('audio').ariaLabel
+      this.wasEnabled = m.enabled
+    }
+    $('game').classList.toggle('playing', m.enabled && !g.paused)
+    $('prompt-key').textContent = ctx.key || 'E'
+    $('prompt-zone').textContent = ctx.zone
+    $('prompt-text').textContent = ctx.label
+    $('location').textContent =
+      g.area === 'club' ? 'Club Eclipse' : g.driving ? 'Comet GT' : 'Neon Mile'
+    $('district').textContent =
+      g.area === 'club'
+        ? 'NEON MILE'
+        : g.driving
+          ? Math.round(Math.abs(g.city.car.speed) * 3.6) + ' KM/H'
+          : 'VESPER CITY'
+    if (this.heat !== g.heat) {
+      $('wanted').innerHTML = Array.from({ length: 5 }, (_, i) =>
+        icon('star', i < g.heat ? 'hot' : '')
+      ).join('')
+      $('wanted').ariaLabel = g.heat + ' of 5 wanted stars'
+      this.heat = g.heat
+    }
+    $('objective-text').textContent = g.objective()
+    drawMap($('radar'), g, g.area)
+    compass(this.compass, g.yaw)
+    if (this.mode === 'map') this.paintMap()
+  }
+  open(mode) {
+    const g = this.g
+    if (!this.mode) this.returnFocus = document.activeElement
+    if (this.mode === 'pause' && mode !== 'pause') g.pause(false)
+    this.mode = mode
+    g.clearKeys()
+    if (mode === 'pause') g.pause(true)
+    if (mode === 'map' && !this.mapPreset) {
+      this.mapArea = g.area
+      this.selected =
+        g.waypoint?.area === this.mapArea ? g.waypoint.id : g.area === 'club' ? 'table' : 'club'
+    }
+    this.mapPreset = false
+    $('scrim').hidden = false
+    $('game').classList.add('panel-open')
+    this.paint()
+    $('panel').focus({ preventScroll: true })
+  }
+  close() {
+    const g = this.g
+    if (!this.mode) return
+    if (this.mode === 'pause') g.pause(false)
+    if (this.mode === 'talk') g.endTalk()
+    this.mode = ''
+    $('scrim').hidden = true
+    $('game').classList.remove('panel-open')
+    if (this.returnFocus?.isConnected && this.returnFocus !== document.body)
+      this.returnFocus.focus({ preventScroll: true })
+    else $('world').focus({ preventScroll: true })
+    g.clearKeys()
+    this.hud()
+  }
+  mapTo(area, id) {
+    this.mapPreset = true
+    this.mapArea = area
+    this.selected = id
+    this.open('map')
+  }
+  paintMap() {
+    const el = $('fullmap')
+    if (el) this.pins = drawMap(el, this.g, this.mapArea, true, this.selected)
+  }
+  paint() {
+    const g = this.g,
+      p = $('panel'),
+      m = this.mode
+    const focused = p.contains(document.activeElement) ? document.activeElement.dataset.act : null
+    p.className =
+      m === 'map'
+        ? 'wide'
+        : m === 'table'
+          ? 'casino'
+          : m === 'dj' || m === 'radio'
+            ? 'music-panel'
+            : m === 'bar'
+              ? 'bar-panel'
+              : ''
+    let html = ''
+    if (m === 'pause') {
+      html =
+        title('NIGHTSHIFT', 'Game paused') +
+        '<div class="stack">' +
+        choice('close', 'play', 'Resume', 'Return to the city') +
+        choice('map', 'map', 'City map', 'Find a venue or set a waypoint') +
+        choice('help', 'keys', 'Controls', 'On foot, at the table, and behind the wheel') +
+        choice(
+          'audio',
+          g.music.enabled ? 'sound' : 'mute',
+          'Sound',
+          g.music.enabled ? 'On' : 'Off'
+        ) +
+        '</div>'
+    } else if (m === 'help') {
+      html =
+        title('NIGHTSHIFT', 'Controls') +
+        '<div class="key-list">' +
+        [
+          ['Move / drive', 'W A S D'],
+          ['Look around', 'Drag / ← →'],
+          ['Sprint', 'Shift'],
+          ['Interact / leave car', 'E'],
+          ['Jump / change dance', 'Space'],
+          ['Talk to nearby NPC', 'T'],
+          ['Cheer / honk', 'H'],
+          ['Handbrake in car', 'Space'],
+          ['City map', 'M'],
+          ['Club radio', 'R'],
+          ['Pause / close', 'Esc'],
+          ['This guide', '?'],
+        ]
+          .map(([n, k]) => line(n, k))
+          .join('') +
+        '</div><p class="panel-note">On touch screens, use the stick to move and drag the scene to look. Tap the interaction prompt to use the nearest activity.</p>'
+    } else if (m === 'map') {
+      const places = g.places(this.mapArea)
+      if (!places.some((v) => v.id === this.selected)) this.selected = places[0].id
+      html =
+        title('VESPER CITY', 'City map') +
+        '<div class="map-tabs">' +
+        ['club', 'street']
+          .map(
+            (a) =>
+              '<button class="pill ' +
+              (a === this.mapArea ? 'active' : '') +
+              '" data-act="area-' +
+              a +
+              '">' +
+              (a === 'club' ? 'Club Eclipse' : 'Neon Mile') +
+              '</button>'
+          )
+          .join('') +
+        '</div><div class="map-layout"><canvas id="fullmap" class="big-map" aria-label="Overhead venue map"></canvas><div class="places">' +
+        places
+          .map((v) =>
+            choice('select-' + v.id, v.icon, v.name, v.category, '', v.id === this.selected)
+          )
+          .join('') +
+        '</div></div><div class="map-actions">' +
+        act('waypoint', 'Set waypoint') +
+        act('travel', 'Go there ' + icon('arrow'), true) +
+        '</div>'
+    } else if (m === 'table') html = this.blackjack()
+    else if (m === 'dj' || m === 'radio') {
+      html =
+        title(
+          m === 'dj' ? 'CLUB ECLIPSE · SOUND SYSTEM' : 'LIVE FROM CLUB ECLIPSE',
+          m === 'dj' ? 'DJ booth' : 'Club radio'
+        ) +
+        '<div class="stack">' +
+        tracks
+          .map((t, i) =>
+            choice(
+              'track-' + i,
+              i === g.music.index ? 'levels' : 'music',
+              t.title,
+              t.artist,
+              t.bpm + ' BPM',
+              i === g.music.index
+            )
+          )
+          .join('') +
+        '</div>'
+      if (m === 'dj')
+        html +=
+          '<p class="section-cap">Light show</p><div class="row">' +
+          ['orbit', 'rush', 'drift']
+            .map(
+              (v) =>
+                '<button class="pill ' +
+                (g.show === v ? 'active' : '') +
+                '" data-act="show-' +
+                v +
+                '">' +
+                v[0].toUpperCase() +
+                v.slice(1) +
+                '</button>'
+            )
+            .join('') +
+          '</div>'
+      html +=
+        '<div class="volume"><button class="icon-btn" data-act="audio" aria-label="Toggle sound">' +
+        icon(g.music.enabled ? 'sound' : 'mute') +
+        '</button><label for="volume">Volume</label><input type="range" id="volume" min="0" max="100" value="' +
+        Math.round(g.music.volume * 100) +
+        '"><output id="volume-value">' +
+        Math.round(g.music.volume * 100) +
+        '%</output></div>'
+    } else if (m === 'bar') {
+      html =
+        title('CLUB ECLIPSE · MICA', 'Eclipse bar') +
+        '<div class="stack">' +
+        choice(
+          'buy-soda',
+          'glass',
+          'Citrus soda',
+          'Faster sprinting for 30 seconds',
+          dollars(10),
+          false,
+          g.cash < 10
+        ) +
+        choice(
+          'buy-fizz',
+          'glass',
+          'Midnight fizz',
+          'Double dance tips for one minute',
+          dollars(25),
+          false,
+          g.cash < 25
+        ) +
+        '</div><p class="panel-note">Wallet · ' +
+        dollars(g.cash) +
+        (g.cash < 10 ? ' · Dance for tips or finish a courier run to earn cash.' : '') +
+        '</p>'
+    } else if (m === 'talk') {
+      const a = g.talking
+      html =
+        title(
+          a?.role === 'police'
+            ? 'NEON MILE POLICE'
+            : g.area === 'club'
+              ? 'CLUB ECLIPSE'
+              : 'NEON MILE',
+          a?.name || 'Guest'
+        ) +
+        '<p class="quote">“' +
+        g.dialogue +
+        '”</p><div class="row">' +
+        act('ask', a?.role === 'police' ? 'Ask about the neighborhood' : 'Ask for a tip') +
+        act('close', 'See you', true) +
+        '</div>'
+    } else if (m === 'dispatch') {
+      html =
+        title('NEON MILE · COURIER DESK', 'Night dispatch') +
+        '<p class="panel-copy">' +
+        (g.job
+          ? g.deliveryPlace().category
+          : 'Satellite Records has a crate for Mile Diner. Pick it up on the north sidewalk and deliver it to the diner. The Comet GT is yours to use.') +
+        '</p><p class="section-cap">Delivery fee · $250</p>' +
+        act(
+          g.job ? 'job-map' : 'job',
+          g.job ? 'Show stop on map' : 'Take the run ' + icon('arrow'),
+          true
+        )
+    }
+    p.innerHTML = html
+    if (m === 'map') this.paintMap()
+    if (focused) {
+      const prev = Array.from(p.querySelectorAll('[data-act]')).find(
+        (b) => b.dataset.act === focused && !b.disabled
+      )
+      if (prev) prev.focus({ preventScroll: true })
+    }
+  }
+  blackjack() {
+    const g = this.g,
+      rd = g.round,
+      active = rd && !rd.done,
+      bank = g.cash
+    const moves = legalMoves(rd, bank)
+    let html = title('CLUB ECLIPSE · TABLE 01', 'Blackjack')
+    function cards(list, hide = false) {
+      return (
+        '<div class="cards">' +
+        (list
+          ? list
+              .map((c, i) =>
+                hide && i === 1
+                  ? '<span class="card back" aria-label="Face-down card"></span>'
+                  : '<span class="card ' +
+                    ('♥♦'.includes(c.suit) ? 'red' : '') +
+                    '" aria-label="' +
+                    c.rank +
+                    c.suit +
+                    '">' +
+                    c.rank +
+                    '<em>' +
+                    c.suit +
+                    '</em></span>'
+              )
+              .join('')
+          : '<span class="card ghost"></span><span class="card ghost"></span>') +
+        '</div>'
+      )
+    }
+    html +=
+      '<div class="felt"><div class="hand-zone"><div class="hand-label">Dealer <b>' +
+      (rd ? (active ? points([rd.dealer[0]]) + ' + ?' : points(rd.dealer)) : '—') +
+      '</b></div>' +
+      cards(rd?.dealer, active) +
+      '</div>'
+    const hands = rd?.hands || [{ cards: null, bet: 0 }]
+    hands.forEach((hand, i) => {
+      html +=
+        '<div class="hand-zone"><div class="hand-label">' +
+        (hands.length > 1
+          ? 'Hand ' + (i + 1) + (active && rd.active === i ? ' · Playing' : '')
+          : 'Your hand') +
+        ' <b>' +
+        (hand.cards ? points(hand.cards) : '—') +
+        (hand.result ? ' · ' + hand.result : '') +
+        '</b></div>' +
+        cards(hand.cards) +
+        '</div>'
+    })
+    html += '</div>'
+    if (rd?.done) {
+      const stake = rd.hands.reduce((n, h) => n + h.bet, 0),
+        profit = rd.payout - stake
+      html +=
+        '<div class="outcome">' +
+        (rd.hands.length === 1 ? rd.hands[0].result : 'Round complete') +
+        ' <span>· ' +
+        (profit === 0 ? 'Bet returned' : (profit > 0 ? '+' : '−') + dollars(Math.abs(profit))) +
+        '</span></div>'
+    }
+    html +=
+      '<div class="bet-header"><span>' +
+      (active ? 'Wager · ' + dollars(rd.hands[rd.active].bet) : 'Place your bet') +
+      '</span><b>Wallet · ' +
+      dollars(bank) +
+      '</b></div>'
+    if (active) {
+      html +=
+        '<div class="hand-actions">' +
+        ['hit', 'stand', 'double', 'split']
+          .map((v) =>
+            act('bj-' + v, v === 'double' ? 'Double down' : v, v === 'hit', !moves.includes(v))
+          )
+          .join('') +
+        '</div>'
+    } else {
+      const amounts = [10, 50, 100, 250]
+      if (bank < this.bet) this.bet = amounts.filter((n) => n <= bank).at(-1) || 10
+      html +=
+        '<div class="bet-line"><div class="chips">' +
+        amounts
+          .map(
+            (b) =>
+              '<button class="chip ' +
+              (this.bet === b ? 'active' : '') +
+              '" data-act="bet-' +
+              b +
+              '" ' +
+              (bank < b ? 'disabled' : '') +
+              '>' +
+              dollars(b) +
+              '</button>'
+          )
+          .join('') +
+        '</div>' +
+        act('deal', 'Deal hand ' + icon('arrow'), true, bank < this.bet) +
+        '</div>'
+      if (bank < 10)
+        html +=
+          '<p class="panel-note">Earn more play money on the dance floor or at Night Dispatch.</p>'
+    }
+    return (
+      html +
+      '<p class="panel-note">Blackjack pays 3:2. Dealer stands on 17. Split once. Split aces receive one card each. All stakes use in-game cash.</p>'
+    )
+  }
+  action(a) {
+    const g = this.g
+    if (a === 'close') {
+      this.close()
+      return
+    }
+    if (['map', 'help', 'radio', 'pause'].includes(a)) {
+      if (this.mode === a) this.close()
+      else this.open(a)
+      return
+    }
+    if (a === 'audio') {
+      g.toggleAudio()
+      if (this.mode) this.paint()
+      return
+    }
+    g.unlock()
+    if (a === 'interact') {
+      g.interact()
+      return
+    }
+    if (a === 'alt') {
+      g.secondary()
+      return
+    }
+    if (a === 'run') {
+      if (g.driving) {
+        g.city.car.speed = 0
+        return
+      }
+      g.touchRun = !g.touchRun
+      this.toast(g.touchRun ? 'Sprint on' : 'Sprint off', 1200)
+      return
+    }
+    if (a === 'horn') {
+      g.noise()
+      return
+    }
+    if (a === 'objective') {
+      g.openObjective()
+      return
+    }
+    if (a.startsWith('area-')) {
+      this.mapArea = a.slice(5)
+      this.selected = g.places(this.mapArea)[0].id
+      this.paint()
+      return
+    }
+    if (a.startsWith('select-')) {
+      this.selected = a.slice(7)
+      this.paint()
+      return
+    }
+    if (a === 'travel' || a === 'waypoint') {
+      const area = this.mapArea,
+        id = this.selected
+      this.close()
+      if (a === 'travel') g.goTo(area, id)
+      else g.mark(area, id)
+      return
+    }
+    if (a.startsWith('track-')) {
+      g.music.choose(Number(a.slice(6)))
+      if (g.dancing) g.tipBeat = 0
+      g.audioPref = true
+      g.music.enable(true)
+      g.save()
+      this.paint()
+      this.hud()
+      return
+    }
+    if (a.startsWith('show-')) {
+      g.show = a.slice(5)
+      g.save()
+      this.paint()
+      return
+    }
+    if (a.startsWith('buy-')) {
+      g.buy(a.slice(4))
+      return
+    }
+    if (a === 'ask') {
+      g.ask()
+      this.paint()
+      return
+    }
+    if (a === 'job') {
+      this.close()
+      g.acceptJob()
+      return
+    }
+    if (a === 'job-map') {
+      this.mapTo('street', 'delivery')
+      return
+    }
+    if (a.startsWith('bet-')) {
+      this.bet = Number(a.slice(4))
+      this.paint()
+      return
+    }
+    if (a === 'deal') {
+      g.cards('deal', this.bet)
+      this.paint()
+      this.hud()
+      return
+    }
+    if (a.startsWith('bj-')) {
+      g.cards(a.slice(3))
+      this.paint()
+      this.hud()
+    }
+  }
+  key(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      this.mode ? this.close() : this.open('pause')
+      return true
+    }
+    if (!this.mode) return false
+    if (e.key === 'Tab') {
+      const items = [...$('panel').querySelectorAll('button:not(:disabled),input:not(:disabled)')]
+      if (!items.length) return true
+      if (
+        e.shiftKey &&
+        (document.activeElement === items[0] || document.activeElement === $('panel'))
+      ) {
+        e.preventDefault()
+        items.at(-1).focus()
+      } else if (!e.shiftKey && document.activeElement === items.at(-1)) {
+        e.preventDefault()
+        items[0].focus()
+      }
+    }
+    if (e.code === 'KeyM' && this.mode === 'map') {
+      e.preventDefault()
+      this.close()
+    }
+    if (this.mode === 'table' && !e.repeat && !e.ctrlKey && !e.metaKey) {
+      const move = { KeyH: 'hit', KeyS: 'stand', KeyD: 'double', KeyP: 'split' }[e.code]
+      if (move && legalMoves(this.g.round, this.g.cash).includes(move)) {
+        e.preventDefault()
+        this.action('bj-' + move)
+      }
+    }
+    return true
+  }
+}
+export { dances }

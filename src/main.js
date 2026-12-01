@@ -1,0 +1,862 @@
+import './style.css'
+import * as T from 'three'
+import { Display } from './display.js'
+import { createClub, clubPlaces } from './club.js'
+import { createCity, streetPlaces } from './city.js'
+import { Soundtrack } from './sound.js'
+import { Interface, dances, dollars } from './interface.js'
+import { deal, play } from './cards.js'
+import { clamp, approach, angleDelta } from './random.js'
+
+const STORAGE = 'nightshift.afterhours.v1'
+const get = (id) => document.getElementById(id)
+function read() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE) || '{}') || {}
+  } catch {
+    return {}
+  }
+}
+class Game {
+  constructor() {
+    const state = read()
+    this.cash = Number.isFinite(state.cash) ? Math.max(0, state.cash) : 2500
+    this.round = state.round?.hands && Array.isArray(state.round.deck) ? state.round : null
+    this.seen = { ...(state.seen || {}) }
+    this.job = ['pickup', 'drop'].includes(state.job) ? state.job : ''
+    this.audioPref = state.sound !== false
+    this.music = new Soundtrack([0, 1, 2].includes(state.track) ? state.track : 0)
+    this.music.volume = clamp(Number.isFinite(state.volume) ? state.volume : 0.52, 0, 1)
+    this.show = ['orbit', 'rush', 'drift'].includes(state.show) ? state.show : 'orbit'
+    this.display = new Display(get('world'))
+    this.club = createClub()
+    this.city = null
+    this.area = 'club'
+    this.keys = new Set()
+    this.stick = { x: 0, y: 0 }
+    this.yaw = 0
+    this.pitch = -0.036
+    this.zoom = 3.52
+    this.speed = 0
+    this.vx = 0
+    this.vz = 0
+    this.jump = 0
+    this.up = 0
+    this.time = 0
+    this.hudElapsed = 0
+    this.cityClock = 0
+    this.dancing = false
+    this.danceStyle = 0
+    this.tipBeat = 0
+    this.heat = 0
+    this.lastNoise = -100
+    this.noiseCount = 0
+    this.noiseCooldown = 0
+    this.lastFine = -100
+    this.touchRun = false
+    this.fastUntil = 0
+    this.tipsUntil = 0
+    this.driving = false
+    this.paused = false
+    this.waypoint = this.job ? { area: 'street', id: 'delivery' } : null
+    this.travelling = false
+    this.drag = null
+    this.visibilityPause = false
+    this.ui = new Interface(this)
+    this.inputs()
+    this.camera(1, true)
+    this.last = performance.now()
+    this.display.frameIndex = 0
+    this.loop = this.loop.bind(this)
+    this.update(0.016)
+    this.display.draw(this.world)
+    requestAnimationFrame(this.loop)
+  }
+  get world() {
+    return this.area === 'club' ? this.club : this.city
+  }
+  save() {
+    try {
+      localStorage.setItem(
+        STORAGE,
+        JSON.stringify({
+          cash: this.cash,
+          round: this.round,
+          seen: this.seen,
+          job: this.job,
+          track: this.music.index,
+          sound: this.audioPref,
+          volume: this.music.volume,
+          show: this.show,
+        })
+      )
+    } catch {
+      /* Private browsing can disable persistence. */
+    }
+  }
+  unlock() {
+    if (this.audioPref && !this.music.enabled) this.music.enable(true)
+  }
+  toggleAudio() {
+    this.audioPref = !this.music.enabled
+    this.music.enable(this.audioPref)
+    this.save()
+    this.ui.hud()
+  }
+  inputs() {
+    const canvas = get('world')
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (this.ui.key(e)) return
+      if (this.travelling) return
+      if (e.target instanceof HTMLButtonElement && ['Enter', 'Space'].includes(e.code)) return
+      const codes = [
+        'KeyW',
+        'KeyA',
+        'KeyS',
+        'KeyD',
+        'KeyE',
+        'KeyT',
+        'KeyR',
+        'KeyH',
+        'KeyM',
+        'ArrowUp',
+        'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
+        'Space',
+        'ShiftLeft',
+        'ShiftRight',
+        'Slash',
+      ]
+      if (!codes.includes(e.code)) return
+      e.preventDefault()
+      this.unlock()
+      this.keys.add(e.code)
+      if (e.repeat) return
+      if (e.code === 'KeyE') this.interact()
+      else if (e.code === 'KeyT') this.talk()
+      else if (e.code === 'KeyM') this.ui.open('map')
+      else if (e.code === 'KeyR') this.ui.open('radio')
+      else if (e.code === 'Space' && !this.driving) this.secondary()
+      else if (e.code === 'KeyH') this.noise()
+      else if (e.code === 'Slash') this.ui.open('help')
+    })
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code))
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.ui.mode || this.travelling) return
+      this.unlock()
+      canvas.focus({ preventScroll: true })
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      canvas.setPointerCapture(e.pointerId)
+      canvas.classList.add('dragging')
+    })
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this.drag || e.pointerId !== this.drag.id) return
+      this.yaw -= (e.clientX - this.drag.x) * 0.0054
+      this.pitch = clamp(this.pitch + (e.clientY - this.drag.y) * 0.0037, -0.63, 0.53)
+      this.drag.x = e.clientX
+      this.drag.y = e.clientY
+    })
+    const release = (e) => {
+      if (this.drag?.id === e.pointerId) {
+        this.drag = null
+        canvas.classList.remove('dragging')
+      }
+    }
+    canvas.addEventListener('pointerup', release)
+    canvas.addEventListener('pointercancel', release)
+    canvas.addEventListener('lostpointercapture', release)
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault()
+        this.zoom = clamp(this.zoom + e.deltaY * 0.003, 2.15, 5.15)
+      },
+      { passive: false }
+    )
+    const stick = get('stick')
+    let finger = null
+    const joystick = (e) => {
+      const rect = stick.getBoundingClientRect(),
+        dx = (e.clientX - rect.left - rect.width / 2) / (rect.width * 0.4),
+        dy = (e.clientY - rect.top - rect.height / 2) / (rect.height * 0.4),
+        l = Math.max(1, Math.hypot(dx, dy))
+      this.stick.x = dx / l
+      this.stick.y = dy / l
+      stick.firstElementChild.style.transform =
+        'translate(' + (dx / l) * 19 + 'px,' + (dy / l) * 19 + 'px)'
+    }
+    stick.addEventListener('pointerdown', (e) => {
+      this.unlock()
+      finger = e.pointerId
+      stick.setPointerCapture(finger)
+      joystick(e)
+    })
+    stick.addEventListener('pointermove', (e) => {
+      if (finger === e.pointerId) joystick(e)
+    })
+    const up = (e) => {
+      if (finger === e.pointerId) {
+        finger = null
+        this.stick = { x: 0, y: 0 }
+        stick.firstElementChild.style.transform = ''
+      }
+    }
+    stick.addEventListener('pointerup', up)
+    stick.addEventListener('pointercancel', up)
+    window.addEventListener('resize', () => {
+      this.display.resize()
+      this.ui.hud()
+    })
+    window.addEventListener('blur', () => this.clearKeys())
+    document.addEventListener('visibilitychange', () => {
+      this.clearKeys()
+      this.visibilityPause = document.hidden
+      this.music.setPaused(this.paused || document.hidden)
+      this.last = performance.now()
+    })
+  }
+  clearKeys() {
+    this.keys.clear()
+    this.stick = { x: 0, y: 0 }
+    this.drag = null
+    get('world').classList.remove('dragging')
+    get('stick').firstElementChild.style.transform = ''
+  }
+  pause(on) {
+    this.paused = on
+    this.music.setPaused(on || document.hidden)
+    this.clearKeys()
+  }
+  places(area) {
+    if (area === 'club') return clubPlaces
+    return this.job ? [...streetPlaces, this.deliveryPlace()] : streetPlaces
+  }
+  deliveryPlace() {
+    return this.job === 'pickup'
+      ? {
+          id: 'delivery',
+          name: 'Satellite Records',
+          category: 'Collect the record crate',
+          icon: 'parcel',
+          color: '#dcff75',
+          x: 9.7,
+          z: -31.7,
+          arrival: [9.12, -31.5, -Math.PI / 2],
+        }
+      : {
+          id: 'delivery',
+          name: 'Mile Diner',
+          category: 'Deliver the record crate',
+          icon: 'parcel',
+          color: '#dcff75',
+          x: 9.7,
+          z: 21.2,
+          arrival: [9.12, 21.1, -Math.PI / 2],
+        }
+  }
+  locationOf(place) {
+    if (place.id === 'car' && this.city) return this.city.car.root.position
+    if (place.id === 'police' && this.city) return this.city.police.root.position
+    return place
+  }
+  dist(x, z) {
+    const v = this.driving ? this.city.car.root.position : this.world.hero.root.position
+    return Math.hypot(x - v.x, z - v.z)
+  }
+  nearestPerson(range = 2.1) {
+    let best = null,
+      dist = range
+    for (const a of this.world.people.actors) {
+      if (a === this.world.hero) continue
+      const p = a.root.position,
+        d = this.dist(p.x, p.z)
+      if (d < dist) {
+        best = a
+        dist = d
+      }
+    }
+    return best
+  }
+  objective() {
+    if (this.waypoint) {
+      const w = this.places(this.waypoint.area).find((p) => p.id === this.waypoint.id)
+      if (w) {
+        if (this.waypoint.area !== this.area)
+          return (
+            (this.area === 'club' ? 'Exit to Neon Mile' : 'Enter Club Eclipse') + ' · ' + w.name
+          )
+        const p = this.locationOf(w)
+        return w.name + ' · ' + Math.round(this.dist(p.x, p.z)) + ' m'
+      }
+    }
+    if (this.job) return this.deliveryPlace().category
+    if (!this.seen.blackjack) return 'Play a hand of blackjack'
+    if (!this.seen.drive) return 'Take the Comet GT for a spin'
+    if (!this.seen.courier) return 'Pick up a night courier run'
+    return 'Explore Neon Mile'
+  }
+  openObjective() {
+    if (this.waypoint) {
+      this.ui.mapTo(this.waypoint.area, this.waypoint.id)
+      return
+    }
+    if (this.job) {
+      this.ui.mapTo('street', 'delivery')
+      return
+    }
+    if (!this.seen.blackjack) this.ui.mapTo('club', 'table')
+    else
+      this.ui.mapTo('street', !this.seen.drive ? 'car' : !this.seen.courier ? 'dispatch' : 'club')
+  }
+  context() {
+    if (this.driving) return { id: 'leave-car', zone: 'COMET GT', label: 'Leave vehicle' }
+    if (this.dancing)
+      return { id: 'dance', zone: 'DANCING · ' + dances[this.danceStyle], label: 'Stop dancing' }
+    const pos = this.world.hero.root.position
+    if (this.area === 'club') {
+      if (this.dist(10.9, -1.1) < 3.12)
+        return {
+          id: 'table',
+          zone: 'BLACKJACK LOUNGE',
+          label: this.round && !this.round.done ? 'Resume hand' : 'Play blackjack',
+        }
+      if (this.dist(0, -8.25) < 3.0) return { id: 'dj', zone: 'SOUND SYSTEM', label: 'Mix a track' }
+      if (Math.abs(pos.x + 10.78) < 2.4 && Math.abs(pos.z - 1.15) < 4.97)
+        return { id: 'bar', zone: 'ECLIPSE BAR', label: 'Order a drink' }
+      if (this.dist(0, 12.2) < 2.32)
+        return { id: 'exit', zone: 'NEON MILE', label: 'Leave the club' }
+      if (Math.abs(pos.x) < 7.85 && pos.z < 8.35 && pos.z > -7.55)
+        return { id: 'dance', zone: 'DANCE FLOOR', label: 'Start dancing' }
+    } else {
+      if (this.job && this.dist(this.deliveryPlace().x, this.deliveryPlace().z) < 2.15)
+        return {
+          id: 'delivery',
+          zone: this.deliveryPlace().name,
+          label: this.job === 'pickup' ? 'Collect crate' : 'Deliver crate',
+        }
+      if (this.dist(-12.25, 4) < 2.6)
+        return { id: 'club', zone: 'CLUB ECLIPSE', label: 'Enter the club' }
+      const car = this.city.car.root.position
+      if (this.dist(car.x, car.z) < 2.8)
+        return { id: 'car', zone: 'COMET GT', label: 'Drive the car' }
+      if (this.dist(10.64, -7.46) < 2.31)
+        return {
+          id: 'dispatch',
+          zone: 'NIGHT DISPATCH',
+          label: this.job ? 'View delivery' : 'Take courier work',
+        }
+    }
+    const person = this.nearestPerson(2.07)
+    if (person)
+      return {
+        id: 'talk',
+        zone: person.role === 'police' ? 'CITY POLICE' : 'NEARBY',
+        label: 'Talk to ' + person.name,
+      }
+    return {
+      id: 'map',
+      zone: this.area === 'club' ? 'CLUB ECLIPSE' : 'NEON MILE',
+      label: 'Explore the map',
+      key: 'M',
+    }
+  }
+  interact() {
+    if (this.ui.mode || this.travelling) return
+    const { id } = this.context()
+    if (id === 'dance') {
+      this.dancing = !this.dancing
+      this.world.hero.style = this.danceStyle
+      this.tipBeat = this.music.beat
+      this.world.hero.anim = this.dancing ? 'dance' : 'idle'
+      this.ui.controls()
+      if (this.dancing) this.ui.toast('Space changes your move · Keep dancing to earn tips')
+    } else if (['table', 'dj', 'bar', 'dispatch', 'map'].includes(id)) this.ui.open(id)
+    else if (id === 'club') this.transfer('club', [0, 10, 0], 'Club Eclipse')
+    else if (id === 'exit') this.transfer('street', [-9.13, 4, -1.36], 'Neon Mile')
+    else if (id === 'car') this.enterCar()
+    else if (id === 'leave-car') this.leaveCar()
+    else if (id === 'talk') this.talk()
+    else if (id === 'delivery') this.deliver()
+    this.ui.hud()
+  }
+  secondary() {
+    if (this.ui.mode) return
+    if (this.dancing) {
+      this.danceStyle = (this.danceStyle + 1) % 3
+      this.world.hero.style = this.danceStyle
+      this.ui.toast(dances[this.danceStyle], 1250)
+    } else if (this.driving) this.noise()
+    else if (matchMedia('(pointer:coarse)').matches && this.nearestPerson()) this.talk()
+    else if (this.jump <= 0.001) this.up = 4.65
+  }
+  mark(area, id) {
+    this.waypoint = { area, id }
+    this.ui.hud()
+    this.ui.toast('Waypoint set · ' + this.places(area).find((v) => v.id === id).name, 1800)
+  }
+  goTo(area, id) {
+    const p = this.places(area).find((v) => v.id === id)
+    if (!p) return
+    let arrival = p.arrival
+    if (id === 'car' && this.city) {
+      const car = this.city.car.root.position
+      arrival = [clamp(car.x - 1.6, -11.9, 11.9), car.z, -Math.PI / 2]
+    }
+    if (id === 'police' && this.city) {
+      const officer = this.city.police.root.position
+      arrival = [clamp(officer.x - 1.26, -11.9, 11.9), officer.z + 0.73, -1.13]
+    }
+    this.transfer(area, arrival, p.name)
+  }
+  transfer(area, arrival, name) {
+    if (this.travelling) return
+    this.travelling = true
+    this.clearKeys()
+    get('transition').classList.add('flash')
+    setTimeout(() => {
+      if (this.driving) this.leaveCar(false)
+      if (area === 'street' && !this.city) this.city = createCity(this.club.art)
+      this.area = area
+      this.music.place(area === 'street')
+      const hero = this.world.hero
+      hero.root.position.set(
+        arrival[0],
+        area === 'street' && Math.abs(arrival[0]) > 6.75 ? 0.13 : 0,
+        arrival[1]
+      )
+      this.yaw = arrival[2]
+      this.pitch = -0.036
+      hero.root.rotation.y = this.yaw + Math.PI
+      this.jump = 0
+      this.up = 0
+      this.dancing = false
+      this.speed = 0
+      this.vx = 0
+      this.vz = 0
+      hero.anim = 'idle'
+      hero.speed = 0
+      this.camera(1, true)
+      this.display.frameIndex = 0
+      this.world.people.ship()
+      this.ui.controls()
+      this.ui.hud()
+      this.travelling = false
+      get('transition').classList.remove('flash')
+      this.ui.toast(name, 1400)
+    }, 170)
+  }
+  enterCar() {
+    this.driving = true
+    this.dancing = false
+    this.world.hero.root.position.y = -20
+    this.yaw = this.city.car.root.rotation.y + Math.PI
+    this.pitch = -0.17
+    this.seen.drive = true
+    this.save()
+    this.ui.controls()
+    this.ui.toast('W / S accelerate and reverse · A / D steer · H honks')
+  }
+  leaveCar(announce = true) {
+    const car = this.city.car,
+      p = car.root.position,
+      h = this.world.hero
+    car.speed = 0
+    this.driving = false
+    let x = clamp(p.x + Math.cos(car.root.rotation.y) * 1.54, -11.85, 11.85),
+      z = clamp(p.z - Math.sin(car.root.rotation.y) * 1.54, -41.2, 41.2)
+    if (!this.world.colliders.clear(x, z)) {
+      x = clamp(2 * p.x - x, -11.85, 11.85)
+      z = clamp(2 * p.z - z, -41.2, 41.2)
+    }
+    h.root.position.set(x, Math.abs(x) > 6.75 ? 0.13 : 0, z)
+    h.root.rotation.y = car.root.rotation.y
+    this.jump = 0
+    this.up = 0
+    this.speed = 0
+    this.vx = 0
+    this.vz = 0
+    this.ui.controls()
+    if (announce) this.ui.toast('Back on foot', 1200)
+  }
+  talk() {
+    if (this.driving || this.ui.mode) return
+    const a = this.nearestPerson(2.35)
+    if (!a) {
+      this.ui.toast('Move closer to someone to talk', 1700)
+      return
+    }
+    this.talking = a
+    this.oldAnim = a.anim
+    this.oldTurn = a.root.rotation.y
+    a.anim = 'talk'
+    const p = this.world.hero.root.position
+    a.root.rotation.y = Math.atan2(p.x - a.root.position.x, p.z - a.root.position.z)
+    this.world.hero.root.rotation.y = a.root.rotation.y + Math.PI
+    this.dialogue =
+      a.role === 'police'
+        ? 'Evening. Music sounds good from here. Keep the horn down on my block.'
+        : a.role === 'dj'
+          ? 'This next one is yours. Use the booth to change the track and light show.'
+          : a.role === 'bar'
+            ? 'Citrus soda for the road, midnight fizz for the dance floor.'
+            : a.role === 'dealer'
+              ? 'There’s a seat for you. Dealer stands on seventeen.'
+              : [
+                  'Stay for the next drop. Lux always saves the best bass line for after two.',
+                  'The floor really moves when the whole room finds the same beat.',
+                  'I came for one hand of blackjack. Then I heard this set.',
+                  'See that mirror ball? Best seat in the house is right underneath it.',
+                ][a.id % 4]
+    this.ui.open('talk')
+  }
+  endTalk() {
+    if (this.talking) {
+      this.talking.anim = this.oldAnim
+      this.talking.root.rotation.y = this.oldTurn
+      this.talking = null
+    }
+  }
+  ask() {
+    const a = this.talking
+    this.dialogue =
+      a?.role === 'police'
+        ? 'Night Dispatch pays for record deliveries. Look for the green kiosk across the road.'
+        : this.area === 'club'
+          ? 'The blackjack table is under the brass lamp on the right. Or stay here and dance for tips.'
+          : 'The orange Comet is parked by Eclipse. Take it for a spin down Neon Mile.'
+  }
+  buy(item) {
+    const cost = item === 'soda' ? 10 : 25
+    if (this.cash < cost) {
+      this.ui.toast('You need ' + dollars(cost) + ' for that drink')
+      return
+    }
+    this.cash -= cost
+    if (item === 'soda') this.fastUntil = this.time + 30
+    else this.tipsUntil = this.time + 60
+    this.save()
+    this.ui.close()
+    this.music.cue('buy')
+    this.ui.toast(
+      item === 'soda'
+        ? 'Citrus soda · Sprint boost for 30 seconds'
+        : 'Midnight fizz · Double dance tips for one minute'
+    )
+  }
+  cards(move, bet) {
+    if (move === 'deal' && this.round && !this.round.done) return
+    const result = move === 'deal' ? deal(this.cash, bet) : play(this.round, this.cash, move)
+    if (!result) return
+    this.cash = result.cash
+    this.round = result.round
+    this.seen.blackjack = true
+    this.save()
+    this.music.cue(this.round.done && this.round.payout > 0 ? 'win' : 'card')
+  }
+  acceptJob() {
+    if (this.job) return
+    this.job = 'pickup'
+    this.waypoint = { area: 'street', id: 'delivery' }
+    this.save()
+    this.ui.toast('Courier run started · Collect the crate at Satellite Records')
+  }
+  deliver() {
+    if (this.job === 'pickup') {
+      this.job = 'drop'
+      this.waypoint = { area: 'street', id: 'delivery' }
+      this.ui.toast('Crate collected · Deliver it to Mile Diner')
+    } else if (this.job === 'drop') {
+      this.job = ''
+      this.cash += 250
+      this.seen.courier = true
+      this.waypoint = null
+      this.music.cue('win')
+      this.ui.toast('Delivery complete · +$250')
+    }
+    this.save()
+  }
+  noise() {
+    if (this.time < this.noiseCooldown || this.ui.mode) return
+    this.noiseCooldown = this.time + 0.58
+    if (this.area === 'club') {
+      this.music.cue('cheer')
+      this.ui.toast('The crowd cheers back', 1550)
+      this.cheerUntil = this.time + 3.5
+      return
+    }
+    this.music.cue('horn')
+    this.noiseCount = this.time - this.lastNoise < 7 ? this.noiseCount + 1 : 1
+    this.lastNoise = this.time
+    if (this.noiseCount > 1 && this.time - this.lastFine > 5) {
+      this.heat = Math.min(5, this.heat + 1)
+      this.ui.toast('Noise complaint · Police are approaching', 2300)
+    } else
+      this.ui.toast(
+        this.driving ? 'Horn · Officer Vega looks over' : 'Officer Vega asks you to keep it down',
+        2000
+      )
+    this.ui.hud()
+  }
+  police(dt) {
+    const v = this.city.police,
+      position = v.root.position
+    if (v.anim === 'talk') return
+    const target = this.driving ? this.city.car.root.position : this.world.hero.root.position
+    const chase = this.heat > 0
+    const tx = chase ? target.x : -8.73,
+      tz = chase ? target.z : Math.sin(this.cityClock * 0.079) * 10.35
+    const dx = tx - position.x,
+      dz = tz - position.z,
+      dist = Math.hypot(dx, dz)
+    if (chase && dist < 1.5) {
+      if (this.driving) this.leaveCar(false)
+      const fee = Math.min(this.cash, 40 * this.heat)
+      this.cash -= fee
+      this.heat = 0
+      this.noiseCount = 0
+      this.lastFine = this.time
+      this.world.hero.root.position.set(-9.48, 0.13, 1.25)
+      v.root.position.set(-8.7, 0.13, 2.55)
+      this.speed = 0
+      this.vx = 0
+      this.vz = 0
+      this.save()
+      this.ui.toast('Officer Vega issued a noise citation · −' + dollars(fee), 3800)
+      return
+    }
+    const move = Math.min(dist, (chase ? 2.9 + this.heat * 0.21 : 0.85) * dt)
+    if (dist > 0.075) {
+      position.x += (dx / dist) * move
+      position.z += (dz / dist) * move
+      v.root.rotation.y += angleDelta(v.root.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 6)
+      v.anim = 'walk'
+      v.speed = move / Math.max(dt, 0.001)
+    } else {
+      v.anim = 'idle'
+      v.speed = 0
+    }
+    position.y = Math.abs(position.x) > 6.75 ? 0.13 : 0
+    if (chase && this.time - this.lastNoise > 30 && dist > 12) {
+      this.heat--
+      this.lastNoise = this.time
+      if (!this.heat) this.ui.toast('The noise complaint has cleared')
+    }
+  }
+  move(dt) {
+    const hero = this.world.hero,
+      pos = hero.root.position,
+      keys = this.keys
+    const pressed = (...k) => (k.some((code) => keys.has(code)) ? 1 : 0)
+    const input = !this.ui.mode && !this.travelling
+    if (input) this.yaw += (pressed('ArrowLeft') - pressed('ArrowRight')) * 1.98 * dt
+    const fx = input ? pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown') - this.stick.y : 0
+    const side = input ? pressed('KeyD') - pressed('KeyA') + this.stick.x : 0
+    const l = Math.max(1, Math.hypot(fx, side)),
+      sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') || this.touchRun
+    const sp = sprint ? (this.time < this.fastUntil ? 6.7 : 5.1) : 2.65
+    const dx = (side * Math.cos(this.yaw) - fx * Math.sin(this.yaw)) / l,
+      dz = (-fx * Math.cos(this.yaw) - side * Math.sin(this.yaw)) / l
+    this.vx = approach(this.vx, dx * sp, input ? 13 : 29, dt)
+    this.vz = approach(this.vz, dz * sp, input ? 13 : 29, dt)
+    this.speed = Math.hypot(this.vx, this.vz)
+    if (input && Math.abs(side) + Math.abs(fx) > 0.1 && this.dancing) {
+      this.dancing = false
+      this.ui.controls()
+    }
+    const [xmin, xmax, zmin, zmax] = this.world.limits
+    const allowed = (x, z) => {
+      if (!this.world.colliders.clear(x, z)) return false
+      if (this.area === 'street') {
+        for (const vehicle of [this.city.car, this.city.copCar]) {
+          const car = vehicle.root,
+            cos = Math.cos(car.rotation.y),
+            sin = Math.sin(car.rotation.y),
+            dx = x - car.position.x,
+            dz = z - car.position.z
+          if (
+            Math.abs(dx * cos - dz * sin) < 1.06 &&
+            Math.abs(dx * sin + dz * cos) < 2.2 &&
+            Math.hypot(dx, dz) < Math.hypot(pos.x - car.position.x, pos.z - car.position.z)
+          )
+            return false
+        }
+      }
+      for (const a of this.world.people.actors) {
+        if (a === hero || Math.abs(a.root.position.y - pos.y) > 1) continue
+        const ox = x - a.root.position.x,
+          oz = z - a.root.position.z
+        if (
+          ox * ox + oz * oz < 0.195 &&
+          ox * ox + oz * oz < (pos.x - a.root.position.x) ** 2 + (pos.z - a.root.position.z) ** 2
+        )
+          return false
+      }
+      return true
+    }
+    const x = clamp(pos.x + this.vx * dt, xmin, xmax),
+      z = clamp(pos.z + this.vz * dt, zmin, zmax)
+    if (allowed(x, pos.z)) pos.x = x
+    if (allowed(pos.x, z)) pos.z = z
+    if (this.speed > 0.1 && !this.dancing)
+      hero.root.rotation.y +=
+        angleDelta(hero.root.rotation.y, Math.atan2(this.vx, this.vz)) * Math.min(1, dt * 12)
+    this.up -= 13.5 * dt
+    this.jump = Math.max(0, this.jump + this.up * dt)
+    if (!this.jump) this.up = 0
+    pos.y = (this.area === 'street' && Math.abs(pos.x) > 6.75 ? 0.13 : 0) + this.jump
+    hero.anim = this.dancing ? 'dance' : this.speed > 0.11 ? 'walk' : 'idle'
+    hero.speed = this.speed
+    if (this.dancing && this.music.beat - this.tipBeat >= 32) {
+      this.tipBeat = this.music.beat
+      const tip = this.time < this.tipsUntil ? 40 : 20
+      this.cash += tip
+      this.seen.dance = true
+      this.save()
+      this.music.cue('win')
+      this.ui.toast('Dance floor tip · +' + dollars(tip), 1850)
+    }
+  }
+  drive(dt) {
+    const c = this.city.car,
+      k = this.keys,
+      allow = !this.ui.mode && !this.travelling
+    const throttle = allow
+      ? Number(k.has('KeyW') || k.has('ArrowUp')) -
+        Number(k.has('KeyS') || k.has('ArrowDown')) -
+        this.stick.y
+      : 0
+    const steer = allow
+      ? Number(k.has('KeyA') || k.has('ArrowLeft')) -
+        Number(k.has('KeyD') || k.has('ArrowRight')) -
+        this.stick.x
+      : 0
+    const brake = k.has('Space') || !allow
+    c.speed +=
+      throttle *
+      (Math.sign(throttle) !== Math.sign(c.speed) && Math.abs(c.speed) > 1 ? 16 : 9.5) *
+      dt
+    c.speed *= Math.exp(-(brake ? 4.4 : throttle ? 0.35 : 1.45) * dt)
+    c.speed = clamp(c.speed, -6.4, 17.3)
+    c.steer = approach(c.steer, steer, 7, dt)
+    c.root.rotation.y += c.steer * (brake ? 2.1 : 1.43) * clamp(c.speed / 3, -1, 1) * dt
+    const yaw = c.root.rotation.y,
+      p = c.root.position
+    const nx = p.x + Math.sin(yaw) * c.speed * dt,
+      nz = p.z + Math.cos(yaw) * c.speed * dt
+    const ex = 0.96 * Math.abs(Math.cos(yaw)) + 2.12 * Math.abs(Math.sin(yaw)),
+      ez = 0.96 * Math.abs(Math.sin(yaw)) + 2.12 * Math.abs(Math.cos(yaw))
+    const other = this.city.copCar.root.position
+    if (
+      Math.abs(nx) > 6.7 - ex ||
+      Math.abs(nz) > 42.55 - ez ||
+      (Math.hypot(nx - other.x, nz - other.z) < 2.15 &&
+        Math.hypot(nx - other.x, nz - other.z) < Math.hypot(p.x - other.x, p.z - other.z))
+    ) {
+      c.speed *= -0.25
+      p.x = clamp(p.x, -6.7 + ex, 6.7 - ex)
+      p.z = clamp(p.z, -42.55 + ez, 42.55 - ez)
+    } else {
+      p.x = nx
+      p.z = nz
+    }
+    c.root.rotation.z = approach(c.root.rotation.z, -c.steer * Math.abs(c.speed) * 0.0037, 5, dt)
+    if (!this.drag && Math.abs(c.speed) > 0.7)
+      this.yaw += angleDelta(this.yaw, yaw + Math.PI) * Math.min(1, dt * 3.1)
+  }
+  camera(dt, snap = false) {
+    const world = this.world,
+      cam = this.display.camera,
+      isCar = this.driving
+    const p = isCar ? this.city.car.root.position : world.hero.root.position
+    const d = isCar ? 6.45 : this.zoom,
+      side = isCar ? 0.1 : 0.54
+    const ox = Math.sin(this.yaw) * d + Math.cos(this.yaw) * side,
+      oz = Math.cos(this.yaw) * d - Math.sin(this.yaw) * side
+    const limits = world.limits
+    let fraction = 1
+    if (ox > 0.001) fraction = Math.min(fraction, (limits[1] + 0.17 - p.x) / ox)
+    if (ox < -0.001) fraction = Math.min(fraction, (limits[0] - 0.17 - p.x) / ox)
+    if (oz > 0.001) fraction = Math.min(fraction, (limits[3] + 0.18 - p.z) / oz)
+    if (oz < -0.001) fraction = Math.min(fraction, (limits[2] - 0.18 - p.z) / oz)
+    fraction = clamp(fraction, 0.09, 1)
+    const height = isCar ? 2.26 : 1.88
+    const x = p.x + ox * fraction,
+      z = p.z + oz * fraction,
+      y = Math.max(0.42, p.y + height - Math.sin(this.pitch) * d * 0.71)
+    const blend = snap ? 1 : 1 - Math.exp(-13 * dt)
+    cam.position.x += (x - cam.position.x) * blend
+    cam.position.y += (y - cam.position.y) * blend
+    cam.position.z += (z - cam.position.z) * blend
+    cam.rotation.order = 'YXZ'
+    cam.rotation.y = this.yaw
+    cam.rotation.x = this.pitch
+  }
+  update(dt) {
+    this.time += dt
+    if (this.area === 'club')
+      this.club.tick(this.time, this.music.beat, this.music.index, this.show)
+    else {
+      this.cityClock += dt
+      this.city.tick(this.cityClock, dt)
+      this.police(dt)
+    }
+    if (this.driving) this.drive(dt)
+    else this.move(dt)
+    this.music.motor(this.driving ? this.city.car.speed : null)
+    const amp = this.cheerUntil > this.time ? 1.55 : 1
+    for (const a of this.world.people.actors) a.update(dt, this.time, this.music.beat, amp)
+    this.world.people.ship()
+    this.camera(dt)
+    if (this.waypoint && this.waypoint.area === this.area) {
+      const p = this.places(this.area).find((p) => p.id === this.waypoint.id)
+      if (p && p.id !== 'delivery') {
+        const w = this.locationOf(p)
+        if (this.dist(w.x, w.z) < 2.3) this.waypoint = null
+      }
+    }
+  }
+  loop(now) {
+    requestAnimationFrame(this.loop)
+    const elapsed = Math.max(0, (now - this.last) / 1000)
+    this.last = now
+    if (this.visibilityPause) return
+    if (!this.paused) {
+      this.music.advance(elapsed)
+      this.update(Math.min(0.067, elapsed))
+      this.display.draw(this.world)
+    }
+    this.hudElapsed += elapsed
+    if (this.hudElapsed > 0.11) {
+      this.hudElapsed = 0
+      this.ui.hud()
+    }
+    // Reduce fill cost on slower GPUs while keeping HUD and controls at native resolution.
+    if (!this.paused && elapsed > 0.046) this.slow = (this.slow || 0) + Math.min(0.15, elapsed)
+    else this.slow = Math.max(0, (this.slow || 0) - 0.035)
+    if (this.slow > 2.9 && this.display.scale > 0.7) {
+      this.display.scale = Math.max(0.69, this.display.scale - 0.15)
+      this.display.resize()
+      this.slow = 0
+    }
+  }
+}
+async function start() {
+  try {
+    await Promise.all([
+      document.fonts.load('italic 800 24px Condensed'),
+      document.fonts.load('800 24px Condensed'),
+      document.fonts.load('600 15px Barlow'),
+    ])
+    new Game()
+    get('loading').classList.add('out')
+    setTimeout(() => (get('loading').hidden = true), 350)
+  } catch (error) {
+    console.error(error)
+    get('load-msg').textContent =
+      'Nightshift needs WebGL 2. Enable hardware acceleration in your browser, then reload.'
+  }
+}
+start()
