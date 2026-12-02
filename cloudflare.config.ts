@@ -8,6 +8,7 @@ export default defineConfig({
     compatibilityDate: '2026-11-27',
     entrypoint: './server/worker.js',
     workersDev: true,
+    previewUrls: false,
     env: {
       ROOMS: bindings.durableObject({ worker: name, exportName: 'CityRoom' }),
       ARENAS: bindings.durableObject({ worker: name, exportName: 'ArenaRoom' }),
