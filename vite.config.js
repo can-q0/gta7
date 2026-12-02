@@ -6,6 +6,7 @@ const notices = [
   'node_modules/three/LICENSE',
   'src/assets/Barlow-LICENSE.txt',
   'src/assets/BarlowCondensed-LICENSE.txt',
+  'src/assets/surfaces/CREDITS.txt',
 ]
   .map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'))
   .join('\n\n')

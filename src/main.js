@@ -1,11 +1,11 @@
 import './style.css'
 import { Display } from './display.js'
+import { loadSurfaceTextures } from './surface-materials.js'
 import { createClub, clubPlaces } from './club.js'
 import { createCity, streetPlaces } from './city.js'
 import { Soundtrack } from './sound.js'
 import { loadout } from './arcade.js'
-import { EDGE, district, floorHeight, isWater, nearbyRoad, roadRoute } from './city-layout.js'
-import { pierHeight } from './districts.js'
+import { EDGE, district, floorHeight, isWater, pierHeight, roadRoute } from './city-layout.js'
 import { Interface, dances, dollars } from './interface.js'
 import { deal, play } from './cards.js'
 import { clamp, approach, angleDelta } from './random.js'
@@ -575,7 +575,7 @@ class Game {
         this.city.arcade.equip(area === 'street' ? this.weapon : 0)
         this.city.hero.armed = area === 'street' && this.weapon > 0
       }
-      if (area === 'street') this.city.tick(this.cityClock, 0, this.position)
+      if (area === 'street') this.city.tick(this.cityClock, 0, this.position, this.time)
       this.camera(1, true)
       this.display.frameIndex = 0
       this.world.people.ship()
@@ -987,7 +987,7 @@ class Game {
       this.club.tick(this.time, this.music.beat, this.music.index, this.show)
     else {
       this.cityClock += dt
-      this.city.tick(this.cityClock, dt, this.position)
+      this.city.tick(this.cityClock, dt, this.position, this.time)
       this.police(dt)
     }
     if (this.driving) this.drive(dt)
@@ -1054,12 +1054,14 @@ class Game {
 async function start() {
   try {
     await Promise.all([
+      loadSurfaceTextures(),
       document.fonts.load('italic 800 24px Condensed'),
       document.fonts.load('800 24px Condensed'),
       document.fonts.load('600 15px Barlow'),
     ])
     const game = new Game()
     if (location.hash === '#coastal-drive') game.goTo('street', 'beach', true)
+    if (location.hash === '#neon-mile') game.transfer('street', [7.8, -12.3, 1.69], 'Neon Mile')
     get('loading').classList.add('out')
     setTimeout(() => (get('loading').hidden = true), 350)
   } catch (error) {

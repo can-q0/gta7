@@ -19,54 +19,17 @@ import {
 import { windowsTexture, canvasSurface } from './art.js'
 import { Crowd } from './actors.js'
 import { seeded } from './random.js'
-import { EDGE, newPlaces, barrierClear } from './city-layout.js'
+import { EDGE, barrierClear } from './city-layout.js'
 import { buildDistricts } from './districts.js'
 import { createComet } from './comet.js'
 import { Arcade } from './arcade.js'
+import { daylight, glaze, solarGLSL, solarUniforms, tintedWindow, updateSun } from './sunlight.js'
+import { roadPaint } from './surface-materials.js'
+import { createStreetLighting } from './street-lighting.js'
+import { TireTracks } from './tire-tracks.js'
 
-export const streetPlaces = [
-  ...newPlaces,
-  {
-    id: 'club',
-    name: 'Club Eclipse',
-    category: 'Nightclub entrance',
-    icon: 'door',
-    color: '#ff82b4',
-    x: -11.55,
-    z: 4,
-    arrival: [-10.25, 4, Math.PI / 2],
-  },
-  {
-    id: 'car',
-    name: 'Comet GT',
-    category: 'Drive',
-    icon: 'car',
-    color: '#ffc274',
-    x: -5.1,
-    z: 1,
-    arrival: [-6.85, 1, -Math.PI / 2],
-  },
-  {
-    id: 'police',
-    name: 'Police patrol',
-    category: 'Officer Vega',
-    icon: 'shield',
-    color: '#8bb8ff',
-    x: -8.73,
-    z: 0,
-    arrival: [-9.85, 0.95, -1.19],
-  },
-  {
-    id: 'dispatch',
-    name: 'Night dispatch',
-    category: 'Courier work',
-    icon: 'parcel',
-    color: '#9cf5d1',
-    x: 10.4,
-    z: -7.5,
-    arrival: [9.2, -7.5, -Math.PI / 2],
-  },
-]
+export { streetPlaces } from '../shared/places.js'
+import { streetPlaces } from '../shared/places.js'
 const asphalt = solid('#4c4855'),
   iron = solid('#383845', 'metal'),
   metal = solid('#938c96', 'metal'),
@@ -217,41 +180,56 @@ export function createCity(art) {
     colliders = bounds()
   const details = group(scene)
   details.add(p)
+  const sun = new T.DirectionalLight()
+  scene.add(sun)
+  const lighting = createStreetLighting(scene, sun)
+  const tracks = new TireTracks(scene)
   scene.background = new T.Color('#39304a')
   scene.fog = new T.FogExp2('#67526a', 0.002)
+  const dawnFog = scene.fog.color.clone(),
+    dayFog = new T.Color(0.24, 0.31, 0.42)
   const sky = new T.Mesh(
     new T.SphereGeometry(1180, 32, 20),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
+      uniforms: { ...solarUniforms },
       vertexShader:
         'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying vec3 v;
+      fragmentShader:
+        solarGLSL +
+        `varying vec3 v;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);}
       float cloudField(vec2 p){return .54*noise(p)+.28*noise(p*2.04+13.)+.13*noise(p*4.16+28.)+.05*noise(p*8.37+1.);}
-      void main(){vec3 d=normalize(v);float h=max(.0,d.y);float east=smoothstep(-.6,1.,d.x);
-      vec3 horizon=mix(vec3(.11,.072,.15),vec3(.49,.23,.24),east);
+      void main(){vec3 d=normalize(v);float h=max(.0,d.y);float sunward=smoothstep(-.6,1.,dot(d.xz,normalize(sunDirection.xz)));
+      float highSun=smoothstep(.18,.68,sunDirection.y);
+      vec3 horizon=mix(vec3(.12,.104,.18),vec3(.72,.34,.22),sunward);
       vec3 col=mix(horizon,vec3(.145,.118,.23),smoothstep(.012,.20,h));col=mix(col,vec3(.009,.019,.07),smoothstep(.10,.65,h));
+      col=mix(col,mix(vec3(.48,.58,.69),vec3(.055,.21,.46),smoothstep(0.,.68,h)),highSun);
       vec2 uv=d.xz/(h+.115)*vec2(2.3,1.4);float cloud=cloudField(uv+vec2(8.,2.));
       float cover=smoothstep(.39,.66,cloud)*smoothstep(.002,.075,h)*(1.-smoothstep(.34,.74,h));
       float lip=smoothstep(.42,.62,cloudField(uv+vec2(.12,.09)+vec2(8.,2.)))-smoothstep(.42,.62,cloud);
-      vec3 vapour=mix(vec3(.089,.078,.155),vec3(.41,.23,.27),east*(1.-smoothstep(.05,.40,h)))+max(0.,lip)*vec3(.59,.28,.22);
-      col=mix(col,vapour,cover*.88);float star=hash(floor(d.xz/(h+.36)*610.));col+=step(.9993,star)*smoothstep(.08,.29,h)*.79;
-      float moon=distance(d,normalize(vec3(.99,.155,.12)));col+=vec3(1.58,1.25,.98)*(1.-smoothstep(.035,.037,moon)) +vec3(.27,.13,.12)*exp(-moon*14.);
+      vec3 vapour=mix(vec3(.089,.078,.155),vec3(.41,.23,.27),sunward*(1.-smoothstep(.05,.40,h)))+max(0.,lip)*vec3(.59,.28,.22);
+      vapour=mix(vapour,vec3(.50,.53,.60)+max(0.,lip)*.29,highSun);
+      col=mix(col,vapour,cover*.88)*mix(vec3(.16,.22,.37),vec3(1.),daylight);
+      float star=hash(floor(d.xz/(h+.36)*610.));col+=step(.9993,star)*smoothstep(.08,.29,h)*(1.-highSun)*.79;
+      float sunRadius=distance(d,sunDirection);col+=daylight*(vec3(3.1,2.28,1.4)*(1.-smoothstep(.030,.034,sunRadius)) +vec3(.57,.25,.10)*exp(-sunRadius*8.5));
       gl_FragColor=vec4(col,1.);}`,
     })
   )
   scene.add(sky)
   sky.renderOrder = -50
   sky.frustumCulled = false
+  const lanePaint = roadPaint('#aaa8ae'),
+    centerPaint = roadPaint('#b59b73'),
+    crossingPaint = roadPaint('#c6b8ba')
   for (const s of [-1, 1]) {
     box(p, s * 10.04, 0.064, 0, 6.65, 0.128, 100, asphalt)
     box(p, s * 6.74, 0.096, 0, 0.147, 0.18, 100, solid('#8b8391'))
     for (let i = -24; i <= 24; i++) box(p, s * 10.1, 0.134, i * 2.06, 6.47, 0.012, 0.016, iron)
-    for (let j = -9; j <= 9; j++)
-      box(p, s * 3.35, 0.012, j * 5.1, 0.088, 0.018, 2.3, solid('#aaa8ae'))
-    box(p, s * 0.11, 0.016, 0, 0.083, 0.02, 96, solid('#b59b73'))
+    for (let j = -9; j <= 9; j++) box(p, s * 3.35, 0.012, j * 5.1, 0.088, 0.018, 2.3, lanePaint)
+    box(p, s * 0.11, 0.016, 0, 0.083, 0.02, 96, centerPaint)
     for (let i = -3; i <= 3; i++) {
       const z = i * 13.1 + (s < 0 ? 0 : 4)
       const lamp = group(p, s * 7.56, 0.13, z)
@@ -260,19 +238,24 @@ export function createCity(art) {
       rod(lamp, [0, 5.24, 0], [-s * 1.17, 5.62, 0], 0.053, iron)
       box(lamp, -s * 1.29, 5.6, 0, 0.76, 0.12, 0.38, iron)
       box(lamp, -s * 1.29, 5.524, 0, 0.62, 0.025, 0.31, white)
+      lighting.addLamp(s*(7.56-1.29),5.62,z)
       flare(details, s * 7.56 - s * 1.29, 5.67, z, '#ffca98', 2.03, 0.52)
       if (i % 2) palm(p, s * 8.22, z + 3.76, 300 + i + s)
     }
   }
   for (const z of [-23, 24])
     for (let k = 0; k < 11; k++)
-      box(p, -5.65 + k * 1.13, 0.025, z, 0.56, 0.014, 2.43, solid('#c6b8ba'))
+      box(p, -5.65 + k * 1.13, 0.025, z, 0.56, 0.014, 2.43, crossingPaint)
   const skins = Array.from({ length: 6 }, (_, i) =>
-    textured(
-      windowsTexture(17 + i * 14, ['#a393b0', '#bf8b85', '#a7aec2'][i % 3], 0.25 + i * 0.055),
-      0.77
+    glaze(
+      textured(
+        windowsTexture(17 + i * 14, ['#a393b0', '#bf8b85', '#a7aec2'][i % 3], 0.25 + i * 0.055),
+        0.77
+      ),
+      'facade'
     )
   )
+  const doorGlass = tintedWindow('#354456')
   function building(x, z, w, h, d, i) {
     colliders.add(x, z, w, d)
     box(p, x, h / 2, z, w, h, d, skins[i % 6])
@@ -308,39 +291,41 @@ export function createCity(art) {
               2: 'SEVEN PALMS',
               3: 'EAST END CAFÉ',
             }[i] || 'OPEN LATE'
-      const display = textured(
-        canvasSurface(192, 144, (c, w, h) => {
-          const light = c.createLinearGradient(0, 0, w, h)
-          light.addColorStop(0, i % 2 ? '#5f4655' : '#40505b')
-          light.addColorStop(0.4, i % 2 ? '#826964' : '#607376')
-          light.addColorStop(1, '#2e2e3c')
-          c.fillStyle = light
-          c.fillRect(0, 0, w, h)
-          for (let j = 0; j < 3; j++) {
-            const y = 54 + j * 33
-            c.fillStyle = '#292734'
-            c.fillRect(7, y, 177, 4)
-            for (let k = 0; k < 12; k++) {
-              const hh = 8 + r() * 15
-              c.fillStyle = ['#ac927f', '#bf9a9a', '#8a919b', '#565168'][Math.floor(r() * 4)]
-              c.fillRect(8 + k * 14, y - hh, 6 + r() * 6, hh)
+      const display = glaze(
+        textured(
+          canvasSurface(192, 144, (c, w, h) => {
+            const light = c.createLinearGradient(0, 0, w, h)
+            light.addColorStop(0, i % 2 ? '#5f4655' : '#40505b')
+            light.addColorStop(0.4, i % 2 ? '#826964' : '#607376')
+            light.addColorStop(1, '#2e2e3c')
+            c.fillStyle = light
+            c.fillRect(0, 0, w, h)
+            for (let j = 0; j < 3; j++) {
+              const y = 54 + j * 33
+              c.fillStyle = '#292734'
+              c.fillRect(7, y, 177, 4)
+              for (let k = 0; k < 12; k++) {
+                const hh = 8 + r() * 15
+                c.fillStyle = ['#ac927f', '#bf9a9a', '#8a919b', '#565168'][Math.floor(r() * 4)]
+                c.fillRect(8 + k * 14, y - hh, 6 + r() * 6, hh)
+              }
             }
-          }
-          c.fillStyle = '#11132654'
-          c.fillRect(0, 0, w, h)
-          c.fillStyle = '#e0bcc313'
-          c.beginPath()
-          c.moveTo(0, 0)
-          c.lineTo(70, 0)
-          c.lineTo(155, h)
-          c.lineTo(105, h)
-          c.fill()
-        }),
-        0.78
+            c.fillStyle = '#11132654'
+            c.fillRect(0, 0, w, h)
+            c.fillStyle = '#e0bcc313'
+            c.beginPath()
+            c.moveTo(0, 0)
+            c.lineTo(70, 0)
+            c.lineTo(155, h)
+            c.lineTo(105, h)
+            c.fill()
+          }),
+          0.78
+        )
       )
       box(g, 0, 2.05, 0, 9.7, 4.1, 0.57, solid('#494253'))
       for (const k of [-1, 0, 1]) {
-        box(g, k * 2.76, 1.54, 0.317, 2.51, 2.55, 0.1, glass)
+        box(g, k * 2.76, 1.54, 0.317, 2.51, 2.55, 0.1, doorGlass)
         panel(g, k * 2.76, 1.54, 0.372, 2.4, 2.46, display)
         box(g, k * 2.76, 2.77, 0.389, 2.46, 0.055, 0.03, neon(tint, 1.18))
       }
@@ -366,7 +351,7 @@ export function createCity(art) {
         0.04,
         neon(i % 2 ? '#ff8d65' : '#f951ae', 2.3)
       )
-    box(club, s * 0.74, 1.36, 0.39, 1.39, 2.72, 0.11, glass)
+    box(club, s * 0.74, 1.36, 0.39, 1.39, 2.72, 0.11, doorGlass)
     box(club, s * 0.152, 1.3, 0.49, 0.053, 0.52, 0.07, metal)
     for (let i = 0; i < 4; i++) {
       cylinder(club, s * 1.65, 0.55, 1.05 + i * 0.75, 0.079, 1.06, metal)
@@ -410,15 +395,14 @@ export function createCity(art) {
     colliders.add(x, z, 0.62, 2.0)
   }
   bake(p, true)
-  const districts = buildDistricts(scene, colliders)
+  p.traverse(o => { if (o.isMesh && !o.material.alphaTest) o.castShadow = o.receiveShadow = true })
+  const districts = buildDistricts(scene, colliders, lighting)
   const car = createComet(scene),
     copCar = patrolCar(scene, 2.6, 16, Math.PI)
   const red = flare(copCar.root, -0.34, 1.63, -0.18, '#ff3159', 1.41, 0.66),
     blue = flare(copCar.root, 0.34, 1.63, -0.18, '#477aff', 1.43, 0.66)
-  scene.add(new T.HemisphereLight('#ccd3f1', '#9b7195', 1.55))
-  const sun = new T.DirectionalLight('#ffb6a0', 1.54)
-  sun.position.set(-12, 17, 4)
-  scene.add(sun)
+  const ambient = new T.HemisphereLight('#cadcf9', '#9c7365', 1.25)
+  scene.add(ambient)
   point(scene, '#ff4797', 192, 31, -12, 4, 4)
   point(scene, '#61d5ff', 106, 30, 8, 5, -1)
   const people = new Crowd(scene),
@@ -498,10 +482,19 @@ export function createCity(art) {
     traffic: districts.traffic,
     arcade,
     car,
+    tracks,
     copCar,
     places: streetPlaces,
     limits: [-EDGE, EDGE, -EDGE, EDGE],
-    tick(t, dt, focus) {
+    tick(t, dt, focus, elapsed = t) {
+      updateSun(elapsed, sun)
+      ambient.intensity = .57 + .68 * daylight.value
+      scene.fog.color
+        .copy(dawnFog)
+        .lerp(dayFog, T.MathUtils.smoothstep(sun.position.y, 0.18, 0.68))
+        .multiplyScalar(0.32 + 0.68 * daylight.value)
+      lighting.update(focus,car)
+      tracks.clock.value = t
       sky.position.set(focus.x, 0, focus.z)
       details.visible = Math.hypot(focus.x, focus.z) < 430
       districts.update(t, focus.x, focus.z, dt)

@@ -4,6 +4,7 @@ import { icon } from './icons.js'
 import { tracks } from './sound.js'
 import { points, legalMoves } from './cards.js'
 import { drawMap, compass, albumArt } from './maps.js'
+import { cityMinutes } from './sunlight.js'
 
 const $ = (s) => document.getElementById(s)
 export const dollars = (n) => '$' + n.toLocaleString('en-US')
@@ -131,7 +132,7 @@ export class Interface {
       m = g.music,
       ctx = g.context()
     $('cash').textContent = dollars(g.cash)
-    const minutes = Math.floor(102 + g.time / 10) % 1440
+    const minutes = Math.floor(cityMinutes(g.time))
     $('clock').textContent =
       String(Math.floor(minutes / 60)).padStart(2, '0') +
       ':' +

@@ -1,44 +1,8 @@
 import * as T from 'three'
 import { group, box, cylinder, solid, neon, sign, bake } from './geometry.js'
 
-export const loadout = [
-  { id: 'none', name: 'Holstered', icon: 'hand', color: '#d4d0c8', detail: 'Free hands', cost: 0 },
-  {
-    id: 'pulse',
-    name: 'Pulse Sidearm',
-    icon: 'pulse',
-    color: '#82f0d6',
-    detail: 'Pistol · Single shot',
-    cost: 12,
-    delay: 0.31,
-    speed: 81,
-  },
-  {
-    id: 'ion',
-    name: 'Ion Repeater',
-    icon: 'ion',
-    color: '#ffc179',
-    detail: 'Compact automatic · Hold to fire',
-    cost: 5,
-    delay: 0.115,
-    speed: 71,
-  },
-  {
-    id: 'nova',
-    name: 'Nova Scattergun',
-    icon: 'nova',
-    color: '#e9a3fc',
-    detail: 'Scattergun · Short-range spread',
-    cost: 30,
-    delay: 0.66,
-    speed: 52,
-  },
-]
-const stations = [
-  { x: 83, z: 108 },
-  { x: 1662, z: 306 },
-  { x: -1283, z: 1166 },
-]
+export { loadout } from '../shared/places.js'
+import { loadout, stations } from '../shared/places.js'
 const orbGeometry = new T.IcosahedronGeometry(1, 1),
   haloGeometry = new T.TorusGeometry(0.8, 0.058, 6, 28)
 const up = new T.Vector3(0, 1, 0),

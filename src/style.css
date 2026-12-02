@@ -829,7 +829,14 @@ i[data-icon] {
   flex: 1;
 }
 .felt {
-  background: radial-gradient(ellipse at 50% 30%, #215948, #173c35 68%, #152d2c);
+  background-color: #173c35;
+  background-image:
+    url('./assets/surfaces/felt.webp'),
+    radial-gradient(ellipse at 50% 30%, #205345, #173c35 68%, #152d2c);
+  background-size:
+    138px 138px,
+    100% 100%;
+  background-blend-mode: soft-light, normal;
   border: 1px solid #92b7a350;
   padding: 16px 20px;
   position: relative;

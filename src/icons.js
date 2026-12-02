@@ -9,7 +9,7 @@ const paths = {
   nova: '<path d="m3 8 4-3h10l4 3v6l-4 2-4-1-2 4H7l1-6-5-1z"/><circle cx="15" cy="10" r="2.6"/><path d="M1 6l2 1m19-2 1-2"/>',
 
   logo: '<path fill="currentColor" stroke="none" d="M2 22 10 4h5l4 10 4-10h6l-8 18h-5l-4-10-4 10z"/><path fill="currentColor" stroke="none" d="M25 22 33 4h3l-8 18z"/>',
-  moon: '<path d="M20.5 14.2A8.7 8.7 0 0 1 9.8 3.5 8.8 8.8 0 1 0 20.5 14.2Z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
   wallet: '<path d="M3 7h17v12H3zM3 7l13-4 1 4m3 4h-6v4h6"/><path d="M16.5 13h.1"/>',
   star: '<path d="m12 2.5 2.8 5.8 6.5.9-4.7 4.6 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.7-4.6 6.5-.9z"/>',
   sound: '<path d="M3 9h4l5-4v14l-5-4H3zM15.5 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',

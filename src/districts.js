@@ -1,7 +1,17 @@
 import * as T from 'three'
 import { box, group, rod, cylinder, solid, neon, sign, bake, unitBox } from './geometry.js'
-import { routes, WORLD_SIZE, CELL_COUNT, cellIndex, makeCell, barriers } from './city-layout.js'
+import { routes, WORLD_SIZE, CELL_COUNT, cellIndex, makeCell, barriers, beachTurnout } from './city-layout.js'
 import { seeded, clamp } from './random.js'
+import {
+  asphaltGLSL,
+  reliefGLSL,
+  pierTimber,
+  roadPaint,
+  tiles,
+  turnoutAsphalt,
+} from './surface-materials.js'
+import { glassGLSL, solarGLSL, solarUniforms, tintedWindow } from './sunlight.js'
+import { shadowVertex, streetLightGLSL } from './street-lighting.js'
 
 const steel = solid('#637887', 'metal'),
   dark = solid('#35445a', 'metal'),
@@ -9,39 +19,63 @@ const steel = solid('#637887', 'metal'),
   pink = neon('#ff779b', 1.9),
   teal = neon('#76e9de', 1.8),
   gold = neon('#ffd199', 1.8)
-const shaderHead = `varying vec3 world;uniform float clock;
+const shaderHead =
+  solarGLSL +
+  streetLightGLSL +
+  `varying vec3 world;uniform float clock;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float coast(float z){return 1810.+33.*sin(z/344.)+17.*cos(z/166.);}
-vec3 haze(vec3 c){float f=1.-exp(-pow(distance(world,cameraPosition)*.00185,2.));return mix(c,vec3(.116,.082,.135),f);}`
-const groundVert = `varying vec3 world;void main(){world=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);}`
-function material(fragment, uniforms = {}, vertex = groundVert) {
-  return new T.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, uniforms })
+vec3 haze(vec3 c){
+  float f=1.-exp(-pow(distance(world,cameraPosition)*.00185,2.));
+  vec3 fog=mix(vec3(.116,.082,.135),vec3(.24,.31,.42),smoothstep(.18,.68,sunDirection.y));
+  return mix(c,fog*(.32+.68*daylight),f);
+}`
+const groundVert = `varying vec3 world;void main(){world=(modelMatrix*vec4(position,1.)).xyz;projectStreetShadow(world);gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);}`
+function material(lighting, fragment, uniforms = {}, vertex = groundVert) {
+  return new T.ShaderMaterial({
+    vertexShader: shadowVertex + vertex,
+    fragmentShader: fragment,
+    lights: true,
+    uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.lights), ...solarUniforms, ...lighting.uniforms, ...uniforms },
+  })
 }
-function terrain(scene, clock) {
+function terrain(scene, clock, lighting) {
   const land = new T.Mesh(
     new T.PlaneGeometry(WORLD_SIZE, WORLD_SIZE),
     material(
+      lighting,
       shaderHead +
-        `
+        reliefGLSL +
+        `uniform sampler2D sandTile;
   void main(){vec2 p=world.xz;float shore=coast(p.y)-p.x;
   vec3 field=mix(vec3(.055,.091,.092),vec3(.084,.117,.106),.5+.5*sin(p.x*.06+sin(p.y*.03))*sin(p.y*.039));
   vec3 base=mix(field,vec3(.089,.081,.115),1.-smoothstep(300.,720.,length(p*vec2(.92,1.))));
   float sand=1.-smoothstep(235.,258.,shore);
-  vec3 beach=mix(vec3(.26,.235,.244),vec3(.60,.448,.349),smoothstep(-1.,28.,shore));
-  float ripple=.5+.5*sin(p.x*3.+p.y*.38+sin(p.y*1.7+p.x*.59)*1.4);
-  float sandPatch=.035*sin(p.x*.37+sin(p.y*.21))+.032*cos(p.y*.47+p.x*.12);
-  beach*=.99+sandPatch+.04*ripple;
-  base=mix(base,beach*(.96+.04*ripple),sand)*(.945+.071*hash(floor(p*10.)));
-  gl_FragColor=vec4(haze(base),1.);}`
+  if (sand > 0.) {
+    vec2 uv=mat2(.94,-.342,.342,.94)*p/2.84;
+    vec3 grain=texture2D(sandTile,uv).rgb;
+    float height=texture2D(sandTile,p*.076+vec2(.41,.19)).r-.5;
+    float wet=1.-smoothstep(2.,16.,shore+height*8.);
+    vec3 dry=mix(vec3(.478,.393,.323),vec3(.53,.434,.345),clamp(.55+height*2.,0.,1.));
+    vec3 damp=vec3(.238,.179,.142)*(1.+height*.7);
+    vec3 beach=mix(dry,damp,wet)*surfaceRelief(grain,vec2(.92,.14),3.68,.95)*(1.+height*.8);
+    vec3 view=normalize(cameraPosition-world);
+    float sheen=pow(1.-max(0.,view.y),4.)*wet*(.35+.65*smoothstep(.18,.71,grain.g));
+    base=mix(base,beach+sheen*vec3(.099,.093,.105),sand);
+  }
+  gl_FragColor=vec4(haze(lightSurface(base,world,vec3(0.,1.,0.),visibleSun())),1.);}`,
+      { sandTile: { value: tiles.sand } }
     )
   )
   land.rotation.x = -Math.PI / 2
+  land.receiveShadow = true
   land.position.y = -0.065
   scene.add(land)
-  // Shore foam, swell and the moon path share the same shoreline as the map.
+  // Foam, swell and the sun's reflection follow the mapped shoreline.
   const water = new T.Mesh(
     new T.PlaneGeometry(1500, 5000),
     material(
+      lighting,
       shaderHead +
         `
   void main(){vec2 p=world.xz;float fromShore=p.x-coast(p.y);
@@ -53,12 +87,13 @@ function terrain(scene, clock) {
   float b=p.x*1.53-p.y*.58-clock*2.27+sin(p.x*.42+p.y*.59);
   float f=p.x*3.97+p.y*1.16-clock*3.63;
   vec3 normal=normalize(vec3(.097*cos(a)+.079*cos(b)+.049*cos(f),1.,.059*cos(b)-.032*cos(a)+.044*sin(f)));
-  vec3 view=normalize(cameraPosition-world),sun=normalize(vec3(.94,.17,.08)),halfVec=normalize(view+sun);
+  vec3 view=normalize(cameraPosition-world),halfVec=normalize(view+sunDirection);
   float shine=pow(max(0.,dot(normal,halfVec)),110.);
   float fresnel=pow(1.-clamp(dot(view,normal),0.,1.),3.);
   vec3 sea=mix(vec3(.026,.249,.253),vec3(.014,.068,.132),smoothstep(0.,100.,d));
   sea=mix(sea,vec3(.161,.162,.241)+vec3(.12,.04,.026)*max(0.,-viewSlope.x),fresnel*.58);
-  sea+=shine*vec3(1.97,1.32,.87)+.024*(normal.x*4.+normal.z);
+  float shadow=visibleSun();
+  sea=sea*(.37+.63*daylight)*(.67+.33*shadow)+shine*vec3(1.97,1.32,.87)*daylight*shadow+.024*(normal.x*4.+normal.z);
   float curl=sin(p.y*.37+sin(p.y*.66))*1.15+sin(p.y*1.14)*.32;
   float band=exp(-1.7*abs(mod(d+curl-clock*.72+88.,10.)-2.1));
   float foam=clamp(exp(-d*.68)+band*exp(-d*.089)*(.96+.36*sin(p.y*.75+p.x*.6)),0.,1.);
@@ -68,10 +103,11 @@ function terrain(scene, clock) {
     )
   )
   water.rotation.x = -Math.PI / 2
+  water.receiveShadow = true
   water.position.set(2350, -0.043, 0)
   scene.add(water)
 }
-function asphalt(scene) {
+function asphalt(scene, lighting) {
   const positions = [],
     uv = [],
     style = [],
@@ -109,21 +145,40 @@ function asphalt(scene) {
   g.setAttribute('style', new T.Float32BufferAttribute(style, 2))
   g.setIndex(indices)
   const m = material(
+    lighting,
     shaderHead +
+      asphaltGLSL +
       `varying vec2 roadUV;varying vec2 roadStyle;
-  float stripe(float offset,float width){float aa=clamp(fwidth(offset),.015,.55);return 1.-smoothstep(width,width+aa,abs(offset));}
+  float stripe(float offset,float width){
+    float aa=max(.008,.5*fwidth(offset));
+    return clamp((min(offset+aa,width)-max(offset-aa,-width))/(2.*aa),0.,1.);
+  }
   void main(){float u=abs(roadUV.x),v=roadUV.y,h=roadStyle.x;bool freeway=roadStyle.y>1.5;
-    float noise=hash(floor(world.xz*15.));vec3 col=vec3(.079,.080,.105)*(.91+.15*noise);
+    float tire=min(abs(u-(freeway?6.65:1.38)),abs(u-(freeway?8.32:3.05)));
+    float tracks=(1.-smoothstep(.12,.47,tire))*(.14+.07*sin(v*.06));
+    vec3 col=vec3(.078,.085,.094)*bitumen(world.xz)*(1.-tracks);
+    float segment=floor(v/87.), seed=hash(vec2(segment,h));
+    vec2 repairUV=vec2(roadUV.x-(seed-.5)*h,mod(v,87.)-26.-seed*30.);
+    float edge=max(abs(repairUV.x+repairUV.y*.06)-1.42,abs(repairUV.y)-2.4-seed*2.);
+    float repair=1.-smoothstep(-.03,.065,edge);
+    col*=1.-.20*repair;
     float side=stripe(u-(h-.54),.07);float divider=stripe(u-(freeway?1.35:.16),.075);
-    float dash=step(5.5,mod(v,13.5));float lanes=freeway?max(stripe(u-5.65,.075),stripe(u-10.08,.075)):0.;
-    col=mix(col,vec3(.54,.54,.56),max(side,lanes*dash));col=mix(col,vec3(.80,.49,.19),divider*.88);
+    float phase=mod(v-5.5,13.5), aa=clamp(fwidth(v)*.5,.01,1.9);
+    float dash=smoothstep(0.,aa,phase)*(1.-smoothstep(8.-aa,8.,phase));
+    dash=mix(dash,8./13.5,smoothstep(3.8,13.5,fwidth(v)));
+    float lanes=freeway?max(stripe(u-5.65,.075),stripe(u-10.08,.075)):0.;
+    float coverage=.42+.53*smoothstep(.37,.58,texture2D(roadTile,world.xz*.64).r);
+    col=mix(col,vec3(.54,.54,.56),max(side,lanes*dash)*coverage);
+    col=mix(col,vec3(.80,.49,.19),divider*.88*coverage);
     if(freeway&&u<.91){col=mix(vec3(.145,.137,.146),vec3(.22,.201,.184),step(5.,mod(v+u*2.,10.))*.60);}
-    gl_FragColor=vec4(haze(col),1.);}`,
-    {},
-    `attribute vec2 style;varying vec3 world;varying vec2 roadUV;varying vec2 roadStyle;void main(){world=position;roadUV=uv;roadStyle=style;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`
+    gl_FragColor=vec4(haze(lightSurface(col,world,vec3(0.,1.,0.),visibleSun())),1.);}`,
+    { roadTile: { value: tiles.asphalt } },
+    `attribute vec2 style;varying vec3 world;varying vec2 roadUV;varying vec2 roadStyle;void main(){world=position;roadUV=uv;roadStyle=style;projectStreetShadow(world);gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`
   )
   m.side = T.DoubleSide
-  scene.add(new T.Mesh(g, m))
+  const mesh = new T.Mesh(g, m)
+  mesh.receiveShadow = true
+  scene.add(mesh)
 }
 function palmGeometry() {
   const pos = [],
@@ -178,7 +233,7 @@ function palmGeometry() {
   return g
 }
 const palmMat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
-function streamedLots(scene) {
+function streamedLots(scene, lighting) {
   const geometry = palmGeometry(),
     dummy = new T.Object3D()
   const cache = new Map(),
@@ -186,32 +241,51 @@ function streamedLots(scene) {
   function batch(id, geo, mat, capacity) {
     const mesh = new T.InstancedMesh(geo, mat, capacity)
     mesh.count = 0
+    mesh.castShadow = id !== 'pads'
+    mesh.receiveShadow = true
     mesh.frustumCulled = false
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(mesh)
     batches[id] = mesh
   }
   const facade = material(
+    lighting,
     shaderHead +
+      glassGLSL +
       `varying vec3 surfaceNormal;varying vec3 seed;
-  void main(){vec3 n=normalize(surfaceNormal);float side=abs(n.x)>.5?world.z:world.x;
-  vec2 grid=vec2(side*.38,world.y*.32);vec2 f=fract(grid);
-  float window=step(.13,f.x)*step(f.x,.85)*step(.21,f.y)*step(f.y,.82);
-  float room=hash(floor(grid)+seed.xz);float block=hash(seed.xz);
-  vec3 wall=mix(vec3(.102,.094,.119),vec3(.24,.197,.195),block)*(.77+.21*max(0.,n.x));
-  vec3 glass=mix(vec3(.063,.108,.15),vec3(.97,.62,.37),step(.72,room));
-  glass=mix(glass,vec3(.52,.63,.77),step(.93,room));glass*=.75+.25*f.y;
-  float distanceFade=1.-smoothstep(240.,560.,distance(world,cameraPosition));
-  float floorBand=smoothstep(.019,.06,f.y)*smoothstep(.006,.038,f.x);
-  float aluminium=step(.63,block);
-  wall=mix(wall,vec3(.086,.094,.117),aluminium*.58);
-  vec3 col=mix(wall,mix(glass*.86,glass,room),window*(1.-abs(n.y))*distanceFade);
-  col*=.74+.26*mix(1.,floorBand,distanceFade);
-  if(world.y<3.4 && abs(n.y)<.2){float door=step(.16,f.x)*step(f.x,.85)*step(.10,f.y)*step(f.y,.89);col=mix(vec3(.09,.081,.106),mix(vec3(.07,.102,.142),vec3(.43,.233,.143),room*.72),door);col+=vec3(.16,.10,.07)*step(.89,f.y)*step(f.y,.96);}
-  col*=.78+.22*smoothstep(0.,10.,world.y);
-  gl_FragColor=vec4(haze(col),1.);}`,
+  void main(){
+    vec3 n=normalize(surfaceNormal);
+    float block=hash(seed.xz);
+    vec3 wall=mix(vec3(.102,.094,.119),vec3(.24,.197,.195),block)*(.77+.21*max(0.,n.x));
+    wall=mix(wall,vec3(.086,.094,.117),step(.63,block)*.58);
+    float shade=visibleSun();
+    wall=lightSurface(wall,world,n,shade);
+    vec3 col=wall;
+    if(abs(n.y)<.5){
+      float side=abs(n.x)>.5?world.z:world.x;
+      vec2 grid=vec2(side*.38,world.y*.32), f=fract(grid);
+      float room=hash(floor(grid)+seed.xz);
+      float coverage=paneCoverage(grid,vec2(.13,.21),vec2(.85,.82));
+      vec3 interior=mix(vec3(.063,.108,.15),vec3(.97,.62,.37),step(.72,room));
+      interior=mix(interior,vec3(.52,.63,.77),step(.93,room))*(.75+.25*f.y)*(.86+.14*room);
+      float resolved=1.-smoothstep(.13,.64,max(fwidth(grid.x),fwidth(grid.y)));
+      interior=mix(vec3(.24,.21,.19),interior,resolved);
+      float floorBand=smoothstep(.019,.06,f.y)*smoothstep(.006,.038,f.x);
+      col*=.74+.26*mix(1.,floorBand,resolved);
+      if(world.y<3.4){
+        coverage=paneCoverage(grid,vec2(.16,.10),vec2(.85,.89));
+        interior=mix(vec3(.07,.102,.142),vec3(.43,.233,.143),room*.72);
+        col=vec3(.09,.081,.106)+vec3(.16,.10,.07)*step(.89,f.y)*step(f.y,.96);
+      }
+      float distanceFade=1.-smoothstep(240.,560.,distance(world,cameraPosition));
+      vec3 glass=reflectWindow(interior,world,n,mix(.5,room,resolved),shade);
+      col=mix(col,glass,coverage*distanceFade);
+    }
+    col*=.78+.22*smoothstep(0.,10.,world.y);
+    gl_FragColor=vec4(haze(col),1.);
+  }`,
     {},
-    `varying vec3 world;varying vec3 surfaceNormal;varying vec3 seed;void main(){world=(instanceMatrix*vec4(position,1.)).xyz;surfaceNormal=normal;seed=instanceMatrix[3].xyz;gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);}`
+    `varying vec3 world;varying vec3 surfaceNormal;varying vec3 seed;void main(){world=(instanceMatrix*vec4(position,1.)).xyz;surfaceNormal=normal;seed=instanceMatrix[3].xyz;projectStreetShadow(world+normal*.06);gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);}`
   )
   batch('pads', unitBox, solid('#79747b'), 625)
   batch('buildings', unitBox, facade, 625)
@@ -276,11 +350,6 @@ function streamedLots(scene) {
   }
   return { stream, clear, geometry }
 }
-export function pierHeight(x, z) {
-  if (Math.abs(x - 1845) < 16 && z > 193 && z < 245) return 2.4
-  if (x < 1632 || x > 1950 || Math.abs(z - 245) > 5.4) return 0
-  return 2.4 * clamp((x - 1632) / 25, 0, 1)
-}
 function beach(scene, colliders, palmGeo) {
   const anchor = group(scene, 1614, 0, 245),
     p = group(anchor)
@@ -289,9 +358,10 @@ function beach(scene, colliders, palmGeo) {
     aqua = solid('#81bcb6'),
     brass = solid('#c59a76', 'metal')
   // The beach access ends in a marked turnout overlooking the pier.
-  const turnout = group(p, 180, 0, 57)
-  box(turnout, 0, 0, 0, 32, 0.038, 15.6, solid('#504f5e'))
-  const paint = solid('#d7ccb7')
+  const turnout = group(p, beachTurnout.x - anchor.position.x, 0, beachTurnout.z - anchor.position.z)
+  const lotCenter = new T.Vector2(beachTurnout.x, beachTurnout.z)
+  box(turnout, 0, 0, 0, beachTurnout.width, .038, beachTurnout.depth, turnoutAsphalt(lotCenter))
+  const paint = roadPaint('#d7ccb7')
   for (let slot = -2; slot <= 2; slot++) {
     const stripe = box(turnout, slot * 3.35, 0.026, -1.78, 0.095, 0.013, 5.65, paint)
     stripe.rotation.y = -0.45
@@ -304,9 +374,10 @@ function beach(scene, colliders, palmGeo) {
   box(parkingSign, 0, 2.28, 0, 0.91, 0.84, 0.1, aqua)
   sign(parkingSign, 'P', 0, 2.31, 0.057, 0.62, 0.66, '#f7f1d5')
   // A walkable ramp rises smoothly from the sand onto the pier deck.
-  const ramp = box(p, 30.5, 1.08, 0, 25.12, 0.24, 10.8, wood)
+  const deck = pierTimber()
+  const ramp = box(p, 30.5, 1.08, 0, 25.12, 0.24, 10.8, deck)
   ramp.rotation.z = Math.atan2(2.4, 25)
-  box(p, 189, 2.22, 0, 292, 0.36, 10.8, wood)
+  box(p, 189, 2.22, 0, 292, 0.36, 10.8, deck)
   for (let x = 44; x < 336; x += 5) {
     box(p, x, 2.405, 0, 0.034, 0.01, 10.7, dark)
     for (const side of [-1, 1]) {
@@ -359,7 +430,7 @@ function beach(scene, colliders, palmGeo) {
     for (const dz of [-1.5, 1.5]) box(hut, dx, 0.83, dz, 0.18, 1.66, 0.18, wood)
   box(hut, 0, 1.58, 0, 5.25, 0.24, 4.65, cream)
   box(hut, 0, 2.74, 0, 4.35, 2.25, 3.1, coral)
-  box(hut, 0, 3.01, 1.57, 3.63, 0.8, 0.045, solid('#365166', 'metal'))
+  box(hut, 0, 3.01, 1.57, 3.63, 0.8, 0.045, tintedWindow('#365166'))
   box(hut, 0, 3.99, 0, 5.41, 0.25, 4.1, aqua)
   sign(hut, 'OCEAN RESCUE', 0, 2.12, 1.59, 3.74, 0.38, '#fff3cb')
   colliders.add(1760, 273, 5.4, 4.6)
@@ -391,7 +462,7 @@ function beach(scene, colliders, palmGeo) {
     }
   }
   // The wheel turns as a rigid assembly. Cabins remain upright on their pivots.
-  box(p, 231, 2.2, -26, 32, 0.4, 52, wood)
+  box(p, 231, 2.2, -26, 32, 0.4, 52, deck)
   for (let dx = -14; dx <= 14; dx += 7)
     for (let dz = -49; dz < 0; dz += 12) box(p, 231 + dx, 1.02, dz, 0.33, 2.04, 0.33, wood)
   const ride = group(anchor, 231, 2.4, -30)
@@ -468,6 +539,7 @@ function beach(scene, colliders, palmGeo) {
   }
   box(rescue, 0, 1.3, -0.13, 3.88, 0.09, 0.1, wood)
   bake(p)
+  anchor.traverse(o => { if (o.isMesh && !o.material.transparent && !o.material.alphaTest) o.castShadow = o.receiveShadow = true })
   return (t, x, z) => {
     anchor.visible = Math.hypot(x - 1720, z - 245) < 760
     if (!anchor.visible) return
@@ -514,7 +586,7 @@ function port(scene, colliders) {
   bake(p)
   return area
 }
-function roadFurniture(scene) {
+function roadFurniture(scene, lighting) {
   const boards = group(scene)
   function board(x, z, angle, name, sub) {
     const p = group(boards, x, 0, z)
@@ -572,6 +644,7 @@ function roadFurniture(scene) {
       box(lamps, px, 4.7, pz, 0.14, 9.4, 0.14, steel)
       rod(lamps, [px, 9.18, pz], [px - ox * 2.3, 9.72, pz - oz * 2.3], 0.075, steel)
       box(lamps, px - ox * 2.3, 9.72, pz - oz * 2.3, 0.91, 0.13, 0.73, gold)
+      lighting.addLamp(px - ox * 2.3, 9.55, pz - oz * 2.3)
       next += 66
     }
     total += len
@@ -743,12 +816,12 @@ function traffic(scene) {
     },
   }
 }
-export function buildDistricts(scene, colliders) {
+export function buildDistricts(scene, colliders, lighting) {
   const clock = { value: 0 }
-  terrain(scene, clock)
-  asphalt(scene)
-  const updateBarriers = roadFurniture(scene)
-  const lots = streamedLots(scene),
+  terrain(scene, clock, lighting)
+  asphalt(scene, lighting)
+  const updateBarriers = roadFurniture(scene, lighting)
+  const lots = streamedLots(scene, lighting),
     updateBeach = beach(scene, colliders, lots.geometry),
     docks = port(scene, colliders),
     motorists = traffic(scene)

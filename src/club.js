@@ -21,59 +21,10 @@ import {
 import { canvasSurface, eclipseArt, roughTexture } from './art.js'
 import { Crowd } from './actors.js'
 import { seeded } from './random.js'
+import { tiles } from './surface-materials.js'
 
-export const clubPlaces = [
-  {
-    id: 'floor',
-    name: 'Dance floor',
-    category: 'Dance',
-    icon: 'music',
-    color: '#ff82b4',
-    x: 0,
-    z: 3.9,
-    arrival: [0, 4.2, 0],
-  },
-  {
-    id: 'dj',
-    name: 'DJ booth',
-    category: 'Music & lights',
-    icon: 'levels',
-    color: '#b29aff',
-    x: 0,
-    z: -7.85,
-    arrival: [0, -6.9, 0],
-  },
-  {
-    id: 'bar',
-    name: 'Eclipse bar',
-    category: 'Drinks',
-    icon: 'glass',
-    color: '#ffc274',
-    x: -10.45,
-    z: 1.5,
-    arrival: [-9.3, 1.5, Math.PI / 2],
-  },
-  {
-    id: 'table',
-    name: 'Blackjack lounge',
-    category: 'Table games',
-    icon: 'spade',
-    color: '#9cf5d1',
-    x: 10.05,
-    z: -0.7,
-    arrival: [9.0, 0.25, -1.9],
-  },
-  {
-    id: 'exit',
-    name: 'Street exit',
-    category: 'Neon Mile',
-    icon: 'door',
-    color: '#9cbafb',
-    x: 0,
-    z: 11.8,
-    arrival: [0, 10.7, Math.PI],
-  },
-]
+export { clubPlaces } from '../shared/places.js'
+import { clubPlaces } from '../shared/places.js'
 const iron = solid('#303442', 'metal'),
   dark = solid('#282333'),
   black = solid('#171925'),
@@ -206,7 +157,7 @@ function barRoom(p, colliders, r) {
 function tableRoom(p, colliders) {
   const table = group(p, 10.92, 0, -1.1)
   table.rotation.y = -1.16
-  const felt = solid('#136357'),
+  const felt = new T.MeshLambertMaterial({ color: '#1a7663', map: tiles.felt }),
     rail = solid('#513649'),
     brass = solid('#b58b56', 'metal')
   for (const x of [-0.97, 0.97]) {

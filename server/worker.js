@@ -1,0 +1,156 @@
+import { DurableObject } from 'cloudflare:workers'
+import { act, disconnect, join, move, newWorld, snapshot, tick } from './world.js'
+import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
+
+const quietLifetime = 7 * 86400000
+const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const roomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), n => alphabet[n%32]).join('')
+function allowedOrigin(req) {
+  const origin = req.headers.get('Origin')
+  const url = new URL(req.url)
+  if (!origin || origin===url.origin || origin===siteOrigin || origin===cloudOrigin) return true
+  return ['localhost','127.0.0.1'].includes(url.hostname) && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+}
+function json(req, value, status=200) {
+  return Response.json(value,{status,headers:{'Cache-Control':'no-store',Vary:'Origin',
+    'Access-Control-Allow-Origin':req.headers.get('Origin')||new URL(req.url).origin}})
+}
+export default {
+  async fetch(req,env) {
+    const path=new URL(req.url).pathname
+    if (!path.startsWith('/api/')) return env.ASSETS.fetch(req)
+    if (!allowedOrigin(req)) return new Response('Origin unavailable',{status:403})
+    if (path==='/api/rooms' && req.method==='POST') {
+      for (let attempt=0;attempt<3;attempt++) {
+        const code=roomCode()
+        if (await env.ROOMS.getByName(code).create()) return json(req,{code},201)
+      }
+      return json(req,{error:'Try creating the room again.'},503)
+    }
+    const code=path.split('/')[3]
+    if (validCode(code) && path==='/api/rooms/'+code+'/socket' && req.method==='GET' &&
+      req.headers.get('Upgrade')?.toLowerCase()==='websocket') return env.ROOMS.getByName(code).fetch(req)
+    return json(req,{error:'Unknown room endpoint.'},404)
+  }
+}
+
+export class CityRoom extends DurableObject {
+  constructor(ctx,env) {
+    super(ctx,env)
+    this.sql=ctx.storage.sql
+    const exists=this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='room'").toArray().length
+    const row=exists && this.sql.exec('SELECT data FROM room WHERE id=1').toArray()[0]
+    this.world=row?JSON.parse(row.data):null
+    this.peers=new Map()
+    this.rate=new WeakMap()
+    for (const ws of ctx.getWebSockets()) {
+      const id=ws.deserializeAttachment()?.id
+      if (id && this.world?.players[id]) this.peers.set(id,ws)
+    }
+    this.lastSave=Date.now()
+    this.lastFrame=0
+  }
+  async create() {
+    if (this.world) return false
+    this.sql.exec('CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
+    this.world=newWorld(Date.now())
+    this.save()
+    await this.ctx.storage.setAlarm(Date.now()+quietLifetime)
+    return true
+  }
+  save() {
+    this.sql.exec('INSERT OR REPLACE INTO room(id,data) VALUES(1,?)',JSON.stringify(this.world))
+    this.lastSave=Date.now()
+  }
+  async alarm() {
+    if (this.peers.size || this.world && Date.now()-this.world.lastTick<quietLifetime) {
+      await this.ctx.storage.setAlarm((this.peers.size?Date.now():this.world.lastTick)+quietLifetime)
+    } else {
+      await this.ctx.storage.deleteAll()
+      this.world=null
+    }
+  }
+  fetch() {
+    const pair=new WebSocketPair(), [client,server]=Object.values(pair)
+    this.ctx.acceptWebSocket(server)
+    if (!this.world) server.close(4004,'Room not found.')
+    else if (this.ctx.getWebSockets().length>capacity*3) server.close(4008,'Room busy. Try again.')
+    return new Response(null,{status:101,webSocket:client})
+  }
+  online() { return new Set(this.peers.keys()) }
+  send(ws, data) { try { ws.send(JSON.stringify(data)) } catch { /* close event releases the player */ } }
+  frame(now, events=[]) {
+    const online=this.online()
+    for (const [id,ws] of this.peers) {
+      const state=snapshot(this.world,online,id,now)
+      state.events=events.filter(e=>!e.to || e.to===id)
+      this.send(ws,state)
+    }
+    this.lastFrame=now
+  }
+  webSocketMessage(ws,raw) {
+    if (!this.world || typeof raw!=='string' || raw.length>1600) { ws.close(1008,'Invalid message.');return }
+    let m
+    try { m=JSON.parse(raw) } catch { ws.close(1008,'Invalid message.');return }
+    if (!m || typeof m!=='object' || Array.isArray(m)) {ws.close(1008,'Invalid message.');return}
+    const now=Date.now()
+    let rate=this.rate.get(ws)
+    if (!rate || now-rate.at>=1000) {rate={at:now,n:0};this.rate.set(ws,rate)}
+    if (++rate.n>55) { ws.close(1008,'Too many updates.');return }
+    const attachment=ws.deserializeAttachment()
+    if (!attachment) {
+      if (m.t!=='hello'||m.protocol!==protocol||typeof m.key!=='string'||!/^[a-f0-9]{32}$/.test(m.key)) {
+        ws.close(4002,'Reload to update the game.');return
+      }
+      const old=this.peers.get(this.world.keys[m.key])
+      if (old) {ws.close(4009,'This player is already connected.');return}
+      if (this.peers.size>=capacity) {ws.close(4003,'This room has four players.');return}
+      const events=[]
+      tick(this.world,this.online(),now,events)
+      // Expire only departed, inactive profiles when a long-lived room fills its save slots.
+      if (!this.world.keys[m.key] && Object.keys(this.world.players).length>=64) {
+        const stale=Object.entries(this.world.keys).filter(([,id])=>!this.peers.has(id) &&
+          !this.world.job.team.includes(id) && !this.world.table.seats[id]).sort((a,b)=>
+          this.world.players[a[1]].lastPose-this.world.players[b[1]].lastPose)[0]
+        if (stale) {delete this.world.keys[stale[0]];delete this.world.players[stale[1]]}
+      }
+      const p=join(this.world,m.key,this.online(),now)
+      ws.serializeAttachment({id:p.id})
+      this.peers.set(p.id,ws)
+      this.save()
+      this.send(ws,{t:'welcome',id:p.id})
+      this.frame(now,events)
+      return
+    }
+    const p=this.world.players[attachment.id]
+    if (!p || this.peers.get(p.id)!==ws) return
+    const events=[], online=this.online()
+    let dirty=tick(this.world,online,now,events)
+    if (m.t==='pose') {
+      if (!move(this.world,p,m,now) && m.rev===p.rev) {
+        p.rev++
+        p.lastPose=now
+        p.credit=1
+        dirty=true
+      }
+    } else if (m.t==='act') {
+      const error=act(this.world,p,m,online,now,events)
+      if (error) this.send(ws,{t:'error',text:error})
+      dirty=true
+    } else if (m.t!=='ping') return
+    if (dirty || now-this.lastSave>=5000) this.save()
+    if (dirty || events.length || now-this.lastFrame>=80 || m.t==='ping') this.frame(now,events)
+  }
+  webSocketClose(ws,code) {
+    const id=ws.deserializeAttachment()?.id
+    if (id && this.peers.get(id)===ws) {
+      this.peers.delete(id)
+      disconnect(this.world,this.world.players[id],Date.now())
+      this.world.lastTick=Date.now()
+      this.save()
+      this.frame(Date.now())
+    }
+    try {ws.close(code===1000?1000:1001)} catch { /* already closed */ }
+  }
+  webSocketError(ws) { this.webSocketClose(ws,1001) }
+}

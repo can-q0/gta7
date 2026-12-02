@@ -22,7 +22,7 @@ export function points(cards) {
   return total
 }
 export function legalMoves(round, cash) {
-  if (!round || round.done) return []
+  if (!round || round.done || !round.hands[round.active]) return []
   const h = round.hands[round.active]
   const moves = ['hit', 'stand']
   if (h.cards.length === 2 && cash >= h.bet) {
@@ -31,7 +31,7 @@ export function legalMoves(round, cash) {
   }
   return moves
 }
-function settle(round, natural = false) {
+export function settle(round, natural = false) {
   const dealer = points(round.dealer)
   round.payout = 0
   for (const hand of round.hands) {
@@ -72,7 +72,7 @@ export function deal(cash, bet, deck = shoe()) {
   if (points(round.dealer) === 21 || points(round.hands[0].cards) === 21) settle(round, true)
   return { round, cash: cash - bet + round.payout }
 }
-export function play(round, cash, move) {
+export function playHand(round, cash, move) {
   if (!legalMoves(round, cash).includes(move)) return null
   const hand = round.hands[round.active]
   if (move === 'split') {
@@ -92,6 +92,12 @@ export function play(round, cash, move) {
   }
   while (round.active < round.hands.length && points(round.hands[round.active].cards) >= 21)
     round.active++
+  return { round, cash }
+}
+export function play(round, cash, move) {
+  const result = playHand(round, cash, move)
+  if (!result) return null
+  cash = result.cash
   if (round.active >= round.hands.length) {
     if (round.hands.some((h) => points(h.cards) <= 21)) {
       while (points(round.dealer) < 17) round.dealer.push(round.deck.pop())

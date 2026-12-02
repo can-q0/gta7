@@ -8,6 +8,8 @@ An original, single-player, third-person nightlife sandbox built with Three.js. 
 
 The outdoor map measures **4 km × 4 km (16 km²)**. Drive east on the six-lane Shoreline Freeway, exit onto Ocean Drive, and follow Dune Access to Solana Beach. Walk along the shore or up the ramp onto the pier beneath the illuminated Ferris wheel. Harbor Way leads to the container cranes at Port Calder.
 
+The city clock starts at 06:42. Walk along the sidewalk across from Club Eclipse to see the morning sun move from pane to pane. The same sun lights the towers and ocean, and follows the clock through sunset. Roads show worn lane paint and asphalt repairs. At Solana Beach, weathered boards cover the pier and the sand darkens along the waterline. [Start on Neon Mile](dist/index.html#neon-mile)
+
 Press **M**, choose **Vesper City**, and select a destination. **Set waypoint** draws a route along the streets. **Go there** travels instantly, and **Start a drive** brings the Comet GT to the selected parking spot and puts you behind the wheel. You can also [start at the beach in the Comet](dist/index.html#coastal-drive). The Comet has working steering, rotating wheels, headlights, brake lights, and a handbrake.
 
 Visit **Pulse Yard** to try the arcade weapons. Click a floating hologram to tag it. The Pulse Sidearm fires individual bolts. Hold the mouse button, F, or the touch fire button for continuous fire with the Ion Repeater. The Nova Scattergun fires five short-range pulses in a fan. Charge returns when you stop firing. There are additional targets at the beach and port. Pedestrians react to the weapons, and firing in the street or hitting a bystander draws police attention.
@@ -17,7 +19,7 @@ Visit **Pulse Yard** to try the arcade weapons. Click a floating hologram to tag
 - Dance to three original tracks. Change moves with Space. The crowd tips $20 every 32 beats. Hair, jewelry, a two-link belt bandanna, and skirt fabric respond to motion with damped springs.
 - Approach the DJ booth to change tracks and switch among three lighting programs. The dancers, booth meters, and light pulses follow the selected tempo.
 - At the bar, citrus soda boosts sprint speed for 30 seconds. Midnight fizz doubles dance tips for one minute.
-- Play four-deck blackjack with hit, stand, double down, and one split. A natural pays 3:2. The dealer stands on soft 17, and split aces receive one card each. The wallet and current hand are saved together.
+- Play four-deck blackjack on green felt with hit, stand, double down, and one split. A natural pays 3:2. The dealer stands on soft 17, and split aces receive one card each. The wallet and current hand are saved together.
 - Walk out through the rear doors to Neon Mile. Talk to pedestrians and officers, drive the orange Comet GT, or take a $250 record-delivery job from Night Dispatch. Repeated noise complaints draw police attention and can result in an in-game citation.
 - Wallet, unfinished hands, courier progress, equipped weapon, hologram tags, and audio settings persist when local browser storage is available.
 
@@ -54,3 +56,5 @@ npm run dev
 ## Credits
 
 Game geometry, signs, screen artwork, choreography, audio synthesis, and gameplay are authored in the source. Three.js is distributed under the MIT license. Barlow and Barlow Condensed use the SIL Open Font License. Font licenses are in [src/assets](src/assets/), and the standalone build embeds the third-party notices.
+
+The outdoor materials use CC0 asphalt, sand and timber scans by Poly Haven. The club felt and floor scuffs are original textures. [Surface credits](src/assets/surfaces/CREDITS.txt)

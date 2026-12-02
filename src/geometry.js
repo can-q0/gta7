@@ -2,6 +2,8 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { glowTexture, labelTexture } from './art.js'
+import { shadeWindows } from './sunlight.js'
+import { tiles } from './surface-materials.js'
 
 export const unitBox = new T.BoxGeometry(1, 1, 1)
 export const unitPlane = new T.PlaneGeometry(1, 1)
@@ -90,7 +92,7 @@ export function sign(p, words, x, y, z, w, h, color = '#fff0db', rot = 0, opts =
   const tex = labelTexture(words, { fill: color, ...opts })
   return panel(p, x, y, z, w, h, textured(tex, opts.brightness || 1.8, true), rot)
 }
-// Consolidate the downtown signs, shop displays and windows into two static textures.
+// Pack each group of architectural surfaces that can share a draw call.
 function staticAtlases(root) {
   const entries = new Map()
   root.traverse((obj) => {
@@ -106,7 +108,7 @@ function staticAtlases(root) {
       t.wrapT !== T.ClampToEdgeWrapping
     )
       return
-    const type = m.alphaTest > 0 ? 'cutout' : 'opaque'
+    const type = m.userData.glazing ? 'glazing' : m.alphaTest > 0 ? 'cutout' : 'opaque'
     if (!entries.has(type)) entries.set(type, new Set())
     entries.get(type).add(m)
   })
@@ -166,12 +168,14 @@ function staticAtlases(root) {
     const map = new T.CanvasTexture(canvas)
     map.colorSpace = T.SRGBColorSpace
     map.anisotropy = 4
-    const material = new T.MeshBasicMaterial({
+    const AtlasMaterial = type === 'glazing' ? T.MeshPhongMaterial : T.MeshBasicMaterial
+    const material = new AtlasMaterial({
       map,
       vertexColors: true,
       side: T.DoubleSide,
       alphaTest: type === 'cutout' ? 0.32 : 0,
     })
+    if (type === 'glazing') shadeWindows(material)
     for (const m of mats) {
       const r = rects.get(m.map)
       packed.set(m, {
@@ -200,8 +204,14 @@ export function bake(group, packTextures = false) {
     g.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, obj.matrixWorld))
     if (entry) {
       const uv = g.attributes.uv
-      for (let i = 0; i < uv.count; i++)
-        uv.setXY(i, entry.u + uv.getX(i) * entry.w, entry.v + uv.getY(i) * entry.h)
+      const glazing = m.userData.glazing && new T.BufferAttribute(new Float32Array(uv.count * 3), 3)
+      for (let i = 0; i < uv.count; i++) {
+        const u = uv.getX(i),
+          v = uv.getY(i)
+        if (glazing) glazing.setXYZ(i, u, v, m.userData.glazing === 'facade' ? 1 : 0)
+        uv.setXY(i, entry.u + u * entry.w, entry.v + v * entry.h)
+      }
+      if (glazing) g.setAttribute('glazing', glazing)
     }
     if (m.userData.batch || entry) {
       const colors = new Float32Array(g.attributes.position.count * 3),
@@ -222,6 +232,8 @@ export function bake(group, packTextures = false) {
     if (m.userData.batch) {
       if (!bakeMats.has(key)) {
         const clone = m.clone()
+        clone.onBeforeCompile = m.onBeforeCompile
+        clone.customProgramCacheKey = m.customProgramCacheKey
         clone.color.set(0xffffff)
         clone.vertexColors = true
         bakeMats.set(key, clone)
@@ -265,19 +277,23 @@ export function reflectiveFloor(scene, w, d, outdoor = false) {
     uniforms: T.UniformsUtils.clone(Reflector.ReflectorShader.uniforms),
     vertexShader: `uniform mat4 textureMatrix; varying vec4 mirror; varying vec3 world;
     void main(){mirror=textureMatrix*vec4(position,1.);world=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `uniform float clock;uniform sampler2D tDiffuse;varying vec4 mirror;varying vec3 world;
+    fragmentShader: `uniform float clock;uniform sampler2D tDiffuse;uniform sampler2D wearMap;varying vec4 mirror;varying vec3 world;
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     void main(){
-      vec2 uv=mirror.xy/mirror.w;vec2 p=world.xz;float grain=hash(floor(p*110.));
-      vec2 smear=vec2(.0016,.0038)*(grain*.5+.65);
+      vec2 uv=mirror.xy/mirror.w;vec2 p=world.xz;
+      float scuffs=texture2D(wearMap,p*.38).r;
+      float patina=texture2D(wearMap,p.yx*.17+vec2(.29,.43)).r;
+      float wear=clamp(scuffs*1.23+patina*.39,0.,1.);
+      vec2 smear=vec2(.0014,.0032)*(.43+2.7*wear);
       vec3 reflection=texture2D(tDiffuse,uv).rgb*.28;
       reflection+=texture2D(tDiffuse,uv+smear).rgb*.18+texture2D(tDiffuse,uv-smear).rgb*.18;
       reflection+=texture2D(tDiffuse,uv+smear*vec2(-2.,2.5)).rgb*.18+texture2D(tDiffuse,uv+smear*vec2(2.,-2.5)).rgb*.18;
       vec2 cell=abs(fract(p/${outdoor ? '3.7' : '1.48'}+.5)-.5)/max(fwidth(p/${outdoor ? '3.7' : '1.48'}),vec2(.001));
       float grout=1.-smoothstep(.35,1.4,min(cell.x,cell.y));
       float tile=hash(floor(p/${outdoor ? '3.7' : '1.48'}));
-      vec3 base=vec3(${outdoor ? '.011,.014,.026' : '.017,.012,.03'})*(.7+.4*tile+.22*grain);
-      vec3 col=base+min(reflection,vec3(3.))*(${outdoor ? '.155' : '.29'}+.08*tile)*(.91+.15*grain);
+      vec3 base=vec3(${outdoor ? '.011,.014,.026' : '.017,.012,.03'})*(.83+.4*tile);
+      base+=vec3(.044,.035,.051)*wear*wear;
+      vec3 col=base+min(reflection,vec3(3.))*(${outdoor ? '.155' : '.33'}+.08*tile)*(1.-.60*wear);
       ${
         outdoor
           ? ''
@@ -297,6 +313,7 @@ export function reflectiveFloor(scene, w, d, outdoor = false) {
     }`,
   }
   shader.uniforms.clock = { value: 0 }
+  shader.uniforms.wearMap = { value: null }
   const floor = new Reflector(new T.PlaneGeometry(w, d), {
     textureWidth: 640,
     textureHeight: 384,
@@ -304,6 +321,7 @@ export function reflectiveFloor(scene, w, d, outdoor = false) {
     clipBias: 0.003,
     shader,
   })
+  floor.material.uniforms.wearMap.value = tiles.wear
   floor.rotation.x = -Math.PI / 2
   scene.add(floor)
   const render = floor.onBeforeRender

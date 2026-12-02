@@ -33,7 +33,7 @@ export class Display {
       },
       vertexShader: vertex,
       fragmentShader: `varying vec2 vUv;uniform sampler2D image;uniform vec2 direction;uniform float extract;
-      vec3 tap(vec2 uv){vec3 c=texture2D(image,uv).rgb;float v=max(c.r,max(c.b,c.g));if(!(v>=0.))return vec3(0.);return mix(c,c*smoothstep(.43,1.42,v),extract);}
+      vec3 tap(vec2 uv){vec3 c=texture2D(image,uv).rgb;float v=max(c.r,max(c.b,c.g));if(!(v>=0.))return vec3(0.);return mix(c,c*smoothstep(.58,1.65,v),extract);}
       void main(){vec3 c=tap(vUv)*.227027;c+=(tap(vUv+direction*1.384615)+tap(vUv-direction*1.384615))*.316216;c+=(tap(vUv+direction*3.230769)+tap(vUv-direction*3.230769))*.070270;gl_FragColor=vec4(c,1.);}`,
     })
     this.finish = new T.ShaderMaterial({
@@ -42,7 +42,7 @@ export class Display {
       uniforms: { image: { value: this.frame.texture }, glow: { value: this.glowB.texture } },
       vertexShader: vertex,
       fragmentShader: `varying vec2 vUv;uniform sampler2D image;uniform sampler2D glow;
-      void main(){vec3 c=texture2D(image,vUv).rgb+texture2D(glow,vUv).rgb*.40;if(any(isnan(c)))c=vec3(.01,.006,.014);c=c*(1.+.10*c)/(1.+.52*c);float edge=dot(vUv-.5,vUv-.5);c*=1.02-.35*edge;gl_FragColor=vec4(c,1.);
+      void main(){vec3 c=texture2D(image,vUv).rgb+texture2D(glow,vUv).rgb*.29;if(any(isnan(c)))c=vec3(.01,.006,.014);c=1.-exp(-1.14*max(c,vec3(0.)));float edge=dot(vUv-.5,vUv-.5);c*=1.02-.35*edge;gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
       }`,
     })
@@ -73,7 +73,7 @@ export class Display {
     const gl = this.renderer
     const frame = this.frameIndex++
     if (world.floor) world.floor.userData.reflect = frame % (this.scale < 0.75 ? 5 : 3) === 0
-    gl.shadowMap.autoUpdate = !!world.floor && frame % 2 === 0
+    gl.shadowMap.autoUpdate = frame % (world.floor || this.scale >= .85 ? 2 : 4) === 0
     gl.setRenderTarget(this.frame)
     gl.render(world.scene, this.camera)
     this.quad.material = this.blur
