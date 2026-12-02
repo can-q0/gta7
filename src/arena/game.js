@@ -91,6 +91,14 @@ class ArenaGame {
       location.protocol === 'file:'
         ? 'Online rooms are available on the game server.'
         : 'Finding rooms…'
+    try {
+      byId('name').value = localStorage.getItem('arena.callsign') || ''
+    } catch {}
+    byId('name').addEventListener('input', () => {
+      try {
+        localStorage.setItem('arena.callsign', byId('name').value)
+      } catch {}
+    })
     this.syncSound()
     root.addEventListener('click', (e) => {
       const map = e.target.closest('[data-map]')?.dataset.map
@@ -102,14 +110,14 @@ class ArenaGame {
         return
       }
       const choice = e.target.closest('[data-primary]')
-      if (choice && this.match) {
+      if (choice && this.match && this.marketOpen) {
         if (this.match.phase === 'countdown') this.controls.capture()
         const primary = Number(choice.dataset.primary)
         if (this.practice) {
           selectPrimary(this.match, this.player, primary)
-          loadoutHud(this.match, this.player)
         } else if (this.socket?.readyState === WebSocket.OPEN)
           this.socket.send(JSON.stringify({ t: 'loadout', primary, round: this.match.round }))
+        this.finishMarket()
         return
       }
       const action = e.target.closest('[data-arena]')?.dataset.arena
@@ -130,7 +138,10 @@ class ArenaGame {
       this.socket?.close(1000, 'Page closed')
     })
     const code = new URL(location.href).searchParams.get('arena')
-    if (code && code !== '1') this.join(code)
+    if (code && code !== '1') {
+      byId('code').value = code
+      this.notice('Choose your name, then join the room.')
+    }
     requestAnimationFrame((t) => this.frame(t))
   }
   get player() {
@@ -173,7 +184,31 @@ class ArenaGame {
     this.root.querySelector('[data-arena="create"]').disabled = busy
     byId('join-form').querySelector('button').disabled = busy
   }
+  finishMarket() {
+    const confirm = this.confirmingLoadout
+    this.confirmingLoadout = false
+    this.setMarket(false, true)
+    if (confirm) this.commitReady()
+  }
+  setMarket(open, capture = false) {
+    this.marketOpen = open
+    this.controls.clear()
+    this.refreshMarket()
+    if (!open && capture && this.playing) this.controls.capture()
+  }
+  refreshMarket() {
+    if (!this.match) return
+    loadoutHud(this.match, this.player, this.marketOpen, this.confirmingLoadout)
+    byId('hud').classList.toggle('arming', this.marketOpen)
+    this.controls.syncCursor()
+  }
   action(key) {
+    if (key === 'finish-market') return this.finishMarket()
+    if (key === 'market' && this.match) {
+      this.confirmingLoadout = false
+      if (this.overlay) this.resume(false)
+      return this.setMarket(!this.marketOpen, true)
+    }
     if (key === 'city') return backToCity()
     if (key === 'sound') {
       this.audio.toggle()
@@ -224,6 +259,7 @@ class ArenaGame {
     this.socket = null
     clearTimeout(this.deadline)
     ws?.close(1000, 'Left arena')
+    this.confirmingLoadout = this.marketOpen = this.readyMarketShown = false
     this.match = this.predicted = null
     this.code = this.id = ''
     this.practice = false
@@ -253,9 +289,9 @@ class ArenaGame {
     this.localTime = 0
     this.id = 'local'
     this.match = newMatch(this.selectedMap)
-    addFighter(this.match, this.id)
+    addFighter(this.match, this.id, 0, byId('name').value)
     const bot = addFighter(this.match, 'bot')
-    bot.name = 'Rook'
+    bot.name = this.player.name.toLowerCase() === 'rook' ? 'Echo' : 'Rook'
     this.bot = new PracticeBot()
     readyUp(this.match, bot, true, 0)
     this.sync(undefined, 0)
@@ -308,7 +344,8 @@ class ArenaGame {
   connect(code) {
     const url = new URL('/api/arenas/' + code + '/socket', base)
     url.searchParams.set('arsenal', '2')
-    url.searchParams.set('maps', '2')
+    url.searchParams.set('maps', '3')
+    url.searchParams.set('name', byId('name').value)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = (this.socket = new WebSocket(url))
     this.code = code
@@ -381,6 +418,17 @@ class ArenaGame {
     const s = this.match,
       p = this.player
     if (!s || !p) return
+    if (!p.ready) {
+      this.confirmingLoadout = true
+      this.setMarket(true)
+      return
+    }
+    this.commitReady()
+  }
+  commitReady() {
+    const s = this.match,
+      p = this.player
+    this.readyMarketShown = !p.ready
     if (!p.ready) this.controls.capture()
     else if (document.pointerLockElement) document.exitPointerLock()
     if (this.practice) {
@@ -404,6 +452,11 @@ class ArenaGame {
     this.showMap(s.map)
     if (s.round !== oldRound || (!oldPhase && this.playing)) {
       this.controls.clear()
+      this.marketOpen =
+        !!me.hp &&
+        s.round === 1 &&
+        s.phase === 'countdown' &&
+        (this.readyMarketShown ? this.marketOpen : true)
       this.controls.yaw = me.yaw
       this.controls.pitch = me.pitch
       this.controls.gun = me.gun
@@ -415,6 +468,10 @@ class ArenaGame {
       byId('report').hidden = true
     }
     if (s.phase !== oldPhase) {
+      if (['lobby', 'finished', 'result', 'live'].includes(s.phase)) {
+        this.marketOpen = false
+        this.readyMarketShown = false
+      }
       if (s.phase === 'lobby') byId('report').hidden = true
       const slot = s.phase === 'finished' ? byId('room') : byId('report-slot')
       slot.append(byId('report'))
@@ -433,16 +490,17 @@ class ArenaGame {
     byId('home').hidden = true
     byId('room').hidden = this.playing
     byId('hud').hidden = !this.playing
-    byId('hud').classList.toggle('arming', s.phase === 'countdown' && !canWalk(s))
+
     byId('hud').classList.toggle('landing-inbound', s.phase === 'countdown' && canWalk(s))
     this.controls.syncCursor()
-    loadoutHud(s, me)
+    this.refreshMarket()
     if (!this.playing) roomHud(s, me, this.practice, this.code)
     if (this.overlay === 'board' || this.overlay === 'tab')
       renderRoster(byId('score-list'), s, this.id, true)
   }
   menu(mode) {
     if (!this.playing) return
+    this.setMarket(false)
     this.overlay = mode
     this.controls.syncCursor()
     this.controls.clear()
@@ -530,6 +588,8 @@ class ArenaGame {
       p = this.player
     if (p.primaryLost) this.controls.gun = 1
     const cmd = this.controls.command(s.round, ++this.seq)
+    if (this.marketOpen)
+      Object.assign(cmd, { forward: 0, side: 0, fire: false, jump: false, reload: false })
     this.moving = !!(cmd.forward || cmd.side) && canWalk(s) && p.hp > 0
     if (this.practice) {
       const prev = s.phase,
@@ -580,6 +640,11 @@ class ArenaGame {
       const spectating = this.match.players.find(
         (p) => p.id !== this.id && p.team === me.team && p.hp
       )
+      if (me.fallHit && now - me.fallHit.at < 700) {
+        this.fallUntil = t + 160
+        byId('hit-feedback').textContent = 'Fall damage · ' + me.fallHit.damage + ' HP'
+        byId('hit-feedback').classList.remove('head')
+      }
       hud(this.match, me, now, spectating, this.practice)
       byId('reticle').classList.toggle('ar-ads', this.controls.focus)
       byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
@@ -594,9 +659,13 @@ class ArenaGame {
       byId('reticle').style.setProperty('--gap', Math.min(90, radius) + 'px')
       byId('reticle').classList.toggle('bloom', heat > 0.02)
     }
-    byId('hitmark').hidden = byId('hit-feedback').hidden = t >= this.hitUntil
+    byId('hitmark').hidden = t >= this.hitUntil
+    byId('hit-feedback').hidden =
+      t >= this.hitUntil && !(this.playing && me?.fallHit && now - me.fallHit.at < 700)
     byId('damage-direction').hidden = t >= this.hurtUntil
-    byId('hurt').style.opacity = String(Math.max(0, (this.hurtUntil - t) / 270))
+    byId('hurt').style.opacity = String(
+      Math.max(0, (Math.max(this.hurtUntil, this.fallUntil || 0) - t) / 270)
+    )
     this.view.draw({
       match: this.match,
       id: this.id,

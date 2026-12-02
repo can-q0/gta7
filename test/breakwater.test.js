@@ -14,7 +14,7 @@ import {
   selectPrimary,
   eyeHeight
 } from '../shared/arena.js'
-import { boatZ, landing, dryLand, aboard, boatLane } from '../shared/breakwater.js'
+import { boatZ, landing, dryLand, aboard, boatLane, tower } from '../shared/breakwater.js'
 import { PracticeBot } from '../src/arena/bot.js'
 
 const start = 1200,
@@ -70,19 +70,20 @@ test('walking and jumping work on the moving deck, and an idle rider arrives eve
   }
   assert.ok(a.x > -8 && high > 0.5)
   assert.ok(a.riding && !a.swimming && a.y === landing.deckY)
-  assert.ok(b.z > -40 && b.mags[0] === 24)
+  assert.ok(b.z > -63 && b.mags[0] < 24)
   advanceMatch(s, s.arrival)
   assert.equal(s.phase, 'live')
   assert.ok(Math.abs(c.z - offset - 27.65) < 1e-6)
   const shots = []
+  b.nextShot = 0
   input(s, b, s.arrival - 1, { fire: true }, shots)
-  assert.equal(shots.length, 0)
+  assert.equal(shots.length, 1)
   input(s, b, s.arrival, { fire: true }, shots)
   assert.equal(shots.length, 1)
   advanceMatch(s, s.until)
   advanceMatch(s, s.until)
   assert.equal(s.round, 2)
-  assert.ok(a.riding && a.boatZ === 47.5 && !b.riding && b.z === -41)
+  assert.ok(a.riding && a.boatZ === landing.launchZ && !b.riding && b.z === -63.4)
   for (const q of [...s.players].filter((p) => p.team)) removeFighter(s, q.id, s.arrival)
   assert.equal(s.phase, 'lobby')
   assert.equal(s.map, landing.id)
@@ -114,7 +115,7 @@ test('an early jump enters slow water and each marked ladder leads back to dry g
   assert.equal(a.gun, 1)
   assert.equal(a.mags[0] + a.reserves[0], 0)
   const entry = a.waterEntry
-  assert.ok(entry && !selectPrimary(s, a, 2))
+  assert.ok(entry && selectPrimary(s, a, 2) && a.nextPrimary === 2 && a.mags[0] === 0)
   const x = a.x
   for (let i = 71; i <= 100; i++) input(s, a, start + i * tick, { side: 1 })
   assert.ok(a.x - x > 0.4 && a.x - x < 1.8)
@@ -174,8 +175,57 @@ test('the defender bot can reach and contest a raider who waits at the dock', ()
     advanceMatch(s, now)
     input(s, b, now, ai.input(s, b, a, now), events)
     assert.ok(dryLand(b.x, b.z))
-    if (now < s.arrival) assert.equal(events.length, 0)
+    if (now < start + landing.defenderDelay) assert.equal(events.length, 0)
   }
   assert.equal(s.winner, 1)
   assert.ok(!!events.find((e) => e.out && e.hit === a.id))
+})
+
+test('the defender starts late, climbs the rear tower, can hit the moving boat and takes fall damage', () => {
+  const s = round(),
+    [a, b] = s.players,
+    events = []
+  selectPrimary(s, b, 8)
+  const z = b.z
+  input(s, b, start + 1499, { forward: 1, fire: true }, events)
+  assert.equal(b.z, z)
+  assert.equal(events.length, 0)
+  input(s, a, start, { fire: true }, events)
+  assert.equal(events.length, 1)
+  b.x = tower.x
+  let now = start + 1500
+  for (let i = 0; i < 135; i++) {
+    now += tick
+    advanceMatch(s, now)
+    input(s, b, now, { forward: b.y < tower.h ? 1 : 0 })
+  }
+  assert.equal(b.y, tower.h)
+  const dx = a.x - b.x,
+    dz = a.z - b.z
+  input(
+    s,
+    b,
+    now,
+    {
+      fire: true,
+      focus: true,
+      yaw: -Math.atan2(dx, -dz),
+      pitch: Math.atan2(a.y + 1.6 - b.y - eyeHeight(b), Math.hypot(dx, dz))
+    },
+    events
+  )
+  assert.equal(events.at(-1).hit, a.id)
+  assert.equal(events.at(-1).weapon, 8)
+  // Walk off the side on a fresh round if the elevated hit ended the duel.
+  if (s.phase === 'result') {
+    advanceMatch(s, s.until)
+    now = s.arrival - landing.approach + 1600
+  }
+  Object.assign(b, { x: tower.x + tower.w / 2 - 0.2, z: tower.z, y: tower.h, vy: 0 })
+  for (let i = 0; i < 80; i++) {
+    now += tick
+    input(s, b, now, { yaw: 0, side: 1, jump: i === 0 })
+  }
+  assert.equal(b.y, 0)
+  assert.ok(b.hp < 100 && b.fallHit.damage > 0)
 })

@@ -1,3 +1,4 @@
+import { landing as harbor } from '../../shared/breakwater.js'
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
 import { capacity } from '../../shared/network.js'
@@ -8,6 +9,8 @@ import {
   teams,
   arenaMap,
   canWalk,
+  deployed,
+  nextRoundPurchase,
   WIN_SCORE
 } from '../../shared/arena.js'
 
@@ -40,6 +43,7 @@ export function makeScreen() {
           <button type="button" data-map="breakwater" aria-pressed="false">Breakwater</button>
         </div>
         <p id="ar-map-rules">${rules}</p>
+        <label class="ar-name-field" for="ar-name">Player name <input id="ar-name" maxlength="20" placeholder="Choose a callsign" autocomplete="nickname"></label>
         <div class="ar-actions">
           ${act('create', 'Create PvP room', 'ar-primary', 'target')}
           ${act('practice', 'Practice vs bot', 'ar-secondary', 'play')}
@@ -69,6 +73,7 @@ export function makeScreen() {
       </div>
       <input id="ar-share-url" aria-label="Invite link" readonly hidden>
       <div id="ar-roster" class="ar-roster"></div>
+      ${act('market', 'Market · B', 'ar-secondary')}
       <div id="ar-lobby-loadout"></div>
       <p id="ar-room-note" role="status"></p>
       <div class="ar-actions">${act('ready', 'Ready up', 'ar-primary', 'play')}${act('leave', 'Leave room', 'ar-secondary')}</div>
@@ -79,7 +84,7 @@ export function makeScreen() {
       <div class="ar-match-clock"><div class="ar-team ar-ember"><small id="ar-ember-name">EMBER</small><b id="ar-ember-score">0</b></div>
         <div class="ar-time"><small id="ar-round">ROUND 01</small><b id="ar-time">01:15</b></div>
         <div class="ar-team ar-tide"><b id="ar-tide-score">0</b><small id="ar-tide-name">TIDE</small></div></div>
-      <div class="ar-game-tools">${act('board', 'Score', '', 'levels')}${act('menu', 'Menu', '', 'pause')}</div>
+      <div class="ar-game-tools">${act('market', 'Market · B')}${act('board', 'Score', '', 'levels')}${act('menu', 'Menu', '', 'pause')}</div>
       <div id="ar-feed" class="ar-feed" aria-live="polite"></div>
       <div id="ar-reticle"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
       <div id="ar-hurt"></div><b id="ar-hit-feedback" hidden></b><i id="ar-damage-direction" hidden></i>
@@ -112,7 +117,7 @@ export function makeScreen() {
           ${control('Right click', 'Aim + click to fire')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('Tab', 'Scoreboard')}
         </div>
         <p id="ar-pause-note"></p>
-        <div class="ar-actions">${act('resume', 'Resume', 'ar-primary', 'play')}${act('leave', 'Leave match', 'ar-secondary')}</div>
+        <div class="ar-actions">${act('resume', 'Resume', 'ar-primary', 'play')}${act('market', 'Market · B', 'ar-secondary')}${act('leave', 'Leave match', 'ar-secondary')}</div>
       </section>
     </div>`
   const report = document.createElement('aside')
@@ -138,7 +143,8 @@ export function makeScreen() {
         return `<div class="ar-family"><strong>${family}</strong>${choices}</div>`
       })
       .join('') +
-    '<small id="ar-gun-spec"></small>'
+    '<small id="ar-gun-spec"></small>' +
+    act('finish-market', 'Close market', 'ar-secondary')
   root.querySelector('#ar-lobby-loadout').append(picker)
   const cursor = document.createElement('i')
   cursor.id = 'ar-menu-cursor'
@@ -150,16 +156,22 @@ export function makeScreen() {
   return root
 }
 
-export function loadoutHud(match, me) {
+export function loadoutHud(match, me, open, confirm) {
   const picker = byId('loadout')
   const slot = byId(['lobby', 'finished'].includes(match.phase) ? 'lobby-loadout' : 'round-loadout')
   if (picker.parentNode !== slot) slot.append(picker)
-  picker.hidden = canWalk(match) || (match.phase === 'result' && match.map !== 'breakwater')
+  picker.hidden = !open
   if (picker.hidden) return
-  const selected = me.primary ?? 0
+  picker.querySelector('[data-arena="finish-market"]').textContent = confirm
+    ? 'Ready with this gun'
+    : 'Close market'
+  picker.querySelector('legend').textContent = nextRoundPurchase(match, me)
+    ? 'Market · Next round'
+    : 'Market · Choose your primary'
+  const selected = me.nextPrimary ?? me.primary ?? 0
   if (picker.dataset.selected === String(selected)) return
   picker.dataset.selected = selected
-  for (const button of picker.querySelectorAll('button'))
+  for (const button of picker.querySelectorAll('[data-primary]'))
     button.setAttribute('aria-pressed', String(Number(button.dataset.primary) === selected))
   const g = guns[selected]
   const cadence =
@@ -249,20 +261,25 @@ export function hud(s, me, now, spectating, practice) {
           ? 'Reload'
           : 'Switch weapon'
         : ''
-  byId('reticle').hidden = !me.hp || s.phase !== 'live'
+  byId('reticle').hidden = !me.hp || !canWalk(s) || !deployed(s, me, now)
   const announcement = byId('announcer')
   let title = '',
     sub = ''
-  if (s.phase === 'countdown' && (!landing || me.team || me.riding)) {
+  if (me.hp && s.phase === 'countdown' && (!landing || me.team || me.riding)) {
     title = landing
       ? me.team
-        ? 'Defend the landing'
+        ? deployed(s, me, now)
+          ? 'Defend the landing'
+          : 'Deploy in ' +
+            Math.ceil((s.arrival - harbor.approach + harbor.defenderDelay - now) / 1000)
         : 'Boat inbound'
       : 'Deploy in ' + Math.max(1, seconds)
     sub = landing
       ? me.team
-        ? 'Move into position'
-        : 'Move on deck · Jump to disembark'
+        ? me.z < -54
+          ? 'Roof ladder behind Port Control'
+          : 'Move into position'
+        : 'Weapons live · Jump to disembark'
       : (practice ? 'Bot practice' : teams[me.team]) + '  /  Round ' + s.round
   } else if (s.phase === 'result') {
     title = s.winner < 0 ? 'Round drawn' : teams[s.winner] + (landing ? ' win' : ' wins')
@@ -302,8 +319,8 @@ export function roomHud(s, me, practice, code) {
       : 'The match starts when everyone is ready.'
   if (!finished && s.map === 'breakwater')
     byId('room-note').textContent += me.team
-      ? ' Defenders can move into position during the approach. Weapons unlock when the boat arrives.'
-      : ' Raiders can move and jump on deck. Jump to the pier at docking, or swim to a yellow ladder with your sidearm.'
+      ? ' Defenders deploy 1.5 seconds after launch. Climb the yellow ladder on the back of the harbor tower or head for the docks.'
+      : ' Raiders can fire from the boat as soon as it launches. Jump to the pier at docking, or swim to a yellow ladder with your sidearm.'
   byId('room').querySelector('[data-arena="ready"]').textContent = me.ready
     ? 'Cancel ready'
     : finished

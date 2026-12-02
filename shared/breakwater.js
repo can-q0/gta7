@@ -6,7 +6,9 @@ export const landing = {
   z: 65,
   shore: 10,
   teams: ['Raiders', 'Defenders'],
-  approach: 9000,
+  approach: 21000,
+  defenderDelay: 1500,
+  launchZ: 59,
   water: -1.23,
   swimY: -2.45,
   deckY: -0.2,
@@ -24,7 +26,15 @@ export const landing = {
   ]
 }
 const cover = (x, z, w, d, h, paint, landmark) => ({ x, z, w, d, h, paint, landmark })
+export const tower = cover(-14, -60, 5.8, 4.2, 15, 'bone', 'watchtower')
+// Keep the same player-radius allowance for a roof edge and its supporting walls.
+export const onTowerDeck = (p) =>
+  Math.abs(p.x - tower.x) <= tower.w / 2 + 0.34 &&
+  Math.abs(p.z - tower.z) <= tower.d / 2 + 0.34 &&
+  p.y >= tower.h - 0.04
+const ladderZ = tower.z - tower.d / 2
 landing.covers = [
+  tower,
   cover(-12.6, 19.2, 1.7, 2.4, 1.55, 'crate'),
   cover(-4.3, 13.7, 2.2, 2.2, 2.65, 'crate'),
   cover(12.7, 16, 1.65, 2.1, 1.75, 'crate'),
@@ -80,7 +90,9 @@ export function boatZ(s, now) {
   if (s?.arrival == null) return 27
   if (now < s.arrival) {
     const progress = Math.max(0, 1 - (s.arrival - now) / landing.approach)
-    return 47.5 - 19.85 * (progress + 0.22 * progress * (1 - progress))
+    return (
+      landing.launchZ - (landing.launchZ - 27.65) * (progress + 0.22 * progress * (1 - progress))
+    )
   }
   // The bow is within jumping distance at zero, then glides the final 65 cm.
   return 27 + 0.65 * boatThrottle(s, now) ** 2
@@ -104,8 +116,8 @@ export function seaSpawn(p, s, now) {
   const i = Math.floor(p.slot / 2)
   if (p.team)
     return {
-      x: [-10, 3, 15, -20][i],
-      z: -41 - (i % 2) * 3,
+      x: [-10, 3, 12, -20][i],
+      z: -63.4 + (i % 2) * 0.4,
       y: 0,
       yaw: Math.PI,
       riding: false,
@@ -123,7 +135,7 @@ export function seaSpawn(p, s, now) {
   }
 }
 // Keep the approach between the two rows of fairway buoys clear, even when the boat is berthed.
-export const boatLane = { x: -8, halfWidth: 2.85, bow: 23, stern: 52.8 }
+export const boatLane = { x: -8, halfWidth: 2.85, bow: 23, stern: 64 }
 function clearFairway(p) {
   const lane = boatLane,
     offset = p.x - lane.x
@@ -154,7 +166,7 @@ export function swell(x, z, t) {
 // Keep afloat bodies on the same wake crests as the water mesh.
 export function surfaceOffset(x, z, t, center, sinceDock) {
   const aft = z - center + 3.6,
-    sailed = 47.5 - center
+    sailed = landing.launchZ - center
   const base = swell(x, z, t)
   if (aft <= -1 || aft >= sailed + 10 || sinceDock > 28) return base
   const smooth = (v) => {
@@ -225,8 +237,26 @@ export function moveLanding(p, s, cmd, now, dx, dz, dt, open) {
     dx = p.swimVx * dt
     dz = p.swimVz * dt
   }
+  // The yellow ladder is fixed to the back face. Forward climbs and reverse descends.
+  const atTowerLadder =
+    Math.abs(p.x - tower.x) < 0.76 && p.z >= ladderZ - 0.85 && p.z <= ladderZ + 0.38
+  const climbUp = atTowerLadder && dz > 0.001 && p.y < tower.h && !cmd.jump
+  const climbDown = atTowerLadder && dz < -0.001 && p.y > 0 && p.y <= tower.h + 0.02 && !cmd.jump
+  if (climbUp || climbDown || (p.towerLadder && !cmd.jump && Math.abs(dx) < 0.045)) {
+    p.towerLadder = true
+    p.x = tower.x
+    p.z = ladderZ - 0.4
+    p.vy = 0
+    p.y = Math.max(0, Math.min(tower.h, p.y + (climbUp ? 4.9 : climbDown ? -4.9 : 0) * dt))
+    if (p.y === tower.h || p.y === 0) {
+      p.towerLadder = false
+      p.z = ladderZ + (p.y ? 0.32 : -0.6)
+    }
+    return
+  }
+  p.towerLadder = false
   const canEnter = (x, z) =>
-    open(x, z, landing.id) && (!dryLand(x, z) || (!swimming && p.y >= -0.23))
+    open(x, z, landing.id, p.y) && (!dryLand(x, z) || (!swimming && p.y >= -0.23))
   if (canEnter(p.x + dx, p.z)) p.x += dx
   if (canEnter(p.x, p.z + dz)) p.z += dz
   if (!p.riding && p.y < landing.deckY - 0.035) clearFairway(p)
@@ -254,11 +284,19 @@ export function moveLanding(p, s, cmd, now, dx, dz, dt, open) {
   }
   const land = dryLand(p.x, p.z)
   const onHull = !land && aboard(p.x, p.z, deck) && p.y >= landing.deckY - 0.035
-  const floor = land ? 0 : onHull ? landing.deckY : -Infinity
+  const onTower = onTowerDeck(p)
+  const floor = onTower ? tower.h : land ? 0 : onHull ? landing.deckY : -Infinity
   if (cmd.jump && !p.crouch && p.y <= floor + 0.02) p.vy = 5.4
   p.vy -= 15 * dt
   p.y = Math.max(floor, p.y + p.vy * dt)
-  if (p.y === floor) p.vy = 0
+  if (p.y === floor) {
+    if (land && p.vy < -12) {
+      const damage = Math.min(p.hp, Math.max(1, Math.round((-p.vy - 12) * 4.7)))
+      p.hp -= damage
+      p.fallHit = { at: now, damage }
+    }
+    p.vy = 0
+  }
   p.riding = onHull
   if (onHull) p.boatZ = deck
   if (!land && !onHull && p.y < landing.deckY - 0.035) clearFairway(p)

@@ -404,3 +404,8 @@
 .landing-inbound .ar-announcer { top:19%; }
 .landing-inbound .ar-announcer strong { font-size:clamp(23px,2.7vw,38px); margin:4px 0 0; }
 #ar-swim-hint { position:absolute; left:50%; bottom:17%; transform:translateX(-50%); text-align:center; background:#152428e0; color:#ffe4ad; padding:6px 10px; width:max-content; max-width:58vw; font-size:13px; }
+
+.ar-name-field { display:flex; align-items:center; gap:10px; margin:0 0 12px; color:var(--ivory); font-weight:700; }
+.ar-name-field input { min-width:0; width:17ch; padding:7px 10px; border:1px solid #84958d; background:#152427e8; color:var(--ivory); font:inherit; }
+#ar-loadout > .ar-btn { margin-top:7px; min-height:28px; }
+#ar-room > [data-arena="market"] { margin-top:8px; min-height:30px; }

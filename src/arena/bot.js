@@ -91,11 +91,7 @@ export class PracticeBot {
       this.spotted = 0
       return cmd
     }
-    if (
-      visible &&
-      s.phase === 'live' &&
-      !(target.z > landing.shore && s.map === landing.id && dist > 16)
-    ) {
+    if (visible && !(target.z > landing.shore && s.map === landing.id && dist > 16)) {
       if (!this.spotted) this.spotted = now
       const aim = -Math.atan2(dx, -dz)
       const error = (0.28 + Math.min(dist, 25) * 0.018) / dist

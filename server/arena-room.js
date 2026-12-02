@@ -71,6 +71,8 @@ export class ArenaRoom extends DurableObject {
     return true
   }
   save(now) {
+    clearTimeout(this.pendingSave)
+    this.pendingSave = null
     this.sql.exec('INSERT OR REPLACE INTO match(id,data) VALUES(1,?)', JSON.stringify(this.match))
     this.lastSave = now
   }
@@ -99,11 +101,18 @@ export class ArenaRoom extends DurableObject {
     this.ctx.acceptWebSocket(ws)
     const now = Date.now()
     if (this.match) advanceMatch(this.match, now)
-    if (this.match?.map === 'breakwater' && new URL(request.url).searchParams.get('maps') !== '2') {
+    if (this.match?.map === 'breakwater' && new URL(request.url).searchParams.get('maps') !== '3') {
       ws.close(4004, 'Refresh the game to join Breakwater.')
       return new Response(null, { status: 101, webSocket: client })
     }
-    const p = this.match && addFighter(this.match, crypto.randomUUID(), now)
+    const p =
+      this.match &&
+      addFighter(
+        this.match,
+        crypto.randomUUID(),
+        now,
+        new URL(request.url).searchParams.get('name')
+      )
     if (!p) ws.close(this.match ? 4003 : 4004, this.match ? 'Room is full.' : 'Room not found.')
     else {
       ws.serializeAttachment({
@@ -217,6 +226,10 @@ export class ArenaRoom extends DurableObject {
     const transition = before !== this.match.phase
     if (transition || m.t === 'ready' || events.some((e) => e.out) || now - this.lastSave > 2000)
       this.save(now)
+    else if (!this.pendingSave) {
+      // Flush the last batch even if every player stops sending input before hibernation.
+      this.pendingSave = setTimeout(() => this.save(Date.now()), 2000 - (now - this.lastSave))
+    }
     if (transition) this.ctx.waitUntil(this.schedule())
     if (transition || m.t === 'ready' || events.length || now - this.lastFrame >= 60)
       this.frame(now, events)

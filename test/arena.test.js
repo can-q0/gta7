@@ -44,6 +44,16 @@ function duel() {
   return { s, a, b }
 }
 
+test('chosen names survive ready-up and duplicates retain distinct scoreboard entries', () => {
+  const s = newMatch()
+  const a = addFighter(s, 'a', 0, '  Kıyı   Martısı  '),
+    b = addFighter(s, 'b', 0, 'Kıyı Martısı')
+  readyUp(s, a, true, 0)
+  readyUp(s, b, true, 0)
+  assert.equal(a.name, 'Kıyı Martısı')
+  assert.equal(b.name, 'Kıyı Martısı 2')
+})
+
 test('cover blocks movement and shots, weapon switching cancels a reload, and friendly players take no damage', () => {
   const { s, a, b } = duel(),
     events = []
@@ -182,7 +192,8 @@ test('round primaries have separate magazines, firing modes, range curves and re
     assert.equal(a.mags[0], gear.mag)
     assert.equal(a.mags[1], guns[1].mag)
     s.phase = 'live'
-    assert.equal(selectPrimary(s, a, 2), false)
+    assert.equal(selectPrimary(s, a, 2), true)
+    assert.equal(a.nextPrimary, 2)
     assert.equal(equipped(a), id)
     assert.ok(damageAt(gear, 5, false) > damageAt(gear, 50, false))
     assert.equal(damageAt(gear, 50, false), gear.farDamage)
@@ -439,7 +450,7 @@ test('a listed Breakwater room carries idle raiders to the pier on the room cloc
   const res = await fetch(base + '/api/arenas?listed=1&map=breakwater', { method: 'POST' })
   assert.equal(res.status, 201)
   const { code } = await res.json()
-  const url = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=2&arsenal=2'
+  const url = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=3&arsenal=2'
   const a = connect(url)
   guests.push(a)
   await a.until((s) => s.map === 'breakwater' && s.players.length === 1)
@@ -452,12 +463,18 @@ test('a listed Breakwater room carries idle raiders to the pier on the room cloc
   assert.equal(start.arrival, start.until)
   assert.ok(start.players[0].riding && !start.players[1].riding)
   b.send({ t: 'input', steps: [b.step({ yaw: Math.PI, forward: 1, fire: true })] })
+  await b.until((s) => s.phase === 'countdown')
+  await sleep(1650)
+  b.send({ t: 'input', steps: [b.step({ yaw: Math.PI, forward: 1, fire: true })] })
+  await b.until(
+    (s) => s.players[1].ack >= 2 && s.players[1].mags[0] === start.players[1].mags[0] - 1
+  )
   await expectRooms(base, [{ code, map: 'breakwater', state: 'Running', players: 2 }])
   for (const g of guests) {
-    const end = await g.until((s) => s.phase === 'live', 12000)
+    const end = await g.until((s) => s.phase === 'live', 25000)
     assert.ok(end.players[0].z >= 26.14 && end.players[0].z <= 26.81)
     assert.ok(end.players[1].z > start.players[1].z)
-    assert.equal(end.players[1].mags[0], start.players[1].mags[0])
+    assert.equal(end.players[1].mags[0], start.players[1].mags[0] - 1)
   }
   // The observer receives the same water impact even if the entrant has moved away.
   for (let i = 0; i < 19; i++) {

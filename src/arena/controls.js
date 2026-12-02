@@ -55,7 +55,7 @@ export class ArenaControls {
     )
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault())
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (!game.playing || game.overlay || this.menuPointer) return
+      if (!game.playing || game.overlay || game.marketOpen || this.menuPointer) return
       this.canvas.focus({ preventScroll: true })
       game.audio.unlock()
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
@@ -89,7 +89,7 @@ export class ArenaControls {
         this.syncCursor()
         return
       }
-      if (!game.playing || game.overlay) return
+      if (!game.playing || game.overlay || game.marketOpen) return
       if (
         this.locked ||
         (e.pointerType === 'mouse' && canWalk(game.match) && !this.drag && e.target === this.canvas)
@@ -147,7 +147,12 @@ export class ArenaControls {
     }
   }
   get menuPointer() {
-    return this.locked && this.game.match && !canWalk(this.game.match) && !this.game.overlay
+    return (
+      this.locked &&
+      this.game.match &&
+      (this.game.marketOpen || !canWalk(this.game.match)) &&
+      !this.game.overlay
+    )
   }
   syncCursor() {
     const menu = this.menuPointer
@@ -203,11 +208,14 @@ export class ArenaControls {
     )
       return
     if (
-      (['lobby', 'finished', 'countdown'].includes(this.game.match.phase) ||
-        (this.game.match.phase === 'result' && this.game.match.map === 'breakwater')) &&
       !this.game.overlay &&
-      /^Digit[1-8]$/.test(e.code)
+      (e.code === 'KeyB' || (e.code === 'Escape' && this.game.marketOpen))
     ) {
+      e.preventDefault()
+      if (down && !e.repeat) this.game.action('market')
+      return
+    }
+    if (this.game.marketOpen && !this.game.overlay && /^Digit[1-8]$/.test(e.code)) {
       e.preventDefault()
       if (down && !e.repeat)
         this.game.root
@@ -215,7 +223,7 @@ export class ArenaControls {
           .click()
       return
     }
-    if (!this.game.playing) return
+    if (!this.game.playing || this.game.marketOpen) return
     if (e.code === 'Escape') {
       if (down && !e.repeat) this.game.overlay ? this.game.resume(false) : this.game.menu('pause')
       return

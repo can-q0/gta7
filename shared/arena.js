@@ -1,6 +1,7 @@
 // The room, local practice and client prediction use the same map and simulation.
 import {
   landing,
+  tower,
   boatZ,
   carryRider,
   floatSwimmer,
@@ -214,10 +215,15 @@ export const guns = [
 ]
 export const primaries = [2, 4, 3, 6, 0, 5, 7, 8]
 export const equipped = (p) => (p.gun === 1 ? 1 : (p.primary ?? 0))
+export const nextRoundPurchase = (s, p) =>
+  s.phase === 'live' || (s.phase === 'countdown' && (p.primaryLost || p.shotWeapon != null))
 export function selectPrimary(s, p, index) {
-  if (!['lobby', 'countdown', 'finished', 'result'].includes(s.phase) || !primaries.includes(index))
-    return false
-  if (p.primaryLost && s.phase === 'countdown') return false
+  if (!primaries.includes(index)) return false
+  if (nextRoundPurchase(s, p)) {
+    p.nextPrimary = index
+    return true
+  }
+  p.nextPrimary = null
   p.primary = index
   if (s.phase === 'countdown') {
     p.mags[0] = guns[index].mag
@@ -259,13 +265,18 @@ const drydock = { id: 'drydock', name: 'Drydock', ...yard, covers, teams }
 export const arenaMap = (id) => (id === landing.id ? landing : drydock)
 export const canWalk = (s) =>
   s.phase === 'live' || (s.map === landing.id && s.phase === 'countdown')
-export function openFloor(x, z, id) {
+export function openFloor(x, z, id, y = 0) {
   const map = arenaMap(id)
   const r = 0.34
   return (
     Math.abs(x) < map.x - r &&
     Math.abs(z) < map.z - r &&
-    !map.covers.some((b) => Math.abs(x - b.x) < b.w / 2 + r && Math.abs(z - b.z) < b.d / 2 + r)
+    !map.covers.some(
+      (b) =>
+        !(b === tower && y >= tower.h - 0.04) &&
+        Math.abs(x - b.x) < b.w / 2 + r &&
+        Math.abs(z - b.z) < b.d / 2 + r
+    )
   )
 }
 export function newMatch(id) {
@@ -284,6 +295,8 @@ export function spawnHeading(x, team) {
   return Math.atan2(-exitX, team ? -2.2 : 2.2)
 }
 function spawn(p, s, now) {
+  if (p.nextPrimary != null) p.primary = p.nextPrimary
+  p.nextPrimary = null
   const side = p.team ? -1 : 1
   const x = spawnLanes[Math.floor(p.slot / teams.length)]
   Object.assign(p, {
@@ -309,6 +322,8 @@ function spawn(p, s, now) {
           ...seaSpawn(p, s, now),
           primaryLost: false,
           waterEntry: null,
+          towerLadder: false,
+          fallHit: null,
           onLadder: false,
           floatAt: null,
           swimVx: 0,
@@ -322,16 +337,41 @@ function freeTeamSlot(players, team) {
     (_, slot) => slot % teams.length === team && !players.some((p) => p.slot === slot)
   )
 }
-export function addFighter(s, id, now = s.arrival == null ? 0 : s.arrival - landing.approach) {
+export function addFighter(
+  s,
+  id,
+  now = s.arrival == null ? 0 : s.arrival - landing.approach,
+  requestedName
+) {
   const counts = [0, 0]
   for (const p of s.players) counts[p.team]++
   const team = counts[0] <= counts[1] ? 0 : 1
   const slot = freeTeamSlot(s.players, team)
   if (slot < 0 || s.players.some((p) => p.id === id)) return null
-  const name = [crewNames[slot], ...crewNames].find((n) => !s.players.some((p) => p.name === n))
+  const base =
+    typeof requestedName === 'string'
+      ? [
+          ...requestedName
+            .normalize('NFC')
+            .replace(/[\p{Cc}\p{Cf}]/gu, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+        ]
+          .slice(0, 20)
+          .join('')
+      : ''
+  let display = base
+  for (
+    let i = 2;
+    display && s.players.some((p) => p.name.toLowerCase() === display.toLowerCase());
+    i++
+  )
+    display = base + ' ' + i
+  const name =
+    display || [crewNames[slot], ...crewNames].find((n) => !s.players.some((p) => p.name === n))
   const p = { id, slot, team, name, ready: false, frags: 0, deaths: 0, ack: 0 }
   spawn(p, s, now)
-  if (s.phase !== 'countdown') p.hp = 0
+  if (s.phase !== 'countdown' || s.map === landing.id) p.hp = 0
   s.players.push(p)
   return p
 }
@@ -369,7 +409,7 @@ function endRound(s, winner, now) {
   if (s.phase === 'finished') for (const p of s.players) p.ready = false
 }
 function checkSurvivors(s, now) {
-  if (s.phase !== 'live') return
+  if (!canWalk(s)) return
   const live = s.players.filter((p) => p.hp > 0)
   if (!live.some((p) => p.team === 0) || !live.some((p) => p.team === 1))
     endRound(s, live[0]?.team ?? -1, now)
@@ -414,7 +454,15 @@ export function advanceMatch(s, now) {
     endRound(s, totals[0] === totals[1] ? -1 : Number(totals[1] > totals[0]), now)
   }
 }
+export const deployed = (s, p, now) =>
+  !(
+    s?.map === landing.id &&
+    s.phase === 'countdown' &&
+    p.team === 1 &&
+    now < s.arrival - landing.approach + landing.defenderDelay
+  )
 export function walk(p, cmd, s, now) {
+  if (!deployed(s, p, now)) return
   p.crouch = !!cmd.crouch && !p.swimming
   const f = cmd.forward,
     r = cmd.side,
@@ -450,7 +498,7 @@ export function lookVector(yaw, pitch) {
 // Distance along the ray to a solid box, including parallel rays on its faces.
 function rayBox(o, d, low, high) {
   let min = 0,
-    max = 90
+    max = Infinity
   for (let i = 0; i < 3; i++) {
     if (Math.abs(d[i]) < 1e-8) {
       if (o[i] < low[i] || o[i] > high[i]) return Infinity
@@ -466,7 +514,7 @@ function rayBox(o, d, low, high) {
 }
 export function wallDistance(origin, dir, id) {
   const map = arenaMap(id)
-  let distance = 90
+  let distance = map === landing ? 160 : 90
   for (const b of map.covers)
     distance = Math.min(
       distance,
@@ -531,7 +579,7 @@ function fighterImpact(p, origin, dir, limit) {
   }
   return hit
 }
-function trace(s, p, origin, dir, limit = 90) {
+function trace(s, p, origin, dir, limit = Infinity) {
   let dist = Math.min(limit, wallDistance(origin, dir, s.map)),
     hit = null,
     impact = null
@@ -586,7 +634,7 @@ function shoot(s, p, cmd, now, events) {
   p.mags[p.gun]--
   p.nextShot = now + gear.delay
   const enemy = hit && hit.team !== p.team ? hit : null
-  if (enemy) {
+  if (enemy && deployed(s, enemy, now)) {
     const damage = damageAt(gear, impact.distance, impact.zone === 'head')
     impact.damage = Math.min(enemy.hp, damage)
     enemy.hp -= impact.damage
@@ -601,7 +649,7 @@ function shoot(s, p, cmd, now, events) {
     origin,
     end,
     weapon: index,
-    hit: enemy?.id ?? null,
+    hit: impact?.damage ? enemy.id : null,
     impact: enemy ? impact : null,
     out: !!enemy && !enemy.hp
   })
@@ -609,6 +657,7 @@ function shoot(s, p, cmd, now, events) {
 }
 export function applyInput(s, p, cmd, now, events) {
   if (cmd.round !== s.round || !p.hp || !['live', 'countdown'].includes(s.phase)) return
+  if (!deployed(s, p, now)) return
   p.yaw = cmd.yaw
   p.pitch = cmd.pitch
   if ((cmd.gun === 1 || (cmd.gun === 0 && !p.primaryLost)) && cmd.gun !== p.gun) {
@@ -618,7 +667,12 @@ export function applyInput(s, p, cmd, now, events) {
     p.trigger = false
   }
   if (canWalk(s)) walk(p, cmd, s, now)
-  if (s.phase !== 'live' || (s.map === landing.id && now < s.arrival)) return
+  if (!p.hp) {
+    p.deaths++
+    checkSurvivors(s, now)
+    return
+  }
+  if (!canWalk(s)) return
   const gear = guns[equipped(p)]
   if (
     (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&

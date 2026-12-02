@@ -15,6 +15,8 @@ import {
   landing,
   boatZ,
   boatThrottle,
+  tower,
+  onTowerDeck,
   seaTime,
   boatPose,
   swimLean,
@@ -134,7 +136,7 @@ export class ArenaView {
     gl.autoClear = false
     this.environments = new Map()
     this.setMap(initialMap)
-    this.eye = new T.PerspectiveCamera(69, 1, 0.06, 235)
+    this.eye = new T.PerspectiveCamera(69, 1, 0.06, 900)
     this.eye.rotation.order = 'YXZ'
     this.handScene = new T.Scene()
     this.handEye = new T.PerspectiveCamera(54, 1, 0.018, 5)
@@ -331,7 +333,15 @@ export class ArenaView {
       prop.scale.y = 1 / a.root.scale.y
       animateAction(prop, p, a.kick, now)
       a.shade.visible = !p.swimming
-      a.shade.position.set(pos.x, p.riding ? landing.deckY + 0.012 : 0.012, pos.z)
+      a.shade.position.set(
+        pos.x,
+        p.riding
+          ? landing.deckY + deckLift(p) + 0.012
+          : raid && onTowerDeck(p)
+            ? tower.h + 0.012
+            : 0.012,
+        pos.z
+      )
     }
     this.flinch *= Math.exp(-dt * 13)
     this.kick *= Math.exp(-dt * 20)
@@ -438,7 +448,7 @@ export class ArenaView {
     this.gl.render(this.scene, this.eye)
     this.scoped = !!(
       inHand &&
-      match.phase === 'live' &&
+      (match.phase === 'live' || (raid && match.phase === 'countdown')) &&
       guns[equipped(me)].family === 'Sniper' &&
       this.focus > 0.93
     )
@@ -498,12 +508,17 @@ export function drawPlan(canvas, match, me, now) {
             : '#697c77'
     c.fillRect(X(b.x - b.w / 2), Z(b.z - b.d / 2), b.w * scale, b.d * scale)
   }
+  if (yard === landing) {
+    c.fillStyle = '#f4c77e'
+    c.font = 'bold 9px sans-serif'
+    c.fillText(match?.players ? 'T' : 'Tower', X(tower.x) + 3, Z(tower.z) + 3)
+  }
   const markers = match?.players
     ? match.players.filter((p) => p.hp && p.team === me?.team)
     : yard === landing
       ? [
-          { x: -8, z: 47, yaw: 0, team: 0 },
-          { x: 0, z: -41, yaw: Math.PI, team: 1 }
+          { x: -8, z: landing.launchZ, yaw: 0, team: 0 },
+          { x: 0, z: -63, yaw: Math.PI, team: 1 }
         ]
       : spawnLanes.flatMap((x) => [
           { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },

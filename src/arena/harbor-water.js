@@ -31,8 +31,8 @@ export function harborSurface(scene) {
       y = pos.getY(i) * 2
     pos.setXY(
       i,
-      x * 54 + Math.sign(x) * 118 * Math.abs(x) ** 6,
-      y * 48 + Math.sign(y) * 125 * Math.abs(y) ** 6
+      x * 54 + Math.sign(x) * (118 * Math.abs(x) ** 6 + 1400 * Math.abs(x) ** 18),
+      y * 48 + Math.sign(y) * (125 * Math.abs(y) ** 6 + 1400 * Math.abs(y) ** 18)
     )
   }
   geometry.computeBoundingSphere()
@@ -66,6 +66,7 @@ export function harborSurface(scene) {
         float foam=smoothstep(.09,.26,wake)*(.51+.31*bubbles)+jet*(.37+.48*bubbles);
         c=mix(c,vec3(.74,.84,.79),clamp(foam,0.,.94));
         c*=1.-.35*(1.-smoothstep(.8,1.43,length((p-vec2(-8.,center))*vec2(.43,.22))));
+        c=mix(c,vec3(.69,.65,.55),smoothstep(105.,780.,length(cameraPosition-wp))*.92);
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
       }`

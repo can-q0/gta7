@@ -4,6 +4,7 @@ import { bake, ball, box, cylinder, group, neon, rod, sign, solid } from '../geo
 import { pierTimber, turnoutAsphalt } from '../surface-materials.js'
 import {
   landing,
+  tower,
   boatZ,
   boatThrottle,
   boatLane,
@@ -48,29 +49,33 @@ function boatMesh(scene) {
     for (let i = 1; i < stations.length; i++) {
       const [za, wa, ya] = stations[i - 1],
         [zb, wb, yb] = stations[i]
-      const positions = []
-      for (const [low, high, wl, wh] of [
-        [-1.2, -0.55, 0.42, 0.9],
-        [-0.55, 0.03, 0.9, 1]
+      // Molded V-bottom, twin chines and an enamel stripe that sweeps up at the stem.
+      for (const [low, high, wl, wh, finish] of [
+        [-1.27, -0.87, 0.008, 0.62, iron],
+        [-0.87, -0.66, 0.62, 0.87, teal],
+        [-0.66, -0.59, 0.87, 0.905, cream],
+        [-0.59, -0.38, 0.905, 0.955, solid('#d58242')],
+        [-0.38, -0.32, 0.955, 0.967, cream],
+        [-0.32, 0.03, 0.967, 1, solid('#294955')]
       ]) {
-        const a = [side * wa * wl, low, za],
-          b = [side * wb * wl, low, zb],
-          c = [side * wa * wh, high, za],
-          d = [side * wb * wh, high, zb]
-        positions.push(...(side > 0 ? [a, c, b, b, c, d] : [a, b, c, b, d, c]).flat())
+        const a = [side * wa * wl, low + ya, za],
+          b = [side * wb * wl, low + yb, zb],
+          c = [side * wa * wh, high + ya, za],
+          d = [side * wb * wh, high + yb, zb]
+        const positions = (side > 0 ? [a, c, b, b, c, d] : [a, b, c, b, d, c]).flat()
+        const geo = new T.BufferGeometry()
+        geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+        geo.setAttribute(
+          'uv',
+          new T.Float32BufferAttribute([0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1], 2)
+        )
+        geo.computeVertexNormals()
+        shell.add(new T.Mesh(geo, finish))
       }
-      const geo = new T.BufferGeometry()
-      geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-      geo.computeVertexNormals()
-      geo.setAttribute(
-        'uv',
-        new T.Float32BufferAttribute(new Float32Array((positions.length / 3) * 2), 2)
-      )
-      shell.add(new T.Mesh(geo, cream))
       const a = [side * wa, ya, za],
         b = [side * wb, yb, zb]
       const collar = solid('#31454b'),
-        tube = solid('#5d716f')
+        tube = solid('#354851')
       rod(shell, a, b, 0.285, tube, 18)
       ball(shell, ...a, 0.566, 0.566, 0.566, tube)
       const end = b.map((v, j) => a[j] + (v - a[j]) * Math.min(0.21, 0.09 / (zb - za)))
@@ -84,9 +89,43 @@ function boatMesh(scene) {
     }
     box(shell, side * 1.88, 0.2, 1.54, 0.38, 0.39, 2.04, teal)
     box(shell, side * 1.88, 0.43, 1.54, 0.39, 0.09, 2.06, cream)
-    box(shell, side * 0.91, -0.18, 4.3, 0.63, 0.86, 0.57, iron)
-    box(shell, side * 0.91, 0.34, 4.47, 0.65, 0.52, 0.83, solid('#374449'))
-    box(shell, side * 0.91, 0.56, 4.51, 0.58, 0.08, 0.61, rust)
+    const motor = group(shell, side * 0.91, 0, 4.5)
+    const profile = [
+      [0.03, -0.14],
+      [0.28, -0.11],
+      [0.35, -0.04],
+      [0.39, 0.1],
+      [0.39, 0.46],
+      [0.35, 0.59],
+      [0.27, 0.66],
+      [0.03, 0.69]
+    ]
+    const cowl = new T.Mesh(
+      new T.LatheGeometry(
+        profile.map(([r, y]) => new T.Vector2(r, y)),
+        32
+      ),
+      solid('#223843', 'metal')
+    )
+    cowl.scale.z = 1.46
+    cowl.rotation.x = -0.1
+    motor.add(cowl)
+    ball(motor, 0, 0.54, 0.04, 0.7, 0.21, 0.87, solid('#43626a', 'metal'))
+    box(motor, 0, -0.37, -0.07, 0.31, 0.61, 0.43, iron)
+    ball(motor, 0, -0.73, 0.08, 0.25, 0.23, 0.62, steel)
+    box(motor, 0, -0.62, 0.07, 0.62, 0.045, 0.59, iron)
+    sign(
+      motor,
+      '200',
+      side * 0.395,
+      0.24,
+      0.035,
+      0.35,
+      0.16,
+      '#f0c47e',
+      (side * Math.PI) / 2,
+      options
+    )
     for (let i = 0; i < 3; i++) {
       const z = -0.82 + i * 1.22
       rod(shell, [side * 2.25, 0.28, z], [side * 2.36, 0.18, z + 0.37], 0.021, cream, 8)
@@ -139,9 +178,9 @@ function boatMesh(scene) {
   for (const side of [-1, 1]) {
     rod(shell, [side * 1.91, 0.1, 3.9], [side * 1.73, 1.85, 3.64], 0.062, steel, 12)
     rod(shell, [side * 1.93, 0.1, 3.11], [side * 1.73, 1.85, 3.64], 0.047, steel, 12)
-    ball(shell, side * 0.91, 0.45, 4.47, 0.76, 0.68, 1.04, iron)
+
     for (let i = 0; i < 4; i++)
-      box(shell, side * 0.91, 0.53, 4.91, 0.42, 0.028, 0.03, steel).position.y += i * 0.055
+      box(shell, side * 0.91, 0.18, 5.05, 0.26, 0.028, 0.03, steel).position.y += i * 0.055
     for (let i = 0; i < 6; i++)
       box(shell, side * 2.19, 0.12, -1.38 + i * 0.74, 0.12, 0.25, 0.1, iron)
     sign(
@@ -160,6 +199,72 @@ function boatMesh(scene) {
   rod(shell, [-1.73, 1.85, 3.64], [1.73, 1.85, 3.64], 0.065, steel, 14)
   rod(shell, [-1.48, 1.85, 3.64], [-1.55, 2.68, 3.75], 0.019, iron, 8)
   cylinder(shell, 0, 1.98, 3.64, 0.17, 0.18, cream, 1, 12)
+  // A molded hardtop shades the aft helm, leaving both aisles and the bow open.
+  const roof = new T.Shape()
+  roof.moveTo(-1.74, -0.64)
+  roof.quadraticCurveTo(-1.96, -0.58, -1.94, -0.21)
+  roof.lineTo(-1.64, 0.82)
+  roof.quadraticCurveTo(0, 1.24, 1.64, 0.82)
+  roof.lineTo(1.94, -0.21)
+  roof.quadraticCurveTo(1.96, -0.58, 1.74, -0.64)
+  roof.closePath()
+  const hood = new T.Mesh(
+    new T.ExtrudeGeometry(roof, {
+      depth: 0.082,
+      bevelEnabled: true,
+      bevelThickness: 0.038,
+      bevelSize: 0.045,
+      bevelSegments: 3,
+      steps: 1
+    }),
+    cream
+  )
+  hood.rotation.x = -Math.PI / 2
+  hood.position.set(0, 1.92, 3.38)
+  shell.add(hood)
+  for (const side of [-1, 1]) {
+    rod(shell, [side * 1.84, 0.37, 2.22], [side * 1.54, 1.94, 2.6], 0.045, steel, 12)
+    box(shell, side * 0.89, 1.905, 3, 0.57, 0.04, 0.24, neon('#ffedc9', 1.15))
+    const lifering = new T.Mesh(new T.TorusGeometry(0.238, 0.062, 12, 40), solid('#dc683c'))
+    lifering.rotation.y = (side * Math.PI) / 2
+    lifering.position.set(side * 1.99, 0.62, 1.83)
+    shell.add(lifering)
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + 0.45
+      ball(
+        shell,
+        side * 1.99,
+        0.62 + 0.238 * Math.sin(a),
+        1.83 + 0.238 * Math.cos(a),
+        0.13,
+        0.135,
+        0.135,
+        cream
+      )
+    }
+    sign(
+      shell,
+      'R  /  07',
+      side * 2.435,
+      0.055,
+      0.16,
+      1.06,
+      0.235,
+      '#f0c47e',
+      (side * Math.PI) / 2,
+      options
+    )
+    rod(shell, [side * 0.45, 0.13, -3.12], [side * 0.31, 0.13, -3.74], 0.036, steel, 10)
+  }
+  // Coiled mooring line and a black rubber anchor roller on the foredeck.
+  for (let i = 0; i < 4; i++) {
+    const line = new T.Mesh(new T.TorusGeometry(0.23 + i * 0.035, 0.023, 7, 36), solid('#caa57d'))
+    line.rotation.x = -Math.PI / 2
+    line.position.set(0.59, 0.086, -2.98)
+    shell.add(line)
+  }
+  box(shell, 0, 0.18, -3.87, 0.25, 0.16, 0.52, steel)
+  cylinder(shell, 0, 0.29, -4.02, 0.16, 0.3, iron, 1, 16).rotation.z = Math.PI / 2
   const glass = solid('#78999e', 'metal')
   box(shell, 1.65, 1.09, 2.94, 0.74, 0.39, 0.056, glass).rotation.x = -0.32
   for (let i = 0; i < 2; i++)
@@ -168,6 +273,42 @@ function boatMesh(scene) {
   return vessel
 }
 
+// Port control: a solid service shaft, glazed lookout and an open roof deck.
+function harborTower(parent) {
+  const { x, z, w, d, h } = tower
+  const g = group(parent, x, 0, z),
+    enamel = solid('#426566'),
+    trim = solid('#dca85a')
+  box(g, 0, (h - 3) / 2, 0, w, h - 3, d, stone)
+  for (const side of [-1, 1]) {
+    box(g, side * (w / 2 - 0.16), 5.9, 0, 0.32, 11.8, d + 0.04, enamel)
+    for (let y = 1; y < h - 3; y += 2)
+      box(g, 0, y, side * (d / 2 + 0.02), w - 0.6, 0.06, 0.06, iron)
+    box(g, 0, h - 1.58, side * (d / 2 - 0.03), w, 2.8, 0.16, solid('#46696f', 'metal'))
+    for (let i = -2; i <= 2; i++) box(g, i * 1.1, h - 1.58, (side * d) / 2, 0.09, 2.85, 0.16, cream)
+    box(g, side * (w / 2 - 0.04), h - 1.55, 0, 0.14, 2.8, d, enamel)
+    for (const zz of [-1.65, 1.65]) {
+      rod(g, [side * w * 0.47, h, zz], [side * w * 0.47, h + 0.82, zz], 0.049, steel)
+    }
+    rod(g, [side * w * 0.47, h + 0.82, -1.65], [side * w * 0.47, h + 0.82, 1.65], 0.052, steel)
+  }
+  box(g, 0, h - 3, 0, w + 0.13, 0.22, d + 0.13, trim)
+  box(g, 0, h - 0.12, 0, w + 0.12, 0.24, d + 0.12, iron)
+  sign(g, 'PORT CONTROL', 0, h - 3.7, d / 2 + 0.045, w * 0.86, 0.66, '#374f50', 0, options)
+  sign(g, '07', 0, 7.4, d / 2 + 0.05, 2.4, 2.25, '#b98046', 0, options)
+  for (const side of [-1, 1]) {
+    const xx = side * 0.45,
+      zz = -d / 2 - 0.24
+    rod(g, [xx, 0.14, zz], [xx, h + 0.69, zz], 0.065, yellow, 12)
+    rod(g, [xx, h + 0.69, zz], [xx, h + 0.69, zz + 0.46], 0.065, yellow, 12)
+    for (let y = 0.55; y < h; y += 2.15) rod(g, [xx, y, zz], [xx, y, zz + 0.25], 0.05, iron)
+  }
+  sign(g, 'ROOF ACCESS', 1.46, 1.72, -d / 2 - 0.04, 1.65, 0.32, '#ffe0a4', Math.PI, options)
+  for (let y = 0.26; y < h + 0.32; y += 0.34)
+    rod(g, [-0.45, y, -d / 2 - 0.24], [0.45, y, -d / 2 - 0.24], 0.045, steel, 10)
+  cylinder(g, w * 0.39, h + 0.29, -d * 0.35, 0.2, 0.59, iron, 1, 12)
+  cylinder(g, w * 0.39, h + 0.68, -d * 0.35, 0.16, 0.2, neon('#ffa14a', 1.5), 1, 12)
+}
 function lighthouse(p, x, z) {
   const l = group(p, x, 0, z)
   cylinder(l, 0, 0.3, 0, 7.3, 1.2, stone, 0.9, 14)
@@ -317,7 +458,8 @@ export function buildLanding(scene) {
     box(p, l.x, 0.011, l.z - 0.49, 1.38, 0.018, 0.18, yellow)
   }
   for (const b of landing.covers) {
-    if (b.landmark === 'dispatch') dispatchCabin(p, b)
+    if (b === tower) harborTower(p)
+    else if (b.landmark === 'dispatch') dispatchCabin(p, b)
     else if (['teal', 'oxide', 'bone'].includes(b.paint))
       container(p, b.x, 0, b.z, b.w, b.d, b.h, b.paint)
     else {
@@ -412,7 +554,7 @@ export function buildLanding(scene) {
     u.clock.value = t
     u.center.value = z
     u.throttle.value = throttle
-    u.sailed.value = s?.arrival != null ? 47.5 - z : 0
+    u.sailed.value = s?.arrival != null ? landing.launchZ - z : 0
     u.sinceDock.value = s?.arrival != null ? (now - s.arrival) / 1000 : 100
     const pose = boatPose(z, t, throttle)
     boat.position.set(-8, landing.deckY + pose.heave, z)
