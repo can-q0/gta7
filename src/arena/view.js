@@ -3,14 +3,9 @@ import { ball, bake, box, flare, group, neon, rod, solid } from '../geometry.js'
 import { angleDelta } from '../random.js'
 import { covers, eyeHeight, stanceScale, spawnLanes, guns, yard } from '../../shared/arena.js'
 import { buildYard } from './yard.js'
+import { weapon, weaponPose } from './weapon-models.js'
 
 export const colors = ['#ffab68', '#75d9cd']
-const shell = solid('#52616a', 'metal'),
-  polymer = solid('#303b3d'),
-  sight = solid('#2d3636')
-const inlay = solid('#b88c58'),
-  luminous = neon('#9be9d3', 1.1)
-
 const tracerShape = new T.CylinderGeometry(0.42, 1, 1, 6)
 const sparkShape = new T.OctahedronGeometry(0.042)
 const up = new T.Vector3(0, 1, 0)
@@ -25,139 +20,6 @@ const additive = (color, opacity = 1) =>
 const tracerCore = additive('#fff4c9')
 const tracerGlow = [additive('#ffae61', 0.52), additive('#ffd091', 0.52)]
 
-// A bevelled side profile gives both arcade weapons a distinct silhouette.
-function casting(parent, outline, width, material) {
-  const shape = new T.Shape(outline.map(([z, y]) => new T.Vector2(z, y)))
-  const geometry = new T.ExtrudeGeometry(shape, {
-    depth: width,
-    bevelEnabled: true,
-    bevelSize: 0.004,
-    bevelThickness: 0.004,
-    bevelSegments: 1
-  })
-  geometry.translate(0, 0, -width / 2)
-  geometry.rotateY(-Math.PI / 2)
-  const mesh = new T.Mesh(geometry, material)
-  parent.add(mesh)
-  return mesh
-}
-const ceramic = solid('#a0aba4', 'metal'),
-  accent = solid('#be784a', 'metal')
-function weapon(parent, index, hands = false) {
-  const g = group(parent),
-    long = index === 0
-  const len = long ? 0.48 : 0.24,
-    tip = long ? -0.44 : -0.2
-  const front = long ? -0.26 : -0.159,
-    rear = long ? 0.203 : 0.113
-  casting(
-    g,
-    [
-      [front, -0.023],
-      [front, 0.041],
-      [front + 0.045, 0.065],
-      [rear - 0.045, 0.065],
-      [rear, 0.034],
-      [rear, -0.029],
-      [0.095, -0.051],
-      [-0.057, -0.056]
-    ],
-    0.097,
-    long ? ceramic : shell
-  )
-  box(g, 0, 0.055, -0.01, 0.093, 0.025, len - 0.018, polymer)
-  box(g, 0, -0.089, 0.07, 0.079, 0.16, 0.092, polymer).rotation.x = -0.29
-  box(g, 0, -0.082, -0.018, 0.034, 0.022, 0.1, shell)
-  box(g, 0.052, 0.012, 0.068, 0.006, 0.039, 0.077, inlay)
-  if (long) {
-    casting(
-      g,
-      [
-        [0.164, 0.023],
-        [0.305, 0.024],
-        [0.351, 0.049],
-        [0.362, -0.094],
-        [0.31, -0.102],
-        [0.278, -0.054],
-        [0.18, -0.041]
-      ],
-      0.081,
-      polymer
-    )
-    box(g, 0, -0.024, 0.35, 0.11, 0.16, 0.04, shell)
-    for (let i = 0; i < 6; i++) box(g, 0, -0.081 + i * 0.022, 0.372, 0.097, 0.008, 0.007, polymer)
-    box(g, 0, -0.025, -0.22, 0.119, 0.098, 0.21, polymer)
-    casting(
-      g,
-      [
-        [-0.135, -0.046],
-        [-0.049, -0.045],
-        [-0.044, -0.158],
-        [-0.055, -0.229],
-        [-0.147, -0.213],
-        [-0.135, -0.14]
-      ],
-      0.07,
-      shell
-    )
-    for (const y of [-0.12, -0.15, -0.18]) box(g, 0, y, -0.093, 0.079, 0.011, 0.08, polymer)
-    for (const side of [-1, 1]) {
-      box(g, side * 0.06, -0.01, -0.22, 0.008, 0.045, 0.174, ceramic)
-      for (let i = 0; i < 5; i++)
-        box(g, side * 0.065, -0.008, -0.159 - i * 0.031, 0.006, 0.023, 0.016, sight).rotation.x =
-          -0.36
-      box(g, side * 0.054, 0.024, 0.03, 0.008, 0.026, 0.098, polymer)
-      box(g, side * 0.061, 0.022, 0.066, 0.024, 0.02, 0.026, accent)
-    }
-    for (let i = 0; i < 5; i++) box(g, 0, 0.072, -0.13 - i * 0.035, 0.108, 0.026, 0.015, shell)
-    for (let i = 0; i < 4; i++) box(g, 0, -0.018, -0.155 - i * 0.044, 0.122, 0.021, 0.018, inlay)
-    box(g, -0.052, 0.025, 0.066, 0.008, 0.018, 0.125, inlay)
-    for (const z of [-0.08, 0.134]) ball(g, -0.053, -0.007, z, 0.009, 0.015, 0.015, polymer)
-    const optic = new T.Mesh(new T.TorusGeometry(0.039, 0.009, 8, 16), shell)
-    optic.position.set(0, 0.118, 0.015)
-    g.add(optic)
-    box(g, 0, 0.074, 0.015, 0.052, 0.027, 0.046, sight)
-  } else {
-    casting(
-      g,
-      [
-        [-0.151, 0.044],
-        [-0.135, 0.079],
-        [0.086, 0.078],
-        [0.115, 0.055],
-        [0.109, 0.026],
-        [-0.149, 0.025]
-      ],
-      0.092,
-      ceramic
-    )
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 5; i++)
-        box(g, side * 0.051, 0.05, 0.017 + i * 0.015, 0.006, 0.037, 0.006, polymer).rotation.x =
-          0.23
-      box(g, side * 0.032, 0.089, 0.084, 0.014, 0.022, 0.018, sight)
-      box(g, side * 0.032, 0.099, 0.092, 0.006, 0.006, 0.006, luminous)
-    }
-    box(g, 0, 0.044, 0.116, 0.072, 0.036, 0.006, shell)
-    for (let i = 0; i < 3; i++) box(g, 0, 0.034 + i * 0.009, 0.121, 0.047, 0.003, 0.004, polymer)
-    box(g, 0, -0.162, 0.096, 0.087, 0.022, 0.1, accent)
-  }
-  rod(g, [0, 0.021, -len / 2], [0, 0.021, tip], 0.022, shell, 10)
-  box(g, 0, 0.022, tip, 0.065, 0.063, 0.08, polymer)
-  box(g, 0, 0.082, long ? -0.275 : -0.12, 0.014, 0.025, 0.023, luminous)
-  if (hands) {
-    const glove = solid('#403e34'),
-      cloth = solid('#65716a')
-    ball(g, 0.041, -0.08, 0.085, 0.121, 0.122, 0.136, glove)
-    rod(g, [0.055, -0.1, 0.11], [0.145, -0.18, 0.27], 0.066, cloth, 8)
-    if (long) {
-      ball(g, -0.04, -0.08, -0.22, 0.12, 0.1, 0.13, glove)
-      rod(g, [-0.067, -0.09, -0.19], [-0.13, -0.23, -0.04], 0.057, cloth, 8)
-    }
-  }
-  bake(g)
-  return g
-}
 function avatar(scene, team) {
   const root = group(scene),
     body = group(root)
@@ -206,7 +68,7 @@ function avatar(scene, team) {
   )
   shade.rotation.x = -Math.PI / 2
   scene.add(shade)
-  return { root, legs, props, shade, stride: 0 }
+  return { root, legs, props, shade, slide: props[1].getObjectByName('Slide'), kick: 0, stride: 0 }
 }
 
 export class ArenaView {
@@ -230,10 +92,14 @@ export class ArenaView {
     this.handEye = new T.PerspectiveCamera(54, 1, 0.018, 5)
     this.rig = group(this.handScene)
     this.weapons = guns.map((_, i) => weapon(this.rig, i, true))
-    this.handScene.add(new T.HemisphereLight('#fff1d8', '#83918f', 2.1))
-    const light = new T.DirectionalLight('#ffdeaf', 2.3)
-    light.position.set(-2, 4, -4)
+    this.slide = this.weapons[1].getObjectByName('Slide')
+    this.handScene.add(new T.HemisphereLight('#e8f1ff', '#aca18c', 1.18))
+    const light = new T.DirectionalLight('#ffe2ba', 2.05)
+    light.position.set(-3, 4, 1)
     this.handScene.add(light)
+    const rim = new T.DirectionalLight('#c5dcf1', 1.35)
+    rim.position.set(2, 2, -3)
+    this.handScene.add(rim)
     this.flash = group(this.rig)
     const flashCore = new T.Mesh(new T.OctahedronGeometry(1), neon('#fff4c0', 1.65))
     flashCore.scale.set(0.022, 0.025, 0.09)
@@ -271,11 +137,20 @@ export class ArenaView {
       this.kick = 1
       this.flash.rotation.z = Math.random() * Math.PI * 2
       this.rig.updateWorldMatrix(true, false)
-      start
-        .set(0, 0.022, e.gun ? -0.2 : -0.44)
-        .applyMatrix4(this.rig.matrixWorld)
-        .applyMatrix4(this.eye.matrixWorld)
-    } else start.y -= 0.19
+      start.fromArray(weaponPose[e.gun].muzzle).applyMatrix4(this.rig.matrixWorld)
+      // Match the muzzle on screen across the viewmodel and world camera projections.
+      const fovScale =
+        this.handEye.projectionMatrix.elements[5] / this.eye.projectionMatrix.elements[5]
+      start.x *= fovScale
+      start.y *= fovScale
+      start.applyMatrix4(this.eye.matrixWorld)
+    } else {
+      const avatar = [...this.avatars.values()].find((a) => a.owner === e.id && a.root.visible)
+      if (avatar) {
+        avatar.props[e.gun].localToWorld(start.fromArray(weaponPose[e.gun].muzzle))
+        avatar.kick = 1
+      } else start.y -= 0.19
+    }
     const end = new T.Vector3(...e.end)
     const delta = end.clone().sub(start),
       distance = delta.length()
@@ -347,7 +222,14 @@ export class ArenaView {
         thigh.rotation.x = foot.rotation.x = bend
         shin.rotation.x = -2 * bend
       })
-      a.props.forEach((g, i) => (g.visible = i === p.gun))
+      a.kick = snap ? 0 : a.kick * Math.exp(-dt * 20)
+      const prop = a.props[p.gun]
+      a.props[1 - p.gun].visible = false
+      prop.visible = true
+      prop.rotation.x +=
+        (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
+      prop.scale.y = 1 / a.root.scale.y
+      a.slide.position.z = p.gun ? 0.021 * a.kick : 0
       a.shade.position.set(pos.x, 0.012, pos.z)
     }
     this.flinch *= Math.exp(-dt * 13)
@@ -400,21 +282,24 @@ export class ArenaView {
         reload = me.reloadAt ? Math.max(0, Math.min(1, (me.reloadAt - now) / g.reload)) : 0
       const dip = Math.sin(Math.PI * reload),
         weight = 1 - this.focus
+      const { carry, sight, muzzle } = weaponPose[me.gun]
       this.rig.position.set(
-        0.227 * weight * Math.min(1, this.handEye.aspect / 1.4),
-        -0.2 + this.focus * (me.gun ? 0.108 : 0.082) - dip * 0.13,
-        -0.57 + this.kick * 0.047
+        carry[0] * weight * Math.min(1, this.handEye.aspect / 1.4),
+        carry[1] * weight - sight * this.focus - dip * 0.13,
+        carry[2] + this.kick * 0.047
       )
       this.rig.position.x += (move ? Math.cos(this.bob) * 0.008 : 0) * weight
       this.rig.position.y += Math.sin(time * 1.6) * 0.0018
       this.rig.rotation.set(
         this.kick * 0.077 - dip * 0.45,
-        0.13 * weight + dip * 0.35,
+        (me.gun ? 0.26 : 0.2) * weight + dip * 0.35,
         -0.04 * weight - dip * 0.59
       )
       this.weapons.forEach((w, i) => (w.visible = me.gun === i))
+      this.slide.position.z = me.gun ? 0.021 * this.kick : 0
       this.flash.visible = this.kick > 0.34
-      this.flash.position.set(0, 0.022, me.gun ? -0.265 : -0.52)
+      this.flash.position.fromArray(muzzle)
+      this.flash.position.z -= 0.045
       this.flash.scale.setScalar(this.kick * (me.gun ? 0.82 : 1))
       this.gl.clearDepth()
       this.gl.render(this.handScene, this.handEye)

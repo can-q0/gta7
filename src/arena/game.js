@@ -500,6 +500,7 @@ class ArenaGame {
       )
       hud(this.match, me, now, spectating, this.practice)
       byId('capture').hidden = this.controls.locked || !!this.overlay || !me.hp
+      byId('reticle').classList.toggle('ar-ads', this.controls.focus)
       byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
       byId('crouch').setAttribute('aria-pressed', String(!!me.crouch))
     }
