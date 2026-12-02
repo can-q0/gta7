@@ -300,7 +300,7 @@ export class ArenaView {
         reload = me.reloadAt ? Math.max(0, Math.min(1, (me.reloadAt - now) / g.reload)) : 0
       const dip = Math.sin(Math.PI * reload),
         weight = 1 - this.focus
-      const { carry, sight, muzzle } = weaponPose[equipped(me)]
+      const { carry, sight, muzzle, yaw: carryYaw } = weaponPose[equipped(me)]
       this.rig.position.set(
         carry[0] * weight * Math.min(1, this.handEye.aspect / 1.4),
         carry[1] * weight - sight * this.focus - dip * 0.13,
@@ -310,7 +310,7 @@ export class ArenaView {
       this.rig.position.y += Math.sin(time * 1.6) * 0.0018
       this.rig.rotation.set(
         this.kick * 0.077 - dip * 0.45,
-        (me.gun ? 0.26 : 0.2) * weight + dip * 0.35,
+        carryYaw * weight + dip * 0.35,
         -0.04 * weight - dip * 0.59
       )
       const model = modelFor(this.weapons, this.rig, equipped(me), true)

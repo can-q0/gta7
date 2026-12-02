@@ -28,6 +28,9 @@ function surfaceTile(kind, random) {
         r = 128 + shade * 1.25
         g = 80 + shade
         b = 44 + shade * 0.7
+      } else if (kind === 'polymer') {
+        // Fine cast texture for broad surfaces; the grip inserts have a coarser weave.
+        r = g = b = 213 + grit * 16 + 2.4 * Math.sin(u * 3 + Math.cos(v * 2))
       } else if (kind === 'fabric') {
         const weave = ((x >> 1) + (y >> 1)) % 2 ? Math.cos(u * 64) : Math.cos(v * 64)
         r = g = b = 187 + weave * 28 + grit * 26
@@ -119,7 +122,7 @@ export function weaponFinishes() {
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
   const envMap = dockReflections()
   const tiles = Object.fromEntries(
-    ['metal', 'walnut', 'grip', 'fabric'].map((k) => [k, surfaceTile(k, random)])
+    ['metal', 'walnut', 'grip', 'fabric', 'polymer'].map((k) => [k, surfaceTile(k, random)])
   )
   function finish(color, metalness, roughness, grain, scale) {
     const map = tiles[grain]
@@ -136,6 +139,16 @@ export function weaponFinishes() {
   }
   palette = {
     lens: opticGlass(),
+    redDot: new T.MeshBasicMaterial({ color: '#fa4c38' }),
+    sand: finish('#c29a6b', 0.38, 0.49, 'metal', 0.25),
+    olive: finish('#78845e', 0.36, 0.53, 'metal', 0.25),
+    chalk: finish('#c6c6b4', 0.09, 0.52, 'polymer', 0.17),
+    petrol: finish('#447377', 0.09, 0.46, 'polymer', 0.15),
+    amber: finish('#a76e31', 0.22, 0.32, 'metal', 0.14),
+    bronze: finish('#b99560', 0.67, 0.37, 'metal', 0.13),
+    nickel: finish('#bbc3ca', 0.76, 0.3, 'metal', 0.19),
+    cherry: finish('#f1b494', 0.06, 0.32, 'walnut', 0.31),
+    canvas: finish('#ab9a74', 0.01, 0.86, 'fabric', 0.095),
     blue: finish('#555b5e', 0.83, 0.34, 'metal', 0.22),
     satin: finish('#6f7578', 0.81, 0.29, 'metal', 0.22),
     edge: finish('#8b8c87', 0.86, 0.33, 'metal', 0.22),
