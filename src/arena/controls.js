@@ -204,7 +204,8 @@ export class ArenaControls {
       e.altKey ||
       e.metaKey ||
       !this.game.match ||
-      e.target instanceof HTMLInputElement
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement
     )
       return
     if (

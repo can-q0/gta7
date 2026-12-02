@@ -2,6 +2,8 @@ import { DurableObject } from 'cloudflare:workers'
 import {
   STEP,
   addFighter,
+  canWalk,
+  configureSquads,
   advanceMatch,
   applyInput,
   newMatch,
@@ -9,6 +11,8 @@ import {
   selectPrimary,
   removeFighter
 } from '../shared/arena.js'
+
+import { ArenaBots } from '../shared/arena-bots.js'
 
 const legacyModel = { 4: 2, 5: 0, 6: 3, 7: 3, 8: 3 }
 const tickMs = STEP * 1000
@@ -40,6 +44,7 @@ export class ArenaRoom extends DurableObject {
       ? JSON.parse(this.sql.exec('SELECT data FROM match WHERE id=1').one().data)
       : null
     this.peers = new Map()
+    this.bots = new ArenaBots()
     const now = Date.now()
     for (const ws of ctx.getWebSockets()) {
       const id = ws.deserializeAttachment()?.id
@@ -47,7 +52,9 @@ export class ArenaRoom extends DurableObject {
     }
     if (this.match) {
       for (const p of [...this.match.players])
-        if (!this.peers.has(p.id)) removeFighter(this.match, p.id, now)
+        if (!p.bot && !this.peers.has(p.id)) removeFighter(this.match, p.id, now)
+      this.match.hostId ??= this.match.players.find((p) => !p.bot)?.id
+      this.scheduleBots()
     }
     this.lastSave = this.lastFrame = 0
   }
@@ -82,6 +89,39 @@ export class ArenaRoom extends DurableObject {
     const deadline = Math.ceil(this.match.until)
     return deadline ? this.ctx.storage.setAlarm(deadline) : this.ctx.storage.deleteAlarm()
   }
+  scheduleBots() {
+    const active =
+      this.peers.size && canWalk(this.match) && this.match.players.some((p) => p.bot && p.hp)
+    if (!active) {
+      clearTimeout(this.botTimer)
+      this.botTimer = null
+      this.botTime = null
+      return
+    }
+    if (this.botTimer) return
+    this.botTime ??= Date.now()
+    this.botTimer = setTimeout(
+      () => {
+        this.botTimer = null
+        const now = Date.now(),
+          before = this.match.phase,
+          events = []
+        // Two simulation steps per broadcast. Limit catch-up after a delayed callback.
+        this.botTime = Math.max(this.botTime, now - 4 * tickMs)
+        while (this.botTime + tickMs <= now) {
+          this.botTime += tickMs
+          advanceMatch(this.match, this.botTime)
+          this.bots.step(this.match, this.botTime, events)
+        }
+        if (before !== this.match.phase) {
+          this.save(now)
+          this.ctx.waitUntil(this.schedule())
+        } else if (now - this.lastSave >= 2000 || events.some((e) => e.out)) this.save(now)
+        this.frame(now, events)
+      },
+      Math.max(1, Math.ceil(this.botTime + 2 * tickMs - Date.now()))
+    )
+  }
   async alarm() {
     if (!this.match) return
     const now = Date.now()
@@ -115,6 +155,7 @@ export class ArenaRoom extends DurableObject {
       )
     if (!p) ws.close(this.match ? 4003 : 4004, this.match ? 'Room is full.' : 'Room not found.')
     else {
+      this.match.hostId ??= p.id
       ws.serializeAttachment({
         id: p.id,
         arsenal: new URL(request.url).searchParams.get('arsenal') === '2'
@@ -129,10 +170,11 @@ export class ArenaRoom extends DurableObject {
   }
   async publishListing(now) {
     if (!this.match?.publicCode) return
-    const count = this.peers.size
+    const count = this.peers.size ? this.match.players.length : 0
+    const bots = this.match.players.filter((p) => p.bot).length
     const phase = this.match.phase
     const state = phase === 'lobby' ? 'Lobby' : phase === 'finished' ? 'Finished' : 'Running'
-    const signature = state + count
+    const signature = [state, count, bots].join('/')
     if (this.listed === signature) return
     this.listed = signature
     const revision = Math.max(now, (this.match.listRevision || 0) + 1)
@@ -144,7 +186,8 @@ export class ArenaRoom extends DurableObject {
         state,
         count,
         revision,
-        this.match.map
+        this.match.map,
+        bots
       )
     } catch (error) {
       if (this.listed === signature) this.listed = null
@@ -152,6 +195,7 @@ export class ArenaRoom extends DurableObject {
     }
   }
   frame(now, events = []) {
+    this.scheduleBots()
     if (this.match.publicCode) this.ctx.waitUntil(this.publishListing(now))
     const payload = { t: 'arena', now, match: this.match, events }
     const message = JSON.stringify(payload)
@@ -203,6 +247,13 @@ export class ArenaRoom extends DurableObject {
       if (before !== this.match.phase) this.ctx.waitUntil(this.schedule())
       return
     }
+    const squadsChanged = configureSquads(this.match, p, m, now)
+    if (squadsChanged) {
+      this.save(now)
+      this.frame(now)
+      if (before !== this.match.phase) this.ctx.waitUntil(this.schedule())
+      return
+    }
     if (m?.t === 'ready' && typeof m.ready === 'boolean') {
       readyUp(this.match, p, m.ready, now)
     } else if (
@@ -223,6 +274,7 @@ export class ArenaRoom extends DurableObject {
         applyInput(this.match, p, c, now - (m.steps.length - i - 1) * tickMs, events)
       }
     } else return
+    this.bots.listen(this.match, events, now)
     const transition = before !== this.match.phase
     if (transition || m.t === 'ready' || events.some((e) => e.out) || now - this.lastSave > 2000)
       this.save(now)

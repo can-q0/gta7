@@ -2,6 +2,7 @@ import './arena.css'
 import {
   STEP,
   addFighter,
+  configureSquads,
   arenaMap,
   canWalk,
   advanceMatch,
@@ -21,7 +22,7 @@ import { loadSurfaceTextures } from '../surface-materials.js'
 import { icon } from '../icons.js'
 import { ArenaView, colors, drawPlan } from './view.js'
 import { ArenaControls } from './controls.js'
-import { PracticeBot } from './bot.js'
+import { ArenaBots } from '../../shared/arena-bots.js'
 import { ArenaAudio } from './audio.js'
 import {
   byId,
@@ -99,6 +100,9 @@ class ArenaGame {
         localStorage.setItem('arena.callsign', byId('name').value)
       } catch {}
     })
+    byId('live-level').addEventListener('change', (e) =>
+      this.changeSquads({ t: 'botLevel', level: e.target.value })
+    )
     this.syncSound()
     root.addEventListener('click', (e) => {
       const map = e.target.closest('[data-map]')?.dataset.map
@@ -119,6 +123,16 @@ class ArenaGame {
           this.socket.send(JSON.stringify({ t: 'loadout', primary, round: this.match.round }))
         this.finishMarket()
         return
+      }
+      const squad = e.target.closest('[data-squad]')
+      if (squad) {
+        const { squad: t, value } = squad.dataset
+        return this.changeSquads({
+          t,
+          team: Number(value),
+          id: value,
+          level: byId('bot-level').value
+        })
       }
       const action = e.target.closest('[data-arena]')?.dataset.arena
       const room = e.target.closest('[data-room]')?.dataset.room
@@ -216,7 +230,7 @@ class ArenaGame {
       return
     }
     this.audio.unlock()
-    if (key === 'practice') this.startPractice()
+    if (key === 'offline') this.startOffline()
     if (key === 'create') this.create()
     if (key === 'ready') this.ready()
     if (key === 'copy') this.copy()
@@ -263,6 +277,7 @@ class ArenaGame {
     this.match = this.predicted = null
     this.code = this.id = ''
     this.practice = false
+    this.bots = null
     this.pending = []
     this.batch = []
     this.overlay = ''
@@ -283,18 +298,30 @@ class ArenaGame {
       history.replaceState(null, '', arenaUrl('1', this.selectedMap))
     } catch {}
   }
-  startPractice() {
+  startOffline() {
     this.home()
     this.practice = true
     this.localTime = 0
     this.id = 'local'
     this.match = newMatch(this.selectedMap)
     addFighter(this.match, this.id, 0, byId('name').value)
-    const bot = addFighter(this.match, 'bot')
-    bot.name = this.player.name.toLowerCase() === 'rook' ? 'Echo' : 'Rook'
-    this.bot = new PracticeBot()
-    readyUp(this.match, bot, true, 0)
+    this.match.hostId = this.id
+    this.bots = new ArenaBots()
     this.sync(undefined, 0)
+  }
+  changeSquads(change) {
+    if (!this.match) return
+    if (this.practice) {
+      const { phase, round } = this.match
+      if (configureSquads(this.match, this.player, change, this.now)) this.sync(phase, round)
+    } else if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(change))
+  }
+  updateBotMenu() {
+    const bots = this.match.players.filter((p) => p.bot)
+    byId('live-bots').hidden =
+      this.overlay !== 'pause' || this.match.hostId !== this.id || !bots.length
+    if (!byId('live-bots').hidden)
+      byId('live-level').value = bots.every((p) => p.bot === bots[0].bot) ? bots[0].bot : ''
   }
   onlineAvailable() {
     if (location.protocol !== 'file:') return true
@@ -324,7 +351,7 @@ class ArenaGame {
       if (this.epoch === epoch) this.connect(code)
     } catch {
       if (this.epoch === epoch) {
-        this.notice('Could not reach the arena server. Try again or start bot practice.')
+        this.notice('Could not reach the arena server. Try again or create an offline room.')
         this.setBusy(false)
       }
     } finally {
@@ -434,13 +461,7 @@ class ArenaGame {
     if (this.practice) {
       const phase = s.phase,
         round = s.round
-      readyUp(
-        s,
-        s.players.find((q) => q.id === 'bot'),
-        true,
-        this.now
-      )
-      readyUp(s, p, true, this.now)
+      readyUp(s, p, !p.ready, this.now)
       this.sync(phase, round)
     } else if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({ t: 'ready', ready: !p.ready }))
@@ -494,6 +515,7 @@ class ArenaGame {
     byId('hud').classList.toggle('landing-inbound', s.phase === 'countdown' && canWalk(s))
     this.controls.syncCursor()
     this.refreshMarket()
+    if (this.overlay === 'pause') this.updateBotMenu()
     if (!this.playing) roomHud(s, me, this.practice, this.code)
     if (this.overlay === 'board' || this.overlay === 'tab')
       renderRoster(byId('score-list'), s, this.id, true)
@@ -502,6 +524,7 @@ class ArenaGame {
     if (!this.playing) return
     this.setMarket(false)
     this.overlay = mode
+    this.updateBotMenu()
     this.controls.syncCursor()
     this.controls.clear()
     if (mode !== 'tab' && document.pointerLockElement) document.exitPointerLock()
@@ -510,12 +533,12 @@ class ArenaGame {
     byId('menu-title').textContent = scores
       ? 'Scoreboard'
       : this.practice
-        ? 'Practice paused'
+        ? 'Match paused'
         : 'Match menu'
     byId('keys').hidden = scores
     byId('score-list').hidden = !scores
     if (scores) renderRoster(byId('score-list'), this.match, this.id, true)
-    byId('game-mode').textContent = this.practice ? 'Bot practice' : 'Room ' + this.code
+    byId('game-mode').textContent = this.practice ? 'Offline match' : 'Room ' + this.code
     byId('pause-note').textContent = this.practice
       ? ''
       : 'The online match continues while this menu is open.'
@@ -598,8 +621,8 @@ class ArenaGame {
       this.localTime += STEP * 1000
       advanceMatch(s, this.now)
       applyInput(s, p, cmd, this.now, events)
-      const bot = s.players.find((q) => q.id === 'bot')
-      applyInput(s, bot, this.bot.input(s, bot, p, this.now), this.now, events)
+      this.bots.listen(s, events, this.now)
+      this.bots.step(s, this.now, events)
       this.effects(events)
       if (s.phase !== prev || s.round !== round) this.sync(prev, round)
     } else if (this.socket?.readyState === WebSocket.OPEN) {

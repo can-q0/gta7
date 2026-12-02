@@ -4,6 +4,7 @@ import { colors, drawPlan } from './view.js'
 import { capacity } from '../../shared/network.js'
 import {
   guns,
+  botLevels,
   equipped,
   primaries,
   teams,
@@ -18,6 +19,13 @@ export const byId = (id) => document.getElementById('ar-' + id)
 const act = (action, label, cls = '', glyph = '') =>
   `<button type="button" data-arena="${action}" class="ar-btn ${cls}">${glyph ? icon(glyph) : ''}${label}</button>`
 const control = (key, name) => `<span><kbd>${key}</kbd>${name}</span>`
+const levelName = (level) => level[0].toUpperCase() + level.slice(1)
+const levelOptions = botLevels
+  .map(
+    (level) =>
+      `<option value="${level}"${level === 'medium' ? ' selected' : ''}>${levelName(level)}</option>`
+  )
+  .join('')
 const rules = 'One life per round. First team to five wins.'
 
 export function makeScreen() {
@@ -45,8 +53,8 @@ export function makeScreen() {
         <p id="ar-map-rules">${rules}</p>
         <label class="ar-name-field" for="ar-name">Player name <input id="ar-name" maxlength="20" placeholder="Choose a callsign" autocomplete="nickname"></label>
         <div class="ar-actions">
-          ${act('create', 'Create PvP room', 'ar-primary', 'target')}
-          ${act('practice', 'Practice vs bot', 'ar-secondary', 'play')}
+          ${act('create', 'Create online room', 'ar-primary', 'target')}
+          ${act('offline', 'Create offline room', 'ar-secondary', 'play')}
         </div>
         <label class="ar-listed"><input id="ar-listed" type="checkbox" checked> List my room in Open rooms</label>
         <div id="ar-notice" role="status" aria-live="polite"></div>
@@ -72,6 +80,7 @@ export function makeScreen() {
         <div><small>ROOM CODE</small><b id="ar-room-code"></b></div>${act('copy', 'Copy invite', 'ar-secondary')}
       </div>
       <input id="ar-share-url" aria-label="Invite link" readonly hidden>
+      <label id="ar-bot-setup" class="ar-bot-level">Difficulty for new bots <select id="ar-bot-level">${levelOptions}</select></label>
       <div id="ar-roster" class="ar-roster"></div>
       ${act('market', 'Market · B', 'ar-secondary')}
       <div id="ar-lobby-loadout"></div>
@@ -116,6 +125,7 @@ export function makeScreen() {
           ${control('WASD', 'Move')}${control('Mouse / arrows', 'Look')}${control('Click / F', 'Fire')}
           ${control('Right click', 'Aim + click to fire')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('Tab', 'Scoreboard')}
         </div>
+        <label id="ar-live-bots" class="ar-bot-level" hidden>Difficulty for all bots <select id="ar-live-level"><option value="" disabled>Mixed</option>${levelOptions}</select></label>
         <p id="ar-pause-note"></p>
         <div class="ar-actions">${act('resume', 'Resume', 'ar-primary', 'play')}${act('market', 'Market · B', 'ar-secondary')}${act('leave', 'Leave match', 'ar-secondary')}</div>
       </section>
@@ -182,7 +192,16 @@ export function loadoutHud(match, me, open, confirm) {
     `${g.mag} rounds · ${g.damage} body damage inside ${g.near} m · ${g.farDamage} at ${g.far} m · ${cadence} · ${(g.reload / 1000).toFixed(1)} s reload`
 }
 
-export function renderRoster(el, s, id, stats = false) {
+function squadButton(label, action, value, accessibleName) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = label
+  button.dataset.squad = action
+  button.dataset.value = value
+  button.setAttribute('aria-label', accessibleName)
+  return button
+}
+export function renderRoster(el, s, id, stats = false, setup = false) {
   el.replaceChildren(
     ...arenaMap(s.map).teams.map((name, team) => {
       const col = document.createElement('div'),
@@ -202,13 +221,28 @@ export function renderRoster(el, s, id, stats = false) {
           who = document.createElement('b'),
           status = document.createElement('span')
         who.textContent = p.name + (p.id === id ? ' (you)' : '')
+        if (p.bot) {
+          const badge = document.createElement('small')
+          badge.textContent = levelName(p.bot) + ' bot'
+          who.append(badge)
+        }
         status.textContent = stats
           ? p.frags + ' K / ' + p.deaths + ' D'
           : p.ready
             ? 'Ready'
             : 'Waiting'
         row.append(who, status)
+        if (setup && p.bot && s.hostId === id)
+          row.append(squadButton('×', 'removeBot', p.id, 'Remove ' + p.name))
         col.append(row)
+      }
+      if (setup && fighters.length < capacity / 2) {
+        const controls = document.createElement('footer')
+        if (s.hostId === id)
+          controls.append(squadButton('+ Bot', 'addBot', team, 'Add bot to ' + name))
+        if (!fighters.some((p) => p.id === id) && !s.players.find((p) => p.id === id)?.ready)
+          controls.append(squadButton('Join side', 'team', team, 'Join ' + name))
+        col.append(controls)
       }
       return col
     })
@@ -280,7 +314,7 @@ export function hud(s, me, now, spectating, practice) {
           ? 'Roof ladder behind Port Control'
           : 'Move into position'
         : 'Weapons live · Jump to disembark'
-      : (practice ? 'Bot practice' : teams[me.team]) + '  /  Round ' + s.round
+      : (practice ? 'Offline match' : teams[me.team]) + '  /  Round ' + s.round
   } else if (s.phase === 'result') {
     title = s.winner < 0 ? 'Round drawn' : teams[s.winner] + (landing ? ' win' : ' wins')
     sub = 'Next round in ' + seconds
@@ -305,17 +339,20 @@ export function roomHud(s, me, practice, code) {
       s.score[1 - s.winner]
     : 'Match lobby'
   byId('room').querySelector('small.ar-eyebrow').lastChild.textContent = practice
-    ? ' Bot practice'
+    ? ' Offline room'
     : s.publicCode
       ? ' Open room'
       : ' Private room'
   byId('room-invite').hidden = practice
   byId('room-code').textContent = code || ''
-  renderRoster(byId('roster'), s, me.id, finished)
+  byId('bot-setup').hidden = s.hostId !== me.id
+  renderRoster(byId('roster'), s, me.id, finished, true)
   byId('room-note').textContent = finished
     ? 'First to ' + WIN_SCORE + ' rounds. Ready up for a rematch.'
-    : s.players.length === 1
-      ? 'Invite a friend to the other team. You can ready up now.'
+    : !s.players.some((p) => p.team !== me.team)
+      ? practice
+        ? 'Add an opponent to start.'
+        : 'Add an opponent or invite a friend to the other team.'
       : 'The match starts when everyone is ready.'
   if (!finished && s.map === 'breakwater')
     byId('room-note').textContent += me.team
@@ -420,6 +457,7 @@ export function roomList(rooms) {
       code.textContent = room.code
       state.textContent = arenaMap(room.map).name + ' · ' + room.state
       seats.textContent = room.players + '/' + room.capacity + ' players'
+      if (room.bots) seats.textContent += ' · ' + room.bots + (room.bots === 1 ? ' bot' : ' bots')
       row.setAttribute(
         'aria-label',
         room.code +
@@ -430,6 +468,7 @@ export function roomList(rooms) {
           ' of ' +
           room.capacity +
           ' players' +
+          (room.bots ? ' including ' + room.bots + ' bots' : '') +
           (row.disabled ? ' · Full' : ' · Join')
       )
       row.append(code, state, seats)

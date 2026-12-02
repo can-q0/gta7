@@ -409,3 +409,12 @@
 .ar-name-field input { min-width:0; width:17ch; padding:7px 10px; border:1px solid #84958d; background:#152427e8; color:var(--ivory); font:inherit; }
 #ar-loadout > .ar-btn { margin-top:7px; min-height:28px; }
 #ar-room > [data-arena="market"] { margin-top:8px; min-height:30px; }
+.ar-bot-level { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:14px 0 8px; font-size:13px; color:var(--ivory); }
+.ar-bot-level select, .ar-roster button { border:1px solid var(--line); background:#203234; color:var(--ivory); font:inherit; border-radius:2px; }
+.ar-bot-level select { padding:5px 8px; }
+.ar-roster { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.ar-roster b { min-width:0; overflow-wrap:anywhere; margin-right:auto; }
+.ar-roster b small { display:block; color:#b9c8bc; font-weight:400; font-size:11px; }
+.ar-roster footer { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+.ar-roster button { padding:4px 7px; cursor:pointer; font-size:12px; }
+.ar-roster button:hover,.ar-roster button:focus-visible { border-color:var(--amber); }

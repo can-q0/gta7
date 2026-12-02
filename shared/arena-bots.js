@@ -1,0 +1,398 @@
+import {
+  eyeHeight,
+  STEP,
+  openFloor,
+  wallDistance,
+  arenaMap,
+  canWalk,
+  deployed,
+  guns,
+  heatAt,
+  applyInput
+} from './arena.js'
+import { dryLand, landing } from './breakwater.js'
+import { angleDelta, clamp } from '../src/random.js'
+
+const navFloor = (x, z, map) => openFloor(x, z, map) && (map !== 'breakwater' || dryLand(x, z))
+function clearPath(a, b, map) {
+  const dx = b.x - a.x,
+    dz = b.z - a.z
+  const count = Math.ceil(Math.hypot(dx, dz) / 0.3)
+  for (let i = 1; i <= count; i++)
+    if (!navFloor(a.x + (dx * i) / count, a.z + (dz * i) / count, map)) return false
+  return true
+}
+const grids = new Map()
+function nodes(map) {
+  if (grids.has(map)) return grids.get(map)
+  const yard = arenaMap(map),
+    grid = [],
+    byPosition = new Map()
+  for (let x = -yard.x + 1; x < yard.x; x += 2)
+    for (let z = -yard.z + 1; z < yard.z; z += 2)
+      if (navFloor(x, z, map)) {
+        const n = { x, z, links: [] }
+        grid.push(n)
+        byPosition.set(x + ',' + z, n)
+      }
+  for (const n of grid)
+    for (const dx of [-2, 0, 2])
+      for (const dz of [-2, 0, 2]) {
+        const other = byPosition.get(n.x + dx + ',' + (n.z + dz))
+        if (other && other !== n && clearPath(n, other, map)) n.links.push(other)
+      }
+  grids.set(map, grid)
+  return grid
+}
+function route(start, goal, map) {
+  if (!navFloor(goal.x, goal.z, map)) {
+    let nearest = null,
+      best = Infinity
+    for (const n of nodes(map)) {
+      const d = (n.x - goal.x) ** 2 + (n.z - goal.z) ** 2
+      if (d < best) {
+        best = d
+        nearest = n
+      }
+    }
+    if (!nearest) return []
+    goal = nearest
+  }
+  if (clearPath(start, goal, map)) return [goal]
+  const nearest = (p) =>
+    nodes(map).reduce(
+      (best, n) => {
+        const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2
+        return d <= 36 && d < best.d && clearPath(p, n, map) ? { n, d } : best
+      },
+      { n: null, d: Infinity }
+    ).n
+  const a = nearest(start),
+    b = nearest(goal)
+  if (!a || !b) return []
+  const queue = [a],
+    prev = new Map([[a, null]])
+  for (let i = 0; i < queue.length && !prev.has(b); i++) {
+    for (const n of queue[i].links)
+      if (!prev.has(n)) {
+        prev.set(n, queue[i])
+        queue.push(n)
+      }
+  }
+  if (!prev.has(b)) return []
+  const path = [{ x: goal.x, z: goal.z }]
+  for (let n = b; n; n = prev.get(n)) path.push(n)
+  return path.reverse()
+}
+
+const skills = {
+  easy: { reaction: 720, turn: 2.5, error: 0.063, memory: 2000, burst: 310, pause: 760, pace: 0.7 },
+  medium: {
+    reaction: 450,
+    turn: 3.6,
+    error: 0.032,
+    memory: 3700,
+    burst: 370,
+    pause: 430,
+    pace: 0.9
+  },
+  hard: { reaction: 240, turn: 4.8, error: 0.015, memory: 5400, burst: 310, pause: 220, pace: 1 }
+}
+const heading = (a, b) => -Math.atan2(b.x - a.x, a.z - b.z)
+const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z)
+const point = (x, z) => ({ x, z })
+
+// Patrol landmarks come from the map. Squadmates take different lanes.
+function patrol(s, bot) {
+  const lane = Math.floor(bot.slot / 2)
+  const side = (lane + s.round) % 2 ? -1 : 1
+  const front = bot.team ? 1 : -1
+  if (s.map !== landing.id)
+    return [
+      [side * 4, -front * 14],
+      [side * 5, front * 4],
+      [side * 5, front * 20],
+      [-side * 7, front * 21],
+      [-side * 16, front * 5],
+      [-side * 5, -front * 12]
+    ].map(([x, z]) => point(x, z))
+  const pier = landing.piers[lane % 2]
+  return bot.team
+    ? [
+        point(pier.x, pier.tip - 2),
+        point(landing.piers[1 - (lane % 2)].x, 9.6),
+        point(side * 18, -17)
+      ]
+    : [
+        point(-8 + side * 3.4, 8.8),
+        point(side * 14, -18),
+        point(side * 11, -47),
+        point(-side * 10, -59)
+      ]
+}
+
+function clearSight(origin, x, y, z, map) {
+  const dx = x - origin[0],
+    dy = y - origin[1],
+    dz = z - origin[2]
+  const range = Math.hypot(dx, dy, dz)
+  return range < 0.001 || wallDistance(origin, [dx / range, dy / range, dz / range], map) >= range
+}
+function visibleContact(s, bot, current, now, settled) {
+  let best = null,
+    bestScore = Infinity
+  const eye = [bot.x, bot.y + eyeHeight(bot), bot.z]
+  for (const p of s.players) {
+    if (p.team === bot.team || !p.hp || !deployed(s, p, now)) continue
+    const range = distance(bot, p),
+      yaw = heading(bot, p)
+    if (Math.abs(angleDelta(bot.yaw, yaw)) > 0.95) continue
+    // Try the torso first, then the head for a player peeking over low cover.
+    const precise = settled && p.id === current && range < 28
+    for (const height of precise ? [1.04, 0.79] : [0.79, 1.02]) {
+      const y = p.y + eyeHeight(p) * height
+      if (
+        Math.abs(Math.atan2(y - eye[1], range) - bot.pitch) > 0.63 ||
+        !clearSight(eye, p.x, y, p.z, s.map)
+      )
+        continue
+      const score = range * (p.id === current ? 0.65 : 1)
+      if (score < bestScore) {
+        bestScore = score
+        best = { id: p.id, x: p.x, y, z: p.z, range, yaw }
+      }
+      break
+    }
+  }
+  return best
+}
+function nearbyCover(bot, threat, map) {
+  let best = null,
+    nearest = 64
+  for (const n of nodes(map)) {
+    const d = (bot.x - n.x) ** 2 + (bot.z - n.z) ** 2
+    if (d < 1 || d >= nearest || !clearPath(bot, n, map)) continue
+    if (!clearSight([threat.x, threat.y, threat.z], n.x, 1.4, n.z, map)) {
+      best = n
+      nearest = d
+    }
+  }
+  return best
+}
+function steer(cmd, from, to, speed) {
+  const delta = heading(from, to) - cmd.yaw
+  cmd.forward = Math.cos(delta) * speed
+  cmd.side = -Math.sin(delta) * speed
+}
+export class ArenaBot {
+  constructor() {
+    this.round = -1
+  }
+  hear(origin, bot, now) {
+    if (Math.hypot(origin[0] - bot.x, origin[2] - bot.z) > 38) return
+    // A gunshot is an approximate area at the time of firing.
+    this.sound = { x: Math.round(origin[0] / 7) * 7, z: Math.round(origin[2] / 7) * 7, at: now }
+  }
+  navigate(cmd, bot, goal, s, speed, now) {
+    if (!goal) return
+    if (!this.destination || distance(this.destination, goal) > 1.5 || now >= this.repath) {
+      this.path = route(bot, goal, s.map)
+      this.destination = point(goal.x, goal.z)
+      this.repath = now + 1600
+    }
+    while (this.path.length > 1 && clearPath(bot, this.path[1], s.map)) this.path.shift()
+    const next = this.path[0]
+    if (!next || distance(next, bot) < 0.3) return
+    steer(cmd, bot, next, speed)
+    return heading(bot, next)
+  }
+  input(s, bot, now) {
+    if (s.round !== this.round || s.roundStarted !== this.roundStarted) {
+      this.round = s.round
+      this.roundStarted = s.roundStarted
+      this.patrol = patrol(s, bot)
+      this.leg = 0
+      this.target = this.seen = this.sound = this.destination = this.cover = null
+      this.nextCover = 0
+      this.ally = null
+    }
+    const level = bot.bot || 'medium',
+      skill = skills[level]
+    const cmd = {
+      round: s.round,
+      forward: 0,
+      side: 0,
+      fire: false,
+      reload: false,
+      focus: false,
+      jump: false,
+      gun: 0,
+      yaw: bot.yaw,
+      pitch: bot.pitch
+    }
+    if (!canWalk(s) || !bot.hp || !deployed(s, bot, now)) return cmd
+    cmd.gun = bot.primaryLost || bot.mags[0] + bot.reserves[0] === 0 ? 1 : 0
+    const gun = guns[cmd.gun === 1 ? 1 : bot.primary || 0]
+    // Teammates are on the same radar the player sees. Escort a moving human,
+    // then resume the lane patrol if they stay put.
+    const humans = s.players.filter((p) => p !== bot && !p.bot && p.team === bot.team && p.hp > 0)
+    const partner = humans[Math.floor(bot.slot / 2) % (humans.length || 1)]
+    if (
+      partner &&
+      (!this.ally || this.ally.id !== partner.id || distance(partner, this.ally) > 1.2)
+    ) {
+      const moved = this.ally?.id === partner.id
+      this.ally = { id: partner.id, x: partner.x, z: partner.z, at: moved ? now : -Infinity }
+    }
+    const contact = visibleContact(
+      s,
+      bot,
+      this.target,
+      now,
+      level === 'hard' && now - this.acquired >= 480
+    )
+    const phase = now / 1000 + bot.slot * 1.91
+    let look,
+      pitch = 0,
+      destination
+    if (contact) {
+      if (this.target !== contact.id) this.acquired = now
+      this.target = contact.id
+      this.seen = { ...contact, at: now }
+      this.sound = null
+      const aimError = skill.error * (0.35 + 8 / Math.max(8, contact.range))
+      look = contact.yaw + aimError * (Math.sin(phase * 2.7) + 0.57 * Math.sin(phase * 5.2))
+      pitch =
+        Math.atan2(contact.y - bot.y - eyeHeight(bot), contact.range) +
+        aimError * Math.cos(phase * 2.3) * 0.55
+      if (level === 'hard') pitch -= heatAt(bot, now) * gun.climb * 0.75
+      const age = now - this.acquired - skill.reaction
+      cmd.focus = level !== 'easy' && contact.range > 8
+      cmd.fire =
+        age >= 0 &&
+        age % (skill.burst + skill.pause) < skill.burst &&
+        Math.abs(angleDelta(bot.yaw, look)) < 0.045 &&
+        Math.abs(bot.pitch - pitch) < 0.045 &&
+        (gun.automatic || !bot.trigger)
+      const strafe = level === 'easy' ? 0.16 : level === 'medium' ? 0.4 : 0.72
+      cmd.side = Math.sin(phase * 1.7) * strafe
+      cmd.forward = contact.range > 16 ? 0.8 : contact.range < 5 ? -0.35 : 0
+      if (level === 'hard') {
+        const obstructing = s.players.find((ally) => {
+          if (ally === bot || !ally.hp || ally.team !== bot.team) return false
+          const range = distance(bot, ally)
+          return (
+            range < contact.range &&
+            Math.abs(ally.y - bot.y) < 1 &&
+            Math.abs(angleDelta(contact.yaw, heading(bot, ally))) < Math.atan2(0.42, range)
+          )
+        })
+        if (obstructing) {
+          cmd.fire = false
+          cmd.side = angleDelta(contact.yaw, heading(bot, obstructing)) < 0 ? -1 : 1
+          cmd.focus = false
+        }
+      }
+      if (
+        level === 'hard' &&
+        now >= this.nextCover &&
+        (bot.reloadAt || bot.mags[cmd.gun] < 3 || bot.hp < 56)
+      ) {
+        this.cover = nearbyCover(bot, contact, s.map)
+        this.coverUntil = now + 1800
+        this.nextCover = now + 4200
+      }
+    } else {
+      this.target = null
+      const memory = this.seen && now - this.seen.at < skill.memory ? this.seen : null
+      const sound = this.sound && now - this.sound.at < skill.memory ? this.sound : null
+      const clue = memory && sound ? (memory.at > sound.at ? memory : sound) : memory || sound
+      const escort =
+        !clue && partner && !partner.riding && !partner.swimming && now - this.ally.at < 4000
+      const flank = bot.slot % 4 < 2 ? -2.8 : 2.8
+      const rally = escort
+        ? point(
+            partner.x + flank * Math.cos(partner.yaw),
+            partner.z - flank * Math.sin(partner.yaw)
+          )
+        : null
+      destination = clue || rally || this.patrol[this.leg]
+      if (distance(bot, destination) < 1.35) {
+        if (clue) look = heading(bot, clue) + Math.sin(phase * 2) * 0.85
+        else if (!escort) this.leg = (this.leg + 1) % this.patrol.length
+        destination = clue || escort ? null : this.patrol[this.leg]
+      }
+    }
+    cmd.reload = bot.mags[cmd.gun] === 0 || (!contact && bot.mags[cmd.gun] < gun.mag * 0.55)
+    const onHarbor = s.map === landing.id
+    const disembark = onHarbor && !bot.team && !bot.swimming && !dryLand(bot.x, bot.z)
+    if (disembark || bot.swimming) {
+      cmd.forward = cmd.side = 0
+      if (bot.swimming) {
+        const ladder = landing.ladders.reduce((a, b) =>
+          distance(bot, a) < distance(bot, b) ? a : b
+        )
+        const goal = point(
+          ladder.x,
+          Math.abs(bot.x - ladder.x) < 0.6 ? ladder.z - 0.2 : ladder.z + 0.65
+        )
+        steer(cmd, bot, goal, 1)
+        look ??= heading(bot, goal)
+      } else if (now >= s.arrival - 350) {
+        const goal = point(-8, landing.piers[0].tip - 1)
+        steer(cmd, bot, goal, 1)
+        cmd.jump = bot.riding && bot.z - landing.piers[0].tip < 2.9
+        look ??= heading(bot, goal)
+      }
+    } else {
+      if (level === 'hard' && this.cover && now < this.coverUntil) destination = this.cover
+      if (destination) {
+        if (onHarbor && !dryLand(destination.x, destination.z))
+          destination = point(landing.piers[0].x, landing.piers[0].tip - 1)
+        const direction = this.navigate(cmd, bot, destination, s, skill.pace, now)
+        if (direction != null && look == null) look = direction + Math.sin(phase * 1.9) * 0.28
+      }
+    }
+    const yaw =
+      cmd.yaw + clamp(angleDelta(cmd.yaw, look ?? cmd.yaw), -skill.turn * STEP, skill.turn * STEP)
+    // Keep world-space movement independent of turning to look.
+    const turn = yaw - cmd.yaw,
+      f = cmd.forward,
+      r = cmd.side
+    cmd.side = r * Math.cos(turn) + f * Math.sin(turn)
+    cmd.forward = f * Math.cos(turn) - r * Math.sin(turn)
+    cmd.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw))
+    cmd.pitch += clamp(pitch - cmd.pitch, -skill.turn * STEP, skill.turn * STEP)
+    if (onHarbor && !disembark && !bot.swimming) {
+      const dx = cmd.side * Math.cos(yaw) - cmd.forward * Math.sin(yaw)
+      const dz = -cmd.forward * Math.cos(yaw) - cmd.side * Math.sin(yaw)
+      if (!dryLand(bot.x + dx * 0.25, bot.z + dz * 0.25)) cmd.forward = cmd.side = 0
+    }
+    return cmd
+  }
+}
+
+export class ArenaBots {
+  constructor() {
+    this.brains = new Map()
+  }
+  listen(s, events, now) {
+    for (const event of events) {
+      const shooter = s.players.find((p) => p.id === event.id)
+      for (const p of s.players)
+        if (p.bot && p.hp && shooter && shooter.team !== p.team)
+          this.brains.get(p.id)?.hear(event.origin, p, now)
+    }
+  }
+  step(s, now, events) {
+    if (!canWalk(s)) return
+    const first = events.length
+    for (const p of s.players) {
+      if (!p.bot || !p.hp) continue
+      if (!this.brains.has(p.id)) this.brains.set(p.id, new ArenaBot())
+      const ai = this.brains.get(p.id)
+      applyInput(s, p, ai.input(s, p, now), now, events)
+    }
+    this.listen(s, events.slice(first), now)
+  }
+}

@@ -16,17 +16,25 @@ export class ArenaDirectory extends DurableObject {
         .some((c) => c.name === 'map')
     )
       this.sql.exec("ALTER TABLE rooms ADD COLUMN map TEXT NOT NULL DEFAULT 'drydock'")
+    if (
+      !this.sql
+        .exec('PRAGMA table_info(rooms)')
+        .toArray()
+        .some((c) => c.name === 'bots')
+    )
+      this.sql.exec('ALTER TABLE rooms ADD COLUMN bots INTEGER NOT NULL DEFAULT 0')
   }
-  report(code, state, players, revision, map = 'drydock') {
+  report(code, state, players, revision, map = 'drydock', bots = 0) {
     this.sql.exec(
-      `INSERT INTO rooms(code,state,players,revision,map) VALUES(?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET
-      state=excluded.state,players=excluded.players,revision=excluded.revision,map=excluded.map
+      `INSERT INTO rooms(code,state,players,revision,map,bots) VALUES(?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET
+      state=excluded.state,players=excluded.players,revision=excluded.revision,map=excluded.map,bots=excluded.bots
       WHERE excluded.revision > rooms.revision`,
       code,
       state,
       players,
       revision,
-      map
+      map,
+      bots
     )
     // Briefly retain empty entries to discard any older, in-flight update.
     this.sql.exec('DELETE FROM rooms WHERE players=0 AND revision<?', Date.now() - 3600000)
@@ -34,10 +42,10 @@ export class ArenaDirectory extends DurableObject {
   list() {
     return this.sql
       .exec(
-        "SELECT code,state,players,map FROM rooms WHERE players>0 ORDER BY players>=?, state='Lobby' DESC, revision DESC",
+        "SELECT code,state,players,map,bots FROM rooms WHERE players>0 ORDER BY players>=?, state='Lobby' DESC, revision DESC",
         capacity
       )
       .toArray()
-      .map((room) => ({ ...room, capacity }))
+      .map(({ bots, ...room }) => (bots ? { ...room, capacity, bots } : { ...room, capacity }))
   }
 }

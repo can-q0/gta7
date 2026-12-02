@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   arenaMap,
   addFighter,
+  configureSquads,
   newMatch,
   readyUp,
   advanceMatch,
@@ -15,7 +16,7 @@ import {
   eyeHeight
 } from '../shared/arena.js'
 import { boatZ, landing, dryLand, aboard, boatLane, tower } from '../shared/breakwater.js'
-import { PracticeBot } from '../src/arena/bot.js'
+import { ArenaBot, ArenaBots } from '../shared/arena-bots.js'
 
 const start = 1200,
   tick = STEP * 1000
@@ -168,17 +169,37 @@ test('the entire speedboat fairway stays clear, and a swimmer retains only the s
 test('the defender bot can reach and contest a raider who waits at the dock', () => {
   const s = round(),
     [a, b] = s.players,
-    ai = new PracticeBot(),
+    ai = new ArenaBot(),
     events = []
   for (let i = 1; i <= 900 && a.hp; i++) {
     const now = start + i * tick
     advanceMatch(s, now)
-    input(s, b, now, ai.input(s, b, a, now), events)
+    input(s, b, now, ai.input(s, b, now), events)
     assert.ok(dryLand(b.x, b.z))
     if (now < start + landing.defenderDelay) assert.equal(events.length, 0)
   }
   assert.equal(s.winner, 1)
   assert.ok(!!events.find((e) => e.out && e.hit === a.id))
+})
+
+test('raider bots disembark from every deck slot and navigate inland on their own', () => {
+  const s = newMatch(landing.id),
+    host = addFighter(s, 'host'),
+    ai = new ArenaBots()
+  s.hostId = host.id
+  configureSquads(s, host, { t: 'team', team: 1 }, start)
+  for (const level of ['easy', 'medium', 'hard', 'medium'])
+    configureSquads(s, host, { t: 'addBot', team: 0, level }, start)
+  readyUp(s, host, true, start)
+  for (let i = 0; i < 820; i++) {
+    const now = start + i * tick
+    advanceMatch(s, now)
+    ai.step(s, now, [])
+  }
+  const raiders = s.players.filter((p) => p.bot)
+  assert.equal(raiders.length, 4)
+  assert.ok(raiders.every((p) => !p.riding && !p.primaryLost && p.z < landing.shore))
+  assert.ok(raiders.some((p) => p.x < -8) && raiders.some((p) => p.x > -8))
 })
 
 test('the defender starts late, climbs the rear tower, can hit the moving boat and takes fall damage', () => {

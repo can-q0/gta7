@@ -341,11 +341,13 @@ export function addFighter(
   s,
   id,
   now = s.arrival == null ? 0 : s.arrival - landing.approach,
-  requestedName
+  requestedName,
+  requestedTeam
 ) {
   const counts = [0, 0]
   for (const p of s.players) counts[p.team]++
-  const team = counts[0] <= counts[1] ? 0 : 1
+  const team = requestedTeam ?? (counts[0] <= counts[1] ? 0 : 1)
+  if (team !== 0 && team !== 1) return null
   const slot = freeTeamSlot(s.players, team)
   if (slot < 0 || s.players.some((p) => p.id === id)) return null
   const base =
@@ -375,9 +377,44 @@ export function addFighter(
   s.players.push(p)
   return p
 }
+export const botLevels = ['easy', 'medium', 'hard']
+const botNames = ['Rook', 'Finch', 'Pike', 'Sable', 'Wren', 'Mako', 'Ash', 'Kite']
+export function configureSquads(s, actor, change, now) {
+  if (!actor || !change) return false
+  if (change.t === 'botLevel') {
+    if (s.hostId !== actor.id || !botLevels.includes(change.level)) return false
+    for (const p of s.players) if (p.bot) p.bot = change.level
+    return true
+  }
+  if (s.phase !== 'lobby' && s.phase !== 'finished') return false
+  if (change.t === 'team') {
+    if (actor.ready || ![0, 1].includes(change.team) || actor.team === change.team) return false
+    const slot = freeTeamSlot(s.players, change.team)
+    if (slot < 0) return false
+    Object.assign(actor, { team: change.team, slot })
+    return true
+  }
+  if (s.hostId !== actor.id) return false
+  if (change.t === 'addBot') {
+    if (!botLevels.includes(change.level) || ![0, 1].includes(change.team)) return false
+    const slot = freeTeamSlot(s.players, change.team)
+    if (slot < 0) return false
+    const bot = addFighter(s, 'bot-' + slot, now, botNames[slot], change.team)
+    if (!bot) return false
+    bot.bot = change.level
+    readyUp(s, bot, true, now)
+    return true
+  }
+  if (change.t === 'removeBot' && s.players.some((p) => p.id === change.id && p.bot)) {
+    removeFighter(s, change.id, now)
+    return true
+  }
+  return false
+}
 function beginRound(s, now) {
   s.phase = 'countdown'
   s.round++
+  s.roundStarted = now
   s.until = now + (s.map === landing.id ? landing.approach : 6500)
   if (s.map === landing.id) s.arrival = s.until
   s.winner = -1
@@ -386,6 +423,7 @@ function beginRound(s, now) {
 function tryStart(s, now) {
   if (
     !['lobby', 'finished'].includes(s.phase) ||
+    !s.players.some((p) => !p.bot) ||
     !s.players.some((p) => p.team === 0) ||
     !s.players.some((p) => p.team === 1) ||
     !s.players.every((p) => p.ready)
@@ -406,7 +444,7 @@ function endRound(s, winner, now) {
   if (winner >= 0) s.score[winner]++
   s.phase = s.score.includes(WIN_SCORE) ? 'finished' : 'result'
   s.until = s.phase === 'finished' ? 0 : now + 3400
-  if (s.phase === 'finished') for (const p of s.players) p.ready = false
+  if (s.phase === 'finished') for (const p of s.players) p.ready = !!p.bot
 }
 function checkSurvivors(s, now) {
   if (!canWalk(s)) return
@@ -415,10 +453,14 @@ function checkSurvivors(s, now) {
     endRound(s, live[0]?.team ?? -1, now)
 }
 export function removeFighter(s, id, now) {
+  const hadBots = s.players.some((p) => p.bot)
   s.players = s.players.filter((p) => p.id !== id)
-  if (!s.players.some((p) => p.team === 0) || !s.players.some((p) => p.team === 1)) {
+  const human = s.players.find((p) => !p.bot)
+  if (s.hostId === id) s.hostId = human?.id ?? null
+  if (!human || !s.players.some((p) => p.team === 0) || !s.players.some((p) => p.team === 1)) {
     Object.assign(s, { ...newMatch(s.map), arrival: null, players: s.players })
-    for (const p of s.players) Object.assign(p, { ready: false, hp: 0, frags: 0, deaths: 0 })
+    for (const p of s.players) Object.assign(p, { ready: !!p.bot, hp: 0, frags: 0, deaths: 0 })
+    if (hadBots) return
     // Split the remaining teammates so they can ready up again.
     for (const other of s.players.slice(Math.ceil(s.players.length / 2))) {
       other.team = 1 - s.players[0].team

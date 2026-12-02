@@ -5,6 +5,8 @@ import {
   STEP,
   WIN_SCORE,
   addFighter,
+  configureSquads,
+  removeFighter,
   advanceMatch,
   applyInput,
   guns,
@@ -20,7 +22,7 @@ import {
   walk
 } from '../shared/arena.js'
 import { capacity } from '../shared/network.js'
-import { PracticeBot } from '../src/arena/bot.js'
+import { ArenaBot } from '../shared/arena-bots.js'
 import { localRooms } from '../scripts/rooms-local.mjs'
 
 const idle = {
@@ -276,17 +278,103 @@ test('incoming directions follow the victim as they turn', () => {
 
 test('practice bot navigates the spawn cover and plays the same elimination rules', () => {
   const { s, a, b } = duel(),
-    ai = new PracticeBot(),
+    ai = new ArenaBot(),
     hits = []
   for (let now = 3000; now < 34000 && s.phase === 'live'; now += STEP * 1000) {
     advanceMatch(s, now)
-    applyInput(s, b, ai.input(s, b, a, now), now, hits)
+    applyInput(s, b, ai.input(s, b, now), now, hits)
   }
   assert.ok(hits.some((e) => e.hit === a.id))
   assert.equal(s.phase, 'result')
   assert.equal(s.winner, b.team)
 })
 
+test('bots receive the same inputs for unseen opponents behind different parts of cover', () => {
+  for (const level of ['easy', 'medium', 'hard']) {
+    function decisions(hiddenX) {
+      const { s, a, b } = duel(),
+        ai = new ArenaBot()
+      Object.assign(b, { x: 0, z: 7, yaw: 0, pitch: 0, bot: level })
+      Object.assign(a, { x: 0, z: 3 })
+      ai.input(s, b, 7000)
+      assert.equal(ai.target, a.id)
+      Object.assign(a, { x: hiddenX, z: -5 })
+      return [7050, 7350, 8600, 9800, 13500].map((now) => {
+        const cmd = ai.input(s, b, now)
+        assert.equal(ai.target, null)
+        assert.equal(cmd.fire, false)
+        return cmd
+      })
+    }
+    assert.deepEqual(decisions(-2), decisions(2))
+    const { s, a, b } = duel(),
+      ai = new ArenaBot()
+    Object.assign(b, { x: -18, z: 0, yaw: 0, bot: level })
+    Object.assign(a, { x: -18, z: 4 })
+    ai.input(s, b, 7000)
+    ai.hear([-18, 1.4, 4], b, 7010)
+    assert.equal(ai.input(s, b, 7300).fire, false)
+    assert.equal(ai.target, null)
+    assert.deepEqual(ai.sound, { x: -21, z: 7, at: 7010 })
+  }
+})
+
+test('all three levels require visual acquisition and react at different speeds', () => {
+  function firstShot(level) {
+    const { s, a, b } = duel(),
+      brain = new ArenaBot()
+    Object.assign(b, { x: -18, z: 2, yaw: 0, pitch: 0, bot: level })
+    Object.assign(a, { x: -18, z: -9 })
+    for (let latency = 0; latency < 2000; latency += 25) {
+      const cmd = brain.input(s, b, 8000 + latency)
+      if (cmd.fire) return latency
+      Object.assign(b, { yaw: cmd.yaw, pitch: cmd.pitch })
+    }
+    assert.fail('Bot failed to react to exposed opponent')
+  }
+  const [easy, medium, hard] = ['easy', 'medium', 'hard'].map(firstShot)
+  assert.ok(hard >= 200 && hard < medium && medium < easy)
+})
+
+test('host builds capped teams, retains bot seats on leave and can rematch', () => {
+  const s = newMatch(),
+    host = addFighter(s, 'local')
+  s.hostId = host.id
+  assert.ok(configureSquads(s, host, { t: 'team', team: 1 }, 0))
+  for (let i = 0; i < 4; i++)
+    assert.ok(configureSquads(s, host, { t: 'addBot', team: 0, level: 'hard' }, 0))
+  assert.equal(configureSquads(s, host, { t: 'addBot', team: 0, level: 'easy' }, 0), false)
+  const guest = addFighter(s, 'friend')
+  assert.equal(guest.team, 1)
+  const bot = s.players.find((p) => p.bot)
+  assert.equal(configureSquads(s, guest, { t: 'removeBot', id: bot.id }, 0), false)
+  assert.ok(configureSquads(s, host, { t: 'removeBot', id: bot.id }, 0))
+  assert.ok(configureSquads(s, host, { t: 'addBot', team: 1, level: 'easy' }, 0))
+  readyUp(s, host, true, 1)
+  readyUp(s, guest, true, 2)
+  assert.equal(s.phase, 'countdown')
+  assert.equal(
+    configureSquads(s, host, { t: 'removeBot', id: s.players.find((p) => p.bot).id }, 3),
+    false
+  )
+  s.score[1] = WIN_SCORE - 1
+  advanceMatch(s, s.until)
+  for (const p of s.players) if (p.team === 0) p.hp = 0
+  advanceMatch(s, s.until)
+  assert.equal(s.phase, 'finished')
+  assert.ok(s.players.filter((p) => p.bot).every((p) => p.ready))
+  readyUp(s, host, true, 123000)
+  readyUp(s, guest, true, 123000)
+  assert.equal(s.phase, 'countdown')
+  removeFighter(s, host.id, 123001)
+  assert.equal(s.hostId, guest.id)
+  removeFighter(s, guest.id, 123002)
+  assert.equal(s.phase, 'lobby')
+  assert.deepEqual(
+    s.players.map((p) => p.team),
+    [0, 0, 0, 1]
+  )
+})
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 function connect(url) {
   const ws = new WebSocket(url)
@@ -488,4 +576,59 @@ test('a listed Breakwater room carries idle raiders to the pier on the room cloc
   assert.ok(seen.players[0].waterEntry.x <= -10.85)
   assert.equal(seen.players[0].gun, 1)
   assert.equal(seen.players[0].mags[0], 0)
+})
+
+test('two guests see the same server-driven bots, lobby counts and live difficulty change', async (t) => {
+  const runtime = await localRooms(),
+    clients = []
+  t.after(async () => {
+    for (const g of clients) await g.close()
+    await runtime.dispose()
+  })
+  const base = (await runtime.ready).origin
+  const { code } = await (
+    await fetch(base + '/api/arenas?listed=1&map=breakwater', { method: 'POST' })
+  ).json()
+  const socket = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=3&arsenal=2'
+  const host = connect(socket)
+  clients.push(host)
+  await host.until((s) => s.hostId === host.id)
+  const guest = connect(socket)
+  clients.push(guest)
+  await guest.until((s) => s.players.length === 2)
+  guest.send({ t: 'addBot', team: 0, level: 'hard' })
+  host.send({ t: 'addBot', team: 0, level: 'easy' })
+  host.send({ t: 'addBot', team: 1, level: 'medium' })
+  const lobby = await guest.until((s) => s.players.length === 4)
+  assert.deepEqual(
+    lobby.players.filter((p) => p.bot).map((p) => [p.team, p.bot]),
+    [
+      [0, 'easy'],
+      [1, 'medium']
+    ]
+  )
+  await expectRooms(base, [{ code, state: 'Lobby', players: 4, map: 'breakwater', bots: 2 }])
+  for (const g of clients) g.send({ t: 'ready', ready: true })
+  const start = await host.until((s) => s.phase === 'countdown')
+  const defender = start.players.find((p) => p.bot && p.team === 1)
+  // Both clients remain idle while the room independently advances its AI.
+  for (const g of clients)
+    await g.until((s) => s.players.find((p) => p.id === defender.id).z > defender.z + 1)
+  host.send({ t: 'botLevel', level: 'hard' })
+  await guest.until((s) => s.players.filter((p) => p.bot).every((p) => p.bot === 'hard'))
+  await host.close()
+  await guest.until((s) => s.hostId === guest.id)
+  await guest.close()
+  await expectRooms(base, [])
+  const returning = connect(socket)
+  clients.push(returning)
+  const restored = await returning.until((s) => s.hostId === returning.id)
+  assert.equal(restored.phase, 'lobby')
+  assert.deepEqual(
+    restored.players.filter((p) => p.bot).map((p) => [p.team, p.bot]),
+    [
+      [0, 'hard'],
+      [1, 'hard']
+    ]
+  )
 })
