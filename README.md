@@ -81,7 +81,7 @@ npm run dev
 
 `npm run dev` runs Vite and a local Cloudflare room server. `npm test` also connects independent WebSocket clients to the local Workers runtime. `npm run build:cloudflare` packages the game and the SQLite-backed CityRoom and ArenaRoom Durable Objects. With the target Cloudflare account authenticated, `npm run deploy` publishes them at the configured Workers address.
 
-The production release script tags the Worker with the Git commit and verifies that the public HTML matches the tested build.
+Every push to `main` triggers the [Nightshift build on Cloudflare](https://dash.cloudflare.com/13ff3afd20dfa3c14b32c7d6b12ad828/pages/view/nightshift-main-build). The Pages builder runs `npm test` and `npm run build:cloudflare`, then publishes the Worker and game assets with `bash scripts/deploy-main.sh`. It tags the Worker with the Git commit and verifies the public HTML against that build. The build link redirects to the live game on `workers.dev`.
 
 ## Credits
 
