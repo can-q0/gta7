@@ -1,6 +1,14 @@
 import * as T from 'three'
 import { box, group, rod, cylinder, solid, neon, sign, bake, unitBox } from './geometry.js'
-import { routes, WORLD_SIZE, CELL_COUNT, cellIndex, makeCell, barriers, beachTurnout } from './city-layout.js'
+import {
+  routes,
+  WORLD_SIZE,
+  CELL_COUNT,
+  cellIndex,
+  makeCell,
+  barriers,
+  beachTurnout,
+} from './city-layout.js'
 import { seeded, clamp } from './random.js'
 import {
   asphaltGLSL,
@@ -12,6 +20,7 @@ import {
 } from './surface-materials.js'
 import { glassGLSL, solarGLSL, solarUniforms, tintedWindow } from './sunlight.js'
 import { shadowVertex, streetLightGLSL } from './street-lighting.js'
+export { pierHeight } from './city-layout.js'
 
 const steel = solid('#637887', 'metal'),
   dark = solid('#35445a', 'metal'),
@@ -36,7 +45,12 @@ function material(lighting, fragment, uniforms = {}, vertex = groundVert) {
     vertexShader: shadowVertex + vertex,
     fragmentShader: fragment,
     lights: true,
-    uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.lights), ...solarUniforms, ...lighting.uniforms, ...uniforms },
+    uniforms: {
+      ...T.UniformsUtils.clone(T.UniformsLib.lights),
+      ...solarUniforms,
+      ...lighting.uniforms,
+      ...uniforms,
+    },
   })
 }
 function terrain(scene, clock, lighting) {
@@ -358,9 +372,14 @@ function beach(scene, colliders, palmGeo) {
     aqua = solid('#81bcb6'),
     brass = solid('#c59a76', 'metal')
   // The beach access ends in a marked turnout overlooking the pier.
-  const turnout = group(p, beachTurnout.x - anchor.position.x, 0, beachTurnout.z - anchor.position.z)
+  const turnout = group(
+    p,
+    beachTurnout.x - anchor.position.x,
+    0,
+    beachTurnout.z - anchor.position.z
+  )
   const lotCenter = new T.Vector2(beachTurnout.x, beachTurnout.z)
-  box(turnout, 0, 0, 0, beachTurnout.width, .038, beachTurnout.depth, turnoutAsphalt(lotCenter))
+  box(turnout, 0, 0, 0, beachTurnout.width, 0.038, beachTurnout.depth, turnoutAsphalt(lotCenter))
   const paint = roadPaint('#d7ccb7')
   for (let slot = -2; slot <= 2; slot++) {
     const stripe = box(turnout, slot * 3.35, 0.026, -1.78, 0.095, 0.013, 5.65, paint)
@@ -539,7 +558,10 @@ function beach(scene, colliders, palmGeo) {
   }
   box(rescue, 0, 1.3, -0.13, 3.88, 0.09, 0.1, wood)
   bake(p)
-  anchor.traverse(o => { if (o.isMesh && !o.material.transparent && !o.material.alphaTest) o.castShadow = o.receiveShadow = true })
+  anchor.traverse((o) => {
+    if (o.isMesh && !o.material.transparent && !o.material.alphaTest)
+      o.castShadow = o.receiveShadow = true
+  })
   return (t, x, z) => {
     anchor.visible = Math.hypot(x - 1720, z - 245) < 760
     if (!anchor.visible) return
@@ -755,7 +777,7 @@ function traffic(scene) {
   const tint = new T.Color()
   return {
     cars,
-    update(t, px, pz, dt) {
+    update(t, px, pz, dt, shared) {
       let n = 0,
         wheels = 0
       for (const [i, c] of cars.entries()) {
@@ -764,7 +786,7 @@ function traffic(scene) {
           front = relX * c.dx + relZ * c.dz,
           side = Math.abs(relX * c.dz - relZ * c.dx)
         const follow = c.initialized && side < 2.3 && front > 0 ? clamp((front - 5) / 13, 0, 1) : 1
-        c.phase += c.speed * dt * follow
+        c.phase = shared ? i * 337 + 114 + c.speed * t : c.phase + c.speed * dt * follow
         const path = c.path,
           step = c.phase % (path.length * 2),
           dir = step < path.length ? 1 : -1,
@@ -828,12 +850,12 @@ export function buildDistricts(scene, colliders, lighting) {
   return {
     clear: lots.clear,
     traffic: motorists.cars,
-    update(t, x, z, dt) {
+    update(t, x, z, dt, shared) {
       clock.value = t
       if (lots.stream(x, z)) updateBarriers(x, z)
       updateBeach(t, x, z)
       docks.visible = Math.hypot(x + 1320, z - 1080) < 720
-      motorists.update(t, x, z, dt)
+      motorists.update(t, x, z, dt, shared)
     },
   }
 }

@@ -73,7 +73,9 @@ export class Display {
     const gl = this.renderer
     const frame = this.frameIndex++
     if (world.floor) world.floor.userData.reflect = frame % (this.scale < 0.75 ? 5 : 3) === 0
-    gl.shadowMap.autoUpdate = frame % (world.floor || this.scale >= .85 ? 2 : 4) === 0
+    gl.shadowMap.autoUpdate =
+      (!!world.floor || world.sun?.intensity > 0) &&
+      frame % (world.floor || this.scale >= 0.85 ? 2 : 4) === 0
     gl.setRenderTarget(this.frame)
     gl.render(world.scene, this.camera)
     this.quad.material = this.blur

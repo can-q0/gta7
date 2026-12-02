@@ -9,7 +9,7 @@ export const clubPlaces = [
     color: '#ff82b4',
     x: 0,
     z: 3.9,
-    arrival: [0, 4.2, 0],
+    arrival: [0, 4.2, 0]
   },
   {
     id: 'dj',
@@ -19,7 +19,7 @@ export const clubPlaces = [
     color: '#b29aff',
     x: 0,
     z: -7.85,
-    arrival: [0, -6.9, 0],
+    arrival: [0, -6.9, 0]
   },
   {
     id: 'bar',
@@ -29,7 +29,7 @@ export const clubPlaces = [
     color: '#ffc274',
     x: -10.45,
     z: 1.5,
-    arrival: [-9.3, 1.5, Math.PI / 2],
+    arrival: [-9.3, 1.5, Math.PI / 2]
   },
   {
     id: 'table',
@@ -39,7 +39,7 @@ export const clubPlaces = [
     color: '#9cf5d1',
     x: 10.05,
     z: -0.7,
-    arrival: [9.0, 0.25, -1.9],
+    arrival: [9.0, 0.25, -1.9]
   },
   {
     id: 'exit',
@@ -49,8 +49,8 @@ export const clubPlaces = [
     color: '#9cbafb',
     x: 0,
     z: 11.8,
-    arrival: [0, 10.7, Math.PI],
-  },
+    arrival: [0, 10.7, Math.PI]
+  }
 ]
 
 export const streetPlaces = [
@@ -63,7 +63,7 @@ export const streetPlaces = [
     color: '#ff82b4',
     x: -11.55,
     z: 4,
-    arrival: [-10.25, 4, Math.PI / 2],
+    arrival: [-10.25, 4, Math.PI / 2]
   },
   {
     id: 'car',
@@ -73,7 +73,7 @@ export const streetPlaces = [
     color: '#ffc274',
     x: -5.1,
     z: 1,
-    arrival: [-6.85, 1, -Math.PI / 2],
+    arrival: [-6.85, 1, -Math.PI / 2]
   },
   {
     id: 'police',
@@ -83,7 +83,7 @@ export const streetPlaces = [
     color: '#8bb8ff',
     x: -8.73,
     z: 0,
-    arrival: [-9.85, 0.95, -1.19],
+    arrival: [-9.85, 0.95, -1.19]
   },
   {
     id: 'dispatch',
@@ -93,8 +93,8 @@ export const streetPlaces = [
     color: '#9cf5d1',
     x: 10.4,
     z: -7.5,
-    arrival: [9.2, -7.5, -Math.PI / 2],
-  },
+    arrival: [9.2, -7.5, -Math.PI / 2]
+  }
 ]
 
 export const loadout = [
@@ -107,7 +107,7 @@ export const loadout = [
     detail: 'Pistol · Single shot',
     cost: 12,
     delay: 0.31,
-    speed: 81,
+    speed: 81
   },
   {
     id: 'ion',
@@ -117,7 +117,7 @@ export const loadout = [
     detail: 'Compact automatic · Hold to fire',
     cost: 5,
     delay: 0.115,
-    speed: 71,
+    speed: 71
   },
   {
     id: 'nova',
@@ -127,11 +127,11 @@ export const loadout = [
     detail: 'Scattergun · Short-range spread',
     cost: 30,
     delay: 0.66,
-    speed: 52,
-  },
+    speed: 52
+  }
 ]
 export const stations = [
   { x: 83, z: 108 },
   { x: 1662, z: 306 },
-  { x: -1283, z: 1166 },
+  { x: -1283, z: 1166 }
 ]

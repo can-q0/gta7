@@ -1,0 +1,215 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { localRooms } from '../scripts/rooms-local.mjs'
+import { act, join, move, newWorld, snapshot, tick } from '../server/world.js'
+import { cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
+
+class Guest {
+  constructor(url, key = randomUUID().replaceAll('-', '')) {
+    this.key = key
+    this.waiters = new Set()
+    this.socket = new WebSocket(url)
+    this.socket.onopen = () => this.send({ t: 'hello', protocol, key })
+    this.socket.onmessage = (e) => {
+      const m = JSON.parse(e.data)
+      if (m.t === 'state') this.state = m
+      for (const notify of [...this.waiters]) notify(m)
+    }
+    this.closed = new Promise((resolve) => this.socket.addEventListener('close', resolve))
+  }
+  send(m) {
+    this.socket.send(JSON.stringify(m))
+  }
+  action(action, extra = {}) {
+    this.send({ t: 'act', rev: this.state.self.rev, action, ...extra })
+  }
+  wait(check) {
+    if (this.state && check(this.state)) return Promise.resolve(this.state)
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.waiters.delete(listener)
+        reject(new Error('No matching room update'))
+      }, 6000)
+      const listener = (m) => {
+        if (check(m)) {
+          this.waiters.delete(listener)
+          clearTimeout(timeout)
+          resolve(m)
+        }
+      }
+      this.waiters.add(listener)
+    })
+  }
+  stateWith(check) {
+    return this.wait((m) => m.t === 'state' && check(m))
+  }
+  close() {
+    this.socket.close(1000)
+    return this.closed
+  }
+}
+
+test('independent sockets share the full city, exclusive car, crew rewards, a dealer and reconnectable saves', async (t) => {
+  const runtime = await localRooms()
+  t.after(() => runtime.dispose())
+  const base = (await runtime.ready).origin
+  const create = async (origin) =>
+    fetch(base + '/api/rooms', { method: 'POST', headers: { Origin: origin } })
+  assert.equal((await create('https://elsewhere.invalid')).status, 403)
+  const res = await create(siteOrigin)
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), siteOrigin)
+  const { code } = await res.json()
+  assert.ok(validCode(code))
+  const url = base.replace('http:', 'ws:') + '/api/rooms/' + code + '/socket'
+  const a = new Guest(url),
+    b = new Guest(url)
+  await Promise.all([a, b].map((g) => g.stateWith((s) => s.players.length === 2)))
+  assert.notEqual(a.state.self.id, b.state.self.id)
+  for (const g of [a, b]) g.action('travel', { area: 'street', place: 'car' })
+  await Promise.all([a, b].map((g) => g.stateWith((s) => s.self.area === 'street')))
+  for (const g of [a, b]) g.action('enter')
+  await Promise.all([a, b].map((g) => g.stateWith((s) => !!s.car.driver)))
+  const driver = a.state.car.driver === a.state.self.id ? a : b,
+    walker = driver === a ? b : a
+  assert.equal(walker.state.car.driver, driver.state.self.id)
+  walker.action('ride')
+  await driver.stateWith((s) => s.car.passenger === walker.state.self.id)
+  driver.action('travel', { area: 'street', place: 'beach', drive: true })
+  await walker.stateWith((s) => s.car.x > 1700)
+  assert.equal(walker.state.self.x, walker.state.car.x)
+  const parkedX = walker.state.car.x
+  const reconnectKey = driver.key
+  await driver.close()
+  await walker.stateWith((s) => !s.car.driver && s.players.length === 1)
+  assert.equal(walker.state.car.x, parkedX)
+  assert.equal(walker.state.car.passenger, null)
+  const back = new Guest(url, reconnectKey)
+  await back.stateWith((s) => s.self.rev > 1)
+  assert.equal(back.state.self.id, driver.state.self.id)
+  assert.ok(back.state.self.x > 1700)
+  walker.action('travel', { area: 'street', place: 'dispatch' })
+  await walker.stateWith((s) => Math.abs(s.self.x - 9.2) < 0.1)
+  walker.action('job', { stage: '' })
+  await back.stateWith((s) => s.stage === 'pickup')
+  back.action('travel', { area: 'street', place: 'delivery' })
+  await back.stateWith((s) => s.self.z < -30)
+  back.action('job', { stage: 'pickup' })
+  await walker.stateWith((s) => s.stage === 'drop')
+  walker.action('travel', { area: 'street', place: 'delivery' })
+  await walker.stateWith((s) => s.self.z > 20)
+  walker.action('job', { stage: 'drop' })
+  await Promise.all(
+    [walker, back].map((g) => g.stateWith((s) => s.self.cash === 2750 && s.stage === ''))
+  )
+  for (const g of [walker, back]) g.action('travel', { area: 'club', place: 'table' })
+  await Promise.all([walker, back].map((g) => g.stateWith((s) => s.self.area === 'club')))
+  for (const g of [walker, back]) {
+    g.action('cards', { move: 'bet', bet: 50, version: g.state.table.version })
+    await Promise.all(
+      [walker, back].map((h) => h.stateWith((s) => !!s.table.seats[g.state.self.id]))
+    )
+  }
+  walker.action('cards', { move: 'deal', version: walker.state.table.version })
+  await Promise.all(
+    [walker, back].map((g) => g.stateWith((s) => ['playing', 'done'].includes(s.table.phase)))
+  )
+  if (walker.state.table.phase === 'playing') {
+    assert.equal(walker.state.table.dealer[1], null)
+    assert.equal(walker.state.table.deck, undefined)
+    for (const g of [walker, back]) {
+      const old = g.state.table,
+        seat = old.seats[g.state.self.id]
+      if (old.phase === 'playing' && seat.active < seat.hands.length) {
+        g.action('cards', { move: 'stand', version: old.version })
+        await Promise.all(
+          [walker, back].map((h) => h.stateWith((s) => s.table.version > old.version))
+        )
+      }
+    }
+  }
+  assert.equal(walker.state.table.phase, 'done')
+  assert.deepEqual(walker.state.table, back.state.table)
+  const iso = await (await create(cloudOrigin)).json()
+  const other = new Guest(url.replace(code, iso.code))
+  await other.stateWith((s) => s.players.length === 1)
+  assert.equal(other.state.self.cash, 2500)
+  assert.equal(other.state.table.phase, 'open')
+  const c = new Guest(url),
+    d = new Guest(url)
+  await walker.stateWith((s) => s.players.length === 4)
+  const fifth = new Guest(url)
+  assert.equal((await fifth.closed).code, 4003)
+  await Promise.all([walker, back, c, d, other].map((g) => g.close()))
+})
+
+test('room rejects out-of-bounds movement and stale commands, shares tag cooldowns and fines one suspect', () => {
+  const now = 1700000000000,
+    w = newWorld(now),
+    online = new Set(),
+    ev = []
+  const p = join(w, 'a', online, now)
+  online.add(p.id)
+  const q = join(w, 'b', online, now)
+  online.add(q.id)
+  const action = (player, action, fields = {}, at = now) =>
+    act(w, player, { action, rev: player.rev, ...fields }, online, at, ev)
+  assert.equal(move(w, p, { rev: p.rev, x: 999, y: 0, z: 0, yaw: 0, speed: 5 }, now), false)
+  action(p, 'travel', { area: 'street', place: 'arcade' })
+  action(q, 'travel', { area: 'street', place: 'arcade' })
+  for (const player of [p, q]) {
+    action(player, 'equip', { index: 1 })
+    const target = [83 - 7.5, 1.8, 95],
+      origin = [83, 1.5, 108]
+    const direction = target.map((v, i) => v - origin[i])
+    const length = Math.hypot(...direction)
+    action(player, 'shot', { origin, dir: direction.map((v) => v / length) })
+  }
+  assert.equal(p.tags, 1)
+  assert.equal(q.tags, 0)
+  assert.ok(w.targets[0] > now)
+  action(q, 'travel', { area: 'street', place: 'police' })
+  q.heat = 2
+  q.lastNoise = now
+  tick(w, online, now + 100, ev)
+  assert.equal(q.heat, 0)
+  assert.equal(q.cash, 2420)
+  assert.equal(p.cash, 2500)
+  assert.ok(action(q, 'enter', { rev: q.rev - 1 }))
+  const publicState = JSON.stringify(snapshot(w, online, p.id, now))
+  assert.ok(!publicState.includes('"keys"') && !publicState.includes('"deck"'))
+})
+
+test('room and wallet survive shutdown of the Workers runtime', async (t) => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const directory = await mkdtemp(join(tmpdir(), 'nightshift-save-'))
+  let runtime, guest
+  t.after(async () => {
+    if (guest?.socket.readyState === WebSocket.OPEN) await guest.close()
+    if (runtime) await runtime.dispose()
+    await rm(directory, { recursive: true, force: true })
+  })
+  runtime = await localRooms(directory)
+  const base = (await runtime.ready).origin
+  const { code } = await (await fetch(base + '/api/rooms', { method: 'POST' })).json()
+  const socketUrl = async () =>
+    (await runtime.ready).origin.replace('http:', 'ws:') + '/api/rooms/' + code + '/socket'
+  guest = new Guest(await socketUrl())
+  await guest.stateWith((s) => s.players.length === 1)
+  guest.action('travel', { area: 'club', place: 'bar' })
+  await guest.stateWith((s) => s.self.x < -9)
+  guest.action('drink', { item: 'soda' })
+  await guest.stateWith((s) => s.self.cash === 2490)
+  const id = guest.state.self.id,
+    key = guest.key
+  await guest.close()
+  await runtime.dispose()
+  runtime = await localRooms(directory)
+  guest = new Guest(await socketUrl(), key)
+  await guest.stateWith((s) => s.self.id === id)
+  assert.equal(guest.state.self.cash, 2490)
+  assert.ok(guest.state.self.x < -9)
+  assert.ok(guest.state.self.soda > guest.state.now)
+})

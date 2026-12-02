@@ -1629,3 +1629,36 @@ i[data-icon] {
     padding-right: 16px;
   }
 }
+
+.crew-button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #bdec844d;
+  border-radius: 5px;
+  background: #181e1de8;
+  color: #d7f6a6;
+  font: 600 14px Barlow, sans-serif;
+  cursor: pointer;
+}
+.crew-button:hover,.crew-button:focus-visible { border-color: #caff72 }
+#crew-labels { position:absolute; inset:0; pointer-events:none; overflow:hidden }
+#crew-labels span {
+  position:absolute; transform: translate(-50%,-100%); border-radius:4px; padding:3px 7px;
+  background:#15141ed9; font:600 13px Barlow,sans-serif; white-space:nowrap;
+}
+.room-code,.crew-list li,.room-join { display:flex; align-items:center; gap:12px }
+.room-code { justify-content:space-between; padding:12px 0; border-bottom:1px solid #ffffff24 }
+.room-code strong { color:#caff72; letter-spacing:.13em; font:800 24px Condensed,sans-serif }
+.crew-list { list-style:none; padding:0; margin:12px 0 22px }
+.crew-list li { padding:7px 0 }
+.crew-list i { width:8px; height:8px; border-radius:50% }
+.crew-list li span { margin-left:auto; color:#c3becc }
+.room-field { display:grid; gap:6px; min-width:0; flex:1; font-size:14px; margin:12px 0 }
+.room-field input { width:100%; box-sizing:border-box; background:#12101c; border:1px solid #62596c; border-radius:4px; color:#fff; padding:10px; font:inherit }
+.room-join { align-items:end; margin-top:15px }
+.room-join button { margin-bottom:12px }
+.room-leave { margin-top:16px }
+@media(max-width:600px) {
+  .crew-button { font-size:12px; min-height:30px; padding:0 6px }
+  .top-tools { gap:4px }
+}

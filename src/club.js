@@ -652,7 +652,7 @@ export function createClub() {
       floor.material.uniforms.clock.value = t
       const pulse = (1 + Math.cos(beat * Math.PI * 2)) * 0.5,
         sweep = show === 'rush' ? 1.65 : show === 'drift' ? 0.48 : 1
-      for (const b of beams) {
+      for (const [i, b] of beams.entries()) {
         const a = t * 0.29 * sweep + b.phase,
           amp = show === 'drift' ? 0.65 : 1.65
         b.vec
@@ -665,6 +665,20 @@ export function createClub() {
         b.source.quaternion.setFromUnitVectors(down, b.vec)
         b.m.uniforms.strength.value = (0.36 + 0.14 * pulse) * (show === 'drift' ? 0.78 : 1)
         b.m.uniforms.tint.value.copy(b.home).offsetHSL(track * 0.1, 0, 0)
+        const reach = -b.source.position.y / b.vec.y,
+          stretch = -1 / b.vec.y
+        const horizontal = Math.hypot(b.vec.x, b.vec.z) || 1
+        const scale = 1 / (horizontal * stretch * reach * 0.12)
+        const uniforms = floor.material.uniforms
+        uniforms.beamPools.value[i].set(
+          b.x + b.vec.x * reach,
+          b.z + b.vec.z * reach,
+          b.vec.x * scale,
+          b.vec.z * scale
+        )
+        const tint = b.m.uniforms.tint.value,
+          power = 0.19 + 0.2 * pulse
+        uniforms.beamColors.value[i].set(tint.r * power, tint.g * power, tint.b * power, stretch)
       }
       lasers.forEach((l, i) => {
         l.rotation.z = Math.sin(t * 0.21 * sweep + i) * 0.105
@@ -673,6 +687,8 @@ export function createClub() {
       })
       pinkLight.intensity = 118 + 22 * pulse
       blueLight.intensity = 125 + 18 * (1 - pulse)
+      pinkLight.color.copy(beams[0].m.uniforms.tint.value)
+      blueLight.color.copy(beams[1].m.uniforms.tint.value)
       particles.position.y = Math.sin(t * 0.35) * 0.12
     },
   }

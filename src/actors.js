@@ -339,7 +339,7 @@ export class Crowd {
         dz = a.root.position.z - pos.z,
         depth = -dx * sin - dz * cos
       a.root.visible =
-        !(driving && a.role === 'player') &&
+        !a.absent && !(driving && a.role === 'player') &&
         depth > -2.2 &&
         depth < 90 &&
         Math.abs(dx * cos - dz * sin) < Math.max(depth, 0) * width + 2.7

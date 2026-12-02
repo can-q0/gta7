@@ -1,4 +1,5 @@
 import './style.css'
+import { Multiplayer } from './multiplayer.js'
 import { Display } from './display.js'
 import { loadSurfaceTextures } from './surface-materials.js'
 import { createClub, clubPlaces } from './club.js'
@@ -62,14 +63,18 @@ class Game {
     this.noiseCooldown = 0
     this.lastFine = -100
     this.touchRun = false
+    this.touchBrake = false
+    this.brakeUntil = 0
     this.fastUntil = 0
     this.tipsUntil = 0
     this.driving = false
+    this.riding = false
     this.paused = false
     this.waypoint = this.job ? { area: 'street', id: 'delivery' } : null
     this.travelling = false
     this.drag = null
     this.visibilityPause = false
+    this.net = new Multiplayer(this)
     this.ui = new Interface(this)
     this.inputs()
     this.camera(1, true)
@@ -84,6 +89,15 @@ class Game {
     return this.area === 'club' ? this.club : this.city
   }
   save() {
+    if (this.net?.code) {
+      try {
+        localStorage.setItem(
+          STORAGE,
+          JSON.stringify({ ...read(), sound: this.audioPref, volume: this.music.volume })
+        )
+      } catch {}
+      return
+    }
     try {
       localStorage.setItem(
         STORAGE,
@@ -97,7 +111,7 @@ class Game {
           track: this.music.index,
           sound: this.audioPref,
           volume: this.music.volume,
-          show: this.show,
+          show: this.show
         })
       )
     } catch {
@@ -143,7 +157,7 @@ class Game {
         'Digit1',
         'Digit2',
         'Digit3',
-        'Digit4',
+        'Digit4'
       ]
       if (!codes.includes(e.code)) return
       e.preventDefault()
@@ -175,7 +189,7 @@ class Game {
         started: this.time,
         shoot: e.button === 0,
         aimX: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        aimY: 1 - ((e.clientY - rect.top) / rect.height) * 2,
+        aimY: 1 - ((e.clientY - rect.top) / rect.height) * 2
       }
       canvas.setPointerCapture(e.pointerId)
       canvas.classList.add('dragging')
@@ -247,6 +261,18 @@ class Game {
     }
     stick.addEventListener('pointerup', up)
     stick.addEventListener('pointercancel', up)
+    const brakeButton = document.querySelector('#touch [data-act="run"]')
+    brakeButton.addEventListener('pointerdown', (e) => {
+      if (!this.driving) return
+      brakeButton.setPointerCapture(e.pointerId)
+      this.touchBrake = true
+    })
+    const releaseBrake = () => {
+      this.touchBrake = false
+    }
+    brakeButton.addEventListener('pointerup', releaseBrake)
+    brakeButton.addEventListener('pointercancel', releaseBrake)
+    brakeButton.addEventListener('lostpointercapture', releaseBrake)
     const fireButton = get('touch-fire')
     fireButton.addEventListener('pointerdown', (e) => {
       if (this.weapon !== 2) return
@@ -272,6 +298,8 @@ class Game {
     })
   }
   clearKeys() {
+    this.touchBrake = false
+    this.brakeUntil = 0
     this.keys.clear()
     this.stick = { x: 0, y: 0 }
     this.drag = null
@@ -298,7 +326,7 @@ class Game {
           color: '#dcff75',
           x: 9.7,
           z: -31.7,
-          arrival: [9.12, -31.5, -Math.PI / 2],
+          arrival: [9.12, -31.5, -Math.PI / 2]
         }
       : {
           id: 'delivery',
@@ -308,7 +336,7 @@ class Game {
           color: '#dcff75',
           x: 9.7,
           z: 21.2,
-          arrival: [9.12, 21.1, -Math.PI / 2],
+          arrival: [9.12, 21.1, -Math.PI / 2]
         }
   }
   locationOf(place) {
@@ -317,7 +345,7 @@ class Game {
     return place
   }
   dist(x, z) {
-    const v = this.driving ? this.city.car.root.position : this.world.hero.root.position
+    const v = this.inCar ? this.city.car.root.position : this.world.hero.root.position
     return Math.hypot(x - v.x, z - v.z)
   }
   nearestPerson(range = 2.1) {
@@ -334,8 +362,11 @@ class Game {
     }
     return best
   }
+  get inCar() {
+    return this.driving || this.riding
+  }
   get position() {
-    return this.driving ? this.city.car.root.position : this.world.hero.root.position
+    return this.inCar ? this.city.car.root.position : this.world.hero.root.position
   }
   get district() {
     return this.area === 'club' ? 'Club Eclipse' : district(this.position.x, this.position.z)
@@ -362,16 +393,17 @@ class Game {
         z: a.z,
         ex: b.x,
         ez: b.z,
-        path: roadRoute({ x: a.x, z: a.z }, { x: b.x, z: b.z }),
+        path: roadRoute({ x: a.x, z: a.z }, { x: b.x, z: b.z })
       }
     }
     return this.route.path
   }
   equip(index) {
     if (!Number.isInteger(index) || !loadout[index]) return
+    if (this.net.code) this.net.action('equip', { index })
     this.weapon = index
-    this.city?.arcade.equip(this.area === 'street' && !this.driving ? index : 0)
-    if (this.city) this.city.hero.armed = this.area === 'street' && !this.driving && index > 0
+    this.city?.arcade.equip(this.area === 'street' && !this.inCar ? index : 0)
+    if (this.city) this.city.hero.armed = this.area === 'street' && !this.inCar && index > 0
     this.save()
     this.ui.controls()
     this.ui.hud()
@@ -383,7 +415,7 @@ class Game {
     )
   }
   fire(x = 0, y = 0) {
-    if (this.ui.mode || this.travelling || this.driving) return
+    if (this.ui.mode || this.travelling || this.inCar) return
     if (!this.weapon) {
       this.ui.open('loadout')
       return
@@ -438,7 +470,7 @@ class Game {
     this.ui.mapTo(area, id)
   }
   context() {
-    if (this.driving) return { id: 'leave-car', zone: 'COMET GT', label: 'Leave vehicle' }
+    if (this.inCar) return { id: 'leave-car', zone: 'COMET GT', label: 'Leave vehicle' }
     if (this.dancing)
       return { id: 'dance', zone: 'DANCING · ' + dances[this.danceStyle], label: 'Stop dancing' }
     const pos = this.world.hero.root.position
@@ -447,7 +479,7 @@ class Game {
         return {
           id: 'table',
           zone: 'BLACKJACK LOUNGE',
-          label: this.round && !this.round.done ? 'Resume hand' : 'Play blackjack',
+          label: this.round && !this.round.done ? 'Resume hand' : 'Play blackjack'
         }
       if (this.dist(0, -8.25) < 3.0) return { id: 'dj', zone: 'SOUND SYSTEM', label: 'Mix a track' }
       if (Math.abs(pos.x + 10.78) < 2.4 && Math.abs(pos.z - 1.15) < 4.97)
@@ -461,18 +493,26 @@ class Game {
         return {
           id: 'delivery',
           zone: this.deliveryPlace().name,
-          label: this.job === 'pickup' ? 'Collect crate' : 'Deliver crate',
+          label: this.job === 'pickup' ? 'Collect crate' : 'Deliver crate'
         }
       if (this.dist(-12.25, 4) < 2.6)
         return { id: 'club', zone: 'CLUB ECLIPSE', label: 'Enter the club' }
       const car = this.city.car.root.position
       if (this.dist(car.x, car.z) < 2.8)
-        return { id: 'car', zone: 'COMET GT', label: 'Drive the car' }
+        return {
+          id: this.net?.state?.car.driver ? 'ride' : 'car',
+          zone: 'COMET GT',
+          label: this.net?.state?.car.passenger
+            ? 'Both seats occupied'
+            : this.net?.state?.car.driver
+              ? 'Ride in the passenger seat'
+              : 'Drive the car'
+        }
       if (this.dist(10.64, -7.46) < 2.31)
         return {
           id: 'dispatch',
           zone: 'NIGHT DISPATCH',
-          label: this.job ? 'View delivery' : 'Take courier work',
+          label: this.job ? 'View delivery' : 'Take courier work'
         }
     }
     const person = this.nearestPerson(2.07)
@@ -480,13 +520,13 @@ class Game {
       return {
         id: 'talk',
         zone: person.role === 'police' ? 'CITY POLICE' : 'NEARBY',
-        label: 'Talk to ' + person.name,
+        label: 'Talk to ' + person.name
       }
     return {
       id: 'map',
       zone: this.district,
       label: 'Explore the map',
-      key: 'M',
+      key: 'M'
     }
   }
   interact() {
@@ -503,6 +543,7 @@ class Game {
     else if (id === 'club') this.transfer('club', [0, 10, 0], 'Club Eclipse')
     else if (id === 'exit') this.transfer('street', [-9.13, 4, -1.36], 'Neon Mile')
     else if (id === 'car') this.enterCar()
+    else if (id === 'ride') this.net.action('ride')
     else if (id === 'leave-car') this.leaveCar()
     else if (id === 'talk') this.talk()
     else if (id === 'delivery') this.deliver()
@@ -514,7 +555,7 @@ class Game {
       this.danceStyle = (this.danceStyle + 1) % 3
       this.world.hero.style = this.danceStyle
       this.ui.toast(dances[this.danceStyle], 1250)
-    } else if (this.driving) this.noise()
+    } else if (this.inCar) this.noise()
     else if (matchMedia('(pointer:coarse)').matches && this.nearestPerson()) this.talk()
     else if (this.jump <= 0.001) this.up = 4.65
   }
@@ -525,6 +566,7 @@ class Game {
     this.ui.toast('Waypoint set · ' + this.places(area).find((v) => v.id === id).name, 1800)
   }
   goTo(area, id, takeCar = false) {
+    if (this.net.code) return this.net.action('travel', { area, place: id, drive: takeCar })
     const p = this.places(area).find((v) => v.id === id)
     if (!p) return
     let arrival = p.arrival
@@ -539,6 +581,7 @@ class Game {
     this.transfer(area, arrival, p.name, this.driving || takeCar ? p.parking : null)
   }
   transfer(area, arrival, name, parking = null) {
+    if (this.net.code) return this.net.action('travel', { area, place: 'door' })
     if (this.travelling) return
     this.travelling = true
     this.clearKeys()
@@ -566,10 +609,9 @@ class Game {
       hero.speed = 0
       if (parking) {
         const c = this.city.car
-        c.speed = 0
-        c.steer = 0
         c.root.position.set(parking[0], this.ground(parking[0], parking[1]) + 0.022, parking[1])
         c.root.rotation.set(0, parking[2], 0)
+        c.park()
         this.enterCar(false)
       } else if (this.city) {
         this.city.arcade.equip(area === 'street' ? this.weapon : 0)
@@ -586,7 +628,39 @@ class Game {
       this.ui.toast(name, 1400)
     }, 170)
   }
+  placeInRoom(p, car) {
+    if (p.area === 'street' && !this.city) this.city = createCity(this.club.art)
+    this.area = p.area
+    this.driving = car.driver === p.id
+    this.riding = car.passenger === p.id
+    if (this.city) {
+      const c = this.city.car
+      c.root.position.set(car.x, car.y, car.z)
+      c.root.rotation.set(0, car.yaw, 0)
+      c.park()
+      this.city.tracks.resetContacts()
+      this.city.arcade.equip(p.area === 'street' && !this.inCar ? this.weapon : 0)
+    }
+    const hero = this.world.hero
+    hero.root.position.set(p.x, this.inCar ? -20 : this.ground(p.x, p.z), p.z)
+    hero.root.rotation.y = p.yaw
+    this.yaw = p.yaw + Math.PI
+    this.pitch = this.inCar ? -0.17 : -0.036
+    this.jump = this.up = this.vx = this.vz = this.speed = 0
+    this.dancing = false
+    hero.anim = 'idle'
+    hero.speed = 0
+    this.display.camera.far = this.area === 'street' ? 1550 : 180
+    this.display.camera.updateProjectionMatrix()
+    this.music.place(this.area === 'street')
+    this.camera(1, true)
+    this.display.frameIndex = 0
+    this.ui.controls()
+    if (!this.ui.mode) get('world').focus({ preventScroll: true })
+  }
   enterCar(announce = true) {
+    if (this.net.code) return this.net.action('enter')
+    this.city.tracks.resetContacts()
     this.driving = true
     this.city.arcade.equip(0)
     this.city.hero.armed = false
@@ -611,7 +685,7 @@ class Game {
       [0, -3],
       [0, 3],
       [2.5, 0],
-      [-2.5, 0],
+      [-2.5, 0]
     ]) {
       const x = clamp(
           p.x + side * Math.cos(yaw) + along * Math.sin(yaw),
@@ -624,10 +698,12 @@ class Game {
     return { x: p.x, z: p.z }
   }
   leaveCar(announce = true) {
+    if (this.net.code) return this.net.action('leaveCar')
     const car = this.city.car,
       h = this.world.hero,
       { x, z } = this.besideCar()
-    car.speed = 0
+    car.park()
+    this.city.tracks.resetContacts()
     this.driving = false
     this.city.arcade.equip(this.weapon)
     h.armed = !!this.weapon
@@ -642,12 +718,13 @@ class Game {
     if (announce) this.ui.toast('Back on foot', 1200)
   }
   talk() {
-    if (this.driving || this.ui.mode) return
+    if (this.inCar || this.ui.mode) return
     const a = this.nearestPerson(2.35)
     if (!a) {
       this.ui.toast('Move closer to someone to talk', 1700)
       return
     }
+    if (this.net.code) this.net.action('talk', { npc: a.id })
     this.talking = a
     this.oldAnim = a.anim
     this.oldTurn = a.root.rotation.y
@@ -669,18 +746,19 @@ class Game {
                     'Follow the lights over the water. The wheel is right out on Solana Pier.',
                     'I take Harbor Way when the freeway gets busy. It runs straight down to the docks.',
                     'See those rings at Pulse Yard? I can never tag the last one.',
-                    'Eclipse is still open. You can hear the bass from the sidewalk.',
+                    'Eclipse is still open. You can hear the bass from the sidewalk.'
                   ][a.id % 4]
                 : [
                     'Stay for the next drop. Lux always saves the best bass line for after two.',
                     'The floor really moves when the whole room finds the same beat.',
                     'I came for one hand of blackjack. Then I heard this set.',
-                    'See that mirror ball? Best seat in the house is right underneath it.',
+                    'See that mirror ball? Best seat in the house is right underneath it.'
                   ][a.id % 4]
     this.ui.open('talk')
   }
   endTalk() {
     if (this.talking) {
+      if (this.net.ready) this.net.action('talk', { npc: null })
       this.talking.anim = this.oldAnim
       this.talking.root.rotation.y = this.oldTurn
       this.talking = null
@@ -696,6 +774,11 @@ class Game {
           : 'Look for the Comet on your map. Route 8 runs east from Neon Mile to the beach.'
   }
   buy(item) {
+    if (this.net.code) {
+      this.net.action('drink', { item })
+      this.ui.close()
+      return
+    }
     const cost = item === 'soda' ? 10 : 25
     if (this.cash < cost) {
       this.ui.toast('You need ' + dollars(cost) + ' for that drink')
@@ -714,6 +797,8 @@ class Game {
     )
   }
   cards(move, bet) {
+    if (this.net.code)
+      return this.net.action('cards', { move, bet, version: this.net.state?.table.version })
     if (move === 'deal' && this.round && !this.round.done) return
     const result = move === 'deal' ? deal(this.cash, bet) : play(this.round, this.cash, move)
     if (!result) return
@@ -724,6 +809,7 @@ class Game {
     this.music.cue(this.round.done && this.round.payout > 0 ? 'win' : 'card')
   }
   acceptJob() {
+    if (this.net.code) return this.net.action('job', { stage: '' })
     if (this.job) return
     this.job = 'pickup'
     this.waypoint = { area: 'street', id: 'delivery' }
@@ -731,6 +817,7 @@ class Game {
     this.ui.toast('Courier run started · Collect the crate at Satellite Records')
   }
   deliver() {
+    if (this.net.code) return this.net.action('job', { stage: this.job })
     if (this.job === 'pickup') {
       this.job = 'drop'
       this.waypoint = { area: 'street', id: 'delivery' }
@@ -746,6 +833,7 @@ class Game {
     this.save()
   }
   noise() {
+    if (this.net.code) return this.net.action('noise')
     if (this.time < this.noiseCooldown || this.ui.mode) return
     this.noiseCooldown = this.time + 0.58
     if (this.area === 'club') {
@@ -771,7 +859,7 @@ class Game {
     const v = this.city.police,
       position = v.root.position
     if (v.anim === 'talk') return
-    const target = this.driving ? this.city.car.root.position : this.world.hero.root.position
+    const target = this.inCar ? this.city.car.root.position : this.world.hero.root.position
     const chase = this.heat > 0
     const tx = chase ? target.x : -8.73,
       tz = chase ? target.z : Math.sin(this.cityClock * 0.079) * 10.35
@@ -878,7 +966,7 @@ class Game {
       pos.y -= 1.05 + 0.057 * Math.sin(this.time * 1.74)
     hero.anim = this.dancing ? 'dance' : this.speed > 0.11 ? 'walk' : 'idle'
     hero.speed = this.speed
-    if (this.dancing && this.music.beat - this.tipBeat >= 32) {
+    if (!this.net.code && this.dancing && this.music.beat - this.tipBeat >= 32) {
       this.tipBeat = this.music.beat
       const tip = this.time < this.tipsUntil ? 40 : 20
       this.cash += tip
@@ -902,61 +990,47 @@ class Game {
         Number(k.has('KeyD') || k.has('ArrowRight')) -
         this.stick.x
       : 0
-    const brake = k.has('Space') || !allow
-    const p = c.root.position,
-      road = nearbyRoad(p.x, p.z, 1)
-    const top = road?.kind === 'highway' ? 52 : road ? 35 : 16
-    c.speed +=
-      throttle *
-      (Math.sign(throttle) !== Math.sign(c.speed) && Math.abs(c.speed) > 1 ? 21 : 12.8) *
-      dt
-    c.speed *= Math.exp(-(brake ? 4.4 : throttle ? 0.14 : 0.74) * dt)
-    if (c.speed > top) c.speed = approach(c.speed, top, 4, dt)
-    c.speed = clamp(c.speed, -8, 53)
-    c.steer = approach(c.steer, steer, 7, dt)
-    const turn = (brake ? 2.05 : 1.55) / (1 + Math.abs(c.speed) * 0.026)
-    const previousYaw = c.root.rotation.y,
-      yaw = previousYaw + c.steer * turn * clamp(c.speed / 3, -1, 1) * dt
-    const dx = Math.sin(yaw),
-      dz = Math.cos(yaw),
-      nx = p.x + dx * c.speed * dt,
-      nz = p.z + dz * c.speed * dt
-    const free = (x, z) =>
-      Math.abs(x) < EDGE - 1 &&
-      Math.abs(z) < EDGE - 1 &&
-      !isWater(x, z) &&
-      this.city.colliders.clear(x, z, 1.06)
-    const approaching = (x, z) =>
-      Math.hypot(nx - x, nz - z) < 2.55 && Math.hypot(nx - x, nz - z) < Math.hypot(p.x - x, p.z - z)
-    const patrol = this.city.copCar.root.position
-    if (
-      !free(nx, nz) ||
-      !free(nx + dx * 1.35, nz + dz * 1.35) ||
-      !free(nx - dx * 1.35, nz - dz * 1.35) ||
-      approaching(patrol.x, patrol.z) ||
-      this.city.traffic.some((v) => approaching(v.x, v.z))
-    ) {
-      c.speed *= -0.19
-    } else {
-      p.x = nx
-      p.z = nz
-      c.root.rotation.y = yaw
-    }
-    p.y = this.ground(p.x, p.z) + 0.022
-    c.animate(dt, brake || (throttle < 0 && c.speed > 0))
-    c.root.rotation.z = approach(
-      c.root.rotation.z,
-      -c.steer * Math.min(Math.abs(c.speed), 25) * 0.0032,
-      5,
-      dt
+    const brake = k.has('Space') || this.touchBrake || this.time < this.brakeUntil || !allow
+    const p = c.root.position
+    const canOccupy = (x, z, yaw) => this.driveClear(x, z, yaw, p)
+    c.root.rotation.y = c.motion.advance(
+      p,
+      c.root.rotation.y,
+      dt,
+      throttle,
+      steer,
+      brake,
+      canOccupy
     )
-    if (!this.drag && Math.abs(c.speed) > 0.7)
-      this.yaw += angleDelta(this.yaw, yaw + Math.PI) * Math.min(1, dt * 3.1)
+    c.animate(dt, c.motion.braking, this.city.tracks, this.city.tracks.clock.value)
+    if (!this.drag && Math.abs(c.speed) > 0.7) {
+      const sign = Math.sign(c.speed),
+        bodyYaw = c.root.rotation.y
+      const travel = Math.atan2(sign * c.motion.vx, sign * c.motion.vz)
+      const look = bodyYaw + 0.28 * angleDelta(bodyYaw, travel) * Math.min(1, c.groundSpeed / 12)
+      this.yaw += angleDelta(this.yaw, look + Math.PI) * (1 - Math.exp(-3.1 * dt))
+    }
+  }
+  driveClear(x, z, yaw, previous) {
+    const city = this.city,
+      dx = Math.sin(yaw) * 1.35,
+      dz = Math.cos(yaw) * 1.35
+    const free = (px, pz) =>
+      Math.abs(px) < EDGE - 1 &&
+      Math.abs(pz) < EDGE - 1 &&
+      !isWater(px, pz) &&
+      city.colliders.clear(px, pz, 1.06)
+    if (!free(x, z) || !free(x + dx, z + dz) || !free(x - dx, z - dz)) return false
+    const approaching = (v) => {
+      const distance = (x - v.x) ** 2 + (z - v.z) ** 2
+      return distance < 2.55 ** 2 && distance < (previous.x - v.x) ** 2 + (previous.z - v.z) ** 2
+    }
+    return !approaching(city.copCar.root.position) && !city.traffic.some(approaching)
   }
   camera(dt, snap = false) {
     const world = this.world,
       cam = this.display.camera,
-      isCar = this.driving
+      isCar = this.inCar
     const p = isCar ? this.city.car.root.position : world.hero.root.position
     const d = isCar ? 6.45 : this.zoom,
       side = isCar ? 0.1 : this.weapon && this.area === 'street' ? 0.78 : 0.54
@@ -983,21 +1057,30 @@ class Game {
   }
   update(dt) {
     this.time += dt
+    if (this.net.code && !this.net.ready) return
+    const shared = this.net.ready
+    if (shared) this.net.syncMusic()
     if (this.area === 'club')
-      this.club.tick(this.time, this.music.beat, this.music.index, this.show)
+      this.club.tick(
+        shared ? this.net.time : this.time,
+        this.music.beat,
+        this.music.index,
+        this.show
+      )
     else {
-      this.cityClock += dt
-      this.city.tick(this.cityClock, dt, this.position, this.time)
-      this.police(dt)
+      this.cityClock = shared ? this.net.time : this.cityClock + dt
+      this.city.tick(this.cityClock, dt, this.position, shared ? this.net.time : this.time, shared)
+      if (shared) this.net.syncStreet(dt)
+      else this.police(dt)
     }
     if (this.driving) this.drive(dt)
-    else this.move(dt)
-    this.music.motor(this.driving ? this.city.car.speed : null)
+    else if (!this.riding) this.move(dt)
+    this.music.motor(this.inCar ? this.city.car.speed : null)
     this.camera(dt)
     const amp = this.cheerUntil > this.time ? 1.55 : 1
     if (this.time - this.lastShot > 0.5) this.energy = Math.min(100, this.energy + dt * 20)
     if (this.area === 'street') {
-      if (this.weapon === 2 && !this.driving) {
+      if (this.weapon === 2 && !this.inCar) {
         if (
           this.keys.has('KeyF') ||
           (this.touchFireAt != null && this.time - this.touchFireAt > 0.15)
@@ -1010,14 +1093,8 @@ class Game {
       }
       this.city.arcade.update(dt, this, this.position)
     }
-    this.world.people.animate(
-      dt,
-      this.time,
-      this.music.beat,
-      amp,
-      this.display.camera,
-      this.driving
-    )
+    if (shared) this.net.draw(dt)
+    this.world.people.animate(dt, this.time, this.music.beat, amp, this.display.camera, this.inCar)
     if (this.waypoint && this.waypoint.area === this.area) {
       const p = this.places(this.area).find((p) => p.id === this.waypoint.id)
       if (p && p.id !== 'delivery') {
@@ -1057,11 +1134,14 @@ async function start() {
       loadSurfaceTextures(),
       document.fonts.load('italic 800 24px Condensed'),
       document.fonts.load('800 24px Condensed'),
-      document.fonts.load('600 15px Barlow'),
+      document.fonts.load('600 15px Barlow')
     ])
     const game = new Game()
-    if (location.hash === '#coastal-drive') game.goTo('street', 'beach', true)
-    if (location.hash === '#neon-mile') game.transfer('street', [7.8, -12.3, 1.69], 'Neon Mile')
+    game.net.start()
+    if (!game.net.code && location.hash === '#coastal-drive') game.goTo('street', 'beach', true)
+    if (!game.net.code && location.hash === '#freeway-drive') game.goTo('street', 'highway', true)
+    if (!game.net.code && location.hash === '#neon-mile')
+      game.transfer('street', [7.8, -12.3, 1.69], 'Neon Mile')
     get('loading').classList.add('out')
     setTimeout(() => (get('loading').hidden = true), 350)
   } catch (error) {

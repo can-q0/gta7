@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { axleOffset, halfTrack, tireRadius, CarDynamics } from './vehicle-physics.js'
+import { drivingSurface, surfaceHeight, downtown } from './city-layout.js'
 import {
   group,
   put,
@@ -78,7 +80,7 @@ function curve(p, points, r, mat) {
   )
 }
 function wheel(parent, side, z) {
-  const steer = group(parent, side * 1.005, 0.382, z),
+  const steer = group(parent, side * halfTrack, tireRadius, z),
     spin = group(steer)
   const rubber = solid('#22232a'),
     alloy = solid('#abb5c1', 'metal'),
@@ -103,7 +105,7 @@ function wheel(parent, side, z) {
   }
   cylinder(axle, 0, -side * 0.178, 0, 0.13, 0.026, alloy, 1, 12)
   bake(spin)
-  return { steer, spin, front: z > 0 }
+  return { steer, spin, front: z > 0, x: side * halfTrack, z, height: 0 }
 }
 export function createComet(scene) {
   const root = group(scene, -5.16, 0.022, 1)
@@ -389,7 +391,10 @@ export function createComet(scene) {
   sign(body, 'C O M E T', 0, 0.603, -2.35, 0.55, 0.066, '#e2e4d8', Math.PI, { brightness: 1.25 })
   bake(body)
   const wheels = []
-  for (const s of [-1, 1]) for (const z of [-1.39, 1.39]) wheels.push(wheel(root, s, z))
+  for (const s of [-1, 1]) for (const z of [-axleOffset, axleOffset]) wheels.push(wheel(root, s, z))
+  root.traverse((o) => {
+    if (o.isMesh && !o.material.alphaTest) o.castShadow = o.receiveShadow = true
+  })
   const shadow = put(
     root,
     unitPlane,
@@ -397,7 +402,7 @@ export function createComet(scene) {
       map: blobTexture(),
       color: '#14141e',
       transparent: true,
-      opacity: 0.91,
+      opacity: 0.58,
       depthWrite: false,
     }),
     0,
@@ -408,29 +413,116 @@ export function createComet(scene) {
     1
   )
   shadow.rotation.x = -Math.PI / 2
-  const lampMaterial = new T.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: T.AdditiveBlending,
-    vertexShader:
-      'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:
-      'varying vec2 v;void main(){float t=1.-v.y;float x=abs(v.x-.5);float f=(1.-smoothstep(.055+t*.28,.105+t*.40,x))*pow(1.-t,1.7)*smoothstep(0.,.12,t);gl_FragColor=vec4(.48,.64,.80,f*.25);}',
-  })
-  for (const s of [-1, 1]) {
-    const light = put(root, unitPlane, lampMaterial, s * 0.77, 0.035, 8, 4.5, 12, 1)
-    light.rotation.x = -Math.PI / 2
+  const motion = new CarDynamics()
+  const pitch = { angle: 0, rate: 0 },
+    roll = { angle: 0, rate: 0 }
+  function spring(state, target, dt) {
+    if (!dt) {
+      state.angle = target
+      state.rate = 0
+      return target
+    }
+    // Closed-form damped suspension with a small rebound after releasing the brake.
+    const error = state.angle - target,
+      decay = Math.exp(-7.6 * dt),
+      phase = 8.4 * dt
+    const residual = (state.rate + 7.6 * error) / 8.4
+    state.angle = target + decay * (error * Math.cos(phase) + residual * Math.sin(phase))
+    state.rate =
+      decay * (state.rate * Math.cos(phase) - (7.6 * residual + 8.4 * error) * Math.sin(phase))
+    return state.angle
   }
+  function animate(dt, braking = motion.braking, tracks = null, time = 0) {
+    const p = root.position,
+      yaw = root.rotation.y,
+      c = Math.cos(yaw),
+      s = Math.sin(yaw)
+    const tangent = Math.tan(motion.steerAngle)
+    let average = 0,
+      slope = 0,
+      bank = 0
+    for (const [i, w] of wheels.entries()) {
+      const x = p.x + w.x * c + w.z * s,
+        z = p.z - w.x * s + w.z * c
+      const surface = drivingSurface(x, z),
+        height = surfaceHeight(surface, x, z)
+      const rough =
+        surface === 'sand'
+          ? 0.019
+          : surface === 'wetSand'
+            ? 0.008
+            : surface === 'ground'
+              ? 0.014
+              : 0.0017
+      w.height = height + rough * Math.sin(x * 2.2 + z * 0.87) * Math.cos(z * 1.9 - x * 0.61)
+      average += w.height * 0.25
+      slope -= (w.height * Math.sign(w.z)) / (4 * axleOffset)
+      bank += (w.height * Math.sign(w.x)) / (4 * halfTrack)
+      if (w.front)
+        w.steer.rotation.y = Math.atan2(2 * axleOffset * tangent, 2 * axleOffset - w.x * tangent)
+      const wheelAngle = w.steer.rotation.y
+      const rolling =
+        (motion.speed - motion.yawRate * w.x) * Math.cos(wheelAngle) +
+        (motion.vx * c - motion.vz * s + motion.yawRate * w.z) * Math.sin(wheelAngle)
+      if (w.front || !motion.rearLocked) w.spin.rotation.x += (rolling * dt) / tireRadius
+      if (tracks) {
+        // Painted lines are raised geometry in the turnout and on Neon Mile.
+        const markHeight =
+          surface === 'turnout' || (surface === 'avenue' && downtown(x, z)) ? 0.034 : height
+        tracks.contact(
+          i,
+          x,
+          z,
+          surface,
+          markHeight,
+          w.front ? motion.frontSlip : motion.rearSlip,
+          time
+        )
+      }
+    }
+    p.y = average + 0.004
+    for (const w of wheels) w.steer.position.y = tireRadius + w.height - average
+    body.rotation.x = spring(
+      pitch,
+      T.MathUtils.clamp(slope - motion.longAccel * 0.0065, -0.15, 0.15),
+      dt
+    )
+    body.rotation.z = spring(
+      roll,
+      T.MathUtils.clamp(bank + motion.sideAccel * 0.009, -0.14, 0.14),
+      dt
+    )
+    tail.color.set('#ff385f').multiplyScalar(braking ? 4.8 : 1.42)
+  }
+  animate(0)
   return {
     root,
-    speed: 0,
-    steer: 0,
-    animate(dt, braking) {
-      for (const w of wheels) {
-        if (w.front) w.steer.rotation.y = this.steer * 0.37
-        w.spin.rotation.x += (this.speed * dt) / 0.38
-      }
-      tail.color.set('#ff385f').multiplyScalar(braking ? 4.6 : 1.65)
+    motion,
+    animate,
+    get speed() {
+      return motion.speed
+    },
+    get groundSpeed() {
+      return Math.hypot(motion.vx, motion.vz)
+    },
+    set speed(value) {
+      motion.speed = value
+      motion.vx = value * Math.sin(root.rotation.y)
+      motion.vz = value * Math.cos(root.rotation.y)
+    },
+    get steer() {
+      return motion.steerAngle / 0.61
+    },
+    set steer(value) {
+      motion.steerAngle = T.MathUtils.clamp(value, -1, 1) * 0.61
+    },
+    park() {
+      motion.reset()
+      animate(0)
+    },
+    applyDaylight(level) {
+      paint.envMapIntensity = 0.33 + 0.71 * level
+      glass.envMapIntensity = 0.26 + 0.6 * level
     },
   }
 }

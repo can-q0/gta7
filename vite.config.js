@@ -1,3 +1,4 @@
+import { roomsDevPlugin } from './scripts/rooms-local.mjs'
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
@@ -13,7 +14,9 @@ const notices = [
 
 export default defineConfig({
   base: './',
+  server: { proxy: { '/api': { target: 'http://127.0.0.1', ws: true } } },
   plugins: [
+    roomsDevPlugin(),
     viteSingleFile(),
     {
       name: 'embedded-licenses',

@@ -1,3 +1,4 @@
+import { mapCrew } from './multiplayer.js'
 import { outdoorMap } from './street-map.js'
 const glyph = {
   floor: '♫',
@@ -32,7 +33,7 @@ export function drawMap(canvas, game, area, large = false, chosen = '') {
     here = game.area === area
   const hero = game.world.hero.root.position,
     car = game.city?.car
-  const pos = game.driving && car ? car.root.position : hero
+  const pos = game.inCar && car ? car.root.position : hero
   const scale = large
     ? Math.min((w - 25) / (club ? 34 : 36), (h - 18) / (club ? 29 : 90))
     : club
@@ -135,8 +136,9 @@ export function drawMap(canvas, game, area, large = false, chosen = '') {
     c.fillText(glyph[place.id] || '•', sx, sy + 0.5)
     pins.push({ x: sx, y: sy, id: place.id })
   }
+  mapCrew(c,game,'club',x,y)
   if (here) {
-    const angle = game.driving ? game.city.car.root.rotation.y : game.world.hero.root.rotation.y
+    const angle = game.inCar ? game.city.car.root.rotation.y : game.world.hero.root.rotation.y
     const xx = x(pos.x),
       yy = y(pos.z)
     c.save()

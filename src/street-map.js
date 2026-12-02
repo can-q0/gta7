@@ -1,3 +1,4 @@
+import { mapCrew } from './multiplayer.js'
 import {
   routes,
   coastX,
@@ -119,7 +120,7 @@ export function outdoorMap(c, w, h, game, large, chosen) {
     ? Math.min((w - 16) / WORLD_SIZE, (h - 16) / WORLD_SIZE)
     : local
       ? Math.min(w / 184, h / 172)
-      : game.driving
+      : game.inCar
         ? Math.min(w / 160, h / 112)
         : Math.min(w / 67, h / 44)
   const cx = center.x,
@@ -239,10 +240,11 @@ export function outdoorMap(c, w, h, game, large, chosen) {
       c.shadowBlur = 0
     }
   }
+  mapCrew(c,game,'street',x,y)
   if (here) {
     const sx = x(p.x),
       sy = y(p.z),
-      angle = game.driving ? game.city.car.root.rotation.y : game.world.hero.root.rotation.y
+      angle = game.inCar ? game.city.car.root.rotation.y : game.world.hero.root.rotation.y
     c.save()
     c.translate(sx, sy)
     c.rotate(Math.PI - angle)
@@ -259,7 +261,7 @@ export function outdoorMap(c, w, h, game, large, chosen) {
     c.stroke()
     c.restore()
   }
-  const unit = overview ? 500 : local ? 40 : game.driving ? 25 : 10,
+  const unit = overview ? 500 : local ? 40 : game.inCar ? 25 : 10,
     len = scale * unit
   c.fillStyle = '#f1e9db'
   c.font = '600 9px Barlow'

@@ -1,3 +1,5 @@
+import { roomLink } from './multiplayer.js'
+import { crewColors } from '../shared/network.js'
 import { version } from '../package.json'
 import { loadout } from './arcade.js'
 import { icon } from './icons.js'
@@ -69,6 +71,8 @@ export class Interface {
     $('game').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-act]')
       if (btn && !btn.disabled) {
+        if (btn.dataset.act === 'run' && this.g.driving && e.detail === 0)
+          this.g.brakeUntil = this.g.time + 0.25
         this.action(btn.dataset.act)
         return
       }
@@ -101,9 +105,17 @@ export class Interface {
     const touchRun = document.querySelector('#touch [data-act="run"]'),
       alt = document.querySelector('#touch [data-act="alt"]')
     touchRun.textContent = g.driving ? 'BRAKE' : 'RUN'
-    touchRun.ariaLabel = g.driving ? 'Brake' : 'Toggle sprint'
+    touchRun.ariaLabel = g.driving ? 'Hold handbrake' : 'Toggle sprint'
     alt.textContent = g.driving ? 'HORN' : g.dancing ? 'MOVE' : 'ACT'
     alt.ariaLabel = g.driving ? 'Honk' : g.dancing ? 'Change dance move' : 'Secondary action'
+    touchRun.hidden = !!g.riding
+    if (g.riding) {
+      alt.textContent = 'HORN'
+      alt.ariaLabel = 'Honk'
+      $('controls-strip').innerHTML =
+        hint('E', 'Leave passenger seat', 'interact') + hint('M', 'Map', 'map')
+      return
+    }
     const move =
       '<span class="hint"><span class="keyset"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>' +
       (g.driving ? 'Drive' : 'Move') +
@@ -132,7 +144,7 @@ export class Interface {
       m = g.music,
       ctx = g.context()
     $('cash').textContent = dollars(g.cash)
-    const minutes = Math.floor(cityMinutes(g.time))
+    const minutes = Math.floor(cityMinutes(g.net?.ready ? g.net.time : g.time))
     $('clock').textContent =
       String(Math.floor(minutes / 60)).padStart(2, '0') +
       ':' +
@@ -152,7 +164,7 @@ export class Interface {
     }
     $('game').classList.toggle('playing', m.enabled && !g.paused)
     $('game').classList.toggle('driving', g.driving)
-    const armed = g.weapon > 0 && g.area === 'street' && !g.driving,
+    const armed = g.weapon > 0 && g.area === 'street' && !g.inCar,
       weapon = loadout[g.weapon]
     if (this.shownWeapon !== g.weapon) {
       $('gear-symbol').innerHTML = icon(g.weapon ? weapon.icon : 'target')
@@ -172,9 +184,11 @@ export class Interface {
     $('district').textContent =
       g.area === 'club'
         ? 'NEON MILE'
-        : g.driving
-          ? 'COMET GT · ' + Math.round(Math.abs(g.city.car.speed) * 3.6) + ' KM/H'
-          : 'VESPER CITY'
+        : g.riding
+          ? 'COMET GT · PASSENGER'
+          : g.driving
+            ? 'COMET GT · ' + Math.round(g.city.car.groundSpeed * 3.6) + ' KM/H'
+            : 'VESPER CITY'
     if (this.heat !== g.heat) {
       $('wanted').innerHTML = Array.from({ length: 5 }, (_, i) =>
         icon('star', i < g.heat ? 'hot' : '')
@@ -248,12 +262,63 @@ export class Interface {
               ? 'bar-panel'
               : ''
     let html = ''
-    if (m === 'pause') {
+    if (m === 'crew') {
+      const net = g.net
+      html = title('VESPER CITY', net.code ? 'Your crew' : 'Play with friends')
+      if (net.code) {
+        html +=
+          '<div class="room-code"><span>Room code</span><strong>' + net.code + '</strong></div>'
+        if (net.state)
+          html +=
+            '<ul class="crew-list">' +
+            net.state.players
+              .map(
+                (p) =>
+                  '<li><i style="background:' +
+                  crewColors[p.slot] +
+                  '"></i><strong>' +
+                  p.name +
+                  (p.id === net.id ? ' · You' : '') +
+                  '</strong><span>' +
+                  (net.state.car.driver === p.id
+                    ? 'Comet GT'
+                    : p.area === 'club'
+                      ? 'Club Eclipse'
+                      : 'Vesper City') +
+                  '</span></li>'
+              )
+              .join('') +
+            '</ul>'
+        if (net.ready)
+          html +=
+            '<label class="room-field">Invite link<input id="room-invite" readonly value="' +
+            roomLink(net.code) +
+            '"></label>' +
+            act('crew-copy', 'Copy invite link', true)
+        else html += '<p class="panel-copy" role="status">' + net.status + '</p>'
+        html += '<div class="room-leave">' + act('crew-leave', 'Return to solo') + '</div>'
+      } else {
+        html +=
+          '<p class="panel-copy">Explore the whole city with up to three friends.</p>' +
+          act('crew-create', net.busy ? 'Opening room…' : 'Create room', true, net.busy) +
+          '<div class="room-join"><label class="room-field">Room code or invite link<input id="room-code" placeholder="Enter room code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200"></label>' +
+          act('crew-join', 'Join room', false, net.busy) +
+          '</div>'
+        if (net.status !== 'Solo')
+          html += '<p class="panel-note" role="status">' + net.status + '</p>'
+      }
+    } else if (m === 'pause') {
       html =
-        title('NIGHTSHIFT', 'Game paused') +
+        title('NIGHTSHIFT', g.net.code ? 'Game menu' : 'Game paused') +
         '<div class="stack">' +
         choice('close', 'play', 'Resume', 'Return to the city') +
         choice('map', 'map', 'City map', 'Find a venue or set a waypoint') +
+        choice(
+          'crew',
+          'link',
+          'Multiplayer',
+          g.net.code ? 'Manage your crew' : 'Create or join a room'
+        ) +
         choice('help', 'keys', 'Controls', 'On foot, at the table, and behind the wheel') +
         choice(
           'audio',
@@ -313,7 +378,7 @@ export class Interface {
           ['Weapon wheel / select', 'Q / 1–4'],
           ['Fire / repeat', 'Click / F'],
           ['Pause / close', 'Esc'],
-          ['This guide', '?'],
+          ['This guide', '?']
         ]
           .map(([n, k]) => line(n, k))
           .join('') +
@@ -349,7 +414,7 @@ export class Interface {
           .join('') +
         '</div></div><div class="map-actions">' +
         act('waypoint', 'Set waypoint') +
-        (!g.driving && places.find((v) => v.id === this.selected)?.parking
+        (!g.inCar && places.find((v) => v.id === this.selected)?.parking
           ? act('start-drive', 'Start a drive')
           : '') +
         act('travel', 'Go there ' + icon('arrow'), true) +
@@ -469,8 +534,9 @@ export class Interface {
   blackjack() {
     const g = this.g,
       rd = g.round,
-      active = rd && !rd.done,
+      active = rd && !rd.done && !rd.waiting,
       bank = g.cash
+    const table = g.net.state?.table
     const moves = legalMoves(rd, bank)
     let html = title('CLUB ECLIPSE · TABLE 01', 'Blackjack')
     function cards(list, hide = false) {
@@ -499,9 +565,12 @@ export class Interface {
     }
     html +=
       '<div class="felt"><div class="hand-zone"><div class="hand-label">Dealer <b>' +
-      (rd ? (active ? points([rd.dealer[0]]) + ' + ?' : points(rd.dealer)) : '—') +
+      (rd ? (!rd.done ? points([rd.dealer[0]]) + ' + ?' : points(rd.dealer)) : '—') +
       '</b></div>' +
-      cards(rd?.dealer, active) +
+      cards(
+        rd?.dealer || (table?.dealer.length ? table.dealer : null),
+        rd ? !rd.done : table?.phase === 'playing'
+      ) +
       '</div>'
     const hands = rd?.hands || [{ cards: null, bet: 0 }]
     hands.forEach((hand, i) => {
@@ -517,6 +586,20 @@ export class Interface {
         cards(hand.cards) +
         '</div>'
     })
+    if (table) {
+      for (const [id, seat] of Object.entries(table.seats)) {
+        if (id === g.net.id) continue
+        for (const hand of seat.hands)
+          html +=
+            '<div class="hand-zone"><div class="hand-label">' +
+            seat.name +
+            ' <b>' +
+            (hand.result || points(hand.cards)) +
+            '</b></div>' +
+            cards(hand.cards) +
+            '</div>'
+      }
+    }
     html += '</div>'
     if (rd?.done) {
       const stake = rd.hands.reduce((n, h) => n + h.bet, 0),
@@ -534,7 +617,22 @@ export class Interface {
       '</span><b>Wallet · ' +
       dollars(bank) +
       '</b></div>'
-    if (active) {
+    if (table?.phase === 'betting' && table.seats[g.net.id]) {
+      html +=
+        '<p class="panel-note">Seated · ' +
+        Object.values(table.seats)
+          .map((s) => s.name)
+          .join(', ') +
+        '. Friends can place their bets until the deal.</p>' +
+        act('crew-deal', 'Deal table now', true)
+    } else if (table?.phase === 'playing' && !active) {
+      html +=
+        '<p class="panel-note">' +
+        (rd
+          ? 'Waiting for the other hands.'
+          : 'A hand is in progress. You can join the next deal.') +
+        '</p>'
+    } else if (active) {
       html +=
         '<div class="hand-actions">' +
         ['hit', 'stand', 'double', 'split']
@@ -563,7 +661,12 @@ export class Interface {
           )
           .join('') +
         '</div>' +
-        act('deal', 'Deal hand ' + icon('arrow'), true, bank < this.bet) +
+        act(
+          'deal',
+          table ? 'Take a seat · ' + dollars(this.bet) : 'Deal hand ' + icon('arrow'),
+          true,
+          bank < this.bet
+        ) +
         '</div>'
       if (bank < 10)
         html +=
@@ -576,6 +679,11 @@ export class Interface {
   }
   action(a) {
     const g = this.g
+    if (a === 'crew-create') return g.net.create()
+    if (a === 'crew-join') return g.net.join($('room-code').value)
+    if (a === 'crew-copy') return g.net.copy()
+    if (a === 'crew-leave') return g.net.leave()
+    if (a === 'crew-deal') return g.cards('deal')
     if (a === 'close') {
       this.close()
       return
@@ -596,7 +704,7 @@ export class Interface {
       g.fire()
       return
     }
-    if (['map', 'help', 'radio', 'pause', 'loadout'].includes(a)) {
+    if (['map', 'help', 'radio', 'pause', 'loadout', 'crew'].includes(a)) {
       if (this.mode === a) this.close()
       else this.open(a)
       return
@@ -616,10 +724,7 @@ export class Interface {
       return
     }
     if (a === 'run') {
-      if (g.driving) {
-        g.city.car.speed = 0
-        return
-      }
+      if (g.driving) return
       g.touchRun = !g.touchRun
       this.toast(g.touchRun ? 'Sprint on' : 'Sprint off', 1200)
       return
@@ -659,7 +764,8 @@ export class Interface {
       return
     }
     if (a.startsWith('track-')) {
-      g.music.choose(Number(a.slice(6)))
+      if (g.net.code) g.net.action('mix', { track: Number(a.slice(6)) })
+      else g.music.choose(Number(a.slice(6)))
       if (g.dancing) g.tipBeat = 0
       g.audioPref = true
       g.music.enable(true)
@@ -669,7 +775,8 @@ export class Interface {
       return
     }
     if (a.startsWith('show-')) {
-      g.show = a.slice(5)
+      if (g.net.code) g.net.action('mix', { show: a.slice(5) })
+      else g.show = a.slice(5)
       g.save()
       this.paint()
       return
@@ -698,7 +805,7 @@ export class Interface {
       return
     }
     if (a === 'deal') {
-      g.cards('deal', this.bet)
+      g.cards(g.net.code ? 'bet' : 'deal', this.bet)
       this.paint()
       this.hud()
       return
@@ -716,6 +823,11 @@ export class Interface {
       return true
     }
     if (!this.mode) return false
+    if (this.mode === 'crew' && e.code === 'Enter' && e.target.id === 'room-code') {
+      e.preventDefault()
+      this.action('crew-join')
+      return true
+    }
     if (this.mode === 'loadout' && !e.repeat) {
       if (/^Digit[1-4]$/.test(e.code)) {
         e.preventDefault()

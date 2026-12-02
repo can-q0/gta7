@@ -1,9 +1,18 @@
 import { points, playHand, settle, shoe } from '../src/cards.js'
 
-export const emptyTable = () => ({ phase: 'open', version: 0, seats: {}, dealer: [], deck: [], until: 0 })
+export const emptyTable = () => ({
+  phase: 'open',
+  version: 0,
+  seats: {},
+  dealer: [],
+  deck: [],
+  until: 0
+})
 
 function finish(table, players) {
-  if (Object.values(table.seats).some(s => s.hands.some(h => points(h.cards) <= 21) && !s.natural)) {
+  if (
+    Object.values(table.seats).some((s) => s.hands.some((h) => points(h.cards) <= 21) && !s.natural)
+  ) {
     while (points(table.dealer) < 17) table.dealer.push(table.deck.pop())
   }
   for (const [id, seat] of Object.entries(table.seats)) {
@@ -23,7 +32,7 @@ function finish(table, players) {
 }
 
 function advance(table, players, now) {
-  if (Object.values(table.seats).every(s => s.active >= s.hands.length)) finish(table, players)
+  if (Object.values(table.seats).every((s) => s.active >= s.hands.length)) finish(table, players)
   else table.until = now + 60000
 }
 
@@ -47,7 +56,11 @@ export function tableAction(table, players, id, action, now) {
   if (action.version !== table.version) return 'The table has changed. Choose again.'
   const p = players[id]
   if (action.move === 'bet') {
-    if (table.phase === 'playing' || ![10,50,100,250].includes(action.bet) || p.cash < action.bet)
+    if (
+      table.phase === 'playing' ||
+      ![10, 50, 100, 250].includes(action.bet) ||
+      p.cash < action.bet
+    )
       return 'That bet is unavailable.'
     if (table.phase === 'done') Object.assign(table, emptyTable(), { version: table.version + 1 })
     if (table.seats[id]) return 'Your seat is already reserved.'
@@ -84,7 +97,10 @@ export function tableTick(table, players, now) {
 
 export function viewTable(table) {
   return {
-    phase: table.phase, version: table.version, seats: table.seats, until: table.until,
-    dealer: table.phase === 'playing' ? [table.dealer[0], null] : table.dealer,
+    phase: table.phase,
+    version: table.version,
+    seats: table.seats,
+    until: table.until,
+    dealer: table.phase === 'playing' ? [table.dealer[0], null] : table.dealer
   }
 }

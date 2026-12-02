@@ -2,7 +2,8 @@ import * as T from 'three'
 
 const morningMinute = 6 * 60 + 42
 const dawn = new T.Vector3(0.99, 0.155, 0.12).normalize()
-const dawnColor = new T.Color('#ffb681'), noonColor = new T.Color('#fff2df')
+const dawnColor = new T.Color('#ffb681'),
+  noonColor = new T.Color('#fff2df')
 const orbit = new T.Vector3(0, 0.92, 0.39)
 orbit.addScaledVector(dawn, -orbit.dot(dawn)).normalize()
 
@@ -24,14 +25,15 @@ export function updateSun(elapsed, light) {
     .addScaledVector(orbit, Math.sin(angle))
   daylight.value = T.MathUtils.smoothstep(direction.y, -0.035, 0.09)
   light.position.copy(direction)
-  const highSun = T.MathUtils.smoothstep(direction.y, .14, .71)
-  light.color.copy(dawnColor).lerp(noonColor,highSun)
-  light.intensity = (2.02 + highSun*.29) * daylight.value
+  const highSun = T.MathUtils.smoothstep(direction.y, 0.14, 0.71)
+  light.color.copy(dawnColor).lerp(noonColor, highSun)
+  light.intensity = (2.02 + highSun * 0.29) * daylight.value
 }
 
 export const solarShadowGLSL = `
 float visibleSun(){
 #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+  if (daylight < .001) return 1.;
   DirectionalLightShadow shadow=directionalLightShadows[0];
   return getShadow(directionalShadowMap[0],shadow.shadowMapSize,shadow.shadowIntensity,shadow.shadowBias,shadow.shadowRadius,vDirectionalShadowCoord[0]);
 #else
@@ -98,9 +100,14 @@ export function shadeWindows(material, atlased = true) {
       solarGLSL +
       glassGLSL +
       '\n' +
-      shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + solarShadowGLSL).replace(
-        '#include <opaque_fragment>',
-        `
+      shader.fragmentShader
+        .replace(
+          '#include <shadowmap_pars_fragment>',
+          '#include <shadowmap_pars_fragment>\n' + solarShadowGLSL
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
       vec3 glassNormal = normalize(windowNormal);
       if (abs(glassNormal.y) < .5) {
         vec2 grid = vec2(paneUV.x, 1. - paneUV.y) * vec2(8., 16.);
@@ -116,7 +123,7 @@ export function shadeWindows(material, atlased = true) {
         outgoingLight = mix(outgoingLight, reflectWindow(diffuseColor.rgb, windowPoint, glassNormal, tint,visibleSun()), mask);
       }
       #include <opaque_fragment>`
-      )
+        )
   }
   material.customProgramCacheKey = () => (atlased ? 'window-atlas' : 'window-pane')
   return material

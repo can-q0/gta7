@@ -13,8 +13,10 @@ export const floorHeight = (x, z) => (downtown(x, z) && Math.abs(x) > 6.75 ? 0.1
 export const beachTurnout = { x: 1794, z: 302, width: 32, depth: 15.6 }
 
 function onPier(x, z) {
-  return (Math.abs(x - 1845) < 16 && z > 193 && z < 245) ||
+  return (
+    (Math.abs(x - 1845) < 16 && z > 193 && z < 245) ||
     (x >= 1632 && x <= 1950 && Math.abs(z - 245) <= 5.4)
+  )
 }
 
 export function pierHeight(x, z) {
@@ -218,8 +220,11 @@ export function nearbyRoad(x, z, margin = 0) {
 export function drivingSurface(x, z) {
   if (onPier(x, z)) return 'timber'
   if (isWater(x, z)) return 'water'
-  if (Math.abs(x - beachTurnout.x) <= beachTurnout.width / 2 &&
-      Math.abs(z - beachTurnout.z) <= beachTurnout.depth / 2) return 'turnout'
+  if (
+    Math.abs(x - beachTurnout.x) <= beachTurnout.width / 2 &&
+    Math.abs(z - beachTurnout.z) <= beachTurnout.depth / 2
+  )
+    return 'turnout'
   if (floorHeight(x, z)) return 'sidewalk'
   const road = nearbyRoad(x, z)
   if (road) return road.kind
@@ -228,9 +233,15 @@ export function drivingSurface(x, z) {
   return shore <= 255 ? 'sand' : 'ground'
 }
 
-const surfaceElevations = { highway: .006, avenue: -.003, street: -.012, turnout: .019, sidewalk: .13 }
+const surfaceElevations = {
+  highway: 0.006,
+  avenue: -0.003,
+  street: -0.012,
+  turnout: 0.019,
+  sidewalk: 0.13,
+}
 export function surfaceHeight(surface, x, z) {
-  return surface === 'timber' ? pierHeight(x, z) : (surfaceElevations[surface] ?? -.065)
+  return surface === 'timber' ? pierHeight(x, z) : (surfaceElevations[surface] ?? -0.065)
 }
 export function district(x, z) {
   if (x >= beachX(z) - 45) return isWater(x, z) ? 'Vesper Bay' : 'Solana Beach'

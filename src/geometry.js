@@ -277,7 +277,7 @@ export function reflectiveFloor(scene, w, d, outdoor = false) {
     uniforms: T.UniformsUtils.clone(Reflector.ReflectorShader.uniforms),
     vertexShader: `uniform mat4 textureMatrix; varying vec4 mirror; varying vec3 world;
     void main(){mirror=textureMatrix*vec4(position,1.);world=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `uniform float clock;uniform sampler2D tDiffuse;uniform sampler2D wearMap;varying vec4 mirror;varying vec3 world;
+    fragmentShader: `uniform float clock;uniform sampler2D tDiffuse;uniform sampler2D wearMap;uniform vec4 beamPools[8];uniform vec4 beamColors[8];varying vec4 mirror;varying vec3 world;
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     void main(){
       vec2 uv=mirror.xy/mirror.w;vec2 p=world.xz;
@@ -302,9 +302,13 @@ export function reflectiveFloor(scene, w, d, outdoor = false) {
       vec2 id=floor(g);float noise=hash(id);vec2 center=vec2(.21+.56*noise,.22+.55*hash(id+12.3));
       float glint=(1.-smoothstep(.012,.083,length(fract(g)-center)))*smoothstep(.37,.83,noise);
       col+=mix(vec3(.28,.11,.36),vec3(.21,.34,.42),noise)*glint*(.64+.36*sin(clock*1.15+id.x+id.y));
-      vec2 mag=(p-vec2(-4.+1.8*sin(clock*.30),-1.6)) * vec2(.52,.73);
-      vec2 aqua=(p-vec2(3.7+1.5*sin(clock*.23),-1.6)) * vec2(.62,.72);
-      col+=vec3(.118,.006,.048)*exp(-dot(mag,mag))+vec3(.003,.078,.101)*exp(-dot(aqua,aqua));`
+      for(int i=0;i<8;i++){
+        vec4 beam=beamPools[i], tint=beamColors[i];
+        vec2 d=p-beam.xy;
+        vec2 ellipse=vec2(dot(d,beam.zw),dot(d,vec2(-beam.w,beam.z))*tint.w);
+        float r=dot(ellipse,ellipse);
+        col+=tint.rgb*(1.-smoothstep(.47,1.30,r))*exp(-1.35*r)*(.72+.44*wear);
+      }`
       }
       col=mix(col,col*.35+.002,grout*.82);
       gl_FragColor=vec4(col,1.);
@@ -314,6 +318,8 @@ export function reflectiveFloor(scene, w, d, outdoor = false) {
   }
   shader.uniforms.clock = { value: 0 }
   shader.uniforms.wearMap = { value: null }
+  shader.uniforms.beamPools = { value: Array.from({ length: 8 }, () => new T.Vector4()) }
+  shader.uniforms.beamColors = { value: Array.from({ length: 8 }, () => new T.Vector4()) }
   const floor = new Reflector(new T.PlaneGeometry(w, d), {
     textureWidth: 640,
     textureHeight: 384,

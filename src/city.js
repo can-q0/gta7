@@ -238,7 +238,7 @@ export function createCity(art) {
       rod(lamp, [0, 5.24, 0], [-s * 1.17, 5.62, 0], 0.053, iron)
       box(lamp, -s * 1.29, 5.6, 0, 0.76, 0.12, 0.38, iron)
       box(lamp, -s * 1.29, 5.524, 0, 0.62, 0.025, 0.31, white)
-      lighting.addLamp(s*(7.56-1.29),5.62,z)
+      lighting.addLamp(s * (7.56 - 1.29), 5.62, z)
       flare(details, s * 7.56 - s * 1.29, 5.67, z, '#ffca98', 2.03, 0.52)
       if (i % 2) palm(p, s * 8.22, z + 3.76, 300 + i + s)
     }
@@ -395,7 +395,9 @@ export function createCity(art) {
     colliders.add(x, z, 0.62, 2.0)
   }
   bake(p, true)
-  p.traverse(o => { if (o.isMesh && !o.material.alphaTest) o.castShadow = o.receiveShadow = true })
+  p.traverse((o) => {
+    if (o.isMesh && !o.material.alphaTest) o.castShadow = o.receiveShadow = true
+  })
   const districts = buildDistricts(scene, colliders, lighting)
   const car = createComet(scene),
     copCar = patrolCar(scene, 2.6, 16, Math.PI)
@@ -483,26 +485,28 @@ export function createCity(art) {
     arcade,
     car,
     tracks,
+    sun,
     copCar,
     places: streetPlaces,
     limits: [-EDGE, EDGE, -EDGE, EDGE],
-    tick(t, dt, focus, elapsed = t) {
+    tick(t, dt, focus, elapsed = t, shared = false) {
       updateSun(elapsed, sun)
-      ambient.intensity = .57 + .68 * daylight.value
+      ambient.intensity = 0.57 + 0.68 * daylight.value
       scene.fog.color
         .copy(dawnFog)
         .lerp(dayFog, T.MathUtils.smoothstep(sun.position.y, 0.18, 0.68))
         .multiplyScalar(0.32 + 0.68 * daylight.value)
-      lighting.update(focus,car)
-      tracks.clock.value = t
+      lighting.update(focus, car)
+      tracks.setTime(elapsed)
       sky.position.set(focus.x, 0, focus.z)
       details.visible = Math.hypot(focus.x, focus.z) < 430
-      districts.update(t, focus.x, focus.z, dt)
+      districts.update(t, focus.x, focus.z, dt, shared)
       red.material.opacity = Math.sin(t * 6.9) > 0.3 ? 0.81 : 0.13
       blue.material.opacity = Math.sin(t * 6.9) < -0.3 ? 0.83 : 0.13
       const theta = t * 0.075 + 1.4
       copCar.root.position.set(2.75 * Math.sin(theta), 0.014, 29.6 * Math.cos(theta))
       copCar.root.rotation.y = Math.atan2(2.75 * Math.cos(theta), -29.6 * Math.sin(theta))
+      if (shared) return
       for (const w of walkers) {
         if (w.a.anim === 'talk') continue
         const pace = t < w.startledUntil ? 3.4 : w.pace

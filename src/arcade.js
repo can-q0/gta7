@@ -76,7 +76,7 @@ export class Arcade {
           box(frame, x, 2.38, -11, 0.18, 4.76, 0.18, solid('#747b87', 'metal'))
         box(frame, 0, 4.4, -11, 17.2, 1.05, 0.21, solid('#283548'))
         sign(frame, 'P U L S E   Y A R D', 0, 4.42, -10.88, 15.4, 0.73, '#a7f5dc', 0, {
-          italic: true,
+          italic: true
         })
         bake(frame)
       }
@@ -99,7 +99,7 @@ export class Arcade {
           x,
           z,
           cool: 0,
-          position: new T.Vector3(),
+          position: new T.Vector3()
         })
       }
     }
@@ -162,6 +162,20 @@ export class Arcade {
     hero.root.rotation.y = Math.atan2(this.aim.x - p.x, this.aim.z - p.z)
     this.muzzles[idx].getWorldPosition(this.start)
     this.direction.subVectors(this.aim, this.start).normalize()
+    const origin = this.start.toArray(),
+      direction = this.direction.toArray()
+    if (game.net?.code) game.net.action('shot', { origin, dir: direction })
+    this.emitBolts(idx, origin, direction)
+    game.nextShot = game.time + w.delay
+    game.lastShot = game.time
+    game.energy -= w.cost
+    game.music.cue(w.id)
+    if (!game.net?.code && !stations.some((s) => Math.hypot(p.x - s.x, p.z - s.z) < 46))
+      this.report(game, p)
+  }
+  emitBolts(idx, origin, direction) {
+    this.start.fromArray(origin)
+    this.direction.fromArray(direction)
     for (const offset of idx === 3 ? spread : single) {
       const bolt = this.bolts.find((b) => b.left <= 0)
       if (!bolt) break
@@ -172,15 +186,10 @@ export class Arcade {
       bolt.mesh.visible = true
       bolt.velocity.copy(this.direction).applyAxisAngle(up, offset)
       bolt.mesh.quaternion.setFromUnitVectors(forward, bolt.velocity)
-      bolt.velocity.multiplyScalar(w.speed)
+      bolt.velocity.multiplyScalar(loadout[idx].speed)
       const radius = idx === 3 ? 0.12 : 0.089
       bolt.mesh.scale.set(radius, radius, idx === 3 ? 0.3 : 0.44)
     }
-    game.nextShot = game.time + w.delay
-    game.lastShot = game.time
-    game.energy -= w.cost
-    game.music.cue(w.id)
-    if (!stations.some((s) => Math.hypot(p.x - s.x, p.z - s.z) < 46)) this.report(game, p)
   }
   report(game, p) {
     if (game.time - (game.lastWeaponReport ?? -20) < 6) return
@@ -197,19 +206,23 @@ export class Arcade {
     game.ui.toast('Disturbance reported · Police alerted', 1800)
   }
   update(dt, game, p) {
-    for (const v of this.targets) {
+    const online = game.net?.state
+    const clock = online ? game.net.time : game.time
+    for (const [i, v] of this.targets.entries()) {
       const nearby = Math.abs(p.x - v.site.x) < 170 && Math.abs(p.z - v.site.z) < 170
       v.holder.visible = nearby
       if (!nearby) continue
-      v.cool = Math.max(0, v.cool - dt)
+      v.cool = online
+        ? Math.max(0, (online.targets[i] - game.net.now) / 1000)
+        : Math.max(0, v.cool - dt)
       v.root.visible = v.cool <= 0
       v.root.position.set(
-        v.x + 0.62 * Math.sin(game.time * 0.68 + v.phase),
-        1.8 + 0.54 * Math.sin(game.time * 1.2 + v.phase),
+        v.x + 0.62 * Math.sin(clock * 0.68 + v.phase),
+        1.8 + 0.54 * Math.sin(clock * 1.2 + v.phase),
         v.z
       )
-      v.ring.rotation.y = 0.31 * Math.sin(game.time + v.phase)
-      v.core.rotation.y = game.time * 1.5
+      v.ring.rotation.y = 0.31 * Math.sin(clock + v.phase)
+      v.core.rotation.y = clock * 1.5
       v.position.set(v.site.x + v.root.position.x, v.root.position.y, v.site.z - 12 + v.z)
     }
     const pop = (target, bolt) => {
@@ -256,7 +269,7 @@ export class Arcade {
       bolt.left -= bolt.velocity.length() * dt
       from.copy(this.next)
       if (impact) {
-        if (person) {
+        if (person && !online) {
           person.flinchUntil = game.time + 0.8
           this.report(game, person.root.position)
         }
@@ -264,6 +277,7 @@ export class Arcade {
         let count = 0
         for (const v of this.targets)
           if (
+            !online &&
             v.root.visible &&
             v.holder.visible &&
             (v === hit ||

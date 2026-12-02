@@ -1,8 +1,16 @@
 # Nightshift — After Hours
 
-An original, single-player, third-person nightlife sandbox built with Three.js. The game opens on the dance floor at Club Eclipse.
+An original third-person nightlife sandbox for solo play or a crew of up to four built with Three.js. The game opens on the dance floor at Club Eclipse.
 
 **Play the offline build** by opening [dist/index.html](dist/index.html) in a browser with WebGL 2 and hardware acceleration. All graphics, fonts, game code, and synthesized music are bundled into that file. Click the scene or press a movement key to start the audio.
+
+## Play with friends
+
+Open [Nightshift on Cloudflare](https://nightshift-after-hours.hotel-atlas-can.workers.dev) or the [ChatGPT Site](https://nightshift-after-hours.can-1234.chatgpt.site). Select **Multiplayer → Create room**, then open **Crew → Copy invite link**. Friends can also join with the eight-character room code. Both addresses connect to the same Cloudflare rooms.
+
+Each crew has the whole city. Find one another on the map, ride in the Comet together, take turns driving, share the club radio, tag the same targets, and complete a courier run for $250 per crew member. The Comet seats a driver and one passenger. To ride, approach the stopped car and press **E**. At blackjack, each player chooses a chip and takes a seat. The dealer starts after ten seconds, or a seated player can deal early. Every seat plays against the same dealer.
+
+The room keeps online wallets, unfinished hands, vehicle location, and job progress. Reopening a room in the same browser on the same host restores the saved player when browser storage is available. An unused room expires after seven days. Returning to solo restores the separate offline save.
 
 ## Explore Vesper City
 
@@ -10,7 +18,11 @@ The outdoor map measures **4 km × 4 km (16 km²)**. Drive east on the six-lane 
 
 The city clock starts at 06:42. Walk along the sidewalk across from Club Eclipse to see the morning sun move from pane to pane. The same sun lights the towers and ocean, and follows the clock through sunset. Roads show worn lane paint and asphalt repairs. At Solana Beach, weathered boards cover the pier and the sand darkens along the waterline. [Start on Neon Mile](dist/index.html#neon-mile)
 
-Press **M**, choose **Vesper City**, and select a destination. **Set waypoint** draws a route along the streets. **Go there** travels instantly, and **Start a drive** brings the Comet GT to the selected parking spot and puts you behind the wheel. You can also [start at the beach in the Comet](dist/index.html#coastal-drive). The Comet has working steering, rotating wheels, headlights, brake lights, and a handbrake.
+Press **M**, choose **Vesper City**, and select a destination. **Set waypoint** draws a route along the streets. **Go there** travels instantly, and **Start a drive** brings the Comet GT to the selected parking spot and puts you behind the wheel. [Start at the beach](dist/index.html#coastal-drive) · [Start on the freeway](dist/index.html#freeway-drive)
+
+The Comet grips asphalt, slows in loose sand and rolls more easily on wet sand. Hold **S** to brake, then keep holding to reverse. Tap **Space** while turning to slide the rear wheels, and release it to regain grip. On touch screens, pull the stick back to brake or hold **BRAKE** for the handbrake. Each wheel leaves tread in sand and rubber on asphalt. Hard braking and sliding darken the rubber. You can get out and follow your tracks on foot before they fade.
+
+Buildings, palms, pedestrians and the Comet cast shadows as the sun moves. Streetlights illuminate the pavement after dark, and the headlights follow the car through corners. Inside Eclipse, the moving stage lights cast pools of color onto the dance floor in time with the music.
 
 Visit **Pulse Yard** to try the arcade weapons. Click a floating hologram to tag it. The Pulse Sidearm fires individual bolts. Hold the mouse button, F, or the touch fire button for continuous fire with the Ion Repeater. The Nova Scattergun fires five short-range pulses in a fan. Charge returns when you stop firing. There are additional targets at the beach and port. Pedestrians react to the weapons, and firing in the street or hitting a bystander draws police attention.
 
@@ -44,14 +56,16 @@ On a touch screen, use the left stick to move, drag the scene to look, and tap t
 
 ## Development
 
-Use Node.js 22 and npm.
+Use Node.js 22.23+ (22.x) or 24.22+ (24.x) and npm.
 
 ```sh
 npm install
 npm run dev
 ```
 
-`npm test` checks blackjack rules, wallet settlement, map dimensions, road routing, and collision placement. `npm run build` produces the self-contained HTML game in `dist`. The bottom-right HUD reads the version from `package.json`.
+`npm test` checks blackjack rules, wallet settlement, map dimensions, routing, collisions, sunlight, handling, and tire tracks. `npm run build` produces the self-contained HTML game in `dist`. The bottom-right HUD reads the version from `package.json`.
+
+`npm run dev` runs Vite and a local Cloudflare room server. `npm test` also connects independent WebSocket clients to the local Workers runtime. `npm run build:cloudflare` packages the game and the SQLite-backed CityRoom Durable Object. With the target Cloudflare account authenticated, `npm run deploy` publishes both at the configured Workers address.
 
 ## Credits
 

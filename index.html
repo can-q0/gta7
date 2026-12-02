@@ -20,6 +20,7 @@
         tabindex="0"
         aria-label="3D world. Move with W A S D, drag to look, and press E to interact."
       ></canvas>
+      <div id="crew-labels" aria-hidden="true"></div>
       <div class="shade" aria-hidden="true"></div>
       <header class="top">
         <div class="brand">
@@ -33,6 +34,7 @@
             ><span class="cash"><i data-icon="wallet"></i><b id="cash">$2,500</b></span>
           </div>
           <div class="top-tools">
+            <button class="crew-button" id="multiplayer" data-act="crew">Multiplayer</button>
             <button class="icon-btn" id="audio" data-act="audio" aria-label="Enable sound"></button
             ><button class="icon-btn" data-act="pause" aria-label="Pause game" title="Pause (Esc)">
               <i data-icon="pause"></i>
