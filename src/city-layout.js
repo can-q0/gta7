@@ -49,7 +49,7 @@ export const newPlaces = [
   {
     id: 'port',
     name: 'Port Calder',
-    category: 'Container docks',
+    category: 'Drydock PvP arena',
     icon: 'anchor',
     color: '#a6b7f5',
     x: -1283,

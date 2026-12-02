@@ -1,0 +1,473 @@
+import './arena.css'
+import {
+  STEP,
+  addFighter,
+  advanceMatch,
+  applyInput,
+  newMatch,
+  readyUp,
+  walk
+} from '../../shared/arena.js'
+import { cloudOrigin, siteOrigin, validCode } from '../../shared/network.js'
+import { loadSurfaceTextures } from '../surface-materials.js'
+import { icon } from '../icons.js'
+import { ArenaView, colors } from './view.js'
+import { ArenaControls } from './controls.js'
+import { PracticeBot } from './bot.js'
+import { ArenaAudio } from './audio.js'
+import { byId, hud, makeScreen, renderRoster, roomHud } from './screen.js'
+
+const base =
+  import.meta.env.VITE_ROOM_ORIGIN ||
+  (location.origin === siteOrigin ? cloudOrigin : location.origin)
+const arenaUrl = (value) => {
+  const url = new URL(location.href)
+  url.searchParams.set('arena', value)
+  return url
+}
+function parseCode(value) {
+  const text = value.trim()
+  try {
+    return (new URL(text).searchParams.get('arena') || '').toUpperCase()
+  } catch {
+    return text.toUpperCase()
+  }
+}
+function backToCity() {
+  const url = new URL(location.href)
+  url.searchParams.delete('arena')
+  if (document.referrer) {
+    const previous = new URL(document.referrer)
+    if (
+      previous.origin === url.origin &&
+      previous.pathname === url.pathname &&
+      previous.search === url.search &&
+      history.length > 1
+    ) {
+      history.back()
+      return
+    }
+  }
+  location.assign(url)
+}
+
+class ArenaGame {
+  constructor(root) {
+    this.root = root
+    this.view = new ArenaView(byId('world'))
+    this.audio = new ArenaAudio()
+    this.controls = new ArenaControls(this)
+    this.seq = this.time = this.accumulator = this.localTime = 0
+    this.pending = []
+    this.batch = []
+    this.epoch = 0
+    this.last = performance.now()
+    this.lastHud = this.hitUntil = this.hurtUntil = 0
+    this.overlay = ''
+    this.syncSound()
+    root.addEventListener('click', (e) => {
+      const action = e.target.closest('[data-arena]')?.dataset.arena
+      if (action) this.action(action)
+    })
+    byId('join-form').onsubmit = (e) => {
+      e.preventDefault()
+      this.join(byId('code').value)
+    }
+    addEventListener('resize', () => this.view.resize())
+    addEventListener('pagehide', () => this.socket?.close(1000, 'Page closed'))
+    const code = new URL(location.href).searchParams.get('arena')
+    if (code && code !== '1') this.join(code)
+    requestAnimationFrame((t) => this.frame(t))
+  }
+  get player() {
+    return this.match?.players.find((p) => p.id === this.id)
+  }
+  get playing() {
+    return !!this.match && !['lobby', 'finished'].includes(this.match.phase)
+  }
+  get now() {
+    return this.practice ? this.localTime : performance.now() + (this.offset || 0)
+  }
+  syncSound() {
+    byId('audio').innerHTML = icon(this.audio.muted ? 'mute' : 'sound')
+    byId('audio').setAttribute('aria-label', this.audio.muted ? 'Enable sound' : 'Mute sound')
+  }
+  notice(text) {
+    byId('notice').textContent = text
+  }
+  setBusy(busy) {
+    this.busy = busy
+    this.root.querySelector('[data-arena="create"]').disabled = busy
+    byId('join-form').querySelector('button').disabled = busy
+  }
+  action(key) {
+    if (key === 'city') return backToCity()
+    if (key === 'sound') {
+      this.audio.toggle()
+      this.syncSound()
+      return
+    }
+    this.audio.unlock()
+    if (key === 'practice') this.startPractice()
+    if (key === 'create') this.create()
+    if (key === 'ready') this.ready()
+    if (key === 'copy') this.copy()
+    if (key === 'leave') this.home()
+    if (key === 'menu' || key === 'board') this.menu(key === 'board' ? 'board' : 'pause')
+    if (key === 'resume') this.resume(true)
+    if (key === 'capture') this.controls.capture()
+    if (key === 'swap') this.controls.gun = 1 - this.controls.gun
+    if (key === 'reload') this.controls.reload = true
+    if (key === 'jump') this.controls.jump = true
+    if (key === 'show-join') this.showJoin(byId('join-form').hidden)
+  }
+  showJoin(open) {
+    byId('join-form').hidden = !open
+    byId('join-link').setAttribute('aria-expanded', String(open))
+    if (open) byId('code').focus()
+  }
+  home(message = '') {
+    this.epoch++
+    this.request?.abort()
+    this.request = null
+    const ws = this.socket
+    this.socket = null
+    clearTimeout(this.deadline)
+    ws?.close(1000, 'Left arena')
+    this.match = this.predicted = null
+    this.code = this.id = ''
+    this.practice = false
+    this.pending = []
+    this.batch = []
+    this.overlay = ''
+    this.controls.clear()
+    if (document.pointerLockElement) document.exitPointerLock()
+    byId('feed').replaceChildren()
+    byId('share-url').hidden = true
+    byId('overlay').hidden = byId('room').hidden = byId('hud').hidden = true
+    byId('home').hidden = false
+    this.root.classList.remove('playing')
+    this.setBusy(false)
+    this.notice(message)
+    try {
+      history.replaceState(null, '', arenaUrl('1'))
+    } catch {}
+  }
+  startPractice() {
+    this.home()
+    this.practice = true
+    this.localTime = 0
+    this.id = 'local'
+    this.match = newMatch()
+    const me = addFighter(this.match, this.id),
+      bot = addFighter(this.match, 'bot')
+    bot.name = 'Rook'
+    this.bot = new PracticeBot()
+    readyUp(this.match, bot, true, 0)
+    readyUp(this.match, me, true, 0)
+    this.sync('lobby', 0)
+    this.controls.capture()
+  }
+  onlineAvailable() {
+    if (location.protocol !== 'file:') return true
+    this.notice(
+      'Online rooms need the hosted game or a local server. Run npm run dev to host a match.'
+    )
+    return false
+  }
+  async create() {
+    if (this.busy || !this.onlineAvailable()) return
+    const epoch = ++this.epoch
+    this.request = new AbortController()
+    const timer = setTimeout(() => this.request?.abort(), 12000)
+    this.setBusy(true)
+    this.notice('Creating room…')
+    try {
+      const res = await fetch(base + '/api/arenas', { method: 'POST', signal: this.request.signal })
+      if (!res.ok) throw new Error()
+      const { code } = await res.json()
+      if (!validCode(code)) throw new Error()
+      if (this.epoch === epoch) this.connect(code)
+    } catch {
+      if (this.epoch === epoch) {
+        this.notice('Could not reach the arena server. Try again or start bot practice.')
+        this.setBusy(false)
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  join(value) {
+    if (this.busy || !this.onlineAvailable()) return
+    const code = parseCode(value)
+    if (!validCode(code)) {
+      this.showJoin(true)
+      this.notice('Enter the eight-character arena code or paste the invite link.')
+      return
+    }
+    this.connect(code)
+  }
+  connect(code) {
+    const url = new URL('/api/arenas/' + code + '/socket', base)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    const ws = (this.socket = new WebSocket(url))
+    this.code = code
+    this.setBusy(true)
+    this.notice('Joining arena…')
+    this.deadline = setTimeout(() => ws.close(4000, 'Connection timed out.'), 12000)
+    ws.onmessage = (e) => {
+      if (ws !== this.socket) return
+      const m = JSON.parse(e.data)
+      if (m.t === 'welcome') {
+        this.id = m.id
+        return
+      }
+      if (m.t !== 'arena' || !this.id) return
+      clearTimeout(this.deadline)
+      const phase = this.match?.phase,
+        round = this.match?.round
+      this.offset = m.now - performance.now()
+      this.match = m.match
+      const p = this.player
+      if (!p) return
+      if (this.busy) {
+        this.setBusy(false)
+        this.notice('')
+        history.replaceState(null, '', arenaUrl(code))
+      }
+      this.sync(phase, round)
+      this.predicted = { ...p }
+      this.pending = this.pending.filter((cmd) => cmd.seq > p.ack && cmd.round === this.match.round)
+      if (this.match.phase === 'live' && p.hp)
+        for (const cmd of this.pending) walk(this.predicted, cmd)
+      this.effects(m.events)
+    }
+    ws.onclose = (e) => {
+      if (ws !== this.socket) return
+      const message = [4003, 4004].includes(e.code)
+        ? e.reason
+        : 'Connection lost. Rejoin the room to continue.'
+      this.home(message)
+      this.showJoin(true)
+      byId('code').value = code
+    }
+  }
+  async copy() {
+    const url = arenaUrl(this.code)
+    url.searchParams.delete('room')
+    url.searchParams.delete('multiplayer')
+    url.hash = ''
+    const input = byId('share-url')
+    let copied = false
+    try {
+      await navigator.clipboard.writeText(url.href)
+      copied = true
+    } catch {
+      // HTTP on a LAN may only support copying a selected field.
+      input.value = url.href
+      input.hidden = false
+      input.select()
+      try {
+        copied = document.execCommand('copy')
+      } catch {}
+    }
+    input.hidden = copied
+    byId('room-note').textContent = copied
+      ? 'Invite link copied.'
+      : 'Select and copy this invite link.'
+  }
+  ready() {
+    const s = this.match,
+      p = this.player
+    if (!s || !p) return
+    if (this.practice) {
+      const phase = s.phase,
+        round = s.round
+      readyUp(
+        s,
+        s.players.find((q) => q.id === 'bot'),
+        true,
+        this.now
+      )
+      readyUp(s, p, true, this.now)
+      this.sync(phase, round)
+      this.controls.capture()
+    } else if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ t: 'ready', ready: !p.ready }))
+    }
+  }
+  sync(oldPhase, oldRound) {
+    const s = this.match,
+      me = this.player
+    if (s.round !== oldRound || (!oldPhase && this.playing)) {
+      this.controls.clear()
+      this.controls.yaw = me.yaw
+      this.controls.pitch = me.pitch
+      this.controls.gun = me.gun
+      this.batch = []
+      this.pending = []
+      byId('feed').replaceChildren()
+      this.hitUntil = this.hurtUntil = 0
+    }
+    if (s.phase !== oldPhase) {
+      if (s.phase === 'live' || s.phase === 'result' || s.phase === 'finished')
+        this.audio.play('round')
+      if (!this.playing) {
+        this.overlay = ''
+        this.controls.clear()
+        byId('overlay').hidden = true
+        if (document.pointerLockElement) document.exitPointerLock()
+      } else if (!oldPhase || ['lobby', 'finished'].includes(oldPhase)) {
+        byId('world').focus({ preventScroll: true })
+      }
+    }
+    this.root.classList.toggle('playing', this.playing)
+    byId('home').hidden = true
+    byId('room').hidden = this.playing
+    byId('hud').hidden = !this.playing
+    if (!this.playing) roomHud(s, me, this.practice, this.code)
+    if (this.overlay === 'board' || this.overlay === 'tab')
+      renderRoster(byId('score-list'), s, this.id, true)
+  }
+  menu(mode) {
+    if (!this.playing) return
+    this.overlay = mode
+    this.controls.clear()
+    if (mode !== 'tab' && document.pointerLockElement) document.exitPointerLock()
+    const scores = mode !== 'pause'
+    byId('overlay').hidden = false
+    byId('menu-title').textContent = scores
+      ? 'Scoreboard'
+      : this.practice
+        ? 'Practice paused'
+        : 'Match menu'
+    byId('keys').hidden = scores
+    byId('score-list').hidden = !scores
+    if (scores) renderRoster(byId('score-list'), this.match, this.id, true)
+    byId('game-mode').textContent = this.practice ? 'Bot practice' : 'Room ' + this.code
+    byId('pause-note').textContent = this.practice
+      ? ''
+      : 'The online match continues while this menu is open.'
+    if (mode !== 'tab') byId('overlay').querySelector('[data-arena="resume"]').focus()
+  }
+  resume(capture) {
+    this.overlay = ''
+    byId('overlay').hidden = true
+    this.controls.clear()
+    byId('world').focus({ preventScroll: true })
+    if (capture) this.controls.capture()
+  }
+  effects(events) {
+    for (const e of events || []) {
+      const local = e.id === this.id
+      this.view.shot(e, local)
+      this.audio.play(e.gun ? 'pistol' : 'carbine', !local)
+      if (e.hit && local) {
+        this.hitUntil = performance.now() + 160
+        this.audio.play('hit')
+      }
+      if (e.hit === this.id) this.hurtUntil = performance.now() + 270
+      if (e.out) {
+        const shooter = this.match.players.find((p) => p.id === e.id),
+          victim = this.match.players.find((p) => p.id === e.hit)
+        if (!shooter || !victim) continue
+        const row = document.createElement('div'),
+          a = document.createElement('span'),
+          b = document.createElement('span')
+        a.textContent = shooter.name
+        b.textContent = victim.name
+        a.style.color = colors[shooter.team]
+        b.style.color = colors[victim.team]
+        row.innerHTML = icon(e.gun ? 'pulse' : 'ion')
+        row.prepend(a)
+        row.append(b)
+        byId('feed').append(row)
+        setTimeout(() => row.remove(), 4500)
+      }
+    }
+  }
+  step() {
+    if (!this.playing || (this.practice && this.overlay)) return
+    const s = this.match,
+      p = this.player
+    const cmd = this.controls.command(s.round, ++this.seq)
+    this.moving = !!(cmd.forward || cmd.side) && s.phase === 'live' && p.hp > 0
+    if (this.practice) {
+      const prev = s.phase,
+        round = s.round,
+        events = []
+      this.localTime += STEP * 1000
+      advanceMatch(s, this.now)
+      applyInput(s, p, cmd, this.now, events)
+      const bot = s.players.find((q) => q.id === 'bot')
+      applyInput(s, bot, this.bot.input(s, bot, p, this.now), this.now, events)
+      this.effects(events)
+      if (s.phase !== prev || s.round !== round) this.sync(prev, round)
+    } else if (this.socket?.readyState === WebSocket.OPEN) {
+      if (this.pending.length > 120 || this.socket.bufferedAmount > 65536) {
+        this.socket.close(4000, 'Room connection stalled.')
+        return
+      }
+      if (this.predicted && s.phase === 'live' && p.hp) walk(this.predicted, cmd)
+      this.pending.push(cmd)
+      this.batch.push(cmd)
+      if (this.batch.length >= 2) {
+        this.socket.send(JSON.stringify({ t: 'input', steps: this.batch }))
+        this.batch = []
+      }
+    }
+  }
+  frame(t) {
+    requestAnimationFrame((next) => this.frame(next))
+    const dt = Math.min(0.14, Math.max(0, (t - this.last) / 1000))
+    if (!this.playing && dt < 1 / 24) return
+    this.last = t
+    if (document.hidden) return
+    this.time += dt
+    this.accumulator += dt
+    while (this.accumulator >= STEP) {
+      this.accumulator -= STEP
+      this.step()
+    }
+    const me = this.practice ? this.player : this.predicted
+    const now = this.now
+    if (this.playing && me && t - this.lastHud > 82) {
+      this.lastHud = t
+      const spectating = this.match.players.find(
+        (p) => p.id !== this.id && p.team === me.team && p.hp
+      )
+      hud(this.match, me, now, spectating, this.practice)
+      byId('capture').hidden = this.controls.locked || !!this.overlay || !me.hp
+    }
+    byId('hitmark').hidden = t >= this.hitUntil
+    byId('hurt').style.opacity = String(Math.max(0, (this.hurtUntil - t) / 270))
+    this.view.draw({
+      match: this.match,
+      id: this.id,
+      me,
+      yaw: this.controls.yaw,
+      pitch: this.controls.pitch,
+      time: this.time,
+      dt,
+      move: this.moving && !this.overlay,
+      focus: this.controls.focus,
+      now
+    })
+  }
+}
+
+export async function startArena() {
+  document.title = 'Drydock Arena — Nightshift'
+  const root = makeScreen()
+  byId('home').inert = true
+  try {
+    await Promise.all([loadSurfaceTextures(), document.fonts.load('800 24px Condensed')])
+    new ArenaGame(root)
+    byId('home').inert = false
+  } catch (error) {
+    console.error(error)
+    root.innerHTML =
+      '<section class="ar-unavailable"><h2>Drydock arena</h2><p>Enable WebGL 2 and hardware acceleration, then reload to play.</p><button class="ar-btn ar-secondary">Back to city</button></section>'
+    root.querySelector('button').onclick = backToCity
+  }
+}

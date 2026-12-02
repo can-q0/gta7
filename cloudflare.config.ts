@@ -10,9 +10,13 @@ export default defineConfig({
     workersDev: true,
     env: {
       ROOMS: bindings.durableObject({ worker: name, exportName: 'CityRoom' }),
+      ARENAS: bindings.durableObject({ worker: name, exportName: 'ArenaRoom' }),
       ASSETS: bindings.assets()
     },
-    exports: { CityRoom: exports.durableObject({ storage: 'sqlite' }) },
+    exports: {
+      CityRoom: exports.durableObject({ storage: 'sqlite' }),
+      ArenaRoom: exports.durableObject({ storage: 'sqlite' })
+    },
     assets: { runWorkerFirst: ['/api/*'] }
   }
 })

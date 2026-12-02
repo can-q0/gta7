@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { act, disconnect, join, move, newWorld, privatePlayer, roomView, snapshot, tick } from './world.js'
 import { RoomUpdates } from './room-updates.js'
 import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
+export { ArenaRoom } from './arena-room.js'
 
 const quietLifetime = 7 * 86400000
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -32,21 +33,24 @@ export default {
     const path = new URL(req.url).pathname
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req)
     if (!allowedOrigin(req)) return new Response('Origin unavailable', { status: 403 })
-    if (path === '/api/rooms' && req.method === 'POST') {
+    const collection = path.split('/')[2]
+    const rooms = collection === 'arenas' ? env.ARENAS : env.ROOMS
+    if (['/api/rooms', '/api/arenas'].includes(path) && req.method === 'POST') {
       for (let attempt = 0; attempt < 3; attempt++) {
         const code = roomCode()
-        if (await env.ROOMS.getByName(code).create()) return json(req, { code }, 201)
+        if (await rooms.getByName(code).create()) return json(req, { code }, 201)
       }
       return json(req, { error: 'Try creating the room again.' }, 503)
     }
     const code = path.split('/')[3]
     if (
       validCode(code) &&
-      path === '/api/rooms/' + code + '/socket' &&
+      ['rooms', 'arenas'].includes(collection) &&
+      path === '/api/' + collection + '/' + code + '/socket' &&
       req.method === 'GET' &&
       req.headers.get('Upgrade')?.toLowerCase() === 'websocket'
     )
-      return env.ROOMS.getByName(code).fetch(req)
+      return rooms.getByName(code).fetch(req)
     return json(req, { error: 'Unknown room endpoint.' }, 404)
   }
 }

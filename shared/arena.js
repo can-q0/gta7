@@ -1,0 +1,278 @@
+// The room, local practice and client prediction use the same map and simulation.
+import { clamp } from '../src/random.js'
+
+export const STEP = 1 / 30
+export const WIN_SCORE = 5
+export const ROUND_MS = 75000
+export const EYE = 1.56
+export const yard = { x: 18, z: 22 }
+export const teams = ['Ember', 'Tide']
+export const guns = [
+  {
+    name: 'Vector carbine',
+    icon: 'ion',
+    mag: 24,
+    reserve: 96,
+    delay: 135,
+    damage: 26,
+    reload: 1550
+  },
+  {
+    name: 'Relay sidearm',
+    icon: 'pulse',
+    mag: 12,
+    reserve: 48,
+    delay: 240,
+    damage: 36,
+    reload: 1050
+  }
+]
+
+const cover = (x, z, w, d, h, paint) => ({ x, z, w, d, h, paint })
+export const covers = [
+  cover(0, 0, 7.2, 3.2, 3.15, 'bone'),
+  cover(-9.2, 4.2, 3.3, 9.4, 3.15, 'teal'),
+  cover(9.2, -4.2, 3.3, 9.4, 3.15, 'oxide'),
+  cover(-11.6, -10.3, 9, 3.3, 3.15, 'oxide'),
+  cover(11.6, 10.3, 9, 3.3, 3.15, 'teal'),
+  cover(-3.1, -8.1, 2.4, 2.4, 1.45, 'crate'),
+  cover(3.1, 8.1, 2.4, 2.4, 1.45, 'crate'),
+  cover(-13.6, -1.7, 2.4, 2.4, 2.5, 'crate'),
+  cover(13.6, 1.7, 2.4, 2.4, 2.5, 'crate'),
+  cover(-8.8, 13.5, 4.8, 1.65, 1.45, 'barrier'),
+  cover(8.8, -13.5, 4.8, 1.65, 1.45, 'barrier')
+]
+export function openFloor(x, z) {
+  const r = 0.34
+  return (
+    Math.abs(x) < yard.x - r &&
+    Math.abs(z) < yard.z - r &&
+    !covers.some((b) => Math.abs(x - b.x) < b.w / 2 + r && Math.abs(z - b.z) < b.d / 2 + r)
+  )
+}
+export function newMatch() {
+  return { phase: 'lobby', round: 0, score: [0, 0], until: 0, winner: -1, players: [] }
+}
+function spawn(p) {
+  const side = p.team ? -1 : 1
+  Object.assign(p, {
+    x: (p.slot < 2 ? -5.6 : 5.6) * side,
+    y: 0,
+    z: 18.8 * side,
+    yaw: p.team ? Math.PI : 0,
+    pitch: 0,
+    vy: 0,
+    hp: 100,
+    gun: 0,
+    mags: guns.map((g) => g.mag),
+    reserves: guns.map((g) => g.reserve),
+    reloadAt: 0,
+    nextShot: 0,
+    trigger: false
+  })
+}
+export function addFighter(s, id) {
+  const counts = [0, 0]
+  for (const p of s.players) counts[p.team]++
+  const team = counts[0] <= counts[1] ? 0 : 1
+  const slot = [team, team + 2].find((n) => !s.players.some((p) => p.slot === n))
+  if (slot == null || s.players.some((p) => p.id === id)) return null
+  const callsigns = ['Juno', 'Echo', 'Lux', 'Rio']
+  const name = [callsigns[slot], ...callsigns].find((n) => !s.players.some((p) => p.name === n))
+  const p = { id, slot, team, name, ready: false, frags: 0, deaths: 0, ack: 0 }
+  spawn(p)
+  if (s.phase !== 'countdown') p.hp = 0
+  s.players.push(p)
+  return p
+}
+function beginRound(s, now) {
+  s.phase = 'countdown'
+  s.round++
+  s.until = now + 3000
+  s.winner = -1
+  for (const p of s.players) spawn(p)
+}
+function tryStart(s, now) {
+  if (
+    !['lobby', 'finished'].includes(s.phase) ||
+    !s.players.some((p) => p.team === 0) ||
+    !s.players.some((p) => p.team === 1) ||
+    !s.players.every((p) => p.ready)
+  )
+    return
+  s.score = [0, 0]
+  s.round = 0
+  for (const p of s.players) p.frags = p.deaths = 0
+  beginRound(s, now)
+}
+export function readyUp(s, p, ready, now) {
+  if (!['lobby', 'finished'].includes(s.phase)) return
+  p.ready = ready
+  tryStart(s, now)
+}
+function endRound(s, winner, now) {
+  s.winner = winner
+  if (winner >= 0) s.score[winner]++
+  s.phase = s.score.includes(WIN_SCORE) ? 'finished' : 'result'
+  s.until = s.phase === 'finished' ? 0 : now + 3400
+  if (s.phase === 'finished') for (const p of s.players) p.ready = false
+}
+function checkSurvivors(s, now) {
+  if (s.phase !== 'live') return
+  const live = s.players.filter((p) => p.hp > 0)
+  if (!live.some((p) => p.team === 0) || !live.some((p) => p.team === 1))
+    endRound(s, live[0]?.team ?? -1, now)
+}
+export function removeFighter(s, id, now) {
+  s.players = s.players.filter((p) => p.id !== id)
+  if (!s.players.some((p) => p.team === 0) || !s.players.some((p) => p.team === 1)) {
+    Object.assign(s, { ...newMatch(), players: s.players })
+    for (const p of s.players) Object.assign(p, { ready: false, hp: 0, frags: 0, deaths: 0 })
+    // If only a pair of former teammates remain, they can start their own duel.
+    if (s.players.length === 2) {
+      const other = s.players[1]
+      other.team = 1 - s.players[0].team
+      other.slot = other.team
+    }
+  } else {
+    checkSurvivors(s, now)
+    tryStart(s, now)
+  }
+}
+export function advanceMatch(s, now) {
+  for (const p of s.players) {
+    if (p.reloadAt && now >= p.reloadAt) {
+      const qty = Math.min(guns[p.gun].mag - p.mags[p.gun], p.reserves[p.gun])
+      p.mags[p.gun] += qty
+      p.reserves[p.gun] -= qty
+      p.reloadAt = 0
+    }
+  }
+  if (!s.until || now < s.until) return
+  if (s.phase === 'countdown') {
+    s.phase = 'live'
+    s.until = now + ROUND_MS
+    checkSurvivors(s, now)
+  } else if (s.phase === 'result') beginRound(s, now)
+  else if (s.phase === 'live') {
+    const totals = [0, 0]
+    for (const p of s.players) if (p.hp > 0) totals[p.team] += 1000 + p.hp
+    endRound(s, totals[0] === totals[1] ? -1 : Number(totals[1] > totals[0]), now)
+  }
+}
+export function walk(p, cmd) {
+  const f = cmd.forward,
+    r = cmd.side,
+    scale = (STEP * (cmd.focus ? 3 : 5.8)) / Math.max(1, Math.hypot(f, r))
+  const sin = Math.sin(cmd.yaw),
+    cos = Math.cos(cmd.yaw)
+  const x = p.x + (r * cos - f * sin) * scale
+  const z = p.z + (-f * cos - r * sin) * scale
+  if (openFloor(x, p.z)) p.x = x
+  if (openFloor(p.x, z)) p.z = z
+  if (cmd.jump && !p.y) p.vy = 5.1
+  p.vy -= 15 * STEP
+  p.y = Math.max(0, p.y + p.vy * STEP)
+  if (!p.y) p.vy = 0
+}
+export function lookVector(yaw, pitch) {
+  const h = Math.cos(pitch)
+  return [-Math.sin(yaw) * h, Math.sin(pitch), -Math.cos(yaw) * h]
+}
+// Distance along the ray to a solid box, including parallel rays on its faces.
+function rayBox(o, d, low, high) {
+  let min = 0,
+    max = 90
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(d[i]) < 1e-8) {
+      if (o[i] < low[i] || o[i] > high[i]) return Infinity
+    } else {
+      const a = (low[i] - o[i]) / d[i],
+        b = (high[i] - o[i]) / d[i]
+      min = Math.max(min, Math.min(a, b))
+      max = Math.min(max, Math.max(a, b))
+      if (max < min) return Infinity
+    }
+  }
+  return min
+}
+export function wallDistance(origin, dir) {
+  let distance = 90
+  for (const b of covers)
+    distance = Math.min(
+      distance,
+      rayBox(origin, dir, [b.x - b.w / 2, 0, b.z - b.d / 2], [b.x + b.w / 2, b.h, b.z + b.d / 2])
+    )
+  for (const [i, extent] of [
+    [0, yard.x],
+    [2, yard.z]
+  ]) {
+    if (Math.abs(dir[i]) > 1e-8)
+      distance = Math.min(distance, (Math.sign(dir[i]) * extent - origin[i]) / dir[i])
+  }
+  if (dir[1] < 0) distance = Math.min(distance, -origin[1] / dir[1])
+  return distance
+}
+function shoot(s, p, now, events) {
+  const origin = [p.x, p.y + EYE, p.z],
+    dir = lookVector(p.yaw, p.pitch)
+  let dist = wallDistance(origin, dir),
+    hit = null
+  for (const q of s.players) {
+    if (!q.hp || p === q) continue
+    const d = rayBox(
+      origin,
+      dir,
+      [q.x - 0.34, q.y, q.z - 0.34],
+      [q.x + 0.34, q.y + 1.86, q.z + 0.34]
+    )
+    if (d < dist) {
+      dist = d
+      hit = q
+    }
+  }
+  const gear = guns[p.gun]
+  p.mags[p.gun]--
+  p.nextShot = now + gear.delay
+  const enemy = hit && hit.team !== p.team ? hit : null
+  if (enemy) {
+    enemy.hp = Math.max(0, enemy.hp - gear.damage)
+    if (!enemy.hp) {
+      enemy.deaths++
+      p.frags++
+    }
+  }
+  events.push({
+    id: p.id,
+    gun: p.gun,
+    origin,
+    end: origin.map((v, i) => v + dir[i] * dist),
+    hit: enemy?.id ?? null,
+    out: !!enemy && !enemy.hp
+  })
+  if (enemy && !enemy.hp) checkSurvivors(s, now)
+}
+export function applyInput(s, p, cmd, now, events) {
+  if (cmd.round !== s.round || !p.hp || !['live', 'countdown'].includes(s.phase)) return
+  p.yaw = cmd.yaw
+  p.pitch = cmd.pitch
+  if ((cmd.gun === 0 || cmd.gun === 1) && cmd.gun !== p.gun) {
+    p.gun = cmd.gun
+    p.reloadAt = 0
+    p.nextShot = Math.max(p.nextShot, now + 180)
+    p.trigger = false
+  }
+  if (s.phase !== 'live') return
+  walk(p, cmd)
+  const gear = guns[p.gun]
+  if (
+    (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&
+    !p.reloadAt &&
+    p.mags[p.gun] < gear.mag &&
+    p.reserves[p.gun]
+  )
+    p.reloadAt = now + gear.reload
+  if (cmd.fire && (!p.gun || !p.trigger) && !p.reloadAt && p.mags[p.gun] > 0 && now >= p.nextShot)
+    shoot(s, p, now, events)
+  p.trigger = cmd.fire
+}

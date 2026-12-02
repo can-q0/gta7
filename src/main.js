@@ -1,4 +1,5 @@
 import './style.css'
+import { startArena } from './arena/game.js'
 import { Multiplayer } from './multiplayer.js'
 import { Display } from './display.js'
 import { loadSurfaceTextures } from './surface-materials.js'
@@ -14,6 +15,7 @@ import { deal, play } from './cards.js'
 import { clamp, approach, angleDelta } from './random.js'
 
 const STORAGE = 'nightshift.afterhours.v1'
+const portEntrance = streetPlaces.find(p => p.id === 'port')
 const get = (id) => document.getElementById(id)
 function read() {
   try {
@@ -527,6 +529,8 @@ class Game {
               ? 'Ride in the passenger seat'
               : 'Drive the car'
         }
+      if (this.dist(portEntrance.x, portEntrance.z - 3) < 4)
+        return { id: 'arena', zone: 'PORT CALDER · DRYDOCK', label: 'Enter PvP arena' }
       if (this.dist(10.64, -7.46) < 2.31)
         return {
           id: 'dispatch',
@@ -552,6 +556,7 @@ class Game {
   interact() {
     if (this.ui.mode || this.travelling) return
     const { id, person } = this.context()
+    if (id === 'arena') return this.enterArena()
     if (id === 'end-social') this.stopClubSocial()
     else if (id === 'dance') {
       this.dancing = !this.dancing
@@ -580,6 +585,12 @@ class Game {
     } else if (this.inCar) this.noise()
     else if (matchMedia('(pointer:coarse)').matches && this.nearestPerson(this.area === 'club' ? clubReach : 2.1)) this.talk()
     else if (this.jump <= 0.001) this.up = 4.65
+  }
+  enterArena() {
+    this.save()
+    const url = new URL(location.href)
+    url.searchParams.set('arena', '1')
+    location.assign(url)
   }
   mark(area, id) {
     this.route = null
@@ -1275,4 +1286,7 @@ async function start() {
       'Nightshift needs WebGL 2. Enable hardware acceleration in your browser, then reload.'
   }
 }
-start()
+if (new URL(location.href).searchParams.has('arena')) {
+  get('game').hidden = true
+  startArena()
+} else start()

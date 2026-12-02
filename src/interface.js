@@ -346,6 +346,7 @@ export class Interface {
         title('NIGHTSHIFT', g.net.code ? 'Game menu' : 'Game paused') +
         '<div class="stack">' +
         choice('close', 'play', 'Resume', 'Return to the city') +
+        choice('arena', 'target', 'PvP Arena', 'Play team elimination at Drydock') +
         choice('map', 'map', 'City map', 'Find a venue or set a waypoint') +
         choice(
           'crew',
@@ -727,6 +728,7 @@ export class Interface {
   }
   action(a) {
     const g = this.g
+    if (a === 'arena') return g.enterArena()
     if (a === 'crew-create') return g.net.create()
     if (a === 'crew-join') return g.net.join($('room-code').value)
     if (a === 'crew-copy') return g.net.copy()

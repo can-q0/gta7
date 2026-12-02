@@ -604,6 +604,10 @@ function port(scene, colliders) {
     box(p, x - 27, 12, z, 7.8, 0.8, 2.8, orange)
   }
   sign(p, 'PORT   CALDER', 35, 7.3, 67, 22, 2.1, '#f3c08c', 0, { italic: true })
+  box(p, 37, 0.85, 83, 0.20, 1.7, 0.20, steel)
+  box(p, 37, 1.68, 83, 2.7, 0.85, 0.14, steel)
+  sign(p, 'DRYDOCK  /  PVP', 37, 1.7, 83.08, 2.44, 0.46, '#ffc387')
+  colliders.add(-1283, 1163, 2.7, 0.2)
   for (const a of [24, 46]) box(p, a, 3.8, 66, 0.39, 7.6, 0.39, steel)
   bake(p)
   return area

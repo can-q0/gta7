@@ -1685,3 +1685,16 @@ i[data-icon] {
   .crew-button { font-size:12px; min-height:30px; padding:0 6px }
   .top-tools { gap:4px }
 }
+.arena-entry {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  color: #ffcf97;
+  border-color: #e0aa705e;
+  background: #2a211be8;
+}
+@media (max-width: 680px) {
+  .arena-entry { min-width: 30px; }
+  .arena-entry span { display: none; }
+}

@@ -1,0 +1,186 @@
+import { clamp } from '../random.js'
+import { STEP } from '../../shared/arena.js'
+import { byId } from './screen.js'
+
+export class ArenaControls {
+  constructor(game) {
+    this.game = game
+    this.canvas = byId('world')
+    this.keys = new Set()
+    this.gun = 0
+    this.yaw = this.pitch = 0
+    this.clear()
+    window.addEventListener('keydown', (e) => this.key(e, true))
+    window.addEventListener('keyup', (e) => this.key(e, false))
+    window.addEventListener('blur', () => {
+      this.clear()
+      if (game.practice && game.playing && !game.overlay) game.menu('pause')
+    })
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.clear()
+        if (game.practice && game.playing) game.menu('pause')
+      }
+    })
+    document.addEventListener('pointerlockchange', () => {
+      const hadLock = this.locked
+      this.locked = document.pointerLockElement === this.canvas
+      if (hadLock && !this.locked && game.playing && !game.overlay) game.menu('pause')
+    })
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (!game.playing || game.overlay) return
+      this.canvas.focus({ preventScroll: true })
+      game.audio.unlock()
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      if (!this.locked) this.canvas.setPointerCapture(e.pointerId)
+      if (e.pointerType === 'touch') return
+      if (e.button === 0) {
+        this.fireDown = this.tap = true
+        this.capture()
+      }
+      if (e.button === 2) this.focus = true
+    })
+    window.addEventListener('pointermove', (e) => {
+      if (!game.playing || game.overlay) return
+      if (this.locked) this.turn(e.movementX, e.movementY)
+      else if (this.drag?.id === e.pointerId) {
+        this.turn(e.clientX - this.drag.x, e.clientY - this.drag.y)
+        this.drag.x = e.clientX
+        this.drag.y = e.clientY
+      }
+    })
+    const finish = (e) => {
+      if (this.drag?.id === e.pointerId) this.drag = null
+      if (e.pointerType !== 'touch') {
+        this.fireDown = !!(e.buttons & 1)
+        this.focus = !!(e.buttons & 2)
+      }
+    }
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    const stick = byId('stick'),
+      knob = stick.firstElementChild
+    const steer = (e) => {
+      const rect = stick.getBoundingClientRect(),
+        r = rect.width * 0.36
+      const x = (e.clientX - rect.left - rect.width / 2) / r
+      const y = (e.clientY - rect.top - rect.height / 2) / r
+      const n = Math.max(1, Math.hypot(x, y))
+      this.side = x / n
+      this.forward = -y / n
+      knob.style.transform = 'translate(' + this.side * r + 'px,' + -this.forward * r + 'px)'
+    }
+    stick.onpointerdown = (e) => {
+      if (this.stickId != null) return
+      e.preventDefault()
+      this.stickId = e.pointerId
+      stick.setPointerCapture(e.pointerId)
+      steer(e)
+    }
+    stick.onpointermove = (e) => {
+      if (e.pointerId === this.stickId) steer(e)
+    }
+    stick.onlostpointercapture = () => {
+      this.stickId = null
+      this.side = this.forward = 0
+      knob.style.transform = ''
+    }
+    byId('fire').onpointerdown = (e) => {
+      e.preventDefault()
+      byId('fire').setPointerCapture(e.pointerId)
+      this.fireDown = this.tap = true
+    }
+    byId('fire').onlostpointercapture = () => {
+      this.fireDown = false
+    }
+  }
+  turn(dx, dy) {
+    const speed = this.focus ? 0.00135 : 0.00235
+    this.yaw -= dx * speed
+    this.pitch = clamp(this.pitch - dy * speed, -1.36, 1.36)
+  }
+  capture() {
+    if (
+      this.locked ||
+      !this.game.playing ||
+      this.game.overlay ||
+      matchMedia('(pointer:coarse)').matches
+    )
+      return
+    this.canvas.focus({ preventScroll: true })
+    try {
+      this.canvas.requestPointerLock?.()?.catch(() => {})
+    } catch {
+      /* Drag look stays available. */
+    }
+  }
+  clear() {
+    this.keys.clear()
+    this.drag = null
+    this.stickId = null
+    this.forward = this.side = 0
+    this.fireDown = this.tap = this.reload = this.jump = this.focus = false
+    const stick = byId('stick')
+    if (stick) stick.firstElementChild.style.transform = ''
+  }
+  key(e, down) {
+    if (
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey ||
+      !this.game.playing ||
+      e.target instanceof HTMLInputElement
+    )
+      return
+    if (e.code === 'Escape') {
+      if (down && !e.repeat) this.game.overlay ? this.game.resume(false) : this.game.menu('pause')
+      return
+    }
+    if (e.code === 'Tab' && (!this.game.overlay || this.game.overlay === 'tab')) {
+      e.preventDefault()
+      if (down && !e.repeat) this.game.menu('tab')
+      if (!down && this.game.overlay === 'tab') this.game.resume(false)
+      return
+    }
+    if (
+      this.game.overlay ||
+      !/^(Key[WASDFR]|Arrow(Up|Down|Left|Right)|Digit[12]|Space)$/.test(e.code)
+    )
+      return
+    if (e.target instanceof HTMLButtonElement && e.code === 'Space') return
+    e.preventDefault()
+    if (!down) {
+      this.keys.delete(e.code)
+      return
+    }
+    this.keys.add(e.code)
+    if (e.repeat) return
+    this.game.audio.unlock()
+    if (e.code === 'KeyF') this.tap = true
+    if (e.code === 'KeyR') this.reload = true
+    if (e.code === 'Space') this.jump = true
+    if (e.code.startsWith('Digit')) this.gun = Number(e.code.slice(-1)) - 1
+  }
+  command(round, seq) {
+    const key = (code) => Number(this.keys.has(code))
+    this.yaw += (key('ArrowLeft') - key('ArrowRight')) * STEP * 1.9
+    this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))
+    this.pitch = clamp(this.pitch + (key('ArrowUp') - key('ArrowDown')) * STEP * 1.35, -1.36, 1.36)
+    const c = {
+      seq,
+      round,
+      yaw: this.yaw,
+      pitch: this.pitch,
+      gun: this.gun,
+      forward: clamp(this.forward + key('KeyW') - key('KeyS'), -1, 1),
+      side: clamp(this.side + key('KeyD') - key('KeyA'), -1, 1),
+      focus: this.focus,
+      jump: this.jump,
+      fire: this.fireDown || this.tap || !!key('KeyF'),
+      reload: this.reload
+    }
+    this.tap = this.jump = this.reload = false
+    return c
+  }
+}
