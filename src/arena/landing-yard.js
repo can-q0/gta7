@@ -15,7 +15,7 @@ import {
 } from '../../shared/breakwater.js'
 import { container, coverPaint, crane, dockLighting } from './yard.js'
 import { dispatchCabin, turbineHall } from './dockworks.js'
-import { weatheredPaint } from './quay-materials.js'
+import { dockGlass, weatheredPaint } from './quay-materials.js'
 
 const stone = solid('#a29d89'),
   iron = solid('#35474c'),
@@ -279,14 +279,42 @@ function harborTower(parent) {
   const g = group(parent, x, 0, z),
     enamel = solid('#426566'),
     trim = solid('#dca85a')
-  box(g, 0, (h - 3) / 2, 0, w, h - 3, d, stone)
+  const shaftH = h - 3
+  const post = 0.24
+  // Wall panels meet at the corner posts; no painted face shares the concrete plane.
+  box(g, 0, shaftH / 2, 0, w - 2 * post, shaftH, d - 0.04, stone)
+  const glazing = dockGlass()
+  box(g, 0, h - 1.55, 0, w - 0.18, 2.86, d - 0.18, glazing)
   for (const side of [-1, 1]) {
-    box(g, side * (w / 2 - 0.16), 5.9, 0, 0.32, 11.8, d + 0.04, enamel)
-    for (let y = 1; y < h - 3; y += 2)
-      box(g, 0, y, side * (d / 2 + 0.02), w - 0.6, 0.06, 0.06, iron)
-    box(g, 0, h - 1.58, side * (d / 2 - 0.03), w, 2.8, 0.16, solid('#46696f', 'metal'))
-    for (let i = -2; i <= 2; i++) box(g, i * 1.1, h - 1.58, (side * d) / 2, 0.09, 2.85, 0.16, cream)
-    box(g, side * (w / 2 - 0.04), h - 1.55, 0, 0.14, 2.8, d, enamel)
+    box(
+      g,
+      side * (w / 2 - post / 2 - 0.025),
+      shaftH / 2,
+      0,
+      post - 0.05,
+      shaftH,
+      d - 2 * post,
+      stone
+    )
+    for (const end of [-1, 1]) {
+      box(
+        g,
+        (side * (w - post)) / 2,
+        shaftH / 2,
+        (end * (d - post)) / 2,
+        post,
+        shaftH,
+        post,
+        enamel
+      )
+      box(g, side * (w / 2 - 0.075), h - 1.55, end * (d / 2 - 0.075), 0.15, 2.86, 0.15, enamel)
+    }
+    for (let y = 1; y < shaftH; y += 2)
+      box(g, 0, y, side * (d / 2 - 0.005), w - 2 * post, 0.06, 0.04, iron)
+    for (let i = -2; i <= 2; i++)
+      box(g, i * (w / 6), h - 1.55, side * (d / 2 - 0.055), 0.085, 2.86, 0.08, cream)
+    for (const i of [-1, 1])
+      box(g, side * (w / 2 - 0.055), h - 1.55, (i * d) / 6, 0.08, 2.86, 0.085, cream)
     for (const zz of [-1.65, 1.65]) {
       rod(g, [side * w * 0.47, h, zz], [side * w * 0.47, h + 0.82, zz], 0.049, steel)
     }
@@ -294,8 +322,14 @@ function harborTower(parent) {
   }
   box(g, 0, h - 3, 0, w + 0.13, 0.22, d + 0.13, trim)
   box(g, 0, h - 0.12, 0, w + 0.12, 0.24, d + 0.12, iron)
-  sign(g, 'PORT CONTROL', 0, h - 3.7, d / 2 + 0.045, w * 0.86, 0.66, '#374f50', 0, options)
-  sign(g, '07', 0, 7.4, d / 2 + 0.05, 2.4, 2.25, '#b98046', 0, options)
+  const plateZ = d / 2 + 0.045
+  box(g, 0, h - 3.65, plateZ, w - 0.74, 0.76, 0.07, enamel)
+  sign(g, 'PORT CONTROL', 0, h - 3.65, plateZ + 0.045, w - 0.94, 0.54, '#f3e6c9', 0, options)
+  sign(g, '07', 0, 8, d / 2 + 0.01, 1.72, 1.32, '#eee0c1', 0, {
+    ...options,
+    width: 240,
+    height: 180
+  })
   // Broad matte faces stay legible at oblique angles; the brackets sit behind the rails.
   const rail = new T.MeshLambertMaterial({ color: '#e5ac47' })
   const tread = new T.MeshLambertMaterial({ color: '#939d98' })
