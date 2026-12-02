@@ -45,11 +45,12 @@ export function newWorld(now) {
   }
 }
 
-export function join(w, key, online, now) {
+export function join(w, key, online, now, slotLimit = capacity) {
   if (online.size >= capacity) return null
   let p = w.players[w.keys[key]]
   const occupied = new Set([...online].map((id) => w.players[id]?.slot))
-  const slot = [0, 1, 2, 3].find((i) => !occupied.has(i))
+  const slot = crewNames.findIndex((_, i) => i < slotLimit && !occupied.has(i))
+  if (slot < 0) return null
   if (!p) {
     const id = crypto.randomUUID()
     p = {
@@ -68,9 +69,9 @@ export function join(w, key, online, now) {
       fizz: 0,
       talk: null,
       area: 'club',
-      x: (slot - 1.5) * 0.85,
+      x: (slot % 4 - 1.5) * 0.85,
       y: 0,
-      z: 4.2,
+      z: 4.2 + Math.floor(slot / 4) * 1.2,
       yaw: Math.PI,
       anim: 'idle',
       style: 0,

@@ -80,7 +80,7 @@ export class Multiplayer {
     this.status = status
     const button = $('multiplayer')
     button.textContent = this.ready
-      ? 'Crew · ' + (this.peers.length + 1) + '/4'
+      ? 'Crew · ' + (this.peers.length + 1) + '/' + capacity
       : this.code
         ? status.includes('…')
           ? status

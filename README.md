@@ -1,6 +1,6 @@
 # Nightshift — After Hours
 
-An original third-person nightlife sandbox for solo play or a crew of up to four built with Three.js. The game opens on the dance floor at Club Eclipse.
+An original third-person nightlife sandbox for solo play or a crew of up to eight built with Three.js. The game opens on the dance floor at Club Eclipse.
 
 **Play the offline build** by opening [dist/index.html](dist/index.html) in a browser with WebGL 2 and hardware acceleration. All graphics, fonts, game code, and synthesized music are bundled into that file. Click the scene or press a movement key to start the audio.
 
@@ -8,7 +8,7 @@ An original third-person nightlife sandbox for solo play or a crew of up to four
 
 Select **PvP Arena** in the city HUD or game menu, or travel to **Port Calder** and press **E** at the Drydock sign. The arena also has a [direct entry](dist/index.html?arena=1).
 
-- **Play with friends.** Create a PvP room and copy the invite. Friends can open the link or enter the eight-character arena code. Choose **Ready up** to start once both teams are present. A room seats up to four players.
+- **Play with friends.** Create a PvP room and copy the invite. Friends can open the link or enter the eight-character arena code. Choose **Ready up** to start once both teams are present. A room seats up to eight players, four on each team.
 - **Practice solo.** Choose **Practice vs bot** for a duel against Rook. This also works in the standalone offline build.
 - **Win the match.** Eliminate the opposing team to win a round. After 75 seconds, surviving players decide the round, followed by remaining health. An exact tie awards no point. Everyone respawns next round, and the first team to five wins.
 - **Controls.** Move with **WASD**, aim with the mouse and click to fire. Hold the right mouse button to focus, press **R** to reload, **1 / 2** to switch between the carbine and sidearm, and **Space** to jump. **Tab** shows the scoreboard. Drag-to-look, arrow-key aiming and **F** to fire are available without mouse capture. On touch screens, move with the stick, drag to aim, and use the fire, reload, swap and jump buttons.
@@ -17,7 +17,7 @@ To host on the same Wi-Fi, run `npm run dev -- --host 0.0.0.0` and open the **Ne
 
 ## Play with friends
 
-Open [Nightshift on Cloudflare](https://nightshift-after-hours.hotel-atlas-can.workers.dev) or the [ChatGPT Site](https://nightshift-after-hours.can-1234.chatgpt.site). Select **Multiplayer → Create room**, then open **Crew → Copy invite link**. Friends can also join with the eight-character room code. Both addresses connect to the same Cloudflare rooms.
+Open [Nightshift on Cloudflare](https://nightshift-after-hours.hotel-atlas-can.workers.dev). Select **Multiplayer → Create room**, then open **Crew → Copy invite link**. Friends can also join with the eight-character room code. The older four-player build on the [ChatGPT Site](https://nightshift-after-hours.can-1234.chatgpt.site) connects to the same rooms. Open the Cloudflare invite to see the full eight-player crew.
 
 Each crew has the whole city. Find one another on the map, ride in the Comet together, take turns driving, share the club radio, tag the same targets, and complete a courier run for $250 per crew member. The Comet seats a driver and one passenger. To ride, approach the stopped car and press **E**. At blackjack, each player chooses a chip and takes a seat. The dealer starts after ten seconds, or a seated player can deal early. Every seat plays against the same dealer.
 
@@ -79,7 +79,7 @@ npm run dev
 
 `npm test` checks blackjack rules, wallet settlement, map dimensions, routing, collisions, sunlight, handling, and tire tracks. `npm run build` produces the self-contained HTML game in `dist`. The bottom-right HUD reads the version from `package.json`.
 
-`npm run dev` runs Vite and a local Cloudflare room server. `npm test` also connects independent WebSocket clients to the local Workers runtime. `npm run build:cloudflare` packages the game and the SQLite-backed CityRoom Durable Object. With the target Cloudflare account authenticated, `npm run deploy` publishes both at the configured Workers address.
+`npm run dev` runs Vite and a local Cloudflare room server. `npm test` also connects independent WebSocket clients to the local Workers runtime. `npm run build:cloudflare` packages the game and the SQLite-backed CityRoom and ArenaRoom Durable Objects. With the target Cloudflare account authenticated, `npm run deploy` publishes them at the configured Workers address.
 
 ## Credits
 

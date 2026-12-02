@@ -1,7 +1,7 @@
 import { roomLink } from './multiplayer.js'
 import { Vector3 } from 'three'
 import { clubReach } from '../shared/club.js'
-import { crewColors } from '../shared/network.js'
+import { capacity, crewColors } from '../shared/network.js'
 import { version } from '../package.json'
 import { loadout } from './arcade.js'
 import { icon } from './icons.js'
@@ -333,7 +333,7 @@ export class Interface {
         html += '<div class="room-leave">' + act('crew-leave', 'Return to solo') + '</div>'
       } else {
         html +=
-          '<p class="panel-copy">Explore the whole city with up to three friends.</p>' +
+          '<p class="panel-copy">Explore the whole city with up to ' + (capacity - 1) + ' friends.</p>' +
           act('crew-create', net.busy ? 'Opening room…' : 'Create room', true, net.busy) +
           '<div class="room-join"><label class="room-field">Room code or invite link<input id="room-code" placeholder="Enter room code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200"></label>' +
           act('crew-join', 'Join room', false, net.busy) +

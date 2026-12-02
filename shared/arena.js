@@ -1,5 +1,6 @@
 // The room, local practice and client prediction use the same map and simulation.
 import { clamp } from '../src/random.js'
+import { crewNames } from './network.js'
 
 export const STEP = 1 / 30
 export const WIN_SCORE = 5
@@ -7,6 +8,7 @@ export const ROUND_MS = 75000
 export const EYE = 1.56
 export const yard = { x: 18, z: 22 }
 export const teams = ['Ember', 'Tide']
+const spawnLanes = [-5.6, 5.6, -12, 12]
 export const guns = [
   {
     name: 'Vector carbine',
@@ -56,7 +58,7 @@ export function newMatch() {
 function spawn(p) {
   const side = p.team ? -1 : 1
   Object.assign(p, {
-    x: (p.slot < 2 ? -5.6 : 5.6) * side,
+    x: spawnLanes[Math.floor(p.slot / teams.length)] * side,
     y: 0,
     z: 18.8 * side,
     yaw: p.team ? Math.PI : 0,
@@ -71,14 +73,18 @@ function spawn(p) {
     trigger: false
   })
 }
+function freeTeamSlot(players, team) {
+  return crewNames.findIndex((_, slot) =>
+    slot % teams.length === team && !players.some((p) => p.slot === slot)
+  )
+}
 export function addFighter(s, id) {
   const counts = [0, 0]
   for (const p of s.players) counts[p.team]++
   const team = counts[0] <= counts[1] ? 0 : 1
-  const slot = [team, team + 2].find((n) => !s.players.some((p) => p.slot === n))
-  if (slot == null || s.players.some((p) => p.id === id)) return null
-  const callsigns = ['Juno', 'Echo', 'Lux', 'Rio']
-  const name = [callsigns[slot], ...callsigns].find((n) => !s.players.some((p) => p.name === n))
+  const slot = freeTeamSlot(s.players, team)
+  if (slot < 0 || s.players.some((p) => p.id === id)) return null
+  const name = [crewNames[slot], ...crewNames].find((n) => !s.players.some((p) => p.name === n))
   const p = { id, slot, team, name, ready: false, frags: 0, deaths: 0, ack: 0 }
   spawn(p)
   if (s.phase !== 'countdown') p.hp = 0
@@ -128,11 +134,10 @@ export function removeFighter(s, id, now) {
   if (!s.players.some((p) => p.team === 0) || !s.players.some((p) => p.team === 1)) {
     Object.assign(s, { ...newMatch(), players: s.players })
     for (const p of s.players) Object.assign(p, { ready: false, hp: 0, frags: 0, deaths: 0 })
-    // If only a pair of former teammates remain, they can start their own duel.
-    if (s.players.length === 2) {
-      const other = s.players[1]
+    // Split the remaining teammates so they can ready up again.
+    for (const other of s.players.slice(Math.ceil(s.players.length / 2))) {
       other.team = 1 - s.players[0].team
-      other.slot = other.team
+      other.slot = freeTeamSlot(s.players, other.team)
     }
   } else {
     checkSurvivors(s, now)

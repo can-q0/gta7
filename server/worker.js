@@ -5,6 +5,8 @@ import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../share
 export { ArenaRoom } from './arena-room.js'
 
 const quietLifetime = 7 * 86400000
+// Older browser builds allocate exactly four avatar meshes.
+const legacyCapacity = 4
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => alphabet[n % 32]).join('')
@@ -67,11 +69,14 @@ export class CityRoom extends DurableObject {
     this.peers = new Map()
     this.rate = new WeakMap()
     this.updates = new RoomUpdates()
+    this.legacyUpdates = new RoomUpdates()
+    this.legacyPeers = new WeakMap()
     this.patchPeers = new WeakMap()
     for (const ws of ctx.getWebSockets()) {
       const attachment = ws.deserializeAttachment()
       if (attachment && this.world?.players[attachment.id]) {
         this.peers.set(attachment.id, ws)
+        if (attachment.protocol !== protocol) this.legacyPeers.set(ws, false)
         // Hibernation discards in-memory baselines. Start with a full snapshot on wake.
         if (attachment.patches === 1) this.patchPeers.set(ws, { personal: null })
       }
@@ -126,22 +131,33 @@ export class CityRoom extends DurableObject {
     this.driveTimer = null
     const online = this.online()
     const room = roomView(this.world, online)
-    let sharedPatch
+    let sharedPatch, legacyRoom, legacyPatch
     for (const [id, ws] of this.peers) {
+      const legacy = this.legacyPeers.has(ws)
+      if (legacy) {
+        legacyRoom ??= { ...room, players: room.players.filter((p) => p.slot < legacyCapacity) }
+        if (legacyRoom.players.length < room.players.length && !this.legacyPeers.get(ws)) {
+          this.send(ws, { t: 'error', text: 'Open the Cloudflare room invite to see all 8 players.' })
+          this.legacyPeers.set(ws, true)
+        }
+      }
+      const view = legacy ? legacyRoom : room
       const notices = events.filter((e) => !e.to || e.to === id)
       const peer = this.patchPeers.get(ws)
       if (!peer) {
-        this.send(ws, { ...snapshot(this.world, online, id, now, room), events: notices })
+        this.send(ws, { ...snapshot(this.world, online, id, now, view), events: notices })
         continue
       }
-      sharedPatch ??= this.updates.next(room)
+      const patch = legacy
+        ? (legacyPatch ??= this.legacyUpdates.next(view))
+        : (sharedPatch ??= this.updates.next(view))
       const personal = privatePlayer(this.world.players[id])
       const signature = JSON.stringify(personal)
       let message
       if (peer.personal === null) {
-        message = { ...snapshot(this.world, online, id, now, room), events: notices }
+        message = { ...snapshot(this.world, online, id, now, view), events: notices }
       } else {
-        message = { t: 'patch', now, ...sharedPatch }
+        message = { t: 'patch', now, ...patch }
         if (signature !== peer.personal) message.personal = personal
         if (notices.length) message.events = notices
       }
@@ -179,7 +195,7 @@ export class CityRoom extends DurableObject {
     if (!attachment) {
       if (
         m.t !== 'hello' ||
-        m.protocol !== protocol ||
+        (m.protocol !== 1 && m.protocol !== protocol) ||
         typeof m.key !== 'string' ||
         !/^[a-f0-9]{32}$/.test(m.key)
       ) {
@@ -196,16 +212,23 @@ export class CityRoom extends DurableObject {
         return
       }
       if (this.peers.size >= capacity) {
-        ws.close(4003, 'This room has four players.')
+        ws.close(4003, 'This room already has ' + capacity + ' players.')
         return
       }
       const events = []
       tick(this.world, this.online(), now, events)
+      const legacy = m.protocol === 1
+      const p = join(this.world, m.key, this.online(), now, legacy ? legacyCapacity : capacity)
+      if (!p) {
+        ws.close(4002, 'Open the Cloudflare room invite to join an eight-player crew.')
+        return
+      }
       // Expire only departed, inactive profiles when a long-lived room fills its save slots.
-      if (!this.world.keys[m.key] && Object.keys(this.world.players).length >= 64) {
+      if (Object.keys(this.world.players).length > 64) {
         const stale = Object.entries(this.world.keys)
           .filter(
             ([, id]) =>
+              id !== p.id &&
               !this.peers.has(id) &&
               !this.world.job.team.includes(id) &&
               !this.world.table.seats[id]
@@ -216,9 +239,9 @@ export class CityRoom extends DurableObject {
           delete this.world.players[stale[1]]
         }
       }
-      const p = join(this.world, m.key, this.online(), now)
       const patches = m.patches === 1
-      ws.serializeAttachment({ id: p.id, patches: patches ? 1 : 0 })
+      ws.serializeAttachment({ id: p.id, patches: patches ? 1 : 0, protocol: m.protocol })
+      if (legacy) this.legacyPeers.set(ws, false)
       if (patches) this.patchPeers.set(ws, { personal: null })
       this.peers.set(p.id, ws)
       this.save()

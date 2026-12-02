@@ -3,15 +3,15 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { localRooms } from '../scripts/rooms-local.mjs'
 import { act, join, move, newWorld, snapshot, tick } from '../server/world.js'
-import { applyRoomUpdate, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
+import { applyRoomUpdate, cloudOrigin, crewColors, crewNames, protocol, siteOrigin, validCode } from '../shared/network.js'
 
 class Guest {
-  constructor(url, key = randomUUID().replaceAll('-', ''), patches = true) {
+  constructor(url, key = randomUUID().replaceAll('-', ''), patches = true, version = protocol) {
     this.key = key
     this.waiters = new Set()
     this.socket = new WebSocket(url)
     this.wireTypes = new Set()
-    this.socket.onopen = () => this.send({ t: 'hello', protocol, key, ...(patches && { patches: 1 }) })
+    this.socket.onopen = () => this.send({ t: 'hello', protocol: version, key, ...(patches && { patches: 1 }) })
     this.socket.onmessage = (e) => {
       const message = JSON.parse(e.data)
       this.wireTypes.add(message.t)
@@ -142,12 +142,28 @@ test('independent sockets share the full city, exclusive car, crew rewards, a de
   await other.stateWith((s) => s.players.length === 1)
   assert.equal(other.state.self.cash, 2500)
   assert.equal(other.state.table.phase, 'open')
-  const c = new Guest(url),
-    d = new Guest(url)
-  await walker.stateWith((s) => s.players.length === 4)
-  const fifth = new Guest(url)
-  assert.equal((await fifth.closed).code, 4003)
-  await Promise.all([walker, back, c, d, other].map((g) => g.close()))
+  const legacy = new Guest(url, undefined, true, 1)
+  await legacy.stateWith((s) => s.players.length === 3)
+  const newcomers = Array.from({ length: 5 }, () => new Guest(url))
+  const current = [walker, back, ...newcomers]
+  for (const g of current) {
+    const { players } = await g.stateWith((s) => s.players.length === 8)
+    assert.deepEqual(players.map((p) => p.slot).sort(), [0, 1, 2, 3, 4, 5, 6, 7])
+    assert.deepEqual(new Set(players.map((p) => p.name)), new Set(crewNames))
+    assert.equal(new Set(players.map((p) => crewColors[p.slot])).size, 8)
+  }
+  await legacy.stateWith((s) => s.players.length === 4)
+  assert.ok(legacy.state.players.every((p) => p.slot < 4))
+  assert.equal((await new Guest(url).closed).code, 4003)
+
+  const leaving = newcomers.find((g) => g.state.self.slot === 7)
+  await leaving.close()
+  await walker.stateWith((s) => s.players.length === 7)
+  assert.equal((await new Guest(url, undefined, true, 1).closed).code, 4002)
+  const replacement = new Guest(url)
+  await replacement.stateWith((s) => s.players.length === 8)
+  assert.equal(replacement.state.self.slot, 7)
+  await Promise.all([legacy, replacement, other, ...current.filter((g) => g !== leaving)].map((g) => g.close()))
 })
 
 test('driver samples arriving together retain their timing, including the passenger position', () => {

@@ -1,6 +1,7 @@
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
 import { guns, teams, WIN_SCORE } from '../../shared/arena.js'
+import { capacity } from '../../shared/network.js'
 
 export const byId = (id) => document.getElementById('ar-' + id)
 const act = (action, label, cls = '', glyph = '') =>
@@ -42,7 +43,7 @@ export function makeScreen() {
       <aside class="ar-plan">
         <div class="ar-plan-head">${icon('map')}<span>Yard plan</span></div>
         <canvas id="ar-plan" width="252" height="170" aria-label="Yard layout with two team spawns"></canvas>
-        <dl><div><dt>Squads</dt><dd>1v1 – 2v2</dd></div><div><dt>Round time</dt><dd>01:15</dd></div></dl>
+        <dl><div><dt>Squads</dt><dd>1v1 – ${capacity / teams.length}v${capacity / teams.length}</dd></div><div><dt>Round time</dt><dd>01:15</dd></div></dl>
       </aside>
     </section>
     <section id="ar-room" class="ar-dialog ar-room" hidden aria-label="Arena room">
