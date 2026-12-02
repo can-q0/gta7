@@ -72,3 +72,5 @@ npm run dev
 Game geometry, signs, screen artwork, choreography, audio synthesis, and gameplay are authored in the source. Three.js is distributed under the MIT license. Barlow and Barlow Condensed use the SIL Open Font License. Font licenses are in [src/assets](src/assets/), and the standalone build embeds the third-party notices.
 
 The outdoor materials use CC0 asphalt, sand and timber scans by Poly Haven. The club felt and floor scuffs are original textures. [Surface credits](src/assets/surfaces/CREDITS.txt)
+
+# gta7
