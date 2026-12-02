@@ -121,7 +121,7 @@ test('crouching lowers the target and head impacts carry distinct damage and dir
   const fire = (pitch, time) =>
     applyInput(s, a, { ...idle, round: s.round, focus: true, fire: true, pitch }, time, events)
   Object.assign(a, { x: 6, z: 4 })
-  Object.assign(b, { x: 6, z: -4 })
+  Object.assign(b, { x: 6, z: -4, yaw: Math.PI })
   fire(-0.05, 3100)
   assert.equal(b.hp, 74)
   assert.equal(events.at(-1).impact.zone, 'body')
@@ -136,6 +136,18 @@ test('crouching lowers the target and head impacts carry distinct damage and dir
   assert.equal(b.hp, 0)
   assert.equal(events.at(-1).impact.zone, 'head')
   assert.ok(events.at(-1).impact.y > 1.45)
+})
+
+test('each deployment bay faces an open exit for both teams', () => {
+  const s = newMatch()
+  for (let slot = 0; slot < capacity; slot++) {
+    const p = addFighter(s, String(slot))
+    for (let d = 0.2; d <= 5; d += 0.2)
+      assert.ok(
+        openFloor(p.x - d * Math.sin(p.yaw), p.z - d * Math.cos(p.yaw)),
+        'blocked spawn ' + slot
+      )
+  }
 })
 
 test('every opposing spawn pair has solid cover across its sightline', () => {

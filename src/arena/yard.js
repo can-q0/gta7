@@ -2,7 +2,17 @@ import * as T from 'three'
 import { bake, box, group, panel, rod, sign, solid } from '../geometry.js'
 import { canvasSurface } from '../art.js'
 import { seeded } from '../random.js'
-import { turnoutAsphalt } from '../surface-materials.js'
+import { quayPaving, weatheredPaint } from './quay-materials.js'
+import {
+  deploymentBay,
+  dispatchCabin,
+  harbor,
+  harborWater,
+  quayFloor,
+  powerCabinet,
+  signalBridge,
+  turbineHall
+} from './dockworks.js'
 import { covers, yard } from '../../shared/arena.js'
 
 const paints = { oxide: '#b25235', teal: '#377673', bone: '#c5b898' }
@@ -50,10 +60,18 @@ function skin(paint, end) {
       c.fillStyle = '#25313280'
       c.fillRect(w / 2 - 2, 0, 5, h)
     } else {
-      c.font = 'italic 800 104px Condensed, sans-serif'
-      c.fillText(paint === 'bone' ? 'DRYDOCK' : 'CALDER', 74, 192)
+      c.font = 'italic 800 74px Condensed, sans-serif'
+      c.fillText(
+        paint === 'bone' ? 'NORTH LINE' : paint === 'teal' ? 'CALDER' : 'MERIDIAN',
+        74,
+        192
+      )
       c.font = '600 19px Barlow, sans-serif'
-      c.fillText('P O R T   A U T H O R I T Y', 80, 221)
+      c.fillText(
+        paint === 'oxide' ? 'M A R I N E    F R E I G H T' : 'P O R T   A U T H O R I T Y',
+        80,
+        221
+      )
       c.font = '800 29px Condensed, sans-serif'
       c.fillText('PCDU', w - 180, 65)
       c.fillText(paint === 'teal' ? '287106' : '042619', w - 180, 100)
@@ -73,6 +91,53 @@ function skin(paint, end) {
   return mat
 }
 
+// Pressed steel alternates between broad flat ribs and recessed channels. The
+// raised crest follows the cover boundary so the player's view agrees with hits.
+function corrugatedFace(p, face, w, d, h, paint) {
+  const points = [],
+    uv = [],
+    indices = []
+  const ribs = Math.round(w / 0.32),
+    pitch = w / ribs
+  const section = [
+    [0, 0],
+    [0.17, -0.036],
+    [0.43, -0.036],
+    [0.6, 0],
+    [1, 0]
+  ]
+  for (let i = 0; i < ribs; i++) {
+    for (let j = 0; j < section.length - 1; j++) {
+      const offset = points.length / 3
+      const [a, za] = section[j],
+        [b, zb] = section[j + 1]
+      const xa = (i + a) * pitch - w / 2,
+        xb = (i + b) * pitch - w / 2
+      points.push(
+        face * xa,
+        0.061,
+        face * (d / 2 + za),
+        face * xb,
+        0.061,
+        face * (d / 2 + zb),
+        face * xa,
+        h - 0.06,
+        face * (d / 2 + za),
+        face * xb,
+        h - 0.06,
+        face * (d / 2 + zb)
+      )
+      uv.push((i + a) / ribs, 0, (i + b) / ribs, 0, (i + a) / ribs, 1, (i + b) / ribs, 1)
+      indices.push(offset, offset + 1, offset + 2, offset + 1, offset + 3, offset + 2)
+    }
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(points, 3))
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  g.setIndex(indices)
+  g.computeVertexNormals()
+  p.add(new T.Mesh(g, skin(paint, false)))
+}
 function container(parent, x, y, z, w, d, h, paint, distant = false) {
   const p = group(parent, x, y, z)
   if (d > w) {
@@ -80,9 +145,11 @@ function container(parent, x, y, z, w, d, h, paint, distant = false) {
     p.rotation.y = Math.PI / 2
   }
   const body = solid(paints[paint])
-  box(p, 0, h / 2, 0, w, h, d, body)
+  box(p, 0, h / 2, 0, w, h, distant ? d : d - 0.085, body)
   for (const face of [-1, 1]) {
-    panel(p, 0, h / 2, face * (d / 2 + 0.008), w, h, skin(paint, false), face === 1 ? 0 : Math.PI)
+    if (distant)
+      panel(p, 0, h / 2, face * (d / 2 + 0.008), w, h, skin(paint, false), face === 1 ? 0 : Math.PI)
+    else corrugatedFace(p, face, w, d, h, paint)
     panel(p, face * (w / 2 + 0.008), h / 2, 0, d, h, skin(paint, true), (face * Math.PI) / 2)
     if (distant) continue
     for (const yy of [0.07, h - 0.07]) box(p, 0, yy, (face * d) / 2, w + 0.04, 0.14, 0.09, body)
@@ -183,7 +250,7 @@ function sky(scene) {
       fragmentShader: `varying vec3 vDir;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.545);}
       float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
-      void main(){vec3 d=normalize(vDir),s=normalize(vec3(-.56,.23,-.82));float h=max(d.y,0.);
+      void main(){vec3 d=normalize(vDir),s=normalize(vec3(-.65,.49,-.66));float h=max(d.y,0.);
       vec3 col=mix(vec3(.85,.64,.43),vec3(.15,.34,.49),smoothstep(-.06,.74,h));
       vec2 p=d.xz/(h+.23)*2.; float cloud=noise(p*2.)*.53+noise(p*4.)*.29+noise(p*9.)*.13+noise(p*21.)*.05;
       col=mix(col,vec3(.89,.79,.65),smoothstep(.49,.74,cloud)*smoothstep(.015,.2,h)*.79);
@@ -197,12 +264,12 @@ function sky(scene) {
   scene.add(mesh)
 }
 
-export function buildYard(scene) {
-  scene.fog = new T.FogExp2('#c7bba6', 0.011)
+export function buildYard(scene, gl) {
+  scene.fog = new T.FogExp2('#bcbeb5', 0.009)
   sky(scene)
-  scene.add(new T.HemisphereLight('#e1edfa', '#b19b86', 1.65))
-  const sun = new T.DirectionalLight('#ffddab', 2.0)
-  sun.position.set(-28, 33, -22)
+  scene.add(new T.HemisphereLight('#dcebf5', '#9d9380', 1.5))
+  const sun = new T.DirectionalLight('#ffdbac', 2.16)
+  sun.position.set(-34, 26, -35)
   sun.castShadow = true
   Object.assign(sun.shadow.camera, {
     left: -39,
@@ -219,19 +286,23 @@ export function buildYard(scene) {
   scene.add(sun)
   const p = group(scene),
     random = seeded(617)
-  const floor = box(scene, 0, -0.13, 0, 190, 0.25, 165, turnoutAsphalt(new T.Vector2(-12, 7)))
+  const floor = box(scene, 37, -0.13, 0, 115.2, 0.25, 165, quayPaving())
   floor.receiveShadow = true
+  box(p, -20.38, -1.45, 0, 0.55, 2.92, 56, concrete)
+  box(p, -16, -1.63, -44, 88, 3.1, 29, concrete)
+  box(p, -30, -1.33, -61, 128, 2.75, 4.5, rail)
+  quayFloor(p)
   const lines = solid('#b6a076'),
     seams = solid('#4f5050')
   for (const side of [-1, 1]) {
-    box(p, side * 15.5, 0.004, 0, 0.1, 0.018, yard.z * 2, lines)
     for (let z = -20; z <= 20; z += 4) box(p, side * 7.5, 0.006, z, 0.12, 0.018, 1.65, lines)
-    box(p, side * (yard.x + 0.28), 0.82, 0, 0.56, 1.64, yard.z * 2 + 1.1, concrete)
+    const parapet = side < 0 ? 0.44 : 1.18
+    box(p, side * (yard.x + 0.28), parapet / 2, 0, 0.56, parapet, yard.z * 2 + 1.1, concrete)
     box(p, 0, 1.38, side * (yard.z + 0.28), yard.x * 2, 2.76, 0.56, concrete)
     for (let z = -yard.z; z <= yard.z; z += 3.65) {
-      box(p, side * (yard.x + 0.25), 2.25, z, 0.11, 1.4, 0.11, rail)
-      box(p, side * (yard.x + 0.24), 2.72, z + 1.8, 0.047, 0.06, 3.65, rail)
-      box(p, side * (yard.x + 0.24), 2.11, z + 1.8, 0.047, 0.04, 3.65, rail)
+      box(p, side * (yard.x + 0.25), parapet + 0.54, z, 0.095, 1.08, 0.11, rail)
+      box(p, side * (yard.x + 0.24), parapet + 1.06, z + 1.8, 0.047, 0.06, 3.65, rail)
+      box(p, side * (yard.x + 0.24), parapet + 0.52, z + 1.8, 0.047, 0.04, 3.65, rail)
     }
     for (let x = 1 - yard.x; x < yard.x; x += 3) {
       box(p, x, 1.38, side * (yard.z - 0.005), 0.035, 2.73, 0.025, seams)
@@ -253,7 +324,10 @@ export function buildYard(scene) {
   const wood = coverPaint(true),
     stripe = coverPaint(false)
   for (const b of covers) {
-    if (paints[b.paint]) container(p, b.x, 0, b.z, b.w, b.d, b.h, b.paint)
+    if (b.landmark === 'dispatch') dispatchCabin(p, b)
+    else if (b.landmark === 'bay') deploymentBay(p, b)
+    else if (b.landmark === 'power') powerCabinet(p, b)
+    else if (paints[b.paint]) container(p, b.x, 0, b.z, b.w, b.d, b.h, b.paint)
     else if (b.paint === 'crate') {
       const frame = solid('#5a5446'),
         face = solid('#a48d67')
@@ -265,6 +339,16 @@ export function buildYard(scene) {
         for (const yy of [0.1, b.h - 0.1])
           box(p, b.x, yy, b.z + (s * b.d) / 2, b.w, 0.14, 0.07, frame)
       }
+      for (const side of [-1, 1]) {
+        rod(
+          p,
+          [b.x - b.w * 0.44, 0.16, b.z + side * (b.d / 2 + 0.025)],
+          [b.x + b.w * 0.44, b.h - 0.16, b.z + side * (b.d / 2 + 0.025)],
+          0.068,
+          face,
+          4
+        )
+      }
       panel(p, b.x + 0.18, b.h * 0.6, b.z + b.d / 2 + 0.008, 0.46, 0.34, solid('#dacfb0'))
     } else {
       box(p, b.x, b.h / 2, b.z, b.w, b.h, b.d, concrete)
@@ -272,6 +356,9 @@ export function buildYard(scene) {
         panel(p, b.x, b.h / 2, b.z + s * (b.d / 2 + 0.008), b.w, b.h, stripe, s > 0 ? 0 : Math.PI)
     }
   }
+  const tide = harborWater(scene, gl, harbor(p))
+  turbineHall(p)
+  signalBridge(p)
   // The working port continues beyond the playable quay.
   for (let i = 0; i < 32; i++) {
     const x = -47 + (i % 8) * 12.2,
@@ -281,17 +368,6 @@ export function buildYard(scene) {
       container(p, x, level * 3.15, z, 11.7, 3.4, 3.15, palette[Math.floor(random() * 3)], true)
   }
   for (const side of [-1, 1]) {
-    const x = side * 33
-    box(p, x, 4, 1, 17, 8, 35, solid(side === 1 ? '#a7aea1' : '#929a97'))
-    box(p, x, 8.1, 1, 18.1, 0.32, 36, steel)
-    for (let z = -15; z < 17; z += 3.2) {
-      box(p, x - side * 8.52, 5.55, z, 0.08, 1.6, 2.55, solid('#526970'))
-      box(p, x - side * 8.58, 5.58, z, 0.09, 1.58, 0.095, rail)
-      box(p, x - side * 8.58, 5.58, z, 0.09, 0.085, 2.55, rail)
-    }
-    sign(p, 'PORT   CALDER', x - side * 8.57, 3.5, 1, 9, 1.32, '#334445', (-side * Math.PI) / 2, {
-      brightness: 1
-    })
     for (const z of [-20, 17]) {
       rod(p, [side * (yard.x + 2), 0, z], [side * (yard.x + 2), 11, z], 0.13, steel)
       box(p, side * (yard.x + 2), 11, z, 2.35, 0.27, 0.64, steel)
@@ -301,26 +377,33 @@ export function buildYard(scene) {
   crane(p, 11, -34, 1.03, 0.17)
   crane(p, -37, -51, 1.3, -0.46)
   crane(p, 43, 31, 0.94, 2.75)
-  for (let i = 0; i < 68; i++) {
-    const theta = i * 2.4,
-      distance = 95 + random() * 33,
-      h = 3 + random() ** 2 * 18
-    box(
-      p,
-      Math.sin(theta) * distance,
-      h / 2 - 0.3,
-      Math.cos(theta) * distance,
-      4 + random() * 8,
-      h,
-      5.4,
-      solid('#7b8b8b')
-    )
+  const ridge = new T.Shape()
+  ridge.moveTo(-92, -4)
+  for (let z = -92; z <= 92; z += 3)
+    ridge.lineTo(z, 2.6 + 2.8 * Math.sin(z * 0.059) + 1.85 * Math.cos(z * 0.125) + random() * 0.9)
+  ridge.lineTo(92, -4)
+  ridge.closePath()
+  const hills = new T.Mesh(
+    new T.ShapeGeometry(ridge),
+    new T.MeshLambertMaterial({ color: '#718681', side: T.DoubleSide })
+  )
+  hills.rotation.y = Math.PI / 2
+  hills.position.x = -88
+  scene.add(hills)
+  for (let i = 0; i < 36; i++) {
+    const x = 27 + random() * 58,
+      z = -67 + random() * 124,
+      h = 3 + random() ** 2 * 16
+    box(p, x, h / 2 - 0.3, z, 4 + random() * 7, h, 5.4, solid('#80908b'))
   }
   bake(p, true)
   p.traverse((o) => {
     if (!o.isMesh) return
     o.castShadow = o.receiveShadow = true
     // Boxes already carry face normals. Use them even at glancing camera angles.
+    if (o.material.userData.batch === 'matte' || o.material.userData.batch === 'metal')
+      o.material = weatheredPaint(o.material)
     if (o.material.isMeshPhongMaterial) o.material.flatShading = false
   })
+  return tide
 }

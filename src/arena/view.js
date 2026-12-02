@@ -8,6 +8,7 @@ import {
   eyeHeight,
   stanceScale,
   spawnLanes,
+  spawnHeading,
   guns,
   yard
 } from '../../shared/arena.js'
@@ -115,7 +116,7 @@ export class ArenaView {
     gl.shadowMap.needsUpdate = true
     gl.autoClear = false
     this.scene = new T.Scene()
-    buildYard(this.scene)
+    this.tide = buildYard(this.scene, gl)
     this.eye = new T.PerspectiveCamera(69, 1, 0.06, 235)
     this.eye.rotation.order = 'YXZ'
     this.handScene = new T.Scene()
@@ -228,6 +229,7 @@ export class ArenaView {
     })
   }
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now }) {
+    this.tide.value = time
     const overview = !match || ['lobby', 'finished'].includes(match.phase)
     const subject =
       !overview &&
@@ -292,8 +294,8 @@ export class ArenaView {
       )
     } else {
       const pan = Math.sin(time * 0.055) * 2
-      this.eye.position.set(15.8 + pan, 7.4, 18.8 - pan * 0.35)
-      this.eye.lookAt(-2.5, 4.5, -7.2)
+      this.eye.position.set(16.8 + pan, 8.3, 22.8 - pan * 0.35)
+      this.eye.lookAt(-6, 3.3, -4.8)
     }
     if (inHand) {
       const g = guns[equipped(me)],
@@ -386,14 +388,23 @@ export function drawPlan(canvas, match, me) {
   c.strokeStyle = '#b6c4b999'
   c.strokeRect(X(-yard.x), Z(-yard.z), yard.x * 2 * scale, yard.z * 2 * scale)
   for (const b of covers) {
-    c.fillStyle = b.paint === 'crate' || b.paint === 'barrier' ? '#929b83' : '#697c77'
+    c.fillStyle =
+      b.landmark === 'dispatch'
+        ? '#dbc9a4'
+        : b.landmark === 'bay'
+          ? b.z < 0
+            ? '#63847d'
+            : '#a27359'
+          : b.paint === 'crate' || b.paint === 'barrier'
+            ? '#929b83'
+            : '#697c77'
     c.fillRect(X(b.x - b.w / 2), Z(b.z - b.d / 2), b.w * scale, b.d * scale)
   }
   const markers = match
     ? match.players.filter((p) => p.hp && p.team === me?.team)
     : spawnLanes.flatMap((x) => [
-        { x, z: -(yard.z - 3.2), yaw: Math.PI, team: 1 },
-        { x, z: yard.z - 3.2, yaw: 0, team: 0 }
+        { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },
+        { x, z: yard.z - 3.2, yaw: spawnHeading(x, 0), team: 0 }
       ])
   for (const p of markers) {
     c.save()

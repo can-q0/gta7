@@ -225,12 +225,14 @@ export function damageAt(gear, distance, head) {
   return Math.round(body * (head ? gear.headDamage / gear.damage : 1))
 }
 
-const cover = (x, z, w, d, h, paint) => ({ x, z, w, d, h, paint })
+const cover = (x, z, w, d, h, paint, landmark) => ({ x, z, w, d, h, paint, landmark })
 export const covers = [
   ...[-1, 1].flatMap((side) =>
-    [-7.5, 7.5].map((x) => cover(x, side * 17.6, 7.4, 2.1, 3.15, side > 0 ? 'oxide' : 'teal'))
+    [-7.5, 7.5].map((x) =>
+      cover(x, side * 17.6, 7.4, 2.1, 3.15, side > 0 ? 'oxide' : 'teal', 'bay')
+    )
   ),
-  cover(0, 0, 7.2, 3.2, 3.15, 'bone'),
+  cover(0, 0, 7.2, 3.2, 3.15, 'bone', 'dispatch'),
   cover(-9.2, 4.2, 3.3, 9.4, 3.15, 'teal'),
   cover(9.2, -4.2, 3.3, 9.4, 3.15, 'oxide'),
   cover(-11.6, -10.3, 9, 3.3, 3.15, 'oxide'),
@@ -238,7 +240,7 @@ export const covers = [
   cover(-3.1, -8.1, 2.4, 2.4, 1.45, 'crate'),
   cover(3.1, 8.1, 2.4, 2.4, 1.45, 'crate'),
   cover(-13.6, -1.7, 2.4, 2.4, 2.5, 'crate'),
-  cover(13.6, 1.7, 2.4, 2.4, 2.5, 'crate'),
+  cover(13.6, 1.7, 2.4, 2.4, 2.5, 'crate', 'power'),
   cover(-8.8, 13.5, 4.8, 1.65, 1.45, 'barrier'),
   cover(8.8, -13.5, 4.8, 1.65, 1.45, 'barrier')
 ]
@@ -253,13 +255,18 @@ export function openFloor(x, z) {
 export function newMatch() {
   return { phase: 'lobby', round: 0, score: [0, 0], until: 0, winner: -1, players: [] }
 }
+export function spawnHeading(x, team) {
+  const exitX = (Math.abs(x) < 7.5 ? -1 : 1) * Math.sign(x) * 3.6
+  return Math.atan2(-exitX, team ? -2.2 : 2.2)
+}
 function spawn(p) {
   const side = p.team ? -1 : 1
+  const x = spawnLanes[Math.floor(p.slot / teams.length)]
   Object.assign(p, {
-    x: spawnLanes[Math.floor(p.slot / teams.length)],
+    x,
     y: 0,
     z: (yard.z - 3.2) * side,
-    yaw: p.team ? Math.PI : 0,
+    yaw: spawnHeading(x, p.team),
     pitch: -0.009,
     crouch: false,
     vy: 0,
