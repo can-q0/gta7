@@ -346,7 +346,7 @@ export class Interface {
         title('NIGHTSHIFT', g.net.code ? 'Game menu' : 'Game paused') +
         '<div class="stack">' +
         choice('close', 'play', 'Resume', 'Return to the city') +
-        choice('arena', 'target', 'PvP Arena', 'Play team elimination at Drydock') +
+        choice('arena', 'target', 'PvP Arena', 'Play Drydock or Breakwater at Port Calder') +
         choice('map', 'map', 'City map', 'Find a venue or set a waypoint') +
         choice(
           'crew',

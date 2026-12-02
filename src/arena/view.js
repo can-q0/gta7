@@ -2,16 +2,17 @@ import * as T from 'three'
 import { ball, bake, box, flare, group, neon, rod, solid } from '../geometry.js'
 import { angleDelta } from '../random.js'
 import {
-  covers,
+  arenaMap,
   equipped,
   heatAt,
   eyeHeight,
   stanceScale,
   spawnLanes,
   spawnHeading,
-  guns,
-  yard
+  guns
 } from '../../shared/arena.js'
+import { landing, boatZ, landRects } from '../../shared/breakwater.js'
+import { buildLanding } from './landing-yard.js'
 import { buildYard } from './yard.js'
 import { weapon, weaponPose } from './weapon-models.js'
 
@@ -103,7 +104,7 @@ function avatar(scene, team) {
 }
 
 export class ArenaView {
-  constructor(canvas) {
+  constructor(canvas, initialMap) {
     const gl = (this.gl = new T.WebGLRenderer({
       canvas,
       antialias: true,
@@ -115,8 +116,8 @@ export class ArenaView {
     gl.shadowMap.autoUpdate = false
     gl.shadowMap.needsUpdate = true
     gl.autoClear = false
-    this.scene = new T.Scene()
-    this.tide = buildYard(this.scene, gl)
+    this.environments = new Map()
+    this.setMap(initialMap)
     this.eye = new T.PerspectiveCamera(69, 1, 0.06, 235)
     this.eye.rotation.order = 'YXZ'
     this.handScene = new T.Scene()
@@ -152,6 +153,34 @@ export class ArenaView {
     this.focus = 0
     this.bob = 0
     this.resize()
+  }
+  setMap(id) {
+    const name = arenaMap(id).id
+    if (this.map === name) return
+    if (!this.environments.has(name)) {
+      const scene = new T.Scene()
+      let update
+      if (name === landing.id) update = buildLanding(scene)
+      else {
+        const tide = buildYard(scene, this.gl)
+        update = (s, now, time) => {
+          tide.value = time
+        }
+      }
+      this.environments.set(name, { scene, update })
+    }
+    this.map = name
+    const env = this.environments.get(name)
+    this.scene = env.scene
+    this.updateEnvironment = env.update
+    for (const a of this.avatars?.values() || []) this.scene.add(a.root, a.shade)
+    for (const t of this.traces || []) {
+      t.streak.removeFromParent()
+      t.spark.removeFromParent()
+      t.sparkMaterial.dispose()
+    }
+    if (this.traces) this.traces.length = this.pendingShots.length = 0
+    this.gl.shadowMap.needsUpdate = true
   }
   resize() {
     const w = innerWidth,
@@ -229,7 +258,10 @@ export class ArenaView {
     })
   }
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now }) {
-    this.tide.value = time
+    this.updateEnvironment(match, now, time)
+    const raid = this.map === landing.id
+    const center = raid ? boatZ(match, now) : 0
+    const displayedZ = (p) => p.z + (raid && p.riding ? center - p.boatZ : 0)
     const overview = !match || ['lobby', 'finished'].includes(match.phase)
     const subject =
       !overview &&
@@ -250,7 +282,7 @@ export class ArenaView {
       const pos = a.root.position
       const snap = a.owner !== p.id || a.round !== match.round
       const dist = Math.hypot(p.x - pos.x, p.z - pos.z)
-      pos.lerp(new T.Vector3(p.x, p.y, p.z), snap ? 1 : k)
+      pos.lerp(new T.Vector3(p.x, p.y, displayedZ(p)), snap ? 1 : k)
       a.owner = p.id
       a.round = match.round
       a.root.rotation.y += angleDelta(a.root.rotation.y, p.yaw) * (snap ? 1 : k)
@@ -270,7 +302,8 @@ export class ArenaView {
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y
       animateAction(prop, p, a.kick, now)
-      a.shade.position.set(pos.x, 0.012, pos.z)
+      a.shade.visible = !p.swimming
+      a.shade.position.set(pos.x, p.riding ? landing.deckY + 0.012 : 0.012, pos.z)
     }
     this.flinch *= Math.exp(-dt * 13)
     this.kick *= Math.exp(-dt * 20)
@@ -282,7 +315,7 @@ export class ArenaView {
       this.eye.position.set(
         subject.x,
         subject.y + eyeHeight(subject) + (vision && move ? Math.sin(this.bob * 2) * 0.016 : 0),
-        subject.z
+        displayedZ(subject)
       )
       this.eye.rotation.set(
         vision
@@ -294,8 +327,13 @@ export class ArenaView {
       )
     } else {
       const pan = Math.sin(time * 0.055) * 2
-      this.eye.position.set(16.8 + pan, 8.3, 22.8 - pan * 0.35)
-      this.eye.lookAt(-6, 3.3, -4.8)
+      if (raid) {
+        this.eye.position.set(6 + pan * 0.45, 5.3, 38)
+        this.eye.lookAt(-14, -2.15, 27)
+      } else {
+        this.eye.position.set(16.8 + pan, 8.3, 22.8 - pan * 0.35)
+        this.eye.lookAt(-6, 3.3, -4.8)
+      }
     }
     if (inHand) {
       const g = guns[equipped(me)],
@@ -363,7 +401,9 @@ export class ArenaView {
   }
 }
 
-export function drawPlan(canvas, match, me) {
+export function drawPlan(canvas, match, me, now) {
+  const yard = arenaMap(match?.map),
+    covers = yard.covers
   const c = canvas.getContext('2d'),
     w = canvas.width,
     h = canvas.height
@@ -387,6 +427,16 @@ export function drawPlan(canvas, match, me) {
   }
   c.strokeStyle = '#b6c4b999'
   c.strokeRect(X(-yard.x), Z(-yard.z), yard.x * 2 * scale, yard.z * 2 * scale)
+  if (yard === landing) {
+    c.fillStyle = '#3c7585'
+    c.fillRect(X(-yard.x), Z(landing.shore), 2 * yard.x * scale, (yard.z - landing.shore) * scale)
+    c.fillStyle = '#baa888'
+    for (const r of landRects.slice(1))
+      c.fillRect(X(r.x - r.w / 2), Z(r.z - r.d / 2), r.w * scale, r.d * scale)
+    c.fillStyle = '#f1c774'
+    c.fillRect(X(-10), Z(boatZ(match, now ?? match.arrival ?? 0) - 4), 4 * scale, 8 * scale)
+    for (const l of landing.ladders) c.fillRect(X(l.x) - 1.25, Z(l.z) - 1, 2.5, 2.5)
+  }
   for (const b of covers) {
     c.fillStyle =
       b.landmark === 'dispatch'
@@ -400,12 +450,17 @@ export function drawPlan(canvas, match, me) {
             : '#697c77'
     c.fillRect(X(b.x - b.w / 2), Z(b.z - b.d / 2), b.w * scale, b.d * scale)
   }
-  const markers = match
+  const markers = match?.players
     ? match.players.filter((p) => p.hp && p.team === me?.team)
-    : spawnLanes.flatMap((x) => [
-        { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },
-        { x, z: yard.z - 3.2, yaw: spawnHeading(x, 0), team: 0 }
-      ])
+    : yard === landing
+      ? [
+          { x: -8, z: 47, yaw: 0, team: 0 },
+          { x: 0, z: -41, yaw: Math.PI, team: 1 }
+        ]
+      : spawnLanes.flatMap((x) => [
+          { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },
+          { x, z: yard.z - 3.2, yaw: spawnHeading(x, 0), team: 0 }
+        ])
   for (const p of markers) {
     c.save()
     c.translate(X(p.x), Z(p.z))

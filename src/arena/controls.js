@@ -1,5 +1,5 @@
 import { clamp } from '../random.js'
-import { STEP, primaries, guns, equipped } from '../../shared/arena.js'
+import { STEP, canWalk, primaries, guns, equipped } from '../../shared/arena.js'
 import { byId } from './screen.js'
 
 export class ArenaControls {
@@ -29,7 +29,7 @@ export class ArenaControls {
       const hadLock = this.locked
       this.locked = document.pointerLockElement === this.canvas
       this.syncCursor()
-      if (hadLock && !this.locked && game.match?.phase === 'live' && !game.overlay)
+      if (hadLock && !this.locked && game.match && canWalk(game.match) && !game.overlay)
         game.menu('pause')
     })
     this.canvas.addEventListener('click', (e) => {
@@ -92,10 +92,7 @@ export class ArenaControls {
       if (!game.playing || game.overlay) return
       if (
         this.locked ||
-        (e.pointerType === 'mouse' &&
-          game.match.phase === 'live' &&
-          !this.drag &&
-          e.target === this.canvas)
+        (e.pointerType === 'mouse' && canWalk(game.match) && !this.drag && e.target === this.canvas)
       )
         this.turn(e.movementX, e.movementY)
       else if (this.drag?.id === e.pointerId) {
@@ -150,7 +147,7 @@ export class ArenaControls {
     }
   }
   get menuPointer() {
-    return this.locked && this.game.match && this.game.match.phase !== 'live' && !this.game.overlay
+    return this.locked && this.game.match && !canWalk(this.game.match) && !this.game.overlay
   }
   syncCursor() {
     const menu = this.menuPointer
@@ -206,7 +203,8 @@ export class ArenaControls {
     )
       return
     if (
-      ['lobby', 'finished', 'countdown'].includes(this.game.match.phase) &&
+      (['lobby', 'finished', 'countdown'].includes(this.game.match.phase) ||
+        (this.game.match.phase === 'result' && this.game.match.map === 'breakwater')) &&
       !this.game.overlay &&
       /^Digit[1-8]$/.test(e.code)
     ) {

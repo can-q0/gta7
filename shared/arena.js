@@ -1,4 +1,5 @@
 // The room, local practice and client prediction use the same map and simulation.
+import { landing, boatZ, carryRider, seaSpawn, moveLanding, landRects } from './breakwater.js'
 import { clamp } from '../src/random.js'
 import { crewNames } from './network.js'
 
@@ -244,22 +245,35 @@ export const covers = [
   cover(-8.8, 13.5, 4.8, 1.65, 1.45, 'barrier'),
   cover(8.8, -13.5, 4.8, 1.65, 1.45, 'barrier')
 ]
-export function openFloor(x, z) {
+const drydock = { id: 'drydock', name: 'Drydock', ...yard, covers, teams }
+export const arenaMap = (id) => (id === landing.id ? landing : drydock)
+export const canWalk = (s) =>
+  s.phase === 'live' || (s.map === landing.id && s.phase === 'countdown')
+export function openFloor(x, z, id) {
+  const map = arenaMap(id)
   const r = 0.34
   return (
-    Math.abs(x) < yard.x - r &&
-    Math.abs(z) < yard.z - r &&
-    !covers.some((b) => Math.abs(x - b.x) < b.w / 2 + r && Math.abs(z - b.z) < b.d / 2 + r)
+    Math.abs(x) < map.x - r &&
+    Math.abs(z) < map.z - r &&
+    !map.covers.some((b) => Math.abs(x - b.x) < b.w / 2 + r && Math.abs(z - b.z) < b.d / 2 + r)
   )
 }
-export function newMatch() {
-  return { phase: 'lobby', round: 0, score: [0, 0], until: 0, winner: -1, players: [] }
+export function newMatch(id) {
+  return {
+    map: arenaMap(id).id,
+    phase: 'lobby',
+    round: 0,
+    score: [0, 0],
+    until: 0,
+    winner: -1,
+    players: []
+  }
 }
 export function spawnHeading(x, team) {
   const exitX = (Math.abs(x) < 7.5 ? -1 : 1) * Math.sign(x) * 3.6
   return Math.atan2(-exitX, team ? -2.2 : 2.2)
 }
-function spawn(p) {
+function spawn(p, s, now) {
   const side = p.team ? -1 : 1
   const x = spawnLanes[Math.floor(p.slot / teams.length)]
   Object.assign(p, {
@@ -279,7 +293,8 @@ function spawn(p) {
     shotWeapon: null,
     reloadAt: 0,
     nextShot: 0,
-    trigger: false
+    trigger: false,
+    ...(s.map === landing.id ? seaSpawn(p, s, now) : {})
   })
 }
 function freeTeamSlot(players, team) {
@@ -287,7 +302,7 @@ function freeTeamSlot(players, team) {
     (_, slot) => slot % teams.length === team && !players.some((p) => p.slot === slot)
   )
 }
-export function addFighter(s, id) {
+export function addFighter(s, id, now = s.arrival == null ? 0 : s.arrival - landing.approach) {
   const counts = [0, 0]
   for (const p of s.players) counts[p.team]++
   const team = counts[0] <= counts[1] ? 0 : 1
@@ -295,7 +310,7 @@ export function addFighter(s, id) {
   if (slot < 0 || s.players.some((p) => p.id === id)) return null
   const name = [crewNames[slot], ...crewNames].find((n) => !s.players.some((p) => p.name === n))
   const p = { id, slot, team, name, ready: false, frags: 0, deaths: 0, ack: 0 }
-  spawn(p)
+  spawn(p, s, now)
   if (s.phase !== 'countdown') p.hp = 0
   s.players.push(p)
   return p
@@ -303,9 +318,10 @@ export function addFighter(s, id) {
 function beginRound(s, now) {
   s.phase = 'countdown'
   s.round++
-  s.until = now + 6500
+  s.until = now + (s.map === landing.id ? landing.approach : 6500)
+  if (s.map === landing.id) s.arrival = s.until
   s.winner = -1
-  for (const p of s.players) spawn(p)
+  for (const p of s.players) spawn(p, s, now)
 }
 function tryStart(s, now) {
   if (
@@ -341,7 +357,7 @@ function checkSurvivors(s, now) {
 export function removeFighter(s, id, now) {
   s.players = s.players.filter((p) => p.id !== id)
   if (!s.players.some((p) => p.team === 0) || !s.players.some((p) => p.team === 1)) {
-    Object.assign(s, { ...newMatch(), players: s.players })
+    Object.assign(s, { ...newMatch(s.map), arrival: null, players: s.players })
     for (const p of s.players) Object.assign(p, { ready: false, hp: 0, frags: 0, deaths: 0 })
     // Split the remaining teammates so they can ready up again.
     for (const other of s.players.slice(Math.ceil(s.players.length / 2))) {
@@ -355,6 +371,7 @@ export function removeFighter(s, id, now) {
 }
 export function advanceMatch(s, now) {
   for (const p of s.players) {
+    if (s.map === landing.id && p.hp) carryRider(p, boatZ(s, now))
     if (p.reloadAt && now >= p.reloadAt) {
       const qty = Math.min(guns[equipped(p)].mag - p.mags[p.gun], p.reserves[p.gun])
       p.mags[p.gun] += qty
@@ -374,8 +391,8 @@ export function advanceMatch(s, now) {
     endRound(s, totals[0] === totals[1] ? -1 : Number(totals[1] > totals[0]), now)
   }
 }
-export function walk(p, cmd) {
-  p.crouch = !!cmd.crouch
+export function walk(p, cmd, s, now) {
+  p.crouch = !!cmd.crouch && !p.swimming
   const f = cmd.forward,
     r = cmd.side,
     scale =
@@ -383,6 +400,17 @@ export function walk(p, cmd) {
       Math.max(1, Math.hypot(f, r))
   const sin = Math.sin(cmd.yaw),
     cos = Math.cos(cmd.yaw)
+  if (s?.map === landing.id)
+    return moveLanding(
+      p,
+      s,
+      cmd,
+      now,
+      (r * cos - f * sin) * scale,
+      (-f * cos - r * sin) * scale,
+      STEP,
+      openFloor
+    )
   const x = p.x + (r * cos - f * sin) * scale
   const z = p.z + (-f * cos - r * sin) * scale
   if (openFloor(x, p.z)) p.x = x
@@ -413,21 +441,30 @@ function rayBox(o, d, low, high) {
   }
   return min
 }
-export function wallDistance(origin, dir) {
+export function wallDistance(origin, dir, id) {
+  const map = arenaMap(id)
   let distance = 90
-  for (const b of covers)
+  for (const b of map.covers)
     distance = Math.min(
       distance,
       rayBox(origin, dir, [b.x - b.w / 2, 0, b.z - b.d / 2], [b.x + b.w / 2, b.h, b.z + b.d / 2])
     )
   for (const [i, extent] of [
-    [0, yard.x],
-    [2, yard.z]
+    [0, map.x],
+    [2, map.z]
   ]) {
     if (Math.abs(dir[i]) > 1e-8)
       distance = Math.min(distance, (Math.sign(dir[i]) * extent - origin[i]) / dir[i])
   }
-  if (dir[1] < 0) distance = Math.min(distance, -origin[1] / dir[1])
+  if (map === landing) {
+    for (const b of landRects)
+      distance = Math.min(
+        distance,
+        rayBox(origin, dir, [b.x - b.w / 2, -4, b.z - b.d / 2], [b.x + b.w / 2, 0, b.z + b.d / 2])
+      )
+    if (dir[1] < 0 && origin[1] > landing.water)
+      distance = Math.min(distance, (landing.water - origin[1]) / dir[1])
+  } else if (dir[1] < 0) distance = Math.min(distance, -origin[1] / dir[1])
   return distance
 }
 // Compact hit volumes in the avatar's own frame. Distances stay in world units
@@ -458,7 +495,7 @@ function fighterImpact(p, origin, dir, limit) {
   return hit
 }
 function trace(s, p, origin, dir, limit = 90) {
-  let dist = Math.min(limit, wallDistance(origin, dir)),
+  let dist = Math.min(limit, wallDistance(origin, dir, s.map)),
     hit = null,
     impact = null
   for (const q of s.players) {
@@ -495,7 +532,7 @@ function shoot(s, p, cmd, now, events) {
   ]
   const length = Math.hypot(...offset),
     unit = offset.map((n) => n / length)
-  const clearance = Math.max(0, Math.min(length, wallDistance(eye, unit) - 0.012))
+  const clearance = Math.max(0, Math.min(length, wallDistance(eye, unit, s.map) - 0.012))
   const origin = eye.map((n, i) => n + unit[i] * clearance)
   const vector = aim.end.map((n, i) => n - origin[i]),
     distance = Math.max(0.00001, Math.hypot(...vector))
@@ -543,8 +580,8 @@ export function applyInput(s, p, cmd, now, events) {
     p.nextShot = Math.max(p.nextShot, now + 180)
     p.trigger = false
   }
-  if (s.phase !== 'live') return
-  walk(p, cmd)
+  if (canWalk(s)) walk(p, cmd, s, now)
+  if (s.phase !== 'live' || (s.map === landing.id && now < s.arrival)) return
   const gear = guns[equipped(p)]
   if (
     (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&

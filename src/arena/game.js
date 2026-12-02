@@ -2,6 +2,8 @@ import './arena.css'
 import {
   STEP,
   addFighter,
+  arenaMap,
+  canWalk,
   advanceMatch,
   applyInput,
   newMatch,
@@ -13,10 +15,11 @@ import {
   readyUp,
   walk
 } from '../../shared/arena.js'
+import { boatThrottle } from '../../shared/breakwater.js'
 import { cloudOrigin, siteOrigin, validCode } from '../../shared/network.js'
 import { loadSurfaceTextures } from '../surface-materials.js'
 import { icon } from '../icons.js'
-import { ArenaView, colors } from './view.js'
+import { ArenaView, colors, drawPlan } from './view.js'
 import { ArenaControls } from './controls.js'
 import { PracticeBot } from './bot.js'
 import { ArenaAudio } from './audio.js'
@@ -34,9 +37,10 @@ import {
 const base =
   import.meta.env.VITE_ROOM_ORIGIN ||
   (location.origin === siteOrigin ? cloudOrigin : location.origin)
-const arenaUrl = (value) => {
+const arenaUrl = (value, map) => {
   const url = new URL(location.href)
   url.searchParams.set('arena', value)
+  if (map) url.searchParams.set('map', map)
   return url
 }
 function parseCode(value) {
@@ -50,6 +54,7 @@ function parseCode(value) {
 function backToCity() {
   const url = new URL(location.href)
   url.searchParams.delete('arena')
+  url.searchParams.delete('map')
   if (document.referrer) {
     const previous = new URL(document.referrer)
     if (
@@ -68,7 +73,9 @@ function backToCity() {
 class ArenaGame {
   constructor(root) {
     this.root = root
-    this.view = new ArenaView(byId('world'))
+    this.selectedMap = arenaMap(new URL(location.href).searchParams.get('map')).id
+    this.view = new ArenaView(byId('world'), this.selectedMap)
+    this.showMap(this.selectedMap)
     this.audio = new ArenaAudio()
     this.controls = new ArenaControls(this)
     this.seq = this.time = this.accumulator = this.localTime = 0
@@ -86,6 +93,14 @@ class ArenaGame {
         : 'Finding rooms…'
     this.syncSound()
     root.addEventListener('click', (e) => {
+      const map = e.target.closest('[data-map]')?.dataset.map
+      if (map && !this.match && !this.busy) {
+        this.selectedMap = arenaMap(map).id
+        this.showMap(this.selectedMap)
+        const url = arenaUrl('1', this.selectedMap)
+        history.replaceState(null, '', url)
+        return
+      }
       const choice = e.target.closest('[data-primary]')
       if (choice && this.match) {
         if (this.match.phase === 'countdown') this.controls.capture()
@@ -107,7 +122,13 @@ class ArenaGame {
       this.join(byId('code').value)
     }
     addEventListener('resize', () => this.view.resize())
-    addEventListener('pagehide', () => this.socket?.close(1000, 'Page closed'))
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.audio.boatEngine(0)
+    })
+    addEventListener('pagehide', () => {
+      this.audio.boatEngine(0)
+      this.socket?.close(1000, 'Page closed')
+    })
     const code = new URL(location.href).searchParams.get('arena')
     if (code && code !== '1') this.join(code)
     requestAnimationFrame((t) => this.frame(t))
@@ -120,6 +141,25 @@ class ArenaGame {
   }
   get now() {
     return this.practice ? this.localTime : performance.now() + (this.offset || 0)
+  }
+  showMap(id) {
+    const map = arenaMap(id)
+    if (this.displayMap === map.id) return
+    this.displayMap = map.id
+    this.view.setMap(map.id)
+    document.title = map.name + ' Arena — Nightshift'
+    byId('world').setAttribute('aria-label', map.name + ' first-person arena')
+    byId('map-title').textContent = map.name.toUpperCase()
+    byId('map-rules').textContent =
+      map.id === 'breakwater'
+        ? 'Land by speedboat or defend the piers. First team to five rounds wins.'
+        : 'One life per round. First team to five wins.'
+    for (const button of this.root.querySelectorAll('[data-map]'))
+      button.setAttribute('aria-pressed', String(button.dataset.map === map.id))
+    for (const el of this.root.querySelectorAll('[data-map-name]')) el.textContent = map.name
+    byId('ember-name').textContent = map.teams[0].toUpperCase()
+    byId('tide-name').textContent = map.teams[1].toUpperCase()
+    drawPlan(byId('plan'), { map: map.id }, null)
   }
   syncSound() {
     byId('audio').innerHTML = icon(this.audio.muted ? 'mute' : 'sound')
@@ -201,9 +241,10 @@ class ArenaGame {
     this.nextList = 0
     this.receivedHits = []
     byId('report').hidden = true
+    this.showMap(this.selectedMap)
     this.notice(message)
     try {
-      history.replaceState(null, '', arenaUrl('1'))
+      history.replaceState(null, '', arenaUrl('1', this.selectedMap))
     } catch {}
   }
   startPractice() {
@@ -211,7 +252,7 @@ class ArenaGame {
     this.practice = true
     this.localTime = 0
     this.id = 'local'
-    this.match = newMatch()
+    this.match = newMatch(this.selectedMap)
     addFighter(this.match, this.id)
     const bot = addFighter(this.match, 'bot')
     bot.name = 'Rook'
@@ -234,10 +275,13 @@ class ArenaGame {
     this.setBusy(true)
     this.notice('Creating room…')
     try {
-      const res = await fetch(base + '/api/arenas' + (byId('listed').checked ? '?listed=1' : ''), {
-        method: 'POST',
-        signal: this.request.signal
-      })
+      const res = await fetch(
+        base + '/api/arenas?map=' + this.selectedMap + (byId('listed').checked ? '&listed=1' : ''),
+        {
+          method: 'POST',
+          signal: this.request.signal
+        }
+      )
       if (!res.ok) throw new Error()
       const { code } = await res.json()
       if (!validCode(code)) throw new Error()
@@ -264,6 +308,7 @@ class ArenaGame {
   connect(code) {
     const url = new URL('/api/arenas/' + code + '/socket', base)
     url.searchParams.set('arsenal', '2')
+    url.searchParams.set('maps', '1')
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = (this.socket = new WebSocket(url))
     this.code = code
@@ -288,13 +333,14 @@ class ArenaGame {
       if (this.busy) {
         this.setBusy(false)
         this.notice('')
-        history.replaceState(null, '', arenaUrl(code))
+        history.replaceState(null, '', arenaUrl(code, arenaMap(this.match.map).id))
       }
       this.sync(phase, round)
       this.predicted = { ...p }
       this.pending = this.pending.filter((cmd) => cmd.seq > p.ack && cmd.round === this.match.round)
-      if (this.match.phase === 'live' && p.hp)
-        for (const cmd of this.pending) walk(this.predicted, cmd)
+      if (canWalk(this.match) && p.hp)
+        for (const cmd of this.pending)
+          walk(this.predicted, cmd, this.match, Math.max(m.now, cmd.at))
       this.effects(m.events)
     }
     ws.onclose = (e) => {
@@ -308,7 +354,7 @@ class ArenaGame {
     }
   }
   async copy() {
-    const url = arenaUrl(this.code)
+    const url = arenaUrl(this.code, arenaMap(this.match?.map).id)
     url.searchParams.delete('room')
     url.searchParams.delete('multiplayer')
     url.hash = ''
@@ -355,6 +401,7 @@ class ArenaGame {
   sync(oldPhase, oldRound) {
     const s = this.match,
       me = this.player
+    this.showMap(s.map)
     if (s.round !== oldRound || (!oldPhase && this.playing)) {
       this.controls.clear()
       this.controls.yaw = me.yaw
@@ -372,7 +419,7 @@ class ArenaGame {
       const slot = s.phase === 'finished' ? byId('room') : byId('report-slot')
       slot.append(byId('report'))
       if (s.phase === 'live' || s.phase === 'result' || s.phase === 'finished')
-        this.audio.play('round')
+        this.audio.play(s.map === 'breakwater' && s.phase === 'live' ? 'harbor horn' : 'round')
       if (!this.playing) {
         this.overlay = ''
         this.controls.clear()
@@ -386,7 +433,8 @@ class ArenaGame {
     byId('home').hidden = true
     byId('room').hidden = this.playing
     byId('hud').hidden = !this.playing
-    byId('hud').classList.toggle('arming', s.phase === 'countdown')
+    byId('hud').classList.toggle('arming', s.phase === 'countdown' && !canWalk(s))
+    byId('hud').classList.toggle('landing-inbound', s.phase === 'countdown' && canWalk(s))
     this.controls.syncCursor()
     loadoutHud(s, me)
     if (!this.playing) roomHud(s, me, this.practice, this.code)
@@ -481,7 +529,7 @@ class ArenaGame {
     const s = this.match,
       p = this.player
     const cmd = this.controls.command(s.round, ++this.seq)
-    this.moving = !!(cmd.forward || cmd.side) && s.phase === 'live' && p.hp > 0
+    this.moving = !!(cmd.forward || cmd.side) && canWalk(s) && p.hp > 0
     if (this.practice) {
       const prev = s.phase,
         round = s.round,
@@ -498,7 +546,8 @@ class ArenaGame {
         this.socket.close(4000, 'Room connection stalled.')
         return
       }
-      if (this.predicted && s.phase === 'live' && p.hp) walk(this.predicted, cmd)
+      cmd.at = this.now
+      if (this.predicted && canWalk(s) && p.hp) walk(this.predicted, cmd, s, cmd.at)
       this.pending.push(cmd)
       this.batch.push(cmd)
       if (this.batch.length >= 2) {
@@ -522,6 +571,9 @@ class ArenaGame {
     }
     const me = this.practice ? this.player : this.predicted
     const now = this.now
+    const inbound =
+      this.match?.map === 'breakwater' && me?.hp && !me.team && !(this.practice && this.overlay)
+    this.audio.boatEngine(inbound ? boatThrottle(this.match, now) * (me.riding ? 1 : 0.28) : 0)
     if (this.playing && me && t - this.lastHud > 82) {
       this.lastHud = t
       const spectating = this.match.players.find(
@@ -561,7 +613,7 @@ class ArenaGame {
 }
 
 export async function startArena() {
-  document.title = 'Drydock Arena — Nightshift'
+  document.title = 'Port Calder Arena — Nightshift'
   const root = makeScreen()
   byId('home').inert = true
   try {
@@ -571,7 +623,7 @@ export async function startArena() {
   } catch (error) {
     console.error(error)
     root.innerHTML =
-      '<section class="ar-unavailable"><h2>Drydock arena</h2><p>Enable WebGL 2 and hardware acceleration, then reload to play.</p><button class="ar-btn ar-secondary">Back to city</button></section>'
+      '<section class="ar-unavailable"><h2>Port Calder arena</h2><p>Enable WebGL 2 and hardware acceleration, then reload to play.</p><button class="ar-btn ar-secondary">Back to city</button></section>'
     root.querySelector('button').onclick = backToCity
   }
 }

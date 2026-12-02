@@ -395,3 +395,12 @@
   #ar-loadout button { padding:3px 5px; }
   #ar-loadout { margin-top:3px; padding:4px 6px; }
 }
+
+.ar-map-choices { display:inline-flex; gap:3px; padding:3px; background:#172427e8; border:1px solid var(--line); margin-bottom:10px; }
+.ar-map-choices button { padding:6px 14px; color:var(--ivory); font-weight:700; }
+.ar-map-choices button[aria-pressed="true"] { background:var(--amber); color:#172427; }
+#ar-map-rules { max-width:40ch; }
+@media (max-width:650px) { #arena #ar-map-title { font-size:clamp(51px,14vw,78px); } }
+.landing-inbound .ar-announcer { top:19%; }
+.landing-inbound .ar-announcer strong { font-size:clamp(23px,2.7vw,38px); margin:4px 0 0; }
+#ar-swim-hint { position:absolute; left:50%; bottom:17%; transform:translateX(-50%); text-align:center; background:#152428e0; color:#ffe4ad; padding:6px 10px; width:max-content; max-width:58vw; font-size:13px; }

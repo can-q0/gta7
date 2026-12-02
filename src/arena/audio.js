@@ -31,6 +31,42 @@ export class ArenaAudio {
     } catch {}
     this.unlock()
   }
+  boatEngine(throttle) {
+    const c = this.ctx
+    if (!throttle || this.muted || c?.state !== 'running') {
+      if (this.engine) {
+        const { motor, gain } = this.engine
+        gain.gain.setTargetAtTime(0, c.currentTime, 0.04)
+        motor.stop(c.currentTime + 0.2)
+        this.engine = null
+      }
+      return
+    }
+    if (!this.engine) {
+      const motor = c.createOscillator(),
+        filter = c.createBiquadFilter(),
+        gain = c.createGain()
+      motor.type = 'sawtooth'
+      filter.type = 'lowpass'
+      filter.frequency.value = 195
+      gain.gain.value = 0
+      motor.connect(filter).connect(gain).connect(c.destination)
+      motor.onended = () => {
+        motor.disconnect()
+        filter.disconnect()
+        gain.disconnect()
+      }
+      motor.start()
+      this.engine = { motor, gain }
+    }
+    const t = c.currentTime
+    this.engine.motor.frequency.setTargetAtTime(
+      40 + throttle * 22 + Math.sin(t * 8) * 0.85,
+      t,
+      0.09
+    )
+    this.engine.gain.gain.setTargetAtTime(0.043 * throttle, t, 0.12)
+  }
   play(kind, remote = false) {
     const c = this.ctx
     if (this.muted || c?.state !== 'running') return
@@ -77,6 +113,9 @@ export class ArenaAudio {
       tone(0, tail, start, end, 0.25, 'triangle')
       burst(0.037, 0.035, 4800, 0.085)
       burst(tail * 0.5, Math.min(0.23, tail * 0.8), pitch * 0.42, 0.07)
+    } else if (kind === 'harbor horn') {
+      tone(0, 0.72, 132, 129, 0.115, 'sawtooth')
+      tone(0.035, 0.79, 198, 194, 0.068, 'triangle')
     } else if (kind === 'head') {
       tone(0, 0.09, 1280, 1760, 0.12)
       tone(0.042, 0.12, 1890, 2350, 0.075)

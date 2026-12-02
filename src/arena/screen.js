@@ -1,7 +1,15 @@
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
 import { capacity } from '../../shared/network.js'
-import { guns, equipped, primaries, teams, WIN_SCORE } from '../../shared/arena.js'
+import {
+  guns,
+  equipped,
+  primaries,
+  teams,
+  arenaMap,
+  canWalk,
+  WIN_SCORE
+} from '../../shared/arena.js'
 
 export const byId = (id) => document.getElementById('ar-' + id)
 const act = (action, label, cls = '', glyph = '') =>
@@ -12,9 +20,9 @@ const rules = 'One life per round. First team to five wins.'
 export function makeScreen() {
   const root = document.createElement('main')
   root.id = 'arena'
-  root.setAttribute('aria-label', 'Drydock PvP arena')
+  root.setAttribute('aria-label', 'Port Calder PvP arena')
   root.innerHTML = `
-    <canvas id="ar-world" tabindex="0" aria-label="Drydock first-person arena"></canvas>
+    <canvas id="ar-world" tabindex="0" aria-label="First-person arena"></canvas>
     <div class="ar-scrim"></div>
     <header class="ar-head">
       <div class="ar-brand">${icon('logo')}<b>NIGHTSHIFT</b><i></i><span>ARENA</span></div>
@@ -26,8 +34,12 @@ export function makeScreen() {
     <section id="ar-home" class="ar-home">
       <div class="ar-brief">
         <div class="ar-eyebrow">${icon('pin')} Port Calder <i></i> Team elimination</div>
-        <h1>DRYDOCK</h1>
-        <p>${rules}</p>
+        <h1 id="ar-map-title">DRYDOCK</h1>
+        <div class="ar-map-choices" role="group" aria-label="Choose arena map">
+          <button type="button" data-map="drydock" aria-pressed="true">Drydock</button>
+          <button type="button" data-map="breakwater" aria-pressed="false">Breakwater</button>
+        </div>
+        <p id="ar-map-rules">${rules}</p>
         <div class="ar-actions">
           ${act('create', 'Create PvP room', 'ar-primary', 'target')}
           ${act('practice', 'Practice vs bot', 'ar-secondary', 'play')}
@@ -50,7 +62,7 @@ export function makeScreen() {
       </aside>
     </section>
     <section id="ar-room" class="ar-dialog ar-room" hidden aria-label="Arena room">
-      <small class="ar-eyebrow">Drydock <i></i> Private room</small>
+      <small class="ar-eyebrow"><span data-map-name>Drydock</span> <i></i> Private room</small>
       <h2 id="ar-room-title">Match lobby</h2>
       <div id="ar-room-invite" class="ar-room-invite">
         <div><small>ROOM CODE</small><b id="ar-room-code"></b></div>${act('copy', 'Copy invite', 'ar-secondary')}
@@ -63,15 +75,16 @@ export function makeScreen() {
     </section>
     <section id="ar-hud" hidden aria-label="Match HUD">
       <div class="ar-game-shade"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
-      <div class="ar-radar"><div><span class="ar-led"></span>DRYDOCK</div><canvas id="ar-radar" width="175" height="160" aria-label="Teammate radar"></canvas></div>
-      <div class="ar-match-clock"><div class="ar-team ar-ember"><small>EMBER</small><b id="ar-ember-score">0</b></div>
+      <div class="ar-radar"><div><span class="ar-led"></span><span data-map-name>Drydock</span></div><canvas id="ar-radar" width="175" height="160" aria-label="Teammate radar"></canvas></div>
+      <div class="ar-match-clock"><div class="ar-team ar-ember"><small id="ar-ember-name">EMBER</small><b id="ar-ember-score">0</b></div>
         <div class="ar-time"><small id="ar-round">ROUND 01</small><b id="ar-time">01:15</b></div>
-        <div class="ar-team ar-tide"><b id="ar-tide-score">0</b><small>TIDE</small></div></div>
+        <div class="ar-team ar-tide"><b id="ar-tide-score">0</b><small id="ar-tide-name">TIDE</small></div></div>
       <div class="ar-game-tools">${act('board', 'Score', '', 'levels')}${act('menu', 'Menu', '', 'pause')}</div>
       <div id="ar-feed" class="ar-feed" aria-live="polite"></div>
       <div id="ar-reticle"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
       <div id="ar-hurt"></div><b id="ar-hit-feedback" hidden></b><i id="ar-damage-direction" hidden></i>
       <div id="ar-announcer" class="ar-announcer" role="status"><small></small><strong></strong></div>
+      <div id="ar-swim-hint" hidden>Swim to a yellow ladder and move toward it to climb</div>
       <div id="ar-round-loadout"></div>
       <div id="ar-report-slot"></div>
       <div class="ar-health"><small id="ar-identity"></small><div><span>+</span><b id="ar-hp">100</b><small>HP</small></div>
@@ -91,7 +104,7 @@ export function makeScreen() {
     </section>
     <div id="ar-overlay" class="ar-overlay" hidden>
       <section class="ar-dialog" role="dialog" aria-modal="true" aria-labelledby="ar-menu-title">
-        <div class="ar-eyebrow">Drydock <i></i> <span id="ar-game-mode"></span></div>
+        <div class="ar-eyebrow"><span data-map-name>Drydock</span> <i></i> <span id="ar-game-mode"></span></div>
         <h2 id="ar-menu-title"></h2>
         <div id="ar-score-list" class="ar-roster" hidden></div>
         <div id="ar-keys" class="ar-keys">
@@ -141,7 +154,7 @@ export function loadoutHud(match, me) {
   const picker = byId('loadout')
   const slot = byId(['lobby', 'finished'].includes(match.phase) ? 'lobby-loadout' : 'round-loadout')
   if (picker.parentNode !== slot) slot.append(picker)
-  picker.hidden = match.phase === 'live' || match.phase === 'result'
+  picker.hidden = canWalk(match) || (match.phase === 'result' && match.map !== 'breakwater')
   if (picker.hidden) return
   const selected = me.primary ?? 0
   if (picker.dataset.selected === String(selected)) return
@@ -159,7 +172,7 @@ export function loadoutHud(match, me) {
 
 export function renderRoster(el, s, id, stats = false) {
   el.replaceChildren(
-    ...teams.map((name, team) => {
+    ...arenaMap(s.map).teams.map((name, team) => {
       const col = document.createElement('div'),
         h = document.createElement('h3')
       h.style.color = colors[team]
@@ -191,14 +204,18 @@ export function renderRoster(el, s, id, stats = false) {
 }
 
 export function hud(s, me, now, spectating, practice) {
+  const teams = arenaMap(s.map).teams,
+    landing = s.map === 'breakwater'
+  byId('swim-hint').hidden = !(me.hp && me.swimming && canWalk(s))
   const seconds = Math.max(0, Math.ceil((s.until - now) / 1000))
   byId('ember-score').textContent = s.score[0]
   byId('tide-score').textContent = s.score[1]
-  byId('round').textContent = 'ROUND ' + String(s.round).padStart(2, '0')
-  byId('time').textContent =
-    s.phase === 'live'
-      ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-      : '—'
+  byId('round').textContent =
+    (landing && s.phase === 'countdown' ? 'DOCKING · ' : 'ROUND ') +
+    String(s.round).padStart(2, '0')
+  byId('time').textContent = canWalk(s)
+    ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+    : '—'
   byId('identity').textContent =
     teams[me.team] + '  /  ' + me.name + (me.crouch ? '  /  Crouched' : '')
   byId('hp').textContent = me.hp
@@ -227,11 +244,19 @@ export function hud(s, me, now, spectating, practice) {
   const announcement = byId('announcer')
   let title = '',
     sub = ''
-  if (s.phase === 'countdown') {
-    title = 'Deploy in ' + Math.max(1, seconds)
-    sub = (practice ? 'Bot practice' : teams[me.team]) + '  /  Round ' + s.round
+  if (s.phase === 'countdown' && (!landing || me.team || me.riding)) {
+    title = landing
+      ? me.team
+        ? 'Defend the landing'
+        : 'Boat inbound'
+      : 'Deploy in ' + Math.max(1, seconds)
+    sub = landing
+      ? me.team
+        ? 'Move into position'
+        : 'Move on deck · Jump to disembark'
+      : (practice ? 'Bot practice' : teams[me.team]) + '  /  Round ' + s.round
   } else if (s.phase === 'result') {
-    title = s.winner < 0 ? 'Round drawn' : teams[s.winner] + ' wins'
+    title = s.winner < 0 ? 'Round drawn' : teams[s.winner] + (landing ? ' win' : ' wins')
     sub = 'Next round in ' + seconds
   } else if (!me.hp) {
     title = spectating ? 'Watching ' + spectating.name : 'Spectating'
@@ -240,13 +265,18 @@ export function hud(s, me, now, spectating, practice) {
   announcement.hidden = !title
   announcement.firstElementChild.textContent = sub
   announcement.lastElementChild.textContent = title
-  drawPlan(byId('radar'), s, me)
+  drawPlan(byId('radar'), s, me, now)
 }
 
 export function roomHud(s, me, practice, code) {
+  const teams = arenaMap(s.map).teams
   const finished = s.phase === 'finished'
   byId('room-title').textContent = finished
-    ? teams[s.winner] + ' wins ' + s.score[s.winner] + '–' + s.score[1 - s.winner]
+    ? teams[s.winner] +
+      (s.map === 'breakwater' ? ' win ' : ' wins ') +
+      s.score[s.winner] +
+      '–' +
+      s.score[1 - s.winner]
     : 'Match lobby'
   byId('room').querySelector('small.ar-eyebrow').lastChild.textContent = practice
     ? ' Bot practice'
@@ -261,6 +291,10 @@ export function roomHud(s, me, practice, code) {
     : s.players.length === 1
       ? 'Invite a friend to the other team. You can ready up now.'
       : 'The match starts when everyone is ready.'
+  if (!finished && s.map === 'breakwater')
+    byId('room-note').textContent += me.team
+      ? ' Defenders can move into position during the approach. Weapons unlock when the boat arrives.'
+      : ' Raiders can move and jump on deck. Jump to the pier at docking, or swim to a yellow ladder.'
   byId('room').querySelector('[data-arena="ready"]').textContent = me.ready
     ? 'Cancel ready'
     : finished
@@ -358,13 +392,13 @@ export function roomList(rooms) {
       row.dataset.room = room.code
       row.disabled = room.players >= room.capacity
       code.textContent = room.code
-      state.textContent = room.state
+      state.textContent = arenaMap(room.map).name + ' · ' + room.state
       seats.textContent = room.players + '/' + room.capacity + ' players'
       row.setAttribute(
         'aria-label',
         room.code +
           ' · ' +
-          room.state +
+          state.textContent +
           ' · ' +
           room.players +
           ' of ' +

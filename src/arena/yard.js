@@ -138,7 +138,7 @@ function corrugatedFace(p, face, w, d, h, paint) {
   g.computeVertexNormals()
   p.add(new T.Mesh(g, skin(paint, false)))
 }
-function container(parent, x, y, z, w, d, h, paint, distant = false) {
+export function container(parent, x, y, z, w, d, h, paint, distant = false) {
   const p = group(parent, x, y, z)
   if (d > w) {
     ;[w, d] = [d, w]
@@ -167,7 +167,7 @@ function container(parent, x, y, z, w, d, h, paint, distant = false) {
   for (let xx = 0.36 - w / 2; !distant && xx < w / 2; xx += 0.44)
     box(p, xx, h + 0.012, 0, 0.065, 0.035, d * 0.94, body)
 }
-function coverPaint(crate) {
+export function coverPaint(crate) {
   const random = seeded(crate ? 281 : 911)
   const map = canvasSurface(512, 256, (c, w, h) => {
     c.fillStyle = crate ? '#a28a65' : '#b0b0a1'
@@ -207,7 +207,7 @@ function coverPaint(crate) {
   })
   return new T.MeshLambertMaterial({ map })
 }
-function crane(parent, x, z, scale, yaw) {
+export function crane(parent, x, z, scale, yaw) {
   const c = group(parent, x, 0, z)
   c.scale.setScalar(scale)
   c.rotation.y = yaw
@@ -264,26 +264,29 @@ function sky(scene) {
   scene.add(mesh)
 }
 
-export function buildYard(scene, gl) {
+export function dockLighting(scene, extent = 39) {
   scene.fog = new T.FogExp2('#bcbeb5', 0.009)
   sky(scene)
   scene.add(new T.HemisphereLight('#dcebf5', '#9d9380', 1.5))
   const sun = new T.DirectionalLight('#ffdbac', 2.16)
-  sun.position.set(-34, 26, -35)
+  sun.position.set(-34, 26, -35).multiplyScalar(extent / 39)
   sun.castShadow = true
   Object.assign(sun.shadow.camera, {
-    left: -39,
-    right: 39,
-    top: 43,
-    bottom: -39,
+    left: -extent,
+    right: extent,
+    top: extent + 4,
+    bottom: -extent,
     near: 1,
-    far: 115
+    far: (115 * extent) / 39
   })
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.00035
   sun.shadow.normalBias = 0.025
   scene.add(sun)
+}
+export function buildYard(scene, gl) {
+  dockLighting(scene)
   const p = group(scene),
     random = seeded(617)
   const floor = box(scene, 37, -0.13, 0, 115.2, 0.25, 165, quayPaving())

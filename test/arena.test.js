@@ -283,8 +283,8 @@ function connect(url) {
     ws,
     events: [],
     seq: 0,
-    until: async (predicate) => {
-      const stop = Date.now() + 8500
+    until: async (predicate, timeout = 8500) => {
+      const stop = Date.now() + timeout
       while (!guest.state || !predicate(guest.state)) {
         if (Date.now() > stop)
           throw new Error('Timed out waiting for arena state: ' + JSON.stringify(guest.state))
@@ -314,7 +314,7 @@ function connect(url) {
 }
 
 async function expectRooms(base, listed) {
-  const expected = listed.map((room) => ({ ...room, capacity }))
+  const expected = listed.map((room) => ({ map: 'drydock', ...room, capacity }))
   const deadline = Date.now() + 3000
   let rooms
   do {
@@ -426,4 +426,37 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
   assert.equal(returning.state.phase, 'lobby')
   assert.deepEqual(returning.state.score, [0, 0])
   await expectRooms(base, [{ code, state: 'Lobby', players: 1 }])
+})
+
+test('a listed Breakwater room carries idle raiders to the pier on the room clock', async (t) => {
+  const runtime = await localRooms(),
+    guests = []
+  t.after(async () => {
+    await Promise.all(guests.map((g) => g.close()))
+    await runtime.dispose()
+  })
+  const base = (await runtime.ready).origin
+  const res = await fetch(base + '/api/arenas?listed=1&map=breakwater', { method: 'POST' })
+  assert.equal(res.status, 201)
+  const { code } = await res.json()
+  const url = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=1&arsenal=2'
+  const a = connect(url)
+  guests.push(a)
+  await a.until((s) => s.map === 'breakwater' && s.players.length === 1)
+  const b = connect(url)
+  guests.push(b)
+  await b.until((s) => s.players.length === 2)
+  await expectRooms(base, [{ code, map: 'breakwater', state: 'Lobby', players: 2 }])
+  for (const g of guests) g.send({ t: 'ready', ready: true })
+  const start = await a.until((s) => s.phase === 'countdown')
+  assert.equal(start.arrival, start.until)
+  assert.ok(start.players[0].riding && !start.players[1].riding)
+  b.send({ t: 'input', steps: [b.step({ yaw: Math.PI, forward: 1, fire: true })] })
+  await expectRooms(base, [{ code, map: 'breakwater', state: 'Running', players: 2 }])
+  for (const g of guests) {
+    const end = await g.until((s) => s.phase === 'live', 12000)
+    assert.ok(end.players[0].z >= 26.14 && end.players[0].z <= 26.81)
+    assert.ok(end.players[1].z > start.players[1].z)
+    assert.equal(end.players[1].mags[0], start.players[1].mags[0])
+  }
 })

@@ -1,0 +1,139 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  arenaMap,
+  addFighter,
+  newMatch,
+  readyUp,
+  advanceMatch,
+  applyInput,
+  STEP,
+  removeFighter,
+  openFloor,
+  wallDistance,
+  eyeHeight
+} from '../shared/arena.js'
+import { boatZ, landing, dryLand, aboard } from '../shared/breakwater.js'
+import { PracticeBot } from '../src/arena/bot.js'
+
+const start = 1200,
+  tick = STEP * 1000
+function round(size = 2) {
+  const s = newMatch(landing.id)
+  for (let i = 0; i < size; i++) addFighter(s, 'p' + i)
+  for (const p of s.players) readyUp(s, p, true, start)
+  return s
+}
+function input(s, p, at, change = {}, events = []) {
+  applyInput(
+    s,
+    p,
+    { round: s.round, forward: 0, side: 0, yaw: p.yaw, pitch: 0, gun: 0, ...change },
+    at,
+    events
+  )
+}
+test('all eight spawns have space, with covered sightlines across the larger harbor', () => {
+  const s = round(8),
+    dock = arenaMap()
+  assert.ok(landing.x > dock.x && landing.z > dock.z)
+  assert.ok(s.players.every((p) => openFloor(p.x, p.z, s.map)))
+  assert.equal(new Set(s.players.map((p) => p.x + ',' + p.z)).size, 8)
+  for (const a of s.players.filter((p) => !p.team)) {
+    assert.ok(aboard(a.x, a.z, boatZ(s, start)))
+    for (const b of s.players.filter((p) => p.team)) {
+      const d = [a.x - b.x, a.y - b.y, a.z - b.z],
+        len = Math.hypot(...d)
+      assert.ok(
+        wallDistance(
+          [b.x, b.y + eyeHeight(b), b.z],
+          d.map((v) => v / len),
+          s.map
+        ) < len
+      )
+    }
+  }
+  for (const b of landing.covers) assert.equal(openFloor(b.x, b.z, s.map), false)
+})
+test('walking and jumping work on the moving deck, and an idle rider arrives every round', () => {
+  const s = round(4),
+    [a, b, c] = s.players,
+    offset = c.z - c.boatZ
+  let high = a.y
+  for (let i = 1; i <= 90; i++) {
+    const now = start + i * tick
+    advanceMatch(s, now)
+    input(s, a, now, { side: i < 8 ? 1 : 0, jump: i === 11 })
+    input(s, b, now, { forward: 1, fire: true })
+    high = Math.max(high, a.y)
+  }
+  assert.ok(a.x > -8 && high > 0.5)
+  assert.ok(a.riding && !a.swimming && a.y === landing.deckY)
+  assert.ok(b.z > -40 && b.mags[0] === 24)
+  advanceMatch(s, s.arrival)
+  assert.equal(s.phase, 'live')
+  assert.ok(Math.abs(c.z - offset - 27.65) < 1e-6)
+  const shots = []
+  input(s, b, s.arrival - 1, { fire: true }, shots)
+  assert.equal(shots.length, 0)
+  input(s, b, s.arrival, { fire: true }, shots)
+  assert.equal(shots.length, 1)
+  advanceMatch(s, s.until)
+  advanceMatch(s, s.until)
+  assert.equal(s.round, 2)
+  assert.ok(a.riding && a.boatZ === 47.5 && !b.riding && b.z === -41)
+  for (const q of [...s.players].filter((p) => p.team)) removeFighter(s, q.id, s.arrival)
+  assert.equal(s.phase, 'lobby')
+  assert.equal(s.map, landing.id)
+})
+test('a jump from the bow lands on the pier before the hull finishes its final glide', () => {
+  const s = round(),
+    [a] = s.players,
+    arrival = s.arrival
+  advanceMatch(s, arrival)
+  Object.assign(a, { x: -8, z: a.boatZ - 3.3 })
+  for (let i = 0; i < 24; i++) {
+    const now = arrival + i * tick
+    advanceMatch(s, now)
+    input(s, a, now, { forward: 1, jump: i === 0 })
+    assert.equal(a.swimming, false)
+  }
+  assert.ok(boatZ(s, arrival + 23 * tick) > 27)
+  assert.ok(!a.riding && a.y === 0 && dryLand(a.x, a.z) && a.z < 23)
+})
+test('an early jump enters slow water and each marked ladder leads back to dry ground', () => {
+  const s = round(),
+    [a] = s.players
+  for (let i = 1; i <= 70; i++) {
+    const now = start + i * tick
+    advanceMatch(s, now)
+    input(s, a, now, { side: -1, jump: i === 4 })
+  }
+  assert.ok(!a.riding && a.swimming && a.y === landing.swimY)
+  const x = a.x
+  for (let i = 71; i <= 100; i++) input(s, a, start + i * tick, { side: 1 })
+  assert.ok(a.x - x > 1 && a.x - x < 1.8)
+  Object.assign(a, { x: -6, z: 23.5, y: landing.swimY, swimming: true })
+  for (let i = 0; i < 90; i++) input(s, a, start + 4000 + i * tick, { forward: 1, jump: true })
+  assert.ok(a.z >= 23 && a.swimming)
+  for (const l of landing.ladders) {
+    Object.assign(a, { x: l.x, z: l.z + 0.8, y: landing.swimY, swimming: true })
+    for (let i = 0; i < 80; i++) input(s, a, start + 4000 + i * tick, { forward: 1 })
+    assert.ok(dryLand(a.x, a.z) && !a.swimming && a.y === 0, JSON.stringify(l))
+  }
+})
+test('the defender bot can reach and contest a raider who waits at the dock', () => {
+  const s = round(),
+    [a, b] = s.players,
+    ai = new PracticeBot(),
+    events = []
+  for (let i = 1; i <= 900 && a.hp; i++) {
+    const now = start + i * tick
+    advanceMatch(s, now)
+    input(s, b, now, ai.input(s, b, a, now), events)
+    assert.ok(dryLand(b.x, b.z))
+    if (now < s.arrival) assert.equal(events.length, 0)
+  }
+  assert.equal(s.winner, 1)
+  assert.ok(!!events.find((e) => e.out && e.hit === a.id))
+})

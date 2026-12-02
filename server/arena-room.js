@@ -61,10 +61,10 @@ export class ArenaRoom extends DurableObject {
       count: 0
     })
   }
-  async create(publicCode = null) {
+  async create(publicCode = null, map) {
     if (this.match) return false
     this.sql.exec('CREATE TABLE IF NOT EXISTS match(id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
-    this.match = newMatch()
+    this.match = newMatch(map)
     this.match.publicCode = publicCode
     this.save(Date.now())
     await this.schedule()
@@ -99,7 +99,11 @@ export class ArenaRoom extends DurableObject {
     this.ctx.acceptWebSocket(ws)
     const now = Date.now()
     if (this.match) advanceMatch(this.match, now)
-    const p = this.match && addFighter(this.match, crypto.randomUUID())
+    if (this.match?.map === 'breakwater' && new URL(request.url).searchParams.get('maps') !== '1') {
+      ws.close(4004, 'Refresh the game to join Breakwater.')
+      return new Response(null, { status: 101, webSocket: client })
+    }
+    const p = this.match && addFighter(this.match, crypto.randomUUID(), now)
     if (!p) ws.close(this.match ? 4003 : 4004, this.match ? 'Room is full.' : 'Room not found.')
     else {
       ws.serializeAttachment({
@@ -130,7 +134,8 @@ export class ArenaRoom extends DurableObject {
         this.match.publicCode,
         state,
         count,
-        revision
+        revision,
+        this.match.map
       )
     } catch (error) {
       if (this.listed === signature) this.listed = null

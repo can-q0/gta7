@@ -47,7 +47,10 @@ export default {
         const code = roomCode()
         const room = rooms.getByName(code)
         const created = collection === 'arenas'
-          ? await room.create(url.searchParams.get('listed') === '1' ? code : null)
+          ? await room.create(
+              url.searchParams.get('listed') === '1' ? code : null,
+              url.searchParams.get('map')
+            )
           : await room.create()
         if (created) return json(req, { code }, 201)
       }
