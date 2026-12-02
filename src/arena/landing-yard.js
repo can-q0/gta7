@@ -296,16 +296,18 @@ function harborTower(parent) {
   box(g, 0, h - 0.12, 0, w + 0.12, 0.24, d + 0.12, iron)
   sign(g, 'PORT CONTROL', 0, h - 3.7, d / 2 + 0.045, w * 0.86, 0.66, '#374f50', 0, options)
   sign(g, '07', 0, 7.4, d / 2 + 0.05, 2.4, 2.25, '#b98046', 0, options)
+  // Broad matte faces stay legible at oblique angles; the brackets sit behind the rails.
+  const rail = new T.MeshLambertMaterial({ color: '#e5ac47' })
+  const tread = new T.MeshLambertMaterial({ color: '#939d98' })
+  const ladderZ = -d / 2 - 0.24
   for (const side of [-1, 1]) {
-    const xx = side * 0.45,
-      zz = -d / 2 - 0.24
-    rod(g, [xx, 0.14, zz], [xx, h + 0.69, zz], 0.065, yellow, 12)
-    rod(g, [xx, h + 0.69, zz], [xx, h + 0.69, zz + 0.46], 0.065, yellow, 12)
-    for (let y = 0.55; y < h; y += 2.15) rod(g, [xx, y, zz], [xx, y, zz + 0.25], 0.05, iron)
+    const xx = side * 0.45
+    box(g, xx, (h + 0.8) / 2, ladderZ, 0.12, h + 0.8, 0.1, rail)
+    box(g, xx, h + 0.75, ladderZ + 0.26, 0.12, 0.1, 0.42, rail)
+    for (let y = 0.55; y < h; y += 2.15) box(g, xx, y, ladderZ + 0.155, 0.09, 0.09, 0.21, tread)
   }
   sign(g, 'ROOF ACCESS', 1.46, 1.72, -d / 2 - 0.04, 1.65, 0.32, '#ffe0a4', Math.PI, options)
-  for (let y = 0.26; y < h + 0.32; y += 0.34)
-    rod(g, [-0.45, y, -d / 2 - 0.24], [0.45, y, -d / 2 - 0.24], 0.045, steel, 10)
+  for (let y = 0.26; y < h + 0.32; y += 0.34) box(g, 0, y, ladderZ, 0.78, 0.085, 0.13, tread)
   cylinder(g, w * 0.39, h + 0.29, -d * 0.35, 0.2, 0.59, iron, 1, 12)
   cylinder(g, w * 0.39, h + 0.68, -d * 0.35, 0.16, 0.2, neon('#ffa14a', 1.5), 1, 12)
 }

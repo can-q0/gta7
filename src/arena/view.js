@@ -118,7 +118,19 @@ function avatar(scene, team) {
   )
   shade.rotation.x = -Math.PI / 2
   scene.add(shade)
-  return { root, pivot, figure, shoulders, legs, props, shade, kick: 0, stride: 0 }
+  return {
+    root,
+    pivot,
+    figure,
+    shoulders,
+    legs,
+    props,
+    shade,
+    kick: 0,
+    stride: 0,
+    speed: 0,
+    motion: new T.Vector3()
+  }
 }
 
 export class ArenaView {
@@ -137,6 +149,7 @@ export class ArenaView {
     this.environments = new Map()
     this.setMap(initialMap)
     this.eye = new T.PerspectiveCamera(69, 1, 0.06, 900)
+    this.cameraTarget = new T.Vector3()
     this.eye.rotation.order = 'YXZ'
     this.handScene = new T.Scene()
     this.handEye = new T.PerspectiveCamera(54, 1, 0.018, 5)
@@ -303,12 +316,28 @@ export class ArenaView {
       a.root.scale.y += (stanceScale(p) - a.root.scale.y) * (a.round === match.round ? k : 1)
       const pos = a.root.position
       const snap = a.owner !== p.id || a.round !== match.round
-      const dist = Math.hypot(p.x - pos.x, p.z - pos.z)
-      pos.lerp(new T.Vector3(p.x, p.y + deckLift(p), displayedZ(p)), snap ? 1 : k)
+      // Smooth a rider in deck coordinates. Translating the boat under a still
+      // teammate must neither drag their model behind the deck nor drive their gait.
+      const riding = raid && p.riding
+      const targetZ = riding ? p.z - p.boatZ : p.z
+      const motion = a.motion
+      const previousX = motion.x,
+        previousZ = motion.z
+      const reset = snap || a.riding !== riding
+      const blend = reset ? 1 : k
+      motion.x += (p.x - motion.x) * blend
+      motion.y += (p.y - motion.y) * blend
+      motion.z += (targetZ - motion.z) * blend
+      pos.set(motion.x, motion.y + deckLift(p), motion.z + (riding ? center : 0))
+      const travel = reset ? 0 : Math.hypot(motion.x - previousX, motion.z - previousZ)
+      a.riding = riding
+      const climbing = p.towerLadder || p.onLadder
+      const speed = climbing || reset ? 0 : Math.min(7, travel / Math.max(0.001, dt))
+      a.speed = reset ? 0 : a.speed + (speed - a.speed) * (1 - Math.exp(-dt * 9))
       a.owner = p.id
       a.round = match.round
       a.root.rotation.y += angleDelta(a.root.rotation.y, p.yaw) * (snap ? 1 : k)
-      a.stride += Math.min(0.4, dist) * k * 5.6
+      a.stride = reset ? 0 : a.stride + travel * 5.6
       const stroke = sea * 5.4 + p.slot * 0.75
       a.pivot.rotation.x = swimLean(p)
       for (const [i, joint] of a.shoulders.entries()) {
@@ -320,7 +349,9 @@ export class ArenaView {
         hip.scale.y = 1 / a.root.scale.y
         hip.rotation.x = p.swimming
           ? 0.37 * Math.sin(stroke * 1.5 + i * Math.PI)
-          : Math.sin(a.stride + i * Math.PI) * Math.min(0.55, dist * 1.8)
+          : climbing
+            ? 0.25 * Math.sin(motion.y * 5 + i * Math.PI)
+            : Math.sin(a.stride + i * Math.PI) * Math.min(0.55, a.speed * 0.11)
         thigh.rotation.x = foot.rotation.x = bend
         shin.rotation.x = -2 * bend
       })
@@ -332,7 +363,13 @@ export class ArenaView {
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y
       animateAction(prop, p, a.kick, now)
-      a.shade.visible = !p.swimming
+      a.shade.visible = !p.swimming && !climbing
+      a.shade.rotation.set(
+        -Math.PI / 2 + (riding ? hull.pitch : 0),
+        0,
+        riding ? hull.roll : 0,
+        'ZXY'
+      )
       a.shade.position.set(
         pos.x,
         p.riding
@@ -349,20 +386,40 @@ export class ArenaView {
     this.eye.fov = subject ? 73 - this.focus * (73 - guns[equipped(subject)].aimFov) : 53
     this.eye.updateProjectionMatrix()
     if (subject) {
-      this.bob += move && inHand ? dt * 10.5 : 0
-      this.eye.position.set(
+      const climbing = !!(subject.towerLadder || subject.onLadder)
+      const walking = move && inHand && !subject.swimming && !climbing
+      this.bob += walking ? dt * 10.5 : 0
+      this.cameraTarget.set(
         subject.x,
         subject.y +
           deckLift(subject) +
           eyeHeight(subject) +
-          (vision && move && !subject.swimming ? Math.sin(this.bob * 2) * 0.016 : 0),
-        displayedZ(subject)
+          (walking ? Math.sin(this.bob * 2) * 0.016 : 0),
+        displayedZ(subject) - (subject.towerLadder ? 0.24 : 0)
       )
+      // Ease the fixed simulation steps and both ends of the ladder at render rate.
+      const sameView = this.cameraOwner === subject.id && this.cameraRound === match.round
+      const watching = !vision && sameView
+      if (climbing) this.ladderUntil = time + 0.2
+      if (watching && subject.riding && this.cameraDeckZ != null)
+        this.eye.position.z += center - this.cameraDeckZ
+      if (watching || (sameView && (climbing || time < this.ladderUntil)))
+        this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 24))
+      else this.eye.position.copy(this.cameraTarget)
+      this.cameraDeckZ = subject.riding ? center : null
+      this.cameraOwner = subject.id
+      this.cameraRound = match.round
       this.eye.rotation.set(
         vision
           ? pitch + heatAt(me, now) * guns[equipped(me)].climb + this.flinch * 0.012
-          : subject.pitch,
-        vision ? yaw : subject.yaw,
+          : watching
+            ? this.eye.rotation.x + (subject.pitch - this.eye.rotation.x) * k
+            : subject.pitch,
+        vision
+          ? yaw
+          : watching
+            ? this.eye.rotation.y + angleDelta(this.eye.rotation.y, subject.yaw) * k
+            : subject.yaw,
         (vision ? this.flinch * 0.016 : 0) +
           (subject.riding && raid
             ? hull.roll * 0.48
@@ -372,6 +429,8 @@ export class ArenaView {
         'YXZ'
       )
     } else {
+      this.cameraOwner = null
+      this.ladderUntil = 0
       const pan = Math.sin(time * 0.055) * 2
       if (raid) {
         this.eye.position.set(6 + pan * 0.45, 5.3, 38)
