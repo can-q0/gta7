@@ -20,7 +20,7 @@ export async function localRooms(persist = false) {
           name,
           compatibilityDate,
           exports,
-          env: { ROOMS: env.ROOMS, ARENAS: env.ARENAS },
+          env: { ROOMS: env.ROOMS, ARENAS: env.ARENAS, ARENA_DIRECTORY: env.ARENA_DIRECTORY },
           manifest: {
             mainModule: 'worker.mjs',
             modules: { 'worker.mjs': { type: 'esm', contents: script } }

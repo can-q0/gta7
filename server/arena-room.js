@@ -9,7 +9,6 @@ import {
   removeFighter
 } from '../shared/arena.js'
 
-const idleLife = 6 * 60 * 60 * 1000
 const tickMs = STEP * 1000
 function validInput(c) {
   return (
@@ -23,6 +22,7 @@ function validInput(c) {
     Math.abs(c.pitch) <= 1.4 &&
     [c.forward, c.side].every((n) => Number.isFinite(n) && Math.abs(n) <= 1) &&
     [c.fire, c.reload, c.focus, c.jump].every((v) => typeof v === 'boolean') &&
+    (c.crouch === undefined || typeof c.crouch === 'boolean') &&
     (c.gun === 0 || c.gun === 1)
   )
 }
@@ -52,10 +52,11 @@ export class ArenaRoom extends DurableObject {
   attach(id, ws, now) {
     this.peers.set(id, { ws, at: now, budget: 3 * tickMs, rateAt: now, count: 0 })
   }
-  async create() {
+  async create(publicCode = null) {
     if (this.match) return false
     this.sql.exec('CREATE TABLE IF NOT EXISTS match(id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
     this.match = newMatch()
+    this.match.publicCode = publicCode
     this.save(Date.now())
     await this.schedule()
     return true
@@ -67,15 +68,18 @@ export class ArenaRoom extends DurableObject {
   schedule() {
     // Round clocks also run when every tab is in the background.
     // Batched input can end a round between milliseconds. Wake on or after its deadline.
-    return this.ctx.storage.setAlarm(Math.ceil(this.match.until) || Date.now() + idleLife)
+    const deadline = Math.ceil(this.match.until)
+    return deadline ? this.ctx.storage.setAlarm(deadline) : this.ctx.storage.deleteAlarm()
   }
   async alarm() {
-    if (!this.peers.size || !this.match) {
-      await this.ctx.storage.deleteAll()
-      this.match = null
+    if (!this.match) return
+    const now = Date.now()
+    if (!this.peers.size) {
+      // A previously scheduled idle alarm may wake an older room. Keep its invite usable.
+      this.save(now)
+      await this.publishListing(now)
       return
     }
-    const now = Date.now()
     advanceMatch(this.match, now)
     this.save(now)
     this.frame(now)
@@ -98,7 +102,31 @@ export class ArenaRoom extends DurableObject {
     }
     return new Response(null, { status: 101, webSocket: client })
   }
+  async publishListing(now) {
+    if (!this.match?.publicCode) return
+    const count = this.peers.size
+    const phase = this.match.phase
+    const state = phase === 'lobby' ? 'Lobby' : phase === 'finished' ? 'Finished' : 'Running'
+    const signature = state + count
+    if (this.listed === signature) return
+    this.listed = signature
+    const revision = Math.max(now, (this.match.listRevision || 0) + 1)
+    this.match.listRevision = revision
+    this.save(now)
+    try {
+      await this.env.ARENA_DIRECTORY.getByName('drydock').report(
+        this.match.publicCode,
+        state,
+        count,
+        revision
+      )
+    } catch (error) {
+      if (this.listed === signature) this.listed = null
+      throw error
+    }
+  }
   frame(now, events = []) {
+    if (this.match.publicCode) this.ctx.waitUntil(this.publishListing(now))
     const message = JSON.stringify({ t: 'arena', now, match: this.match, events })
     for (const { ws } of this.peers.values()) if (ws.readyState === 1) ws.send(message)
     this.lastFrame = now

@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { act, disconnect, join, move, newWorld, privatePlayer, roomView, snapshot, tick } from './world.js'
 import { RoomUpdates } from './room-updates.js'
 import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
+export { ArenaDirectory } from './arena-directory.js'
 export { ArenaRoom } from './arena-room.js'
 
 const quietLifetime = 7 * 86400000
@@ -32,15 +33,23 @@ function json(req, value, status = 200) {
 }
 export default {
   async fetch(req, env) {
-    const path = new URL(req.url).pathname
+    const url = new URL(req.url)
+    const path = url.pathname
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req)
     if (!allowedOrigin(req)) return new Response('Origin unavailable', { status: 403 })
     const collection = path.split('/')[2]
     const rooms = collection === 'arenas' ? env.ARENAS : env.ROOMS
+    if (path === '/api/arenas' && req.method === 'GET') {
+      return json(req, { rooms: await env.ARENA_DIRECTORY.getByName('drydock').list() })
+    }
     if (['/api/rooms', '/api/arenas'].includes(path) && req.method === 'POST') {
       for (let attempt = 0; attempt < 3; attempt++) {
         const code = roomCode()
-        if (await rooms.getByName(code).create()) return json(req, { code }, 201)
+        const room = rooms.getByName(code)
+        const created = collection === 'arenas'
+          ? await room.create(url.searchParams.get('listed') === '1' ? code : null)
+          : await room.create()
+        if (created) return json(req, { code }, 201)
       }
       return json(req, { error: 'Try creating the room again.' }, 503)
     }

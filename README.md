@@ -8,10 +8,11 @@ An original third-person nightlife sandbox for solo play or a crew of up to eigh
 
 Select **PvP Arena** in the city HUD or game menu, or travel to **Port Calder** and press **E** at the Drydock sign. The arena also has a [direct entry](dist/index.html?arena=1).
 
-- **Play with friends.** Create a PvP room and copy the invite. Friends can open the link or enter the eight-character arena code. Choose **Ready up** to start once both teams are present. A room seats up to eight players, four on each team.
+- **Play with friends.** Join from **Open rooms**, paste an invite link, or enter the eight-character room code. The list shows match state and occupied seats. After everyone leaves, the code still works and the room relists when someone returns. Newly created rooms are listed by default. Uncheck **List my room** before creating an invite-only room. Choose **Ready up** to start once both teams are present. Players who join a live round enter at the next spawn. A room seats up to eight players, four on each team.
 - **Practice solo.** Choose **Practice vs bot** for a duel against Rook. This also works in the standalone offline build.
+- **Hit feedback.** Headshots deal more damage than body hits. When eliminated, your report marks the hits you took on a silhouette and shows the direction of the final shot.
 - **Win the match.** Eliminate the opposing team to win a round. After 75 seconds, surviving players decide the round, followed by remaining health. An exact tie awards no point. Everyone respawns next round, and the first team to five wins.
-- **Controls.** Move with **WASD**, aim with the mouse and click to fire. Hold the right mouse button to focus, press **R** to reload, **1 / 2** to switch between the carbine and sidearm, and **Space** to jump. **Tab** shows the scoreboard. Drag-to-look, arrow-key aiming and **F** to fire are available without mouse capture. On touch screens, move with the stick, drag to aim, and use the fire, reload, swap and jump buttons.
+- **Controls.** Move with **WASD**, aim with the mouse and click to fire. Hold the right mouse button to aim and click the left button to fire while scoped. Hold **C** to crouch, press **R** to reload, **1 / 2** to switch between the carbine and sidearm, and **Space** to jump. **Tab** shows the scoreboard. Drag-to-look, arrow-key aiming and **F** to fire are available without mouse capture. On touch screens, move with the stick, drag to aim, and use the fire, aim, crouch, reload, swap and jump buttons.
 
 To host on the same Wi-Fi, run `npm run dev -- --host 0.0.0.0` and open the **Network** address Vite prints before copying the invite. The room server runs alongside the game.
 
@@ -79,7 +80,7 @@ npm run dev
 
 `npm test` checks blackjack rules, wallet settlement, map dimensions, routing, collisions, sunlight, handling, and tire tracks. `npm run build` produces the self-contained HTML game in `dist`. The bottom-right HUD reads the version from `package.json`.
 
-`npm run dev` runs Vite and a local Cloudflare room server. `npm test` also connects independent WebSocket clients to the local Workers runtime. `npm run build:cloudflare` packages the game and the SQLite-backed CityRoom and ArenaRoom Durable Objects. With the target Cloudflare account authenticated, `npm run deploy` publishes them at the configured Workers address.
+`npm run dev` runs Vite and a local Cloudflare room server. `npm test` also connects independent WebSocket clients to the local Workers runtime. `npm run build:cloudflare` packages the game and the SQLite-backed CityRoom, ArenaRoom and ArenaDirectory Durable Objects. With the target Cloudflare account authenticated, `npm run deploy` publishes them at the configured Workers address.
 
 Every push to `main` triggers the [Nightshift build on Cloudflare](https://dash.cloudflare.com/13ff3afd20dfa3c14b32c7d6b12ad828/pages/view/nightshift-main-build). The Pages builder runs `npm test` and `npm run build:cloudflare`, then publishes the Worker and game assets with `bash scripts/deploy-main.sh`. It tags the Worker with the Git commit and verifies the public HTML against that build. The build link redirects to the live game on `workers.dev`.
 

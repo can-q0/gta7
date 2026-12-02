@@ -6,9 +6,11 @@ export const STEP = 1 / 30
 export const WIN_SCORE = 5
 export const ROUND_MS = 75000
 export const EYE = 1.56
-export const yard = { x: 18, z: 22 }
+export const yard = { x: 20, z: 24 }
+export const stanceScale = (p) => (p.crouch ? 0.68 : 1)
+export const eyeHeight = (p) => EYE * stanceScale(p)
 export const teams = ['Ember', 'Tide']
-const spawnLanes = [-5.6, 5.6, -12, 12]
+export const spawnLanes = [-5.6, 5.6, -17.6, 17.6]
 export const guns = [
   {
     name: 'Vector carbine',
@@ -17,6 +19,7 @@ export const guns = [
     reserve: 96,
     delay: 135,
     damage: 26,
+    headDamage: 65,
     reload: 1550
   },
   {
@@ -26,6 +29,7 @@ export const guns = [
     reserve: 48,
     delay: 240,
     damage: 36,
+    headDamage: 80,
     reload: 1050
   }
 ]
@@ -58,11 +62,12 @@ export function newMatch() {
 function spawn(p) {
   const side = p.team ? -1 : 1
   Object.assign(p, {
-    x: spawnLanes[Math.floor(p.slot / teams.length)] * side,
+    x: spawnLanes[Math.floor(p.slot / teams.length)],
     y: 0,
-    z: 18.8 * side,
+    z: (yard.z - 3.2) * side,
     yaw: p.team ? Math.PI : 0,
-    pitch: 0,
+    pitch: -0.009,
+    crouch: false,
     vy: 0,
     hp: 100,
     gun: 0,
@@ -74,8 +79,8 @@ function spawn(p) {
   })
 }
 function freeTeamSlot(players, team) {
-  return crewNames.findIndex((_, slot) =>
-    slot % teams.length === team && !players.some((p) => p.slot === slot)
+  return crewNames.findIndex(
+    (_, slot) => slot % teams.length === team && !players.some((p) => p.slot === slot)
   )
 }
 export function addFighter(s, id) {
@@ -166,16 +171,17 @@ export function advanceMatch(s, now) {
   }
 }
 export function walk(p, cmd) {
+  p.crouch = !!cmd.crouch
   const f = cmd.forward,
     r = cmd.side,
-    scale = (STEP * (cmd.focus ? 3 : 5.8)) / Math.max(1, Math.hypot(f, r))
+    scale = (STEP * (p.crouch ? 2.15 : cmd.focus ? 3 : 5.8)) / Math.max(1, Math.hypot(f, r))
   const sin = Math.sin(cmd.yaw),
     cos = Math.cos(cmd.yaw)
   const x = p.x + (r * cos - f * sin) * scale
   const z = p.z + (-f * cos - r * sin) * scale
   if (openFloor(x, p.z)) p.x = x
   if (openFloor(p.x, z)) p.z = z
-  if (cmd.jump && !p.y) p.vy = 5.1
+  if (cmd.jump && !p.y && !p.crouch) p.vy = 5.1
   p.vy -= 15 * STEP
   p.y = Math.max(0, p.y + p.vy * STEP)
   if (!p.y) p.vy = 0
@@ -218,22 +224,46 @@ export function wallDistance(origin, dir) {
   if (dir[1] < 0) distance = Math.min(distance, -origin[1] / dir[1])
   return distance
 }
+// Compact hit volumes in the avatar's own frame. Distances stay in world units
+// because both the ray origin and direction undergo the same stance transform.
+const hitVolumes = [
+  ['head', [-0.195, 1.45, -0.2], [0.195, 1.86, 0.19]],
+  ['body', [-0.315, 0.85, -0.2], [0.315, 1.45, 0.2]],
+  ['body', [-0.235, 0, -0.14], [-0.018, 0.85, 0.14]],
+  ['body', [0.018, 0, -0.14], [0.235, 0.85, 0.14]]
+]
+function fighterImpact(p, origin, dir, limit) {
+  const cos = Math.cos(p.yaw),
+    sin = Math.sin(p.yaw),
+    scale = stanceScale(p)
+  const x = origin[0] - p.x,
+    z = origin[2] - p.z
+  const o = [x * cos - z * sin, (origin[1] - p.y) / scale, x * sin + z * cos]
+  const d = [dir[0] * cos - dir[2] * sin, dir[1] / scale, dir[0] * sin + dir[2] * cos]
+  let hit = null
+  for (const [zone, low, high] of hitVolumes) {
+    const distance = rayBox(o, d, low, high)
+    if (distance >= limit) continue
+    limit = distance
+    const angle = Math.atan2(o[0], -o[2])
+    const side = ['front', 'right', 'back', 'left'][(Math.round(angle / (Math.PI / 2)) + 4) % 4]
+    hit = { distance, zone, side, x: o[0] + d[0] * distance, y: o[1] + d[1] * distance }
+  }
+  return hit
+}
 function shoot(s, p, now, events) {
-  const origin = [p.x, p.y + EYE, p.z],
+  const origin = [p.x, p.y + eyeHeight(p), p.z],
     dir = lookVector(p.yaw, p.pitch)
   let dist = wallDistance(origin, dir),
-    hit = null
+    hit = null,
+    impact = null
   for (const q of s.players) {
     if (!q.hp || p === q) continue
-    const d = rayBox(
-      origin,
-      dir,
-      [q.x - 0.34, q.y, q.z - 0.34],
-      [q.x + 0.34, q.y + 1.86, q.z + 0.34]
-    )
-    if (d < dist) {
-      dist = d
+    const contact = fighterImpact(q, origin, dir, dist)
+    if (contact) {
+      dist = contact.distance
       hit = q
+      impact = contact
     }
   }
   const gear = guns[p.gun]
@@ -241,7 +271,9 @@ function shoot(s, p, now, events) {
   p.nextShot = now + gear.delay
   const enemy = hit && hit.team !== p.team ? hit : null
   if (enemy) {
-    enemy.hp = Math.max(0, enemy.hp - gear.damage)
+    const damage = impact.zone === 'head' ? gear.headDamage : gear.damage
+    impact.damage = Math.min(enemy.hp, damage)
+    enemy.hp -= impact.damage
     if (!enemy.hp) {
       enemy.deaths++
       p.frags++
@@ -253,6 +285,7 @@ function shoot(s, p, now, events) {
     origin,
     end: origin.map((v, i) => v + dir[i] * dist),
     hit: enemy?.id ?? null,
+    impact: enemy ? impact : null,
     out: !!enemy && !enemy.hp
   })
   if (enemy && !enemy.hp) checkSurvivors(s, now)

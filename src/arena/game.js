@@ -15,7 +15,7 @@ import { ArenaView, colors } from './view.js'
 import { ArenaControls } from './controls.js'
 import { PracticeBot } from './bot.js'
 import { ArenaAudio } from './audio.js'
-import { byId, hud, makeScreen, renderRoster, roomHud } from './screen.js'
+import { byId, hud, makeScreen, renderRoster, roomHud, drawReport, roomList } from './screen.js'
 
 const base =
   import.meta.env.VITE_ROOM_ORIGIN ||
@@ -64,10 +64,18 @@ class ArenaGame {
     this.last = performance.now()
     this.lastHud = this.hitUntil = this.hurtUntil = 0
     this.overlay = ''
+    this.receivedHits = []
+    this.nextList = 0
+    byId('rooms').textContent =
+      location.protocol === 'file:'
+        ? 'Online rooms are available on the game server.'
+        : 'Finding rooms…'
     this.syncSound()
     root.addEventListener('click', (e) => {
       const action = e.target.closest('[data-arena]')?.dataset.arena
-      if (action) this.action(action)
+      const room = e.target.closest('[data-room]')?.dataset.room
+      if (room) this.join(room)
+      else if (action) this.action(action)
     })
     byId('join-form').onsubmit = (e) => {
       e.preventDefault()
@@ -119,12 +127,30 @@ class ArenaGame {
     if (key === 'swap') this.controls.gun = 1 - this.controls.gun
     if (key === 'reload') this.controls.reload = true
     if (key === 'jump') this.controls.jump = true
-    if (key === 'show-join') this.showJoin(byId('join-form').hidden)
+    if (key === 'refresh') this.refreshRooms()
+    if (key === 'aim') this.controls.focus = !this.controls.focus
+    if (key === 'crouch') this.controls.crouchToggle = !this.controls.crouchToggle
   }
-  showJoin(open) {
-    byId('join-form').hidden = !open
-    byId('join-link').setAttribute('aria-expanded', String(open))
-    if (open) byId('code').focus()
+  async refreshRooms() {
+    if (this.listing || location.protocol === 'file:' || this.match) return
+    this.listing = true
+    this.nextList = performance.now() + 5000
+    try {
+      const res = await fetch(base + '/api/arenas', {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(7000)
+      })
+      if (!res.ok) throw new Error()
+      const { rooms } = await res.json()
+      const signature = JSON.stringify(rooms)
+      if (signature !== this.listSignature) roomList(rooms)
+      this.listSignature = signature
+    } catch {
+      this.listSignature = null
+      byId('rooms').textContent = 'Room list unavailable. Refresh or join by code.'
+    } finally {
+      this.listing = false
+    }
   }
   home(message = '') {
     this.epoch++
@@ -148,6 +174,9 @@ class ArenaGame {
     byId('home').hidden = false
     this.root.classList.remove('playing')
     this.setBusy(false)
+    this.nextList = 0
+    this.receivedHits = []
+    byId('report').hidden = true
     this.notice(message)
     try {
       history.replaceState(null, '', arenaUrl('1'))
@@ -183,7 +212,10 @@ class ArenaGame {
     this.setBusy(true)
     this.notice('Creating room…')
     try {
-      const res = await fetch(base + '/api/arenas', { method: 'POST', signal: this.request.signal })
+      const res = await fetch(base + '/api/arenas' + (byId('listed').checked ? '?listed=1' : ''), {
+        method: 'POST',
+        signal: this.request.signal
+      })
       if (!res.ok) throw new Error()
       const { code } = await res.json()
       if (!validCode(code)) throw new Error()
@@ -201,7 +233,7 @@ class ArenaGame {
     if (this.busy || !this.onlineAvailable()) return
     const code = parseCode(value)
     if (!validCode(code)) {
-      this.showJoin(true)
+      byId('code').focus()
       this.notice('Enter the eight-character arena code or paste the invite link.')
       return
     }
@@ -248,7 +280,7 @@ class ArenaGame {
         ? e.reason
         : 'Connection lost. Rejoin the room to continue.'
       this.home(message)
-      this.showJoin(true)
+      byId('code').focus()
       byId('code').value = code
     }
   }
@@ -308,8 +340,13 @@ class ArenaGame {
       this.pending = []
       byId('feed').replaceChildren()
       this.hitUntil = this.hurtUntil = 0
+      this.receivedHits = []
+      byId('report').hidden = true
     }
     if (s.phase !== oldPhase) {
+      if (s.phase === 'lobby') byId('report').hidden = true
+      const slot = s.phase === 'finished' ? byId('room') : byId('report-slot')
+      slot.append(byId('report'))
       if (s.phase === 'live' || s.phase === 'result' || s.phase === 'finished')
         this.audio.play('round')
       if (!this.playing) {
@@ -363,10 +400,34 @@ class ArenaGame {
       this.view.shot(e, local)
       this.audio.play(e.gun ? 'pistol' : 'carbine', !local)
       if (e.hit && local) {
-        this.hitUntil = performance.now() + 160
-        this.audio.play('hit')
+        const head = e.impact?.zone === 'head'
+        this.hitUntil = performance.now() + (e.out ? 620 : 390)
+        const feedback = head ? 'Headshot' : 'Body hit'
+        byId('hit-feedback').textContent = [feedback, e.impact?.damage, e.out ? 'Elimination' : '']
+          .filter(Boolean)
+          .join('  ·  ')
+        byId('hit-feedback').classList.toggle('head', head)
+        byId('hitmark').classList.toggle('head', head)
+        this.audio.play(head ? 'head' : 'hit')
       }
-      if (e.hit === this.id) this.hurtUntil = performance.now() + 270
+      if (e.hit === this.id && e.impact) {
+        this.hurtUntil = performance.now() + 440
+        byId('damage-direction').style.setProperty(
+          '--angle',
+          { front: '0deg', right: '90deg', back: '180deg', left: '270deg' }[e.impact.side]
+        )
+        this.receivedHits.push(e.impact)
+        this.audio.play('hurt')
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          this.view.flinch = 1
+          navigator.vibrate?.(30)
+        }
+        if (e.out)
+          drawReport(
+            this.receivedHits,
+            this.match.players.find((p) => p.id === e.id)?.name || 'Opponent'
+          )
+      }
       if (e.out) {
         const shooter = this.match.players.find((p) => p.id === e.id),
           victim = this.match.players.find((p) => p.id === e.hit)
@@ -423,6 +484,7 @@ class ArenaGame {
     if (!this.playing && dt < 1 / 24) return
     this.last = t
     if (document.hidden) return
+    if (!this.match && t >= this.nextList && location.protocol !== 'file:') this.refreshRooms()
     this.time += dt
     this.accumulator += dt
     while (this.accumulator >= STEP) {
@@ -438,8 +500,11 @@ class ArenaGame {
       )
       hud(this.match, me, now, spectating, this.practice)
       byId('capture').hidden = this.controls.locked || !!this.overlay || !me.hp
+      byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
+      byId('crouch').setAttribute('aria-pressed', String(!!me.crouch))
     }
-    byId('hitmark').hidden = t >= this.hitUntil
+    byId('hitmark').hidden = byId('hit-feedback').hidden = t >= this.hitUntil
+    byId('damage-direction').hidden = t >= this.hurtUntil
     byId('hurt').style.opacity = String(Math.max(0, (this.hurtUntil - t) / 270))
     this.view.draw({
       match: this.match,

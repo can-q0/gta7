@@ -1,7 +1,7 @@
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
-import { guns, teams, WIN_SCORE } from '../../shared/arena.js'
 import { capacity } from '../../shared/network.js'
+import { guns, teams, WIN_SCORE } from '../../shared/arena.js'
 
 export const byId = (id) => document.getElementById('ar-' + id)
 const act = (action, label, cls = '', glyph = '') =>
@@ -32,18 +32,21 @@ export function makeScreen() {
           ${act('create', 'Create PvP room', 'ar-primary', 'target')}
           ${act('practice', 'Practice vs bot', 'ar-secondary', 'play')}
         </div>
-        <button id="ar-join-link" class="ar-link" data-arena="show-join" aria-expanded="false" aria-controls="ar-join-form">Join with a room code ${icon('arrow')}</button>
-        <form id="ar-join-form" hidden>
+        <label class="ar-listed"><input id="ar-listed" type="checkbox" checked> List my room in Open rooms</label>
+        <div id="ar-notice" role="status" aria-live="polite"></div>
+      </div>
+      <aside class="ar-browser">
+        <div class="ar-list-head"><h2>Open rooms</h2><button type="button" data-arena="refresh" aria-label="Refresh rooms">Refresh</button></div>
+        <div id="ar-rooms" aria-label="Available rooms"></div>
+        <form id="ar-join-form">
           <label for="ar-code">Room code or invite link</label>
           <div class="ar-field"><input id="ar-code" placeholder="Enter room code" maxlength="220" autocapitalize="characters" spellcheck="false" autocomplete="off" required>
             <button class="ar-btn ar-primary" type="submit">Join room ${icon('arrow')}</button></div>
         </form>
-        <div id="ar-notice" role="status" aria-live="polite"></div>
-      </div>
-      <aside class="ar-plan">
-        <div class="ar-plan-head">${icon('map')}<span>Yard plan</span></div>
-        <canvas id="ar-plan" width="252" height="170" aria-label="Yard layout with two team spawns"></canvas>
-        <dl><div><dt>Squads</dt><dd>1v1 – ${capacity / teams.length}v${capacity / teams.length}</dd></div><div><dt>Round time</dt><dd>01:15</dd></div></dl>
+        <details class="ar-plan"><summary>Yard plan</summary>
+          <div><canvas id="ar-plan" width="152" height="132" aria-label="Yard layout with team spawns"></canvas>
+          <dl><dt>Squads</dt><dd>1v1 – ${capacity / teams.length}v${capacity / teams.length}</dd><dt>Round time</dt><dd>01:15</dd></dl></div>
+        </details>
       </aside>
     </section>
     <section id="ar-room" class="ar-dialog ar-room" hidden aria-label="Arena room">
@@ -66,15 +69,18 @@ export function makeScreen() {
       <div class="ar-game-tools">${act('board', 'Score', '', 'levels')}${act('menu', 'Menu', '', 'pause')}</div>
       <div id="ar-feed" class="ar-feed" aria-live="polite"></div>
       <div id="ar-reticle"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
-      <div id="ar-hurt"></div>
+      <div id="ar-hurt"></div><b id="ar-hit-feedback" hidden></b><i id="ar-damage-direction" hidden></i>
       <div id="ar-announcer" class="ar-announcer" role="status"><small></small><strong></strong></div>
+      <div id="ar-report-slot"></div>
       <div class="ar-health"><small id="ar-identity"></small><div><span>+</span><b id="ar-hp">100</b><small>HP</small></div>
         <i><b id="ar-hp-bar"></b></i></div>
       <div class="ar-armory"><small id="ar-weapon"></small><div><i id="ar-gun-icon"></i><b id="ar-ammo"></b><span id="ar-reserve"></span></div><em id="ar-load-status"></em></div>
-      <div class="ar-bindings">${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}</div>
+      <div class="ar-bindings">${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('C', 'Crouch')}</div>
       <button id="ar-capture" data-arena="capture" hidden>Click to aim · or drag to look</button>
       <div class="ar-touch"><div id="ar-stick" aria-label="Move"><i></i></div>
         <div class="ar-touch-actions">
+          <button id="ar-aim" data-arena="aim" aria-pressed="false">Aim</button>
+          <button id="ar-crouch" data-arena="crouch" aria-pressed="false">Crouch</button>
           <button data-arena="swap" aria-label="Switch gun">Swap</button>
           <button data-arena="reload" aria-label="Reload">Reload</button>
           <button data-arena="jump" aria-label="Jump">Jump</button>
@@ -88,14 +94,20 @@ export function makeScreen() {
         <div id="ar-score-list" class="ar-roster" hidden></div>
         <div id="ar-keys" class="ar-keys">
           ${control('WASD', 'Move')}${control('Mouse / arrows', 'Look')}${control('Click / F', 'Fire')}
-          ${control('Right click', 'Focus')}${control('Space', 'Jump')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('Tab', 'Scoreboard')}
+          ${control('Right click', 'Aim + click to fire')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('Tab', 'Scoreboard')}
         </div>
         <p id="ar-pause-note"></p>
         <div class="ar-actions">${act('resume', 'Resume', 'ar-primary', 'play')}${act('leave', 'Leave match', 'ar-secondary')}</div>
       </section>
     </div>`
+  const report = document.createElement('aside')
+  report.id = 'ar-report'
+  report.hidden = true
+  report.innerHTML = `<canvas width="156" height="204" aria-label="Hit locations on your character"></canvas>
+    <div><small>Elimination report</small><strong></strong><p></p><span></span></div>`
+  root.querySelector('#ar-report-slot').append(report)
   document.body.append(root)
-  drawPlan(byId('plan'))
+  drawPlan(byId('plan'), null, null)
   return root
 }
 
@@ -141,7 +153,8 @@ export function hud(s, me, now, spectating, practice) {
     s.phase === 'live'
       ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
       : '—'
-  byId('identity').textContent = teams[me.team] + '  /  ' + me.name
+  byId('identity').textContent =
+    teams[me.team] + '  /  ' + me.name + (me.crouch ? '  /  Crouched' : '')
   byId('hp').textContent = me.hp
   byId('hp-bar').style.width = me.hp + '%'
   byId('hud').style.setProperty('--team', colors[me.team])
@@ -187,7 +200,9 @@ export function roomHud(s, me, practice, code) {
     : 'Match lobby'
   byId('room').querySelector('small.ar-eyebrow').lastChild.textContent = practice
     ? ' Bot practice'
-    : ' Private room'
+    : s.publicCode
+      ? ' Open room'
+      : ' Private room'
   byId('room-invite').hidden = practice
   byId('room-code').textContent = code || ''
   renderRoster(byId('roster'), s, me.id, finished)
@@ -201,4 +216,114 @@ export function roomHud(s, me, practice, code) {
     : finished
       ? 'Rematch'
       : 'Ready up'
+}
+
+export function drawReport(hits, shooter) {
+  const report = byId('report')
+  const last = hits.at(-1)
+  report.querySelector('strong').textContent = 'Hit from the ' + last.side
+  report.querySelector('p').textContent = 'Eliminated by ' + shooter
+  const heads = hits.filter((h) => h.zone === 'head').length
+  report.querySelector('span').textContent = heads + ' head  ·  ' + (hits.length - heads) + ' body'
+  const c = report.querySelector('canvas').getContext('2d')
+  c.clearRect(0, 0, 156, 204)
+  c.fillStyle = '#acb4a9'
+  c.fillRect(0, 0, 156, 204)
+  c.strokeStyle = '#c9cfc2'
+  c.lineWidth = 1
+  for (let y = 20; y < 204; y += 24) {
+    c.beginPath()
+    c.moveTo(8, y)
+    c.lineTo(148, y)
+    c.stroke()
+  }
+  // Front-view silhouette in the same upright local coordinates as the hit volumes.
+  c.save()
+  c.translate(78, 191)
+  c.scale(104, -96)
+  c.fillStyle = '#182122'
+  c.beginPath()
+  c.ellipse(0, 1.65, 0.199, 0.211, 0, 0, Math.PI * 2)
+  c.fill()
+  c.beginPath()
+  const outline = [
+    [-0.11, 1.49],
+    [-0.27, 1.43],
+    [-0.33, 1.31],
+    [-0.32, 0.96],
+    [-0.26, 0.84],
+    [-0.2, 0.88],
+    [-0.23, 0.69],
+    [-0.21, 0.08],
+    [-0.23, 0.01],
+    [-0.025, 0.01],
+    [-0.016, 0.69],
+    [0.016, 0.69],
+    [0.025, 0.01],
+    [0.23, 0.01],
+    [0.21, 0.08],
+    [0.23, 0.69],
+    [0.2, 0.88],
+    [0.26, 0.84],
+    [0.32, 0.96],
+    [0.33, 1.31],
+    [0.27, 1.43],
+    [0.11, 1.49]
+  ]
+  for (const [i, [x, y]] of outline.entries()) i ? c.lineTo(x, y) : c.moveTo(x, y)
+  c.closePath()
+  c.fill()
+  c.restore()
+  for (const [i, h] of hits.entries()) {
+    const x = 78 - h.x * 104,
+      y = 191 - h.y * 96
+    c.beginPath()
+    c.arc(x, y, 5, 0, Math.PI * 2)
+    c.fillStyle = '#f44239'
+    c.fill()
+    if (i === hits.length - 1) {
+      c.strokeStyle = '#fff2d8'
+      c.lineWidth = 1.7
+      c.beginPath()
+      c.arc(x, y, 7.6, 0, Math.PI * 2)
+      c.stroke()
+    }
+  }
+  report.hidden = false
+}
+
+export function roomList(rooms) {
+  const host = byId('rooms')
+  if (!rooms.length) {
+    host.textContent = 'No open rooms yet.'
+    return
+  }
+  host.replaceChildren(
+    ...rooms.map((room) => {
+      const row = document.createElement('button'),
+        code = document.createElement('b'),
+        state = document.createElement('span'),
+        seats = document.createElement('span')
+      row.type = 'button'
+      row.dataset.room = room.code
+      row.disabled = room.players >= room.capacity
+      code.textContent = room.code
+      state.textContent = room.state
+      seats.textContent = room.players + '/' + room.capacity + ' players'
+      row.setAttribute(
+        'aria-label',
+        room.code +
+          ' · ' +
+          room.state +
+          ' · ' +
+          room.players +
+          ' of ' +
+          room.capacity +
+          ' players' +
+          (row.disabled ? ' · Full' : ' · Join')
+      )
+      row.append(code, state, seats)
+      return row
+    })
+  )
 }

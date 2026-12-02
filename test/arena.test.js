@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { isDeepStrictEqual } from 'node:util'
 import {
   STEP,
   WIN_SCORE,
@@ -12,6 +13,7 @@ import {
   readyUp,
   walk
 } from '../shared/arena.js'
+import { capacity } from '../shared/network.js'
 import { PracticeBot } from '../src/arena/bot.js'
 import { localRooms } from '../scripts/rooms-local.mjs'
 
@@ -107,6 +109,62 @@ test('team elimination resets both spawns each round and supports a full first-t
   assert.deepEqual(s.score, [0, 0])
 })
 
+test('spawn pairs see each other, crouching lowers the target and head impacts carry distinct damage and direction', () => {
+  const { s, a, b } = duel(),
+    events = []
+  const fire = (pitch, time) =>
+    applyInput(s, a, { ...idle, round: s.round, focus: true, fire: true, pitch }, time, events)
+  fire(-0.009, 3100)
+  assert.equal(b.hp, 74)
+  assert.equal(events.at(-1).impact.zone, 'body')
+  assert.equal(events.at(-1).impact.side, 'front')
+  fire(0, 3350)
+  assert.equal(b.hp, 9)
+  assert.equal(events.at(-1).impact.zone, 'head')
+  applyInput(s, b, { ...idle, round: s.round, yaw: Math.PI, crouch: true }, 3400, events)
+  fire(0, 3600)
+  assert.equal(events.at(-1).hit, null)
+  fire(Math.atan2(1.1 - 1.56, a.z - b.z), 3850)
+  assert.equal(b.hp, 0)
+  assert.equal(events.at(-1).impact.zone, 'head')
+  assert.ok(events.at(-1).impact.y > 1.45)
+})
+
+test('all eight fighters start with their opposite spawn in view', () => {
+  const s = newMatch()
+  const players = Array.from({ length: capacity }, (_, i) => addFighter(s, String(i)))
+  for (const p of players) readyUp(s, p, true, 0)
+  advanceMatch(s, s.until)
+  const events = []
+  for (const p of players) {
+    const opposite = players.find((q) => p.team !== q.team && p.x === q.x)
+    assert.ok(opposite)
+    applyInput(
+      s,
+      p,
+      { ...idle, round: s.round, yaw: p.yaw, pitch: p.pitch, fire: true },
+      3100,
+      events
+    )
+    assert.equal(events.at(-1).hit, opposite.id)
+    assert.equal(events.at(-1).impact.side, 'front')
+  }
+})
+
+test('incoming directions follow the victim as they turn', () => {
+  for (const [yaw, side] of [
+    [0, 'back'],
+    [Math.PI / 2, 'left'],
+    [-Math.PI / 2, 'right']
+  ]) {
+    const { s, a, b } = duel(),
+      events = []
+    b.yaw = yaw
+    applyInput(s, a, { ...idle, round: s.round, pitch: a.pitch, fire: true }, 3100, events)
+    assert.equal(events[0].impact.side, side)
+  }
+})
+
 test('practice bot navigates the spawn cover and plays the same elimination rules', () => {
   const { s, a, b } = duel(),
     ai = new PracticeBot(),
@@ -157,6 +215,36 @@ function connect(url) {
   return guest
 }
 
+async function expectRooms(base, listed) {
+  const expected = listed.map((room) => ({ ...room, capacity }))
+  const deadline = Date.now() + 3000
+  let rooms
+  do {
+    const res = await fetch(base + '/api/arenas')
+    assert.equal(res.status, 200)
+    rooms = (await res.json()).rooms
+    // Each room updates the directory asynchronously when its occupancy or phase changes.
+    if (isDeepStrictEqual(rooms, expected)) return
+    await sleep(25)
+  } while (Date.now() < deadline)
+  assert.deepEqual(rooms, expected)
+}
+
+test('an invite-only room accepts its code and stays out of the directory', async (t) => {
+  const runtime = await localRooms()
+  t.after(() => runtime.dispose())
+  const base = (await runtime.ready).origin
+  const res = await fetch(base + '/api/arenas', { method: 'POST' })
+  const { code } = await res.json()
+  const guest = connect(base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket')
+  try {
+    await guest.until((s) => s.players.length === 1)
+    await expectRooms(base, [])
+  } finally {
+    await guest.close()
+  }
+})
+
 test('two WebSocket clients complete a scored round, a live joiner spawns next round, and leaving frees the room', async (t) => {
   const runtime = await localRooms(),
     guests = []
@@ -165,7 +253,7 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
     await runtime.dispose()
   })
   const base = (await runtime.ready).origin
-  const res = await fetch(base + '/api/arenas', { method: 'POST' })
+  const res = await fetch(base + '/api/arenas?listed=1', { method: 'POST' })
   assert.equal(res.status, 201)
   const { code } = await res.json()
   const url = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket'
@@ -175,8 +263,9 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
     await g.until((s) => s.players.some((p) => p.id === g.id))
     return g
   }
-  const a = await enter(),
-    b = await enter()
+  const a = await enter()
+  await expectRooms(base, [{ code, state: 'Lobby', players: 1 }])
+  const b = await enter()
   await a.until((s) => s.players.length === 2)
   for (const g of [a, b]) g.send({ t: 'ready', ready: true })
   await a.until((s) => s.phase === 'live')
@@ -193,11 +282,7 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
     (await new Promise((resolve) => excess.addEventListener('close', resolve))).code,
     4003
   )
-  // Walk from the south spawn to the open east lane, facing the north spawn.
-  for (let i = 0; i < 29; i++) {
-    a.send({ t: 'input', steps: [a.step({ side: 1 }), a.step({ side: 1 })] })
-    await sleep(68)
-  }
+  await expectRooms(base, [{ code, state: 'Running', players: 8 }])
   for (let i = 0; i < 20 && a.state.phase === 'live'; i++) {
     a.send({ t: 'input', steps: [a.step({ fire: true }), a.step({ fire: true })] })
     await sleep(68)
@@ -221,4 +306,11 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
   const refilled = await a.until((s) => s.players.length === 8)
   assert.equal(new Set(refilled.players.map((p) => p.slot)).size, 8)
   assert.equal(new Set(refilled.players.map((p) => p.name)).size, 8)
+  await expectRooms(base, [{ code, state: 'Lobby', players: 8 }])
+  await Promise.all(guests.map((g) => g.close()))
+  await expectRooms(base, [])
+  const returning = await enter()
+  assert.equal(returning.state.phase, 'lobby')
+  assert.deepEqual(returning.state.score, [0, 0])
+  await expectRooms(base, [{ code, state: 'Lobby', players: 1 }])
 })

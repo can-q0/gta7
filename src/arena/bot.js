@@ -1,4 +1,4 @@
-import { EYE, STEP, openFloor, wallDistance, yard } from '../../shared/arena.js'
+import { eyeHeight, STEP, openFloor, wallDistance, yard } from '../../shared/arena.js'
 import { angleDelta, clamp } from '../random.js'
 
 function clearPath(a, b) {
@@ -53,12 +53,13 @@ export class PracticeBot {
   input(s, bot, target, now) {
     const dx = target.x - bot.x,
       dz = target.z - bot.z,
-      dy = target.y - bot.y
+      dy = target.y + eyeHeight(target) - bot.y - eyeHeight(bot)
     const dist = Math.max(0.01, Math.hypot(dx, dy, dz)),
       t = now / 1000
     const visible =
       target.hp > 0 &&
-      wallDistance([bot.x, bot.y + EYE, bot.z], [dx / dist, dy / dist, dz / dist]) >= dist
+      wallDistance([bot.x, bot.y + eyeHeight(bot), bot.z], [dx / dist, dy / dist, dz / dist]) >=
+        dist
     const cmd = {
       round: s.round,
       forward: 0,

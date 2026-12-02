@@ -228,12 +228,12 @@ export function buildYard(scene) {
     for (let z = -20; z <= 20; z += 4) box(p, side * 7.5, 0.006, z, 0.12, 0.018, 1.65, lines)
     box(p, side * (yard.x + 0.28), 0.82, 0, 0.56, 1.64, yard.z * 2 + 1.1, concrete)
     box(p, 0, 1.38, side * (yard.z + 0.28), yard.x * 2, 2.76, 0.56, concrete)
-    for (let z = -22; z <= 22; z += 3.65) {
+    for (let z = -yard.z; z <= yard.z; z += 3.65) {
       box(p, side * (yard.x + 0.25), 2.25, z, 0.11, 1.4, 0.11, rail)
       box(p, side * (yard.x + 0.24), 2.72, z + 1.8, 0.047, 0.06, 3.65, rail)
       box(p, side * (yard.x + 0.24), 2.11, z + 1.8, 0.047, 0.04, 3.65, rail)
     }
-    for (let x = -17; x <= 17; x += 3) {
+    for (let x = 1 - yard.x; x < yard.x; x += 3) {
       box(p, x, 1.38, side * (yard.z - 0.005), 0.035, 2.73, 0.025, seams)
       box(p, x, 0.26, side * (yard.z - 0.03), 2.82, 0.34, 0.04, x % 2 ? warm : dark)
     }
@@ -293,9 +293,9 @@ export function buildYard(scene) {
       brightness: 1
     })
     for (const z of [-20, 17]) {
-      rod(p, [side * 20, 0, z], [side * 20, 11, z], 0.13, steel)
-      box(p, side * 20, 11, z, 2.35, 0.27, 0.64, steel)
-      box(p, side * 20, 10.84, z + 0.02, 2.15, 0.08, 0.6, solid('#e4d9b7'))
+      rod(p, [side * (yard.x + 2), 0, z], [side * (yard.x + 2), 11, z], 0.13, steel)
+      box(p, side * (yard.x + 2), 11, z, 2.35, 0.27, 0.64, steel)
+      box(p, side * (yard.x + 2), 10.84, z + 0.02, 2.15, 0.08, 0.6, solid('#e4d9b7'))
     }
   }
   crane(p, 11, -34, 1.03, 0.17)

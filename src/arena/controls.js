@@ -34,12 +34,21 @@ export class ArenaControls {
       game.audio.unlock()
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
       if (!this.locked) this.canvas.setPointerCapture(e.pointerId)
-      if (e.pointerType === 'touch') return
+      if (e.pointerType === 'touch') e.preventDefault()
+    })
+    // Mouse events report each button press, including a shot while the aim button is held.
+    this.canvas.addEventListener('mousedown', (e) => {
+      if (!game.playing || game.overlay || e.sourceCapabilities?.firesTouchEvents) return
+      this.focus = !!(e.buttons & 2)
       if (e.button === 0) {
         this.fireDown = this.tap = true
         this.capture()
       }
-      if (e.button === 2) this.focus = true
+    })
+    window.addEventListener('mouseup', (e) => {
+      if (e.sourceCapabilities?.firesTouchEvents) return
+      this.fireDown = !!(e.buttons & 1)
+      this.focus = !!(e.buttons & 2)
     })
     window.addEventListener('pointermove', (e) => {
       if (!game.playing || game.overlay) return
@@ -119,6 +128,7 @@ export class ArenaControls {
     this.keys.clear()
     this.drag = null
     this.stickId = null
+    this.crouchToggle = false
     this.forward = this.side = 0
     this.fireDown = this.tap = this.reload = this.jump = this.focus = false
     const stick = byId('stick')
@@ -145,7 +155,7 @@ export class ArenaControls {
     }
     if (
       this.game.overlay ||
-      !/^(Key[WASDFR]|Arrow(Up|Down|Left|Right)|Digit[12]|Space)$/.test(e.code)
+      !/^(Key[WASDFRC]|Arrow(Up|Down|Left|Right)|Digit[12]|Space)$/.test(e.code)
     )
       return
     if (e.target instanceof HTMLButtonElement && e.code === 'Space') return
@@ -176,6 +186,7 @@ export class ArenaControls {
       forward: clamp(this.forward + key('KeyW') - key('KeyS'), -1, 1),
       side: clamp(this.side + key('KeyD') - key('KeyA'), -1, 1),
       focus: this.focus,
+      crouch: this.crouchToggle || this.keys.has('KeyC'),
       jump: this.jump,
       fire: this.fireDown || this.tap || !!key('KeyF'),
       reload: this.reload
