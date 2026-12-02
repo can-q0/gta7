@@ -7,7 +7,7 @@ import {
   advanceMatch,
   applyInput,
   newMatch,
-  readyUp,
+  startMatch,
   selectPrimary,
   removeFighter
 } from '../shared/arena.js'
@@ -51,8 +51,10 @@ export class ArenaRoom extends DurableObject {
       if (id && ws.readyState === 1) this.attach(id, ws, now)
     }
     if (this.match) {
-      for (const p of [...this.match.players])
+      for (const p of [...this.match.players]) {
         if (!p.bot && !this.peers.has(p.id)) removeFighter(this.match, p.id, now)
+        else p.ready = true
+      }
       this.match.hostId ??= this.match.players.find((p) => !p.bot)?.id
       this.scheduleBots()
     }
@@ -141,7 +143,7 @@ export class ArenaRoom extends DurableObject {
     this.ctx.acceptWebSocket(ws)
     const now = Date.now()
     if (this.match) advanceMatch(this.match, now)
-    if (this.match?.map === 'breakwater' && new URL(request.url).searchParams.get('maps') !== '3') {
+    if (this.match?.map === 'breakwater' && new URL(request.url).searchParams.get('maps') !== '4') {
       ws.close(4004, 'Refresh the game to join Breakwater.')
       return new Response(null, { status: 101, webSocket: client })
     }
@@ -155,7 +157,6 @@ export class ArenaRoom extends DurableObject {
       )
     if (!p) ws.close(this.match ? 4003 : 4004, this.match ? 'Room is full.' : 'Room not found.')
     else {
-      this.match.hostId ??= p.id
       ws.serializeAttachment({
         id: p.id,
         arsenal: new URL(request.url).searchParams.get('arsenal') === '2'
@@ -254,8 +255,9 @@ export class ArenaRoom extends DurableObject {
       if (before !== this.match.phase) this.ctx.waitUntil(this.schedule())
       return
     }
-    if (m?.t === 'ready' && typeof m.ready === 'boolean') {
-      readyUp(this.match, p, m.ready, now)
+    if (m?.t === 'start' || (m?.t === 'ready' && typeof m.ready === 'boolean')) {
+      // Older Drydock clients send a ready toggle for the same lobby action.
+      startMatch(this.match, p, now)
     } else if (
       m?.t === 'input' &&
       Array.isArray(m.steps) &&
@@ -276,15 +278,13 @@ export class ArenaRoom extends DurableObject {
     } else return
     this.bots.listen(this.match, events, now)
     const transition = before !== this.match.phase
-    if (transition || m.t === 'ready' || events.some((e) => e.out) || now - this.lastSave > 2000)
-      this.save(now)
+    if (transition || events.some((e) => e.out) || now - this.lastSave > 2000) this.save(now)
     else if (!this.pendingSave) {
       // Flush the last batch even if every player stops sending input before hibernation.
       this.pendingSave = setTimeout(() => this.save(Date.now()), 2000 - (now - this.lastSave))
     }
     if (transition) this.ctx.waitUntil(this.schedule())
-    if (transition || m.t === 'ready' || events.length || now - this.lastFrame >= 60)
-      this.frame(now, events)
+    if (transition || events.length || now - this.lastFrame >= 60) this.frame(now, events)
   }
   webSocketClose(ws, code) {
     const id = ws.deserializeAttachment()?.id

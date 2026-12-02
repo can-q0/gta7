@@ -5,7 +5,7 @@ import {
   addFighter,
   configureSquads,
   newMatch,
-  readyUp,
+  startMatch,
   advanceMatch,
   applyInput,
   STEP,
@@ -23,7 +23,7 @@ const start = 1200,
 function round(size = 2) {
   const s = newMatch(landing.id)
   for (let i = 0; i < size; i++) addFighter(s, 'p' + i)
-  for (const p of s.players) readyUp(s, p, true, start)
+  startMatch(s, s.players[0], start)
   return s
 }
 function input(s, p, at, change = {}, events = []) {
@@ -190,8 +190,8 @@ test('raider bots disembark from every deck slot and navigate inland on their ow
   configureSquads(s, host, { t: 'team', team: 1 }, start)
   for (const level of ['easy', 'medium', 'hard', 'medium'])
     configureSquads(s, host, { t: 'addBot', team: 0, level }, start)
-  readyUp(s, host, true, start)
-  for (let i = 0; i < 820; i++) {
+  startMatch(s, host, start)
+  for (let i = 0; i < Math.ceil((landing.approach + 6300) / tick); i++) {
     const now = start + i * tick
     advanceMatch(s, now)
     ai.step(s, now, [])

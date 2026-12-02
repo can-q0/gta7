@@ -371,9 +371,10 @@ export function addFighter(
     display = base + ' ' + i
   const name =
     display || [crewNames[slot], ...crewNames].find((n) => !s.players.some((p) => p.name === n))
-  const p = { id, slot, team, name, ready: false, frags: 0, deaths: 0, ack: 0 }
+  const p = { id, slot, team, name, ready: true, frags: 0, deaths: 0, ack: 0 }
   spawn(p, s, now)
   if (s.phase !== 'countdown' || s.map === landing.id) p.hp = 0
+  s.hostId ??= id
   s.players.push(p)
   return p
 }
@@ -388,7 +389,7 @@ export function configureSquads(s, actor, change, now) {
   }
   if (s.phase !== 'lobby' && s.phase !== 'finished') return false
   if (change.t === 'team') {
-    if (actor.ready || ![0, 1].includes(change.team) || actor.team === change.team) return false
+    if (![0, 1].includes(change.team) || actor.team === change.team) return false
     const slot = freeTeamSlot(s.players, change.team)
     if (slot < 0) return false
     Object.assign(actor, { team: change.team, slot })
@@ -402,7 +403,6 @@ export function configureSquads(s, actor, change, now) {
     const bot = addFighter(s, 'bot-' + slot, now, botNames[slot], change.team)
     if (!bot) return false
     bot.bot = change.level
-    readyUp(s, bot, true, now)
     return true
   }
   if (change.t === 'removeBot' && s.players.some((p) => p.id === change.id && p.bot)) {
@@ -420,13 +420,14 @@ function beginRound(s, now) {
   s.winner = -1
   for (const p of s.players) spawn(p, s, now)
 }
-function tryStart(s, now) {
+export function startMatch(s, host, now) {
   if (
     !['lobby', 'finished'].includes(s.phase) ||
-    !s.players.some((p) => !p.bot) ||
+    !host ||
+    host.id !== s.hostId ||
+    host.bot ||
     !s.players.some((p) => p.team === 0) ||
-    !s.players.some((p) => p.team === 1) ||
-    !s.players.every((p) => p.ready)
+    !s.players.some((p) => p.team === 1)
   )
     return
   s.score = [0, 0]
@@ -434,17 +435,11 @@ function tryStart(s, now) {
   for (const p of s.players) p.frags = p.deaths = 0
   beginRound(s, now)
 }
-export function readyUp(s, p, ready, now) {
-  if (!['lobby', 'finished'].includes(s.phase)) return
-  p.ready = ready
-  tryStart(s, now)
-}
 function endRound(s, winner, now) {
   s.winner = winner
   if (winner >= 0) s.score[winner]++
   s.phase = s.score.includes(WIN_SCORE) ? 'finished' : 'result'
   s.until = s.phase === 'finished' ? 0 : now + 3400
-  if (s.phase === 'finished') for (const p of s.players) p.ready = !!p.bot
 }
 function checkSurvivors(s, now) {
   if (!canWalk(s)) return
@@ -459,7 +454,7 @@ export function removeFighter(s, id, now) {
   if (s.hostId === id) s.hostId = human?.id ?? null
   if (!human || !s.players.some((p) => p.team === 0) || !s.players.some((p) => p.team === 1)) {
     Object.assign(s, { ...newMatch(s.map), arrival: null, players: s.players })
-    for (const p of s.players) Object.assign(p, { ready: !!p.bot, hp: 0, frags: 0, deaths: 0 })
+    for (const p of s.players) Object.assign(p, { ready: true, hp: 0, frags: 0, deaths: 0 })
     if (hadBots) return
     // Split the remaining teammates so they can ready up again.
     for (const other of s.players.slice(Math.ceil(s.players.length / 2))) {
@@ -468,7 +463,6 @@ export function removeFighter(s, id, now) {
     }
   } else {
     checkSurvivors(s, now)
-    tryStart(s, now)
   }
 }
 export function advanceMatch(s, now) {

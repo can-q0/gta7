@@ -18,7 +18,7 @@ import {
   wallDistance,
   newMatch,
   openFloor,
-  readyUp,
+  startMatch,
   walk
 } from '../shared/arena.js'
 import { capacity } from '../shared/network.js'
@@ -40,8 +40,7 @@ function duel() {
   const s = newMatch(),
     a = addFighter(s, 'a'),
     b = addFighter(s, 'b')
-  readyUp(s, a, true, 0)
-  readyUp(s, b, true, 0)
+  startMatch(s, a, 0)
   advanceMatch(s, s.until)
   return { s, a, b }
 }
@@ -50,8 +49,7 @@ test('chosen names survive ready-up and duplicates retain distinct scoreboard en
   const s = newMatch()
   const a = addFighter(s, 'a', 0, '  Kıyı   Martısı  '),
     b = addFighter(s, 'b', 0, 'Kıyı Martısı')
-  readyUp(s, a, true, 0)
-  readyUp(s, b, true, 0)
+  startMatch(s, a, 0)
   assert.equal(a.name, 'Kıyı Martısı')
   assert.equal(b.name, 'Kıyı Martısı 2')
 })
@@ -113,9 +111,9 @@ test('team elimination resets both spawns each round and supports a full first-t
   assert.equal(s.phase, 'finished')
   assert.equal(a.frags, WIN_SCORE)
   assert.equal(b.deaths, WIN_SCORE)
-  readyUp(s, a, true, now)
+  startMatch(s, b, now)
   assert.equal(s.phase, 'finished')
-  readyUp(s, b, true, now)
+  startMatch(s, a, now)
   assert.equal(s.phase, 'countdown')
   assert.equal(s.round, 1)
   assert.deepEqual(s.score, [0, 0])
@@ -350,8 +348,9 @@ test('host builds capped teams, retains bot seats on leave and can rematch', () 
   assert.equal(configureSquads(s, guest, { t: 'removeBot', id: bot.id }, 0), false)
   assert.ok(configureSquads(s, host, { t: 'removeBot', id: bot.id }, 0))
   assert.ok(configureSquads(s, host, { t: 'addBot', team: 1, level: 'easy' }, 0))
-  readyUp(s, host, true, 1)
-  readyUp(s, guest, true, 2)
+  assert.ok(s.players.every((p) => p.ready))
+  assert.equal(s.phase, 'lobby')
+  startMatch(s, host, 1)
   assert.equal(s.phase, 'countdown')
   assert.equal(
     configureSquads(s, host, { t: 'removeBot', id: s.players.find((p) => p.bot).id }, 3),
@@ -363,8 +362,7 @@ test('host builds capped teams, retains bot seats on leave and can rematch', () 
   advanceMatch(s, s.until)
   assert.equal(s.phase, 'finished')
   assert.ok(s.players.filter((p) => p.bot).every((p) => p.ready))
-  readyUp(s, host, true, 123000)
-  readyUp(s, guest, true, 123000)
+  startMatch(s, host, 123000)
   assert.equal(s.phase, 'countdown')
   removeFighter(s, host.id, 123001)
   assert.equal(s.hostId, guest.id)
@@ -469,7 +467,7 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
   await b.until((s) => s.players.find((p) => p.id === a.id).primary === 3)
   a.send({ t: 'loadout', primary: 3, round: 0 })
   await a.until((s) => s.players.find((p) => p.id === a.id).primary === 3)
-  for (const g of [a, b]) g.send({ t: 'ready', ready: true })
+  a.send({ t: 'start' })
   await a.until((s) => s.phase === 'live')
   const late = await enter()
   assert.equal(late.state.players.find((p) => p.id === late.id).hp, 0)
@@ -512,7 +510,7 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
   await Promise.all(tide.map((p) => guests.find((g) => g.id === p.id).close()))
   await a.until((s) => s.phase === 'lobby')
   assert.deepEqual(a.state.score, [0, 0])
-  assert.ok(a.state.players.every((p) => !p.ready))
+  assert.ok(a.state.players.every((p) => p.ready))
   assert.deepEqual(a.state.players.map((p) => p.team).sort(), [0, 0, 1, 1])
   for (let i = 0; i < 4; i++) await enter()
   const refilled = await a.until((s) => s.players.length === 8)
@@ -538,7 +536,7 @@ test('a listed Breakwater room carries idle raiders to the pier on the room cloc
   const res = await fetch(base + '/api/arenas?listed=1&map=breakwater', { method: 'POST' })
   assert.equal(res.status, 201)
   const { code } = await res.json()
-  const url = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=3&arsenal=2'
+  const url = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=4&arsenal=2'
   const a = connect(url)
   guests.push(a)
   await a.until((s) => s.map === 'breakwater' && s.players.length === 1)
@@ -546,9 +544,10 @@ test('a listed Breakwater room carries idle raiders to the pier on the room cloc
   guests.push(b)
   await b.until((s) => s.players.length === 2)
   await expectRooms(base, [{ code, map: 'breakwater', state: 'Lobby', players: 2 }])
-  for (const g of guests) g.send({ t: 'ready', ready: true })
+  a.send({ t: 'start' })
   const start = await a.until((s) => s.phase === 'countdown')
   assert.equal(start.arrival, start.until)
+  assert.equal(start.arrival - start.roundStarted, 8000)
   assert.ok(start.players[0].riding && !start.players[1].riding)
   b.send({ t: 'input', steps: [b.step({ yaw: Math.PI, forward: 1, fire: true })] })
   await b.until((s) => s.phase === 'countdown')
@@ -589,7 +588,7 @@ test('two guests see the same server-driven bots, lobby counts and live difficul
   const { code } = await (
     await fetch(base + '/api/arenas?listed=1&map=breakwater', { method: 'POST' })
   ).json()
-  const socket = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=3&arsenal=2'
+  const socket = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=4&arsenal=2'
   const host = connect(socket)
   clients.push(host)
   await host.until((s) => s.hostId === host.id)
@@ -608,7 +607,7 @@ test('two guests see the same server-driven bots, lobby counts and live difficul
     ]
   )
   await expectRooms(base, [{ code, state: 'Lobby', players: 4, map: 'breakwater', bots: 2 }])
-  for (const g of clients) g.send({ t: 'ready', ready: true })
+  host.send({ t: 'start' })
   const start = await host.until((s) => s.phase === 'countdown')
   const defender = start.players.find((p) => p.bot && p.team === 1)
   // Both clients remain idle while the room independently advances its AI.

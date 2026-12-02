@@ -11,8 +11,7 @@ import {
   arenaMap,
   canWalk,
   deployed,
-  nextRoundPurchase,
-  WIN_SCORE
+  nextRoundPurchase
 } from '../../shared/arena.js'
 
 export const byId = (id) => document.getElementById('ar-' + id)
@@ -85,7 +84,7 @@ export function makeScreen() {
       ${act('market', 'Market · B', 'ar-secondary')}
       <div id="ar-lobby-loadout"></div>
       <p id="ar-room-note" role="status"></p>
-      <div class="ar-actions">${act('ready', 'Ready up', 'ar-primary', 'play')}${act('leave', 'Leave room', 'ar-secondary')}</div>
+      <div class="ar-actions">${act('start', 'Start match', 'ar-primary', 'play')}${act('leave', 'Leave room', 'ar-secondary')}</div>
     </section>
     <section id="ar-hud" hidden aria-label="Match HUD">
       <div class="ar-game-shade"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
@@ -166,15 +165,12 @@ export function makeScreen() {
   return root
 }
 
-export function loadoutHud(match, me, open, confirm) {
+export function loadoutHud(match, me, open) {
   const picker = byId('loadout')
   const slot = byId(['lobby', 'finished'].includes(match.phase) ? 'lobby-loadout' : 'round-loadout')
   if (picker.parentNode !== slot) slot.append(picker)
   picker.hidden = !open
   if (picker.hidden) return
-  picker.querySelector('[data-arena="finish-market"]').textContent = confirm
-    ? 'Ready with this gun'
-    : 'Close market'
   picker.querySelector('legend').textContent = nextRoundPurchase(match, me)
     ? 'Market · Next round'
     : 'Market · Choose your primary'
@@ -226,11 +222,7 @@ export function renderRoster(el, s, id, stats = false, setup = false) {
           badge.textContent = levelName(p.bot) + ' bot'
           who.append(badge)
         }
-        status.textContent = stats
-          ? p.frags + ' K / ' + p.deaths + ' D'
-          : p.ready
-            ? 'Ready'
-            : 'Waiting'
+        status.textContent = stats ? p.frags + ' K / ' + p.deaths + ' D' : 'Ready'
         row.append(who, status)
         if (setup && p.bot && s.hostId === id)
           row.append(squadButton('×', 'removeBot', p.id, 'Remove ' + p.name))
@@ -240,7 +232,7 @@ export function renderRoster(el, s, id, stats = false, setup = false) {
         const controls = document.createElement('footer')
         if (s.hostId === id)
           controls.append(squadButton('+ Bot', 'addBot', team, 'Add bot to ' + name))
-        if (!fighters.some((p) => p.id === id) && !s.players.find((p) => p.id === id)?.ready)
+        if (!fighters.some((p) => p.id === id))
           controls.append(squadButton('Join side', 'team', team, 'Join ' + name))
         col.append(controls)
       }
@@ -347,22 +339,23 @@ export function roomHud(s, me, practice, code) {
   byId('room-code').textContent = code || ''
   byId('bot-setup').hidden = s.hostId !== me.id
   renderRoster(byId('roster'), s, me.id, finished, true)
-  byId('room-note').textContent = finished
-    ? 'First to ' + WIN_SCORE + ' rounds. Ready up for a rematch.'
-    : !s.players.some((p) => p.team !== me.team)
+  const host = s.hostId === me.id
+  const hasOpponent = s.players.some((p) => p.team !== me.team)
+  const start = byId('room').querySelector('[data-arena="start"]')
+  start.hidden = !host
+  start.disabled = !hasOpponent
+  start.textContent = finished ? 'Start rematch' : 'Start match'
+  byId('room-note').textContent = !host
+    ? 'Ready. Waiting for the host to start.'
+    : !hasOpponent
       ? practice
         ? 'Add an opponent to start.'
         : 'Add an opponent or invite a friend to the other team.'
-      : 'The match starts when everyone is ready.'
+      : 'Everyone is ready.'
   if (!finished && s.map === 'breakwater')
     byId('room-note').textContent += me.team
       ? ' Defenders deploy 1.5 seconds after launch. Climb the yellow ladder on the back of the harbor tower or head for the docks.'
       : ' Raiders can fire from the boat as soon as it launches. Jump to the pier at docking, or swim to a yellow ladder with your sidearm.'
-  byId('room').querySelector('[data-arena="ready"]').textContent = me.ready
-    ? 'Cancel ready'
-    : finished
-      ? 'Rematch'
-      : 'Ready up'
 }
 
 export function drawReport(hits, shooter) {

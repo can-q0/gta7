@@ -6,9 +6,9 @@ export const landing = {
   z: 65,
   shore: 10,
   teams: ['Raiders', 'Defenders'],
-  approach: 21000,
+  approach: 8000,
   defenderDelay: 1500,
-  launchZ: 59,
+  launchZ: 51,
   water: -1.23,
   swimY: -2.45,
   deckY: -0.2,
@@ -135,7 +135,7 @@ export function seaSpawn(p, s, now) {
   }
 }
 // Keep the approach between the two rows of fairway buoys clear, even when the boat is berthed.
-export const boatLane = { x: -8, halfWidth: 2.85, bow: 23, stern: 64 }
+export const boatLane = { x: -8, halfWidth: 2.85, bow: 23, stern: landing.launchZ + 5 }
 function clearFairway(p) {
   const lane = boatLane,
     offset = p.x - lane.x

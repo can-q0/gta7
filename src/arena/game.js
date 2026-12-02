@@ -13,7 +13,7 @@ import {
   spreadAt,
   equipped,
   guns,
-  readyUp,
+  startMatch,
   walk
 } from '../../shared/arena.js'
 import { boatThrottle } from '../../shared/breakwater.js'
@@ -121,7 +121,7 @@ class ArenaGame {
           selectPrimary(this.match, this.player, primary)
         } else if (this.socket?.readyState === WebSocket.OPEN)
           this.socket.send(JSON.stringify({ t: 'loadout', primary, round: this.match.round }))
-        this.finishMarket()
+        this.setMarket(false, true)
         return
       }
       const squad = e.target.closest('[data-squad]')
@@ -198,12 +198,6 @@ class ArenaGame {
     this.root.querySelector('[data-arena="create"]').disabled = busy
     byId('join-form').querySelector('button').disabled = busy
   }
-  finishMarket() {
-    const confirm = this.confirmingLoadout
-    this.confirmingLoadout = false
-    this.setMarket(false, true)
-    if (confirm) this.commitReady()
-  }
   setMarket(open, capture = false) {
     this.marketOpen = open
     this.controls.clear()
@@ -212,14 +206,13 @@ class ArenaGame {
   }
   refreshMarket() {
     if (!this.match) return
-    loadoutHud(this.match, this.player, this.marketOpen, this.confirmingLoadout)
+    loadoutHud(this.match, this.player, this.marketOpen)
     byId('hud').classList.toggle('arming', this.marketOpen)
     this.controls.syncCursor()
   }
   action(key) {
-    if (key === 'finish-market') return this.finishMarket()
+    if (key === 'finish-market') return this.setMarket(false, true)
     if (key === 'market' && this.match) {
-      this.confirmingLoadout = false
       if (this.overlay) this.resume(false)
       return this.setMarket(!this.marketOpen, true)
     }
@@ -232,7 +225,7 @@ class ArenaGame {
     this.audio.unlock()
     if (key === 'offline') this.startOffline()
     if (key === 'create') this.create()
-    if (key === 'ready') this.ready()
+    if (key === 'start') this.start()
     if (key === 'copy') this.copy()
     if (key === 'leave') this.home()
     if (key === 'menu' || key === 'board') this.menu(key === 'board' ? 'board' : 'pause')
@@ -273,7 +266,7 @@ class ArenaGame {
     this.socket = null
     clearTimeout(this.deadline)
     ws?.close(1000, 'Left arena')
-    this.confirmingLoadout = this.marketOpen = this.readyMarketShown = false
+    this.marketOpen = false
     this.match = this.predicted = null
     this.code = this.id = ''
     this.practice = false
@@ -305,7 +298,6 @@ class ArenaGame {
     this.id = 'local'
     this.match = newMatch(this.selectedMap)
     addFighter(this.match, this.id, 0, byId('name').value)
-    this.match.hostId = this.id
     this.bots = new ArenaBots()
     this.sync(undefined, 0)
   }
@@ -371,7 +363,7 @@ class ArenaGame {
   connect(code) {
     const url = new URL('/api/arenas/' + code + '/socket', base)
     url.searchParams.set('arsenal', '2')
-    url.searchParams.set('maps', '3')
+    url.searchParams.set('maps', '4')
     url.searchParams.set('name', byId('name').value)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = (this.socket = new WebSocket(url))
@@ -441,30 +433,18 @@ class ArenaGame {
       ? 'Invite link copied.'
       : 'Select and copy this invite link.'
   }
-  ready() {
+  start() {
     const s = this.match,
       p = this.player
-    if (!s || !p) return
-    if (!p.ready) {
-      this.confirmingLoadout = true
-      this.setMarket(true)
-      return
-    }
-    this.commitReady()
-  }
-  commitReady() {
-    const s = this.match,
-      p = this.player
-    this.readyMarketShown = !p.ready
-    if (!p.ready) this.controls.capture()
-    else if (document.pointerLockElement) document.exitPointerLock()
+    if (!s || !p || p.id !== s.hostId || !s.players.some((q) => q.team !== p.team)) return
+    this.setMarket(false)
+    this.controls.capture()
     if (this.practice) {
-      const phase = s.phase,
-        round = s.round
-      readyUp(s, p, !p.ready, this.now)
+      const { phase, round } = s
+      startMatch(s, p, this.now)
       this.sync(phase, round)
     } else if (this.socket?.readyState === WebSocket.OPEN) {
-      this.socket.send(JSON.stringify({ t: 'ready', ready: !p.ready }))
+      this.socket.send(JSON.stringify({ t: 'start' }))
     }
   }
   sync(oldPhase, oldRound) {
@@ -473,11 +453,7 @@ class ArenaGame {
     this.showMap(s.map)
     if (s.round !== oldRound || (!oldPhase && this.playing)) {
       this.controls.clear()
-      this.marketOpen =
-        !!me.hp &&
-        s.round === 1 &&
-        s.phase === 'countdown' &&
-        (this.readyMarketShown ? this.marketOpen : true)
+      this.marketOpen = false
       this.controls.yaw = me.yaw
       this.controls.pitch = me.pitch
       this.controls.gun = me.gun
@@ -491,7 +467,6 @@ class ArenaGame {
     if (s.phase !== oldPhase) {
       if (['lobby', 'finished', 'result', 'live'].includes(s.phase)) {
         this.marketOpen = false
-        this.readyMarketShown = false
       }
       if (s.phase === 'lobby') byId('report').hidden = true
       const slot = s.phase === 'finished' ? byId('room') : byId('report-slot')
