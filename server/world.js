@@ -18,6 +18,7 @@ export function newWorld(now) {
     players: {},
     keys: {},
     car: {
+      at: now,
       x: -5.16,
       y: 0.022,
       z: 1,
@@ -78,6 +79,7 @@ export function join(w, key, online, now) {
   p.anim = 'idle'
   p.nextTip = 0
   p.lastPose = now
+  p.driveTime = null
   p.credit = 1
   p.rev++
   return p
@@ -92,6 +94,7 @@ function stopTalking(w, p, now) {
 function park(w, now) {
   if (w.car.passenger) dismount(w, w.players[w.car.passenger], now)
   w.car.driver = null
+  w.car.at = now
   w.car.speed = 0
   w.car.steer = 0
   w.car.brake = false
@@ -109,6 +112,7 @@ function relocate(w, p, area, x, z, yaw, now) {
     speed: 0,
     nextTip: 0,
     lastPose: now,
+    driveTime: null,
     credit: 1,
     rev: p.rev + 1
   })
@@ -148,6 +152,7 @@ function travel(w, p, m, now) {
     if (car.driver && car.driver !== p.id) return 'A crew member is driving the Comet.'
     const [x, z, yaw] = place.parking
     Object.assign(car, {
+      at: now,
       x,
       z,
       y: floorHeight(x, z) + 0.022,
@@ -174,6 +179,17 @@ function travel(w, p, m, now) {
     z = w.police.z + 0.73
   }
   relocate(w, p, area, x, z, yaw + Math.PI, now)
+}
+
+// Anchor the driver's monotonic sample clock to room time. Packets delayed in
+// transit can then arrive together and still describe distinct moments. Only
+// playback uses this timestamp; movement credit and collisions use server time.
+function carSampleTime(p, car, driveTime, now) {
+  const previous = p.driveTime
+  p.driveTime = Number.isSafeInteger(driveTime) && driveTime >= 0 ? driveTime : null
+  if (p.driveTime === null || previous == null || driveTime < previous || car.at == null) return now
+  const earliest = Math.min(now, Math.max(car.at, now - 1500))
+  return clamp(car.at + (driveTime - previous), earliest, now)
 }
 
 export function move(w, p, m, now) {
@@ -209,6 +225,7 @@ export function move(w, p, m, now) {
   if (p.anim !== 'dance') p.nextTip = 0
   if (car)
     Object.assign(w.car, {
+      at: carSampleTime(p, w.car, m.driveTime, now),
       x,
       y,
       z,
@@ -328,6 +345,7 @@ export function act(w, p, m, online, now, events) {
         return 'The Comet is unavailable.'
       relocate(w, p, 'street', car.x, car.z, car.yaw, now)
       car.driver = p.id
+      car.at = now
       p.seen.drive = true
       break
     case 'ride':

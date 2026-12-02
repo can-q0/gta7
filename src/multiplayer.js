@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import { Crowd } from './actors.js'
+import { RemoteCar } from './remote-car.js'
 import { clamp, angleDelta } from './random.js'
 import { applyRoomUpdate, capacity, cloudOrigin, crewColors, protocol, validCode } from '../shared/network.js'
 import { routesOnFoot, walkerAt } from '../shared/pedestrians.js'
@@ -47,6 +48,7 @@ export class Multiplayer {
     this.peers = []
     this.labels = []
     this.crowds = new WeakMap()
+    this.remoteCar = new RemoteCar()
     this.scratch = new Vector3()
     this.offset = 0
     this.retry = 0
@@ -252,13 +254,19 @@ export class Multiplayer {
       this.socket.bufferedAmount > 32768
     )
       return
-    const pose = JSON.stringify(this.pose()),
-      now = performance.now()
-    if (pose !== this.lastPose || force) {
-      this.socket.send(pose)
-      this.lastPose = pose
-      this.sentAt = now
-    } else if (now - this.sentAt > 950) {
+    const now = performance.now()
+    if (!this.g.riding) {
+      const pose = this.pose()
+      const encoded = JSON.stringify(pose)
+      if (encoded !== this.lastPose || force) {
+        // Time only poses we actually send. Stationary drivers still use the heartbeat.
+        this.socket.send(this.g.driving ? JSON.stringify({ ...pose, driveTime: Math.round(now) }) : encoded)
+        this.lastPose = encoded
+        this.sentAt = now
+        return
+      }
+    }
+    if (now - (this.sentAt ?? -Infinity) > 950) {
       this.socket.send('{"t":"ping"}')
       this.sentAt = now
     }
@@ -295,7 +303,12 @@ export class Multiplayer {
       g.weapon = p.weapon
       g.city?.arcade.equip(g.area === 'street' && !g.inCar ? p.weapon : 0)
     }
-    if (this.revision !== p.rev) {
+    const relocated = this.revision !== p.rev
+    if (p.area === 'street' && m.car.driver !== p.id) {
+      const driver = m.players.find((player) => player.id === m.car.driver)
+      this.remoteCar.record(m.car, m.car.at ?? m.now, driver?.rev, relocated)
+    }
+    if (relocated) {
       this.revision = p.rev
       g.placeInRoom(p, m.car)
       this.lastPose = null
@@ -384,15 +397,10 @@ export class Multiplayer {
       m = this.state,
       c = g.city.car,
       t = this.time
-    const blend = 1 - Math.exp(-dt * 17)
     if (!g.driving) {
-      const target = m.car,
-        pos = c.root.position
-      const amount =
-        Math.hypot(pos.x - target.x, pos.z - target.z) > 8 || !target.driver ? 1 : blend
-      pos.x += (target.x - pos.x) * amount
-      pos.z += (target.z - pos.z) * amount
-      c.root.rotation.y += angleDelta(c.root.rotation.y, target.yaw) * amount
+      const target = this.remoteCar.sample(this.now) || m.car
+      c.root.position.set(target.x, target.y, target.z)
+      c.root.rotation.y = target.yaw
       if (c.motion) {
         c.motion.speed = target.speed
         c.motion.steerAngle = target.steer
@@ -438,14 +446,18 @@ export class Multiplayer {
           passenger = this.state.car.passenger === p.id,
           actor = crowd.actors[p.slot]
         const pos = actor.root.position
-        const snap =
-          actor.peer !== p.id ||
-          actor.revision !== p.rev ||
-          Math.hypot(pos.x - p.x, pos.z - p.z) > 9
-        const k = snap ? 1 : 1 - Math.exp(-dt * 18)
-        pos.x += (p.x - pos.x) * k
-        pos.z += (p.z - pos.z) * k
-        pos.y += (p.y - pos.y) * k
+        if (driver || passenger) {
+          pos.copy(world.car.root.position)
+          actor.root.rotation.y = world.car.root.rotation.y
+        } else {
+          const snap = actor.peer !== p.id || actor.revision !== p.rev ||
+            Math.hypot(pos.x - p.x, pos.z - p.z) > 9
+          const k = snap ? 1 : 1 - Math.exp(-dt * 18)
+          pos.x += (p.x - pos.x) * k
+          pos.z += (p.z - pos.z) * k
+          pos.y += (p.y - pos.y) * k
+          actor.root.rotation.y += angleDelta(actor.root.rotation.y, p.yaw) * k
+        }
         actor.peer = p.id
         actor.revision = p.rev
         actor.absent = driver || passenger
@@ -453,7 +465,6 @@ export class Multiplayer {
         actor.style = p.style
         actor.speed = p.speed
         actor.armed = g.area === 'street' && !!p.weapon
-        actor.root.rotation.y += angleDelta(actor.root.rotation.y, p.yaw) * k
         if (g.dist(pos.x, pos.z) > 55) continue
         this.scratch.copy(pos)
         this.scratch.y += driver ? 2.35 : passenger ? 1.9 : 2.25
@@ -503,10 +514,12 @@ export class Multiplayer {
 }
 
 export function mapCrew(c, game, area, x, z) {
+  const car = game.area === 'street' && game.net?.state?.car
   for (const p of game.net?.peers || []) {
     if (p.area !== area) continue
-    const px = x(p.x),
-      py = z(p.z)
+    const pos = car && (car.driver === p.id || car.passenger === p.id) ? game.city.car.root.position : p
+    const px = x(pos.x),
+      py = z(pos.z)
     c.beginPath()
     c.arc(px, py, 4, 0, Math.PI * 2)
     c.fillStyle = crewColors[p.slot]

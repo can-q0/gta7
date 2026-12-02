@@ -1032,6 +1032,12 @@ class Game {
       cam = this.display.camera,
       isCar = this.inCar
     const p = isCar ? this.city.car.root.position : world.hero.root.position
+    if (this.riding) {
+      // Move with the rendered seat. The camera still eases changes to its orbit.
+      if (!snap && this.rideCameraAnchor) cam.position.sub(this.rideCameraAnchor).add(p)
+      this.rideCameraAnchor ??= p.clone()
+      this.rideCameraAnchor.copy(p)
+    } else this.rideCameraAnchor = null
     const d = isCar ? 6.45 : this.zoom,
       side = isCar ? 0.1 : this.weapon && this.area === 'street' ? 0.78 : 0.54
     const ox = Math.sin(this.yaw) * d + Math.cos(this.yaw) * side,

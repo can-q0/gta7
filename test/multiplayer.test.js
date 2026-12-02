@@ -150,6 +150,58 @@ test('independent sockets share the full city, exclusive car, crew rewards, a de
   await Promise.all([walker, back, c, d, other].map((g) => g.close()))
 })
 
+test('driver samples arriving together retain their timing, including the passenger position', () => {
+  const now = 1700000000000, w = newWorld(now), online = new Set()
+  const driver = join(w, 'driver', online, now)
+  online.add(driver.id)
+  const rider = join(w, 'rider', online, now)
+  online.add(rider.id)
+  const action = (p, action, fields) => act(w, p, { action, rev: p.rev, ...fields }, online, now, [])
+  action(driver, 'travel', { area: 'street', place: 'highway', drive: true })
+  action(rider, 'travel', { area: 'street', place: 'car' })
+  action(rider, 'ride')
+  const start = w.car.x
+  const pose = (x, driveTime, received) => move(w, driver, {
+    rev: driver.rev, x: start + x, y: 0, z: w.car.z, yaw: w.car.yaw, speed: 20, driveTime
+  }, received)
+  // Old saved rooms and clients can resume without a sample clock.
+  delete w.car.at
+  assert.ok(pose(0, undefined, now + 50))
+  assert.equal(w.car.at, now + 50)
+  assert.ok(pose(1, 1500, now + 100))
+  for (let i = 1; i <= 3; i++) {
+    assert.ok(pose(1 + 2 * i, 1500 + i * 100, now + 450))
+    assert.equal(w.car.at, now + 100 + i * 100)
+    assert.equal(rider.x, w.car.x)
+  }
+  assert.ok(pose(7, 999999, now + 460))
+  assert.equal(w.car.at, now + 460)
+  assert.ok(pose(7, 10, now + 480))
+  assert.equal(w.car.at, now + 480)
+})
+
+test('a final driving pose reaches the passenger after another broadcast, without further input', async (t) => {
+  const runtime = await localRooms()
+  t.after(() => runtime.dispose())
+  const base = (await runtime.ready).origin
+  const { code } = await (await fetch(base + '/api/rooms', { method: 'POST' })).json()
+  const url = base.replace('http:', 'ws:') + '/api/rooms/' + code + '/socket'
+  const driver = new Guest(url), rider = new Guest(url)
+  await Promise.all([driver, rider].map((g) => g.stateWith((s) => s.players.length === 2)))
+  driver.action('travel', { area: 'street', place: 'highway', drive: true })
+  await rider.stateWith((s) => !!s.car.driver)
+  rider.action('travel', { area: 'street', place: 'car' })
+  await rider.stateWith((s) => s.self.area === 'street')
+  rider.action('ride')
+  await driver.stateWith((s) => !!s.car.passenger)
+  const car = driver.state.car
+  driver.send({ t: 'pose', rev: driver.state.self.rev, x: car.x + 0.25, y: car.y,
+    z: car.z, yaw: car.yaw, speed: 0, driveTime: 700 })
+  const final = await rider.stateWith((s) => s.car.x === car.x + 0.25)
+  assert.equal(final.self.x, final.car.x)
+  await Promise.all([driver.close(), rider.close()])
+})
+
 test('room rejects out-of-bounds movement and stale commands, shares tag cooldowns and fines one suspect', () => {
   const now = 1700000000000,
     w = newWorld(now),

@@ -118,6 +118,8 @@ export class CityRoom extends DurableObject {
     }
   }
   frame(now, events = []) {
+    clearTimeout(this.driveTimer)
+    this.driveTimer = null
     const online = this.online()
     const room = roomView(this.world, online)
     let sharedPatch
@@ -225,10 +227,14 @@ export class CityRoom extends DurableObject {
     const events = [],
       online = this.online()
     let dirty = tick(this.world, online, now, events)
+    let drivingPose = false
     if (m.t === 'pose') {
-      if (!move(this.world, p, m, now) && m.rev === p.rev) {
+      const accepted = move(this.world, p, m, now)
+      drivingPose = accepted && this.world.car.driver === p.id
+      if (!accepted && m.rev === p.rev) {
         p.rev++
         p.lastPose = now
+        p.driveTime = null
         p.credit = 1
         dirty = true
       }
@@ -238,8 +244,13 @@ export class CityRoom extends DurableObject {
       dirty = true
     } else if (m.t !== 'ping') return
     if (dirty || now - this.lastSave >= 5000) this.save()
-    if (dirty || events.length || now - this.lastFrame >= 80 || m.t === 'ping')
+    if (dirty || events.length || now - this.lastFrame >= 80 || m.t === 'ping') {
       this.frame(now, events)
+    } else if (drivingPose && this.driveTimer == null) {
+      // A passenger heartbeat can just have used this broadcast slot. Flush
+      // the latest car pose even if the driver stops sending after braking.
+      this.driveTimer = setTimeout(() => this.frame(Date.now()), 80 - (now - this.lastFrame))
+    }
   }
   webSocketClose(ws, code) {
     const id = ws.deserializeAttachment()?.id
