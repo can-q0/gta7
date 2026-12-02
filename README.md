@@ -81,7 +81,7 @@ npm run dev
 
 `npm run dev` runs Vite and a local Cloudflare room server. `npm test` also connects independent WebSocket clients to the local Workers runtime. `npm run build:cloudflare` packages the game and the SQLite-backed CityRoom and ArenaRoom Durable Objects. With the target Cloudflare account authenticated, `npm run deploy` publishes them at the configured Workers address.
 
-Pushes to `main` start a production release in Cloudflare Workers Builds. Cloudflare runs `npm test && npm run build:cloudflare`, then `bash scripts/deploy-main.sh`. The release tags the Worker with the Git commit and verifies that the public game matches the build. See **Nightshift → Deployments → View build history** in the Cloudflare dashboard for the result.
+The production release script tags the Worker with the Git commit and verifies that the public HTML matches the tested build.
 
 ## Credits
 

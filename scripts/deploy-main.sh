@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-commit=${WORKERS_CI_COMMIT_SHA:-$(git rev-parse HEAD)}
+commit=${CF_PAGES_COMMIT_SHA:-$(git rev-parse HEAD)}
 main_commit=$(git ls-remote --exit-code https://github.com/can-q0/gta7.git refs/heads/main | cut -f1)
 if [[ "$commit" != "$main_commit" ]]; then
   echo "Skipping $commit because main now points to $main_commit."
