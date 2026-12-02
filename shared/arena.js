@@ -1,5 +1,14 @@
 // The room, local practice and client prediction use the same map and simulation.
-import { landing, boatZ, carryRider, seaSpawn, moveLanding, landRects } from './breakwater.js'
+import {
+  landing,
+  boatZ,
+  carryRider,
+  floatSwimmer,
+  swimLean,
+  seaSpawn,
+  moveLanding,
+  landRects
+} from './breakwater.js'
 import { clamp } from '../src/random.js'
 import { crewNames } from './network.js'
 
@@ -208,6 +217,7 @@ export const equipped = (p) => (p.gun === 1 ? 1 : (p.primary ?? 0))
 export function selectPrimary(s, p, index) {
   if (!['lobby', 'countdown', 'finished', 'result'].includes(s.phase) || !primaries.includes(index))
     return false
+  if (p.primaryLost && s.phase === 'countdown') return false
   p.primary = index
   if (s.phase === 'countdown') {
     p.mags[0] = guns[index].mag
@@ -294,7 +304,17 @@ function spawn(p, s, now) {
     reloadAt: 0,
     nextShot: 0,
     trigger: false,
-    ...(s.map === landing.id ? seaSpawn(p, s, now) : {})
+    ...(s.map === landing.id
+      ? {
+          ...seaSpawn(p, s, now),
+          primaryLost: false,
+          waterEntry: null,
+          onLadder: false,
+          floatAt: null,
+          swimVx: 0,
+          swimVz: 0
+        }
+      : {})
   })
 }
 function freeTeamSlot(players, team) {
@@ -371,7 +391,10 @@ export function removeFighter(s, id, now) {
 }
 export function advanceMatch(s, now) {
   for (const p of s.players) {
-    if (s.map === landing.id && p.hp) carryRider(p, boatZ(s, now))
+    if (s.map === landing.id && p.hp) {
+      if (p.swimming) floatSwimmer(p, s, now)
+      else carryRider(p, boatZ(s, now))
+    }
     if (p.reloadAt && now >= p.reloadAt) {
       const qty = Math.min(guns[equipped(p)].mag - p.mags[p.gun], p.reserves[p.gun])
       p.mags[p.gun] += qty
@@ -483,6 +506,20 @@ function fighterImpact(p, origin, dir, limit) {
     z = origin[2] - p.z
   const o = [x * cos - z * sin, (origin[1] - p.y) / scale, x * sin + z * cos]
   const d = [dir[0] * cos - dir[2] * sin, dir[1] / scale, dir[0] * sin + dir[2] * cos]
+  if (p.swimming) {
+    // Undo the same shoulder-centered swimming pose used for remote avatars.
+    const lean = swimLean(p),
+      c = Math.cos(lean),
+      sn = Math.sin(lean)
+    const y = o[1] - 1.55,
+      z = o[2],
+      dy = d[1],
+      dz = d[2]
+    o[1] = 1.55 + c * y + sn * z
+    o[2] = -sn * y + c * z
+    d[1] = c * dy + sn * dz
+    d[2] = -sn * dy + c * dz
+  }
   let hit = null
   for (const [zone, low, high] of hitVolumes) {
     const distance = rayBox(o, d, low, high)
@@ -574,7 +611,7 @@ export function applyInput(s, p, cmd, now, events) {
   if (cmd.round !== s.round || !p.hp || !['live', 'countdown'].includes(s.phase)) return
   p.yaw = cmd.yaw
   p.pitch = cmd.pitch
-  if ((cmd.gun === 0 || cmd.gun === 1) && cmd.gun !== p.gun) {
+  if ((cmd.gun === 1 || (cmd.gun === 0 && !p.primaryLost)) && cmd.gun !== p.gun) {
     p.gun = cmd.gun
     p.reloadAt = 0
     p.nextShot = Math.max(p.nextShot, now + 180)

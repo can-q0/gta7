@@ -11,7 +11,15 @@ import {
   spawnHeading,
   guns
 } from '../../shared/arena.js'
-import { landing, boatZ, landRects } from '../../shared/breakwater.js'
+import {
+  landing,
+  boatZ,
+  boatThrottle,
+  seaTime,
+  boatPose,
+  swimLean,
+  landRects
+} from '../../shared/breakwater.js'
 import { buildLanding } from './landing-yard.js'
 import { buildYard } from './yard.js'
 import { weapon, weaponPose } from './weapon-models.js'
@@ -35,6 +43,7 @@ function modelFor(models, parent, index, hands = false) {
   if (!models[index]) {
     const model = weapon(parent, index, hands)
     if (!hands) model.position.set(0.13, 1.28, -0.28)
+    model.userData.support = model.getObjectByName('SupportHand')
     model.userData.slide = model.getObjectByName('Slide')
     model.userData.bolt = model.getObjectByName('Bolt')
     model.visible = false
@@ -58,7 +67,9 @@ function animateAction(model, player, kick, now) {
 
 function avatar(scene, team) {
   const root = group(scene),
-    body = group(root)
+    pivot = group(root, 0, 1.55, 0),
+    figure = group(pivot, 0, -1.55, 0),
+    body = group(figure)
   const fabric = solid(team ? '#355d62' : '#9c5739'),
     armor = solid('#293e43'),
     boot = solid('#273335')
@@ -72,13 +83,18 @@ function avatar(scene, team) {
   box(body, 0, 1.62, -0.164, 0.31, 0.09, 0.055, visor)
   box(body, 0, 1.48, -0.103, 0.247, 0.1, 0.17, boot)
   box(body, 0, 1.31, 0.184, 0.38, 0.29, 0.12, fabric)
+  const shoulders = []
   for (const s of [-1, 1]) {
-    ball(body, s * 0.274, 1.32, 0, 0.2, 0.19, 0.21, band)
-    rod(body, [s * 0.27, 1.31, 0], [s * 0.29, 1.12, -0.05], 0.093, fabric)
-    rod(body, [s * 0.29, 1.12, -0.05], [0.11 * s, 1.23, s === 1 ? -0.19 : -0.36], 0.073, armor)
+    const joint = group(figure, s * 0.27, 1.31, 0),
+      arm = group(joint, -s * 0.27, -1.31, 0)
+    shoulders.push(joint)
+    ball(arm, s * 0.274, 1.32, 0, 0.2, 0.19, 0.21, band)
+    rod(arm, [s * 0.27, 1.31, 0], [s * 0.29, 1.12, -0.05], 0.093, fabric)
+    rod(arm, [s * 0.29, 1.12, -0.05], [0.11 * s, 1.23, s === 1 ? -0.19 : -0.36], 0.073, armor)
+    bake(arm)
   }
   const legs = [-1, 1].map((s) => {
-    const hip = group(root, s * 0.127, 0.87, 0)
+    const hip = group(figure, s * 0.127, 0.87, 0)
     const thigh = group(hip)
     box(thigh, 0, -0.21, 0, 0.198, 0.46, 0.2, fabric)
     const shin = group(thigh, 0, -0.42, 0)
@@ -100,7 +116,7 @@ function avatar(scene, team) {
   )
   shade.rotation.x = -Math.PI / 2
   scene.add(shade)
-  return { root, legs, props, shade, kick: 0, stride: 0 }
+  return { root, pivot, figure, shoulders, legs, props, shade, kick: 0, stride: 0 }
 }
 
 export class ArenaView {
@@ -213,7 +229,7 @@ export class ArenaView {
     } else {
       const avatar = [...this.avatars.values()].find((a) => a.owner === e.id && a.root.visible)
       if (avatar) {
-        modelFor(avatar.props, avatar.root, model).localToWorld(
+        modelFor(avatar.props, avatar.figure, model).localToWorld(
           start.fromArray(weaponPose[model].muzzle)
         )
         avatar.kick = 1
@@ -261,6 +277,10 @@ export class ArenaView {
     this.updateEnvironment(match, now, time)
     const raid = this.map === landing.id
     const center = raid ? boatZ(match, now) : 0
+    const sea = seaTime(match, now),
+      hull = raid ? boatPose(center, sea, boatThrottle(match, now)) : null
+    const deckLift = (p) =>
+      p.riding && raid ? hull.heave + (p.x + 8) * hull.roll - (p.z - p.boatZ) * hull.pitch : 0
     const displayedZ = (p) => p.z + (raid && p.riding ? center - p.boatZ : 0)
     const overview = !match || ['lobby', 'finished'].includes(match.phase)
     const subject =
@@ -282,21 +302,29 @@ export class ArenaView {
       const pos = a.root.position
       const snap = a.owner !== p.id || a.round !== match.round
       const dist = Math.hypot(p.x - pos.x, p.z - pos.z)
-      pos.lerp(new T.Vector3(p.x, p.y, displayedZ(p)), snap ? 1 : k)
+      pos.lerp(new T.Vector3(p.x, p.y + deckLift(p), displayedZ(p)), snap ? 1 : k)
       a.owner = p.id
       a.round = match.round
       a.root.rotation.y += angleDelta(a.root.rotation.y, p.yaw) * (snap ? 1 : k)
       a.stride += Math.min(0.4, dist) * k * 5.6
+      const stroke = sea * 5.4 + p.slot * 0.75
+      a.pivot.rotation.x = swimLean(p)
+      for (const [i, joint] of a.shoulders.entries()) {
+        joint.rotation.x = p.swimming ? (i === 0 ? -1.1 + 1.22 * Math.sin(stroke) : -0.18) : 0
+        joint.rotation.z = p.swimming && i === 0 ? -0.52 - 0.38 * Math.cos(stroke) : 0
+      }
       const bend = Math.acos(a.root.scale.y)
       a.legs.forEach(({ hip, thigh, shin, foot }, i) => {
         hip.scale.y = 1 / a.root.scale.y
-        hip.rotation.x = Math.sin(a.stride + i * Math.PI) * Math.min(0.55, dist * 1.8)
+        hip.rotation.x = p.swimming
+          ? 0.37 * Math.sin(stroke * 1.5 + i * Math.PI)
+          : Math.sin(a.stride + i * Math.PI) * Math.min(0.55, dist * 1.8)
         thigh.rotation.x = foot.rotation.x = bend
         shin.rotation.x = -2 * bend
       })
       a.kick = snap ? 0 : a.kick * Math.exp(-dt * 20)
       const active = equipped(p)
-      const prop = modelFor(a.props, a.root, active)
+      const prop = modelFor(a.props, a.figure, active)
       a.props.forEach((mesh, i) => (mesh.visible = i === active))
       prop.rotation.x +=
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
@@ -314,7 +342,10 @@ export class ArenaView {
       this.bob += move && inHand ? dt * 10.5 : 0
       this.eye.position.set(
         subject.x,
-        subject.y + eyeHeight(subject) + (vision && move ? Math.sin(this.bob * 2) * 0.016 : 0),
+        subject.y +
+          deckLift(subject) +
+          eyeHeight(subject) +
+          (vision && move && !subject.swimming ? Math.sin(this.bob * 2) * 0.016 : 0),
         displayedZ(subject)
       )
       this.eye.rotation.set(
@@ -322,7 +353,12 @@ export class ArenaView {
           ? pitch + heatAt(me, now) * guns[equipped(me)].climb + this.flinch * 0.012
           : subject.pitch,
         vision ? yaw : subject.yaw,
-        vision ? this.flinch * 0.016 : 0,
+        (vision ? this.flinch * 0.016 : 0) +
+          (subject.riding && raid
+            ? hull.roll * 0.48
+            : subject.swimming
+              ? 0.018 * Math.sin(sea * 5.4)
+              : 0),
         'YXZ'
       )
     } else {
@@ -355,6 +391,18 @@ export class ArenaView {
       )
       const model = modelFor(this.weapons, this.rig, equipped(me), true)
       this.weapons.forEach((w, i) => (w.visible = equipped(me) === i))
+      const support = model.userData.support
+      if (support) {
+        const stroke = sea * 5.4,
+          pull = me.swimming ? 1 - this.focus : 0
+        support.position.set(
+          -(0.32 + 0.1 * Math.cos(stroke)) * pull,
+          (-0.064 + 0.1 * Math.sin(stroke)) * pull,
+          (-0.08 - 0.18 * Math.cos(stroke)) * pull
+        )
+        support.rotation.set(-0.62 * pull, 0.58 * pull, 0.44 * pull)
+        this.rig.position.y -= 0.045 * pull
+      }
       animateAction(model, me, this.kick, now)
       this.flash.visible = this.kick > 0.34
       this.flash.position.fromArray(muzzle)

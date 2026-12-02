@@ -84,7 +84,7 @@ export function makeScreen() {
       <div id="ar-reticle"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
       <div id="ar-hurt"></div><b id="ar-hit-feedback" hidden></b><i id="ar-damage-direction" hidden></i>
       <div id="ar-announcer" class="ar-announcer" role="status"><small></small><strong></strong></div>
-      <div id="ar-swim-hint" hidden>Swim to a yellow ladder and move toward it to climb</div>
+      <div id="ar-swim-hint" hidden>Primary lost · Swim toward a yellow ladder to climb</div>
       <div id="ar-round-loadout"></div>
       <div id="ar-report-slot"></div>
       <div class="ar-health"><small id="ar-identity"></small><div><span>+</span><b id="ar-hp">100</b><small>HP</small></div>
@@ -217,7 +217,16 @@ export function hud(s, me, now, spectating, practice) {
     ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
     : '—'
   byId('identity').textContent =
-    teams[me.team] + '  /  ' + me.name + (me.crouch ? '  /  Crouched' : '')
+    teams[me.team] +
+    '  /  ' +
+    me.name +
+    (me.swimming
+      ? '  /  Swimming'
+      : me.primaryLost
+        ? '  /  Sidearm only'
+        : me.crouch
+          ? '  /  Crouched'
+          : '')
   byId('hp').textContent = me.hp
   byId('hp-bar').style.width = me.hp + '%'
   byId('hud').style.setProperty('--team', colors[me.team])
@@ -294,7 +303,7 @@ export function roomHud(s, me, practice, code) {
   if (!finished && s.map === 'breakwater')
     byId('room-note').textContent += me.team
       ? ' Defenders can move into position during the approach. Weapons unlock when the boat arrives.'
-      : ' Raiders can move and jump on deck. Jump to the pier at docking, or swim to a yellow ladder.'
+      : ' Raiders can move and jump on deck. Jump to the pier at docking, or swim to a yellow ladder with your sidearm.'
   byId('room').querySelector('[data-arena="ready"]').textContent = me.ready
     ? 'Cancel ready'
     : finished

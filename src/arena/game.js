@@ -308,7 +308,7 @@ class ArenaGame {
   connect(code) {
     const url = new URL('/api/arenas/' + code + '/socket', base)
     url.searchParams.set('arsenal', '2')
-    url.searchParams.set('maps', '1')
+    url.searchParams.set('maps', '2')
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = (this.socket = new WebSocket(url))
     this.code = code
@@ -528,6 +528,7 @@ class ArenaGame {
     if (!this.playing || (this.practice && this.overlay)) return
     const s = this.match,
       p = this.player
+    if (p.primaryLost) this.controls.gun = 1
     const cmd = this.controls.command(s.round, ++this.seq)
     this.moving = !!(cmd.forward || cmd.side) && canWalk(s) && p.hp > 0
     if (this.practice) {

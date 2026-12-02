@@ -99,7 +99,7 @@ export class ArenaRoom extends DurableObject {
     this.ctx.acceptWebSocket(ws)
     const now = Date.now()
     if (this.match) advanceMatch(this.match, now)
-    if (this.match?.map === 'breakwater' && new URL(request.url).searchParams.get('maps') !== '1') {
+    if (this.match?.map === 'breakwater' && new URL(request.url).searchParams.get('maps') !== '2') {
       ws.close(4004, 'Refresh the game to join Breakwater.')
       return new Response(null, { status: 101, webSocket: client })
     }

@@ -439,7 +439,7 @@ test('a listed Breakwater room carries idle raiders to the pier on the room cloc
   const res = await fetch(base + '/api/arenas?listed=1&map=breakwater', { method: 'POST' })
   assert.equal(res.status, 201)
   const { code } = await res.json()
-  const url = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=1&arsenal=2'
+  const url = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=2&arsenal=2'
   const a = connect(url)
   guests.push(a)
   await a.until((s) => s.map === 'breakwater' && s.players.length === 1)
@@ -459,4 +459,16 @@ test('a listed Breakwater room carries idle raiders to the pier on the room cloc
     assert.ok(end.players[1].z > start.players[1].z)
     assert.equal(end.players[1].mags[0], start.players[1].mags[0])
   }
+  // The observer receives the same water impact even if the entrant has moved away.
+  for (let i = 0; i < 19; i++) {
+    a.send({ t: 'input', steps: [a.step({ side: -1 }), a.step({ side: -1 })] })
+    await sleep(70)
+  }
+  const wet = await a.until((s) => s.players[0].swimming)
+  const seen = await b.until((s) => s.players[0].swimming)
+  assert.deepEqual(wet.players[0].waterEntry, seen.players[0].waterEntry)
+  assert.ok(seen.players[0].waterEntry.at >= start.arrival)
+  assert.ok(seen.players[0].waterEntry.x <= -10.85)
+  assert.equal(seen.players[0].gun, 1)
+  assert.equal(seen.players[0].mags[0], 0)
 })

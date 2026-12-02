@@ -1459,8 +1459,8 @@ function pistol(g, m) {
 
 function gloves(root, index, m) {
   const isLong = index !== 1
-  function hand(side, x, y, z, angle) {
-    const h = group(root, x, y, z)
+  function hand(side, x, y, z, angle, parent = root) {
+    const h = group(parent, x, y, z)
     h.rotation.z = side * 0.29
     h.rotation.x = angle
     ball(h, 0, 0, 0, 0.063, 0.092, 0.082, m.glove)
@@ -1482,7 +1482,7 @@ function gloves(root, index, m) {
     const elbow = new T.Vector3(side * (isLong && side < 0 ? 0.2 : 0.17), -0.35, 0.36)
     const axis = elbow.clone().sub(cuff),
       length = axis.length()
-    const arm = group(root, ...cuff.toArray())
+    const arm = group(parent, ...cuff.toArray())
     arm.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), axis.normalize())
     shell(
       arm,
@@ -1517,8 +1517,10 @@ function gloves(root, index, m) {
     const support = [-0.244, 0, -0.209, -0.296, -0.192, -0.305, -0.26, -0.281, -0.358][index]
     hand(-1, -0.034, index === 4 ? -0.064 : -0.035, support, -0.4)
   } else {
-    hand(-1, -0.026, -0.072, 0.042, -0.38)
-    ball(root, -0.029, -0.033, 0.017, 0.023, 0.024, 0.075, m.glove).rotation.x = -0.17
+    const support = group(root)
+    support.name = 'SupportHand'
+    hand(-1, -0.026, -0.072, 0.042, -0.38, support)
+    ball(support, -0.029, -0.033, 0.017, 0.023, 0.024, 0.075, m.glove).rotation.x = -0.17
   }
 }
 
@@ -1563,11 +1565,13 @@ export function weapon(parent, index, hands = false) {
       finishes = weaponFinishes()
     silhouettes[index](model, finishes)
     if (hands) gloves(model, index, finishes)
-    const joint = model.getObjectByName('Slide') || model.getObjectByName('Bolt')
-    if (joint) model.remove(joint)
+    const joints = ['Slide', 'Bolt', 'SupportHand']
+      .map((name) => model.getObjectByName(name))
+      .filter(Boolean)
+    for (const joint of joints) model.remove(joint)
     bake(model)
     model.children.forEach(mapFinish)
-    if (joint) {
+    for (const joint of joints) {
       bake(joint)
       joint.children.forEach(mapFinish)
       model.add(joint)

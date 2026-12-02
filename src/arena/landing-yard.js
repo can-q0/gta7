@@ -1,7 +1,17 @@
+import { harborSurface, harborSplashes } from './harbor-water.js'
 import * as T from 'three'
-import { bake, box, cylinder, group, neon, rod, sign, solid } from '../geometry.js'
+import { bake, ball, box, cylinder, group, neon, rod, sign, solid } from '../geometry.js'
 import { pierTimber, turnoutAsphalt } from '../surface-materials.js'
-import { landing, boatZ, boatThrottle } from '../../shared/breakwater.js'
+import {
+  landing,
+  boatZ,
+  boatThrottle,
+  boatLane,
+  seaTime,
+  boatPose,
+  surfaceOffset,
+  landRects
+} from '../../shared/breakwater.js'
 import { container, coverPaint, crane, dockLighting } from './yard.js'
 import { dispatchCabin, turbineHall } from './dockworks.js'
 import { weatheredPaint } from './quay-materials.js'
@@ -57,7 +67,14 @@ function boatMesh(scene) {
         new T.Float32BufferAttribute(new Float32Array((positions.length / 3) * 2), 2)
       )
       shell.add(new T.Mesh(geo, cream))
-      rod(shell, [side * wa, ya, za], [side * wb, yb, zb], 0.2, iron, 12)
+      const a = [side * wa, ya, za],
+        b = [side * wb, yb, zb]
+      const collar = solid('#31454b'),
+        tube = solid('#5d716f')
+      rod(shell, a, b, 0.285, tube, 18)
+      ball(shell, ...a, 0.566, 0.566, 0.566, tube)
+      const end = b.map((v, j) => a[j] + (v - a[j]) * Math.min(0.21, 0.09 / (zb - za)))
+      rod(shell, a, end, 0.294, collar, 18)
       rod(shell, [side * wa, ya + 0.12, za], [side * wb, yb + 0.12, zb], 0.052, rust, 10)
     }
     for (const z of [-1.45, 0.25, 1.95]) {
@@ -70,6 +87,14 @@ function boatMesh(scene) {
     box(shell, side * 0.91, -0.18, 4.3, 0.63, 0.86, 0.57, iron)
     box(shell, side * 0.91, 0.34, 4.47, 0.65, 0.52, 0.83, solid('#374449'))
     box(shell, side * 0.91, 0.56, 4.51, 0.58, 0.08, 0.61, rust)
+    for (let i = 0; i < 3; i++) {
+      const z = -0.82 + i * 1.22
+      rod(shell, [side * 2.25, 0.28, z], [side * 2.36, 0.18, z + 0.37], 0.021, cream, 8)
+      rod(shell, [side * 2.36, 0.18, z + 0.37], [side * 2.25, 0.28, z + 0.79], 0.021, cream, 8)
+    }
+    box(shell, side * 1.88, 0.61, 1.53, 0.12, 0.39, 2.04, teal)
+    for (let i = 0; i < 4; i++)
+      box(shell, side * 1.88, 0.487, 0.72 + i * 0.48, 0.34, 0.016, 0.026, teal)
   }
   rod(shell, [-0.3, 0.31, -4.42], [0.3, 0.31, -4.42], 0.2, iron, 12)
   rod(shell, [-0.3, 0.43, -4.42], [0.3, 0.43, -4.42], 0.052, rust, 10)
@@ -110,7 +135,36 @@ function boatMesh(scene) {
   wheel.rotation.x = -0.41
   shell.add(wheel)
   for (const side of [-1, 1]) box(shell, side * 1.58, 0.075, -2.5, 0.41, 0.13, 0.44, yellow)
-  bake(shell)
+  // Stern instrument arch, swept windscreen and twin vented motor cowls.
+  for (const side of [-1, 1]) {
+    rod(shell, [side * 1.91, 0.1, 3.9], [side * 1.73, 1.85, 3.64], 0.062, steel, 12)
+    rod(shell, [side * 1.93, 0.1, 3.11], [side * 1.73, 1.85, 3.64], 0.047, steel, 12)
+    ball(shell, side * 0.91, 0.45, 4.47, 0.76, 0.68, 1.04, iron)
+    for (let i = 0; i < 4; i++)
+      box(shell, side * 0.91, 0.53, 4.91, 0.42, 0.028, 0.03, steel).position.y += i * 0.055
+    for (let i = 0; i < 6; i++)
+      box(shell, side * 2.19, 0.12, -1.38 + i * 0.74, 0.12, 0.25, 0.1, iron)
+    sign(
+      shell,
+      'CALDER  •  R07',
+      side * 2.167,
+      -0.29,
+      0.22,
+      1.92,
+      0.24,
+      '#253d40',
+      (side * Math.PI) / 2,
+      options
+    )
+  }
+  rod(shell, [-1.73, 1.85, 3.64], [1.73, 1.85, 3.64], 0.065, steel, 14)
+  rod(shell, [-1.48, 1.85, 3.64], [-1.55, 2.68, 3.75], 0.019, iron, 8)
+  cylinder(shell, 0, 1.98, 3.64, 0.17, 0.18, cream, 1, 12)
+  const glass = solid('#78999e', 'metal')
+  box(shell, 1.65, 1.09, 2.94, 0.74, 0.39, 0.056, glass).rotation.x = -0.32
+  for (let i = 0; i < 2; i++)
+    cylinder(shell, 1.48 + i * 0.26, 0.86, 3.56, 0.14, 0.04, iron, 1, 12).rotation.x = Math.PI / 2
+  bake(shell, true)
   return vessel
 }
 
@@ -147,13 +201,23 @@ export function buildLanding(scene) {
   scene.fog = new T.FogExp2('#b9c6c3', 0.0074)
   const p = group(scene)
   // A single connected quay and two projecting piers match the shared ground mask.
-  box(p, 0, -2, -22, 64, 3.98, 64, stone)
-  const floor = box(scene, 0, -0.018, -22, 64, 0.036, 64, turnoutAsphalt(new T.Vector2(-3, -7)))
+  const quay = landRects[0]
+  box(p, 0, -2, quay.z, quay.w, 3.98, quay.d, stone)
+  const floor = box(
+    scene,
+    0,
+    -0.018,
+    quay.z,
+    quay.w,
+    0.036,
+    quay.d,
+    turnoutAsphalt(new T.Vector2(-3, -7))
+  )
   floor.receiveShadow = true
   const timber = pierTimber(),
     crateSkin = coverPaint(true),
     concreteSkin = coverPaint(false)
-  for (let x = -30; x <= 30; x += 3.2) {
+  for (let x = 2 - landing.x; x <= landing.x - 2; x += 3.2) {
     const atPier = landing.piers.some((d) => Math.abs(d.x - x) < d.width / 2 + 0.6)
     if (atPier) continue
     box(p, x, -0.22, 10.02, 3.08, 0.32, 0.18, steel)
@@ -199,6 +263,28 @@ export function buildLanding(scene) {
       }
     }
   }
+  const markers = []
+  for (const side of [-1, 1])
+    for (let z = boatLane.bow + 2; z <= boatLane.stern; z += 4.5)
+      markers.push({ x: boatLane.x + side * boatLane.halfWidth, z })
+  const floatGeo = new T.SphereGeometry(0.19, 14, 12)
+  const colors = [],
+    orange = new T.Color('#dd713e'),
+    stripe = new T.Color('#efe4bd')
+  for (let i = 0; i < floatGeo.attributes.position.count; i++) {
+    const y = floatGeo.attributes.position.getY(i)
+    const color = y > 0.012 && y < 0.094 ? stripe : orange
+    colors.push(color.r, color.g, color.b)
+  }
+  floatGeo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  const buoys = new T.InstancedMesh(
+    floatGeo,
+    new T.MeshPhongMaterial({ vertexColors: true }),
+    markers.length
+  )
+  buoys.frustumCulled = false
+  scene.add(buoys)
+  const markerMatrix = new T.Matrix4()
   for (const l of landing.ladders) {
     for (const side of [-1, 1]) {
       rod(
@@ -261,33 +347,33 @@ export function buildLanding(scene) {
     }
   }
   for (const side of [-1, 1]) {
-    box(p, side * 32.24, 1.2, -22, 0.48, 2.4, 64, stone)
+    box(p, side * (landing.x + 0.24), 1.2, quay.z, 0.48, 2.4, quay.d, stone)
     for (let z = -50; z < 9; z += 4) box(p, side * 26, 0.014, z, 0.13, 0.02, 1.8, yellow)
     for (let z = -42; z < 9; z += 17) {
-      rod(p, [side * 32.5, 0, z], [side * 32.5, 9, z], 0.12, steel, 10)
-      box(p, side * 32.5, 9, z, 2.8, 0.34, 0.67, iron)
-      box(p, side * 32.5, 8.83, z, 2.55, 0.07, 0.57, neon('#ffe1b2', 1.3))
+      rod(p, [side * (landing.x + 0.5), 0, z], [side * (landing.x + 0.5), 9, z], 0.12, steel, 10)
+      box(p, side * (landing.x + 0.5), 9, z, 2.8, 0.34, 0.67, iron)
+      box(p, side * (landing.x + 0.5), 8.83, z, 2.55, 0.07, 0.57, neon('#ffe1b2', 1.3))
     }
-    for (let z = 27; z < 56; z += 7) {
-      cylinder(p, side * 32, -1, z, 1.25, 1.1, rust, 0.63, 10)
-      cylinder(p, side * 32, -0.15, z, 0.16, 0.9, cream, 1, 8)
+    for (let z = 27; z < landing.z; z += 7) {
+      cylinder(p, side * landing.x, -1, z, 1.25, 1.1, rust, 0.63, 10)
+      cylinder(p, side * landing.x, -0.15, z, 0.16, 0.9, cream, 1, 8)
     }
   }
-  box(p, 0, 1.8, -54.3, 65, 3.6, 0.64, stone)
-  sign(p, 'BREAKWATER   /   NORTH GATE', 0, 2.3, -53.94, 10, 0.82, '#38474a', 0, options)
-  const hall = group(p, 10, 0, -24)
+  box(p, 0, 1.8, -landing.z - 0.3, quay.w + 1, 3.6, 0.64, stone)
+  sign(p, 'BREAKWATER   /   NORTH GATE', 0, 2.3, -landing.z + 0.06, 10, 0.82, '#38474a', 0, options)
+  const hall = group(p, 22, 0, -24)
   turbineHall(hall)
-  crane(p, -39, -7, 1.15, -0.24)
-  crane(p, 49, -53, 1.25, 0.34)
-  box(p, -48, -1.39, 9, 18, 2.85, 75, stone)
-  lighthouse(p, -45, 37)
+  crane(p, -51, -7, 1.15, -0.24)
+  crane(p, 58, -53, 1.25, 0.34)
+  box(p, -56, -1.39, 9, 18, 2.85, 75, stone)
+  lighthouse(p, -54, 37)
   for (let i = 0; i < 9; i++)
     for (let level = 0; level < 1 + (i % 3); level++)
       container(
         p,
         -48 + i * 11.3,
         level * 3.0,
-        -60,
+        -73,
         10.9,
         3.5,
         3,
@@ -295,17 +381,17 @@ export function buildLanding(scene) {
         true
       )
   for (const x of [-17, 16]) {
-    box(p, x, 6, -68, 24, 12, 12, solid('#788b8a'))
-    box(p, x, 12, -68, 25, 0.45, 13, iron)
+    box(p, x, 6, -81, 24, 12, 12, solid('#788b8a'))
+    box(p, x, 12, -81, 25, 0.45, 13, iron)
     for (let dx = -10; dx <= 10; dx += 4) {
-      box(p, x + dx, 8.4, -61.96, 3.54, 2.14, 0.14, iron)
-      box(p, x + dx, 8.42, -61.86, 3.34, 1.84, 0.12, solid('#798f94'))
-      box(p, x + dx, 8.42, -61.78, 0.085, 1.9, 0.1, cream)
-      box(p, x + dx, 8.42, -61.76, 3.4, 0.085, 0.12, iron)
+      box(p, x + dx, 8.4, -74.96, 3.54, 2.14, 0.14, iron)
+      box(p, x + dx, 8.42, -74.86, 3.34, 1.84, 0.12, solid('#798f94'))
+      box(p, x + dx, 8.42, -74.78, 0.085, 1.9, 0.1, cream)
+      box(p, x + dx, 8.42, -74.76, 3.4, 0.085, 0.12, iron)
     }
     for (let dx = -9; dx <= 9; dx += 9) {
-      box(p, x + dx, 13, -68, 4.7, 1.9, 7.6, teal)
-      box(p, x + dx, 14, -68, 5.5, 0.28, 8.1, iron).rotation.z = 0.11
+      box(p, x + dx, 13, -81, 4.7, 1.9, 7.6, teal)
+      box(p, x + dx, 14, -81, 5.5, 0.28, 8.1, iron).rotation.z = 0.11
     }
   }
   bake(p, true)
@@ -316,40 +402,30 @@ export function buildLanding(scene) {
         o.material = weatheredPaint(o.material)
     }
   })
-  const clock = { value: 0 },
-    center = { value: 47.5 },
-    throttle = { value: 0 }
-  const ocean = new T.Mesh(
-    new T.PlaneGeometry(340, 335),
-    new T.ShaderMaterial({
-      uniforms: { clock, center, throttle },
-      vertexShader: `varying vec3 wp;void main(){vec4 world=modelMatrix*vec4(position,1.);wp=world.xyz;gl_Position=projectionMatrix*viewMatrix*world;}`,
-      fragmentShader: `varying vec3 wp;uniform float clock,center,throttle;
-    void main(){vec2 p=wp.xz;float wave=sin(p.y*1.53+p.x*.74-clock*1.53+sin(p.x*.36))*0.55+sin(p.x*3.34+p.y*.26+clock*.83)*.26;
-    float ripple=sin(p.x*9.2+p.y*5.3+clock*2.7+wave*3.)*.54+sin(p.x*16.8-p.y*9.6-clock*3.8)*.28;
-    float near=1.-smoothstep(8.,48.,distance(cameraPosition,wp));
-    vec3 n=normalize(vec3(wave*.12+ripple*.085*near,1.,.085*sin(p.y*3.5+wave*2.-clock)+ripple*.048*near));vec3 v=normalize(cameraPosition-wp);
-    float f=pow(1.-max(0.,dot(n,v)),2.8);vec3 c=mix(vec3(.024,.12,.15),vec3(.41,.55,.58),f);
-    c+=vec3(.69,.53,.31)*pow(max(dot(n,normalize(v+normalize(vec3(-.63,.48,-.64)))),0.),85.);
-    float surge=sin(p.x*4.3+p.y*3.7-clock*1.8)*.08+wave*.1;
-    float edge=min(abs(p.y-10.), min(max(abs(p.x+8.)-3.5,abs(p.y-23.)), max(abs(p.x-15.)-2.5,abs(p.y-19.))));
-    c+=vec3(.20,.23,.18)*(1.-smoothstep(.02,.23,abs(edge-surge)))*(.45+.35*ripple);
-    float aft=p.y-center-3.6, wake=1.-smoothstep(.12,1.05,abs(abs(p.x+8.)-(1.65+aft*.27+wave*.33)));
-    c=mix(c,vec3(.68,.80,.77),throttle*step(0.,aft)*max(0.,1.-aft/19.)*wake*(.6+.22*wave));
-    float shadow=1.-smoothstep(.9,1.42,length((p-vec2(-8.,center))*vec2(.44,.22)));c*=1.-.38*shadow;
-    gl_FragColor=vec4(c,1.);
-    #include <colorspace_fragment>
-    }`
-    })
-  )
-  ocean.rotation.x = -Math.PI / 2
-  ocean.position.y = landing.water
-  scene.add(ocean)
-  const boat = boatMesh(scene)
+  const u = harborSurface(scene),
+    splashes = harborSplashes(scene),
+    boat = boatMesh(scene)
   return (s, now, time) => {
-    clock.value = time
-    center.value = boatZ(s, now)
-    throttle.value = boatThrottle(s, now)
-    boat.position.set(-8, landing.deckY, center.value)
+    const t = s?.arrival != null ? seaTime(s, now) : time
+    const z = boatZ(s, now),
+      throttle = boatThrottle(s, now)
+    u.clock.value = t
+    u.center.value = z
+    u.throttle.value = throttle
+    u.sailed.value = s?.arrival != null ? 47.5 - z : 0
+    u.sinceDock.value = s?.arrival != null ? (now - s.arrival) / 1000 : 100
+    const pose = boatPose(z, t, throttle)
+    boat.position.set(-8, landing.deckY + pose.heave, z)
+    boat.rotation.set(pose.pitch, 0, pose.roll)
+    for (const [i, m] of markers.entries()) {
+      markerMatrix.makeTranslation(
+        m.x,
+        landing.water + 0.045 + surfaceOffset(m.x, m.z, t, z, u.sinceDock.value),
+        m.z
+      )
+      buoys.setMatrixAt(i, markerMatrix)
+    }
+    buoys.instanceMatrix.needsUpdate = true
+    splashes(s, now, t, z, u.sinceDock.value)
   }
 }

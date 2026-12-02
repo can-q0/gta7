@@ -11,9 +11,10 @@ import {
   removeFighter,
   openFloor,
   wallDistance,
+  selectPrimary,
   eyeHeight
 } from '../shared/arena.js'
-import { boatZ, landing, dryLand, aboard } from '../shared/breakwater.js'
+import { boatZ, landing, dryLand, aboard, boatLane } from '../shared/breakwater.js'
 import { PracticeBot } from '../src/arena/bot.js'
 
 const start = 1200,
@@ -109,18 +110,59 @@ test('an early jump enters slow water and each marked ladder leads back to dry g
     advanceMatch(s, now)
     input(s, a, now, { side: -1, jump: i === 4 })
   }
-  assert.ok(!a.riding && a.swimming && a.y === landing.swimY)
+  assert.ok(!a.riding && a.swimming && Math.abs(a.y - landing.swimY) < 0.18)
+  assert.equal(a.gun, 1)
+  assert.equal(a.mags[0] + a.reserves[0], 0)
+  const entry = a.waterEntry
+  assert.ok(entry && !selectPrimary(s, a, 2))
   const x = a.x
   for (let i = 71; i <= 100; i++) input(s, a, start + i * tick, { side: 1 })
-  assert.ok(a.x - x > 1 && a.x - x < 1.8)
-  Object.assign(a, { x: -6, z: 23.5, y: landing.swimY, swimming: true })
+  assert.ok(a.x - x > 0.4 && a.x - x < 1.8)
+  assert.equal(a.waterEntry, entry)
+  Object.assign(a, { x: -2.8, z: 23.5, swimVx: 0, swimVz: 0, y: landing.swimY, swimming: true })
   for (let i = 0; i < 90; i++) input(s, a, start + 4000 + i * tick, { forward: 1, jump: true })
   assert.ok(a.z >= 23 && a.swimming)
   for (const l of landing.ladders) {
-    Object.assign(a, { x: l.x, z: l.z + 0.8, y: landing.swimY, swimming: true })
+    Object.assign(a, {
+      x: l.x,
+      z: l.z + 0.8,
+      swimVx: 0,
+      swimVz: 0,
+      y: landing.swimY,
+      swimming: true
+    })
     for (let i = 0; i < 80; i++) input(s, a, start + 4000 + i * tick, { forward: 1 })
     assert.ok(dryLand(a.x, a.z) && !a.swimming && a.y === 0, JSON.stringify(l))
   }
+})
+test('the entire speedboat fairway stays clear, and a swimmer retains only the sidearm until respawn', () => {
+  const s = round(),
+    [a] = s.players
+  for (const at of [start, s.arrival, s.arrival + 1200]) {
+    advanceMatch(s, at)
+    for (const z of [boatLane.bow + 0.3, boatZ(s, at), boatLane.stern - 0.2]) {
+      Object.assign(a, {
+        x: boatLane.x,
+        z,
+        y: landing.water - 0.65,
+        vy: -1,
+        riding: false,
+        swimming: false
+      })
+      input(s, a, at)
+      assert.ok(a.z >= boatLane.stern || Math.abs(a.x - boatLane.x) >= boatLane.halfWidth - 1e-8)
+      assert.ok(a.swimming && a.primaryLost)
+    }
+  }
+  Object.assign(a, { x: -11.4, z: 23.65, y: landing.swimY, swimVx: 0, swimVz: 0 })
+  for (let i = 0; i < 65; i++) input(s, a, s.arrival + 1300 + i * tick, { forward: 1, gun: 0 })
+  assert.ok(!a.swimming && dryLand(a.x, a.z))
+  const shots = []
+  input(s, a, s.arrival + 4000, { fire: true, gun: 0 }, shots)
+  assert.equal(shots[0].weapon, 1)
+  advanceMatch(s, s.until)
+  advanceMatch(s, s.until)
+  assert.ok(!a.primaryLost && a.mags[0] > 0 && a.gun === 0 && a.waterEntry === null)
 })
 test('the defender bot can reach and contest a raider who waits at the dock', () => {
   const s = round(),
