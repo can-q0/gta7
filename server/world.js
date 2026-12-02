@@ -510,11 +510,8 @@ export function publicPlayer(p) {
   const { id, name, slot, area, x, y, z, yaw, speed, anim, style, rev, weapon, talk } = p
   return { id, name, slot, area, x, y, z, yaw, speed, anim, style, rev, weapon, talk }
 }
-export function snapshot(w, online, id, now) {
-  const p = w.players[id]
+export function roomView(w, online) {
   return {
-    t: 'state',
-    now,
     started: w.started,
     players: [...online].map((k) => publicPlayer(w.players[k])),
     car: w.car,
@@ -523,16 +520,14 @@ export function snapshot(w, online, id, now) {
     stage: w.job.stage,
     targets: w.targets,
     walkers: w.walkers,
-    table: viewTable(w.table),
-    self: {
-      ...publicPlayer(p),
-      cash: p.cash,
-      heat: p.heat,
-      tags: p.tags,
-      energy: p.energy,
-      soda: p.soda,
-      fizz: p.fizz,
-      seen: p.seen
-    }
+    table: viewTable(w.table)
   }
+}
+export function privatePlayer(p) {
+  const { cash, heat, tags, energy, soda, fizz, seen } = p
+  return { cash, heat, tags, energy, soda, fizz, seen }
+}
+export function snapshot(w, online, id, now, room = roomView(w, online)) {
+  const player = w.players[id]
+  return { t: 'state', now, ...room, self: { ...publicPlayer(player), ...privatePlayer(player) } }
 }

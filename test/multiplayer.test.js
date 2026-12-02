@@ -3,18 +3,23 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { localRooms } from '../scripts/rooms-local.mjs'
 import { act, join, move, newWorld, snapshot, tick } from '../server/world.js'
-import { cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
+import { applyRoomUpdate, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
 
 class Guest {
-  constructor(url, key = randomUUID().replaceAll('-', '')) {
+  constructor(url, key = randomUUID().replaceAll('-', ''), patches = true) {
     this.key = key
     this.waiters = new Set()
     this.socket = new WebSocket(url)
-    this.socket.onopen = () => this.send({ t: 'hello', protocol, key })
+    this.wireTypes = new Set()
+    this.socket.onopen = () => this.send({ t: 'hello', protocol, key, ...(patches && { patches: 1 }) })
     this.socket.onmessage = (e) => {
-      const m = JSON.parse(e.data)
-      if (m.t === 'state') this.state = m
-      for (const notify of [...this.waiters]) notify(m)
+      const message = JSON.parse(e.data)
+      this.wireTypes.add(message.t)
+      if (message.t === 'state' || message.t === 'patch') {
+        this.state = applyRoomUpdate(this.state, message)
+        assert.ok(this.state, 'each socket requires a full first state')
+      }
+      for (const notify of [...this.waiters]) notify(message.t === 'patch' ? this.state : message)
     }
     this.closed = new Promise((resolve) => this.socket.addEventListener('close', resolve))
   }
@@ -63,7 +68,7 @@ test('independent sockets share the full city, exclusive car, crew rewards, a de
   assert.ok(validCode(code))
   const url = base.replace('http:', 'ws:') + '/api/rooms/' + code + '/socket'
   const a = new Guest(url),
-    b = new Guest(url)
+    b = new Guest(url, undefined, false)
   await Promise.all([a, b].map((g) => g.stateWith((s) => s.players.length === 2)))
   assert.notEqual(a.state.self.id, b.state.self.id)
   for (const g of [a, b]) g.action('travel', { area: 'street', place: 'car' })
@@ -79,6 +84,8 @@ test('independent sockets share the full city, exclusive car, crew rewards, a de
   await walker.stateWith((s) => s.car.x > 1700)
   assert.equal(walker.state.self.x, walker.state.car.x)
   const parkedX = walker.state.car.x
+  assert.ok(a.wireTypes.has('patch'))
+  assert.ok(!b.wireTypes.has('patch'))
   const reconnectKey = driver.key
   await driver.close()
   await walker.stateWith((s) => !s.car.driver && s.players.length === 1)

@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import { Crowd } from './actors.js'
 import { clamp, angleDelta } from './random.js'
-import { capacity, cloudOrigin, crewColors, protocol, validCode } from '../shared/network.js'
+import { applyRoomUpdate, capacity, cloudOrigin, crewColors, protocol, validCode } from '../shared/network.js'
 import { routesOnFoot, walkerAt } from '../shared/pedestrians.js'
 
 const $ = (id) => document.getElementById(id)
@@ -137,12 +137,14 @@ export class Multiplayer {
     const url = new URL('/api/rooms/' + this.code + '/socket', base)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = (this.socket = new WebSocket(url))
+    let receivedState = null
     const deadline = setTimeout(() => ws.close(4000, 'Connection timed out.'), 14000)
     ws.onopen = () =>
       ws.send(
         JSON.stringify({
           t: 'hello',
           protocol,
+          patches: 1,
           key: this.key,
           recover: !!this.id || performance.getEntriesByType('navigation')[0]?.type === 'reload'
         })
@@ -160,9 +162,14 @@ export class Multiplayer {
         this.g.ui.toast(m.text)
         return
       }
-      if (m.t !== 'state') return
+      if (m.t !== 'state' && m.t !== 'patch') return
+      receivedState = applyRoomUpdate(receivedState, m)
+      if (!receivedState) {
+        ws.close(4000, 'Refreshing room state.')
+        return
+      }
       clearTimeout(deadline)
-      this.receive(m)
+      this.receive(receivedState)
       if (!this.ready) {
         this.ready = true
         this.retry = 0
@@ -170,7 +177,7 @@ export class Multiplayer {
         this.pump = setInterval(() => this.transmit(), 100)
         if (this.g.ui.mode === 'crew') this.g.ui.close()
         if (!this.g.ui.mode) $('world').focus({ preventScroll: true })
-        this.g.ui.toast('Room ' + this.code + ' · You are ' + m.self.name)
+        this.g.ui.toast('Room ' + this.code + ' · You are ' + receivedState.self.name)
       }
     }
     ws.onclose = (e) => {

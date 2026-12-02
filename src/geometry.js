@@ -200,7 +200,7 @@ export function bake(group, packTextures = false) {
     const m = obj.material,
       entry = atlas?.get(m),
       key = entry?.material.uuid || m.userData.batch || m.uuid
-    let g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone()
+    const g = obj.geometry.clone()
     g.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, obj.matrixWorld))
     if (entry) {
       const uv = g.attributes.uv
@@ -239,6 +239,17 @@ export function bake(group, packTextures = false) {
         bakeMats.set(key, clone)
       }
       material = bakeMats.get(key)
+    }
+    // A batch can mix indexed primitives and triangle lists. Give only the latter
+    // sequential indices so the original winding, UV seams and hard edges survive.
+    if (geos.some((geo) => geo.index)) {
+      for (const geo of geos) {
+        if (geo.index) continue
+        const count = geo.attributes.position.count
+        const indices = count > 65535 ? new Uint32Array(count) : new Uint16Array(count)
+        for (let i = 0; i < count; i++) indices[i] = i
+        geo.setIndex(new T.BufferAttribute(indices, 1))
+      }
     }
     const merged = mergeGeometries(geos, false)
     group.add(new T.Mesh(merged, material))

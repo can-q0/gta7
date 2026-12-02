@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
-import { act, disconnect, join, move, newWorld, snapshot, tick } from './world.js'
+import { act, disconnect, join, move, newWorld, privatePlayer, roomView, snapshot, tick } from './world.js'
+import { RoomUpdates } from './room-updates.js'
 import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
 
 const quietLifetime = 7 * 86400000
@@ -61,9 +62,15 @@ export class CityRoom extends DurableObject {
     this.world = row ? JSON.parse(row.data) : null
     this.peers = new Map()
     this.rate = new WeakMap()
+    this.updates = new RoomUpdates()
+    this.patchPeers = new WeakMap()
     for (const ws of ctx.getWebSockets()) {
-      const id = ws.deserializeAttachment()?.id
-      if (id && this.world?.players[id]) this.peers.set(id, ws)
+      const attachment = ws.deserializeAttachment()
+      if (attachment && this.world?.players[attachment.id]) {
+        this.peers.set(attachment.id, ws)
+        // Hibernation discards in-memory baselines. Start with a full snapshot on wake.
+        if (attachment.patches === 1) this.patchPeers.set(ws, { personal: null })
+      }
     }
     this.lastSave = Date.now()
     this.lastFrame = 0
@@ -105,16 +112,34 @@ export class CityRoom extends DurableObject {
   send(ws, data) {
     try {
       ws.send(JSON.stringify(data))
+      return true
     } catch {
-      /* close event releases the player */
+      return false
     }
   }
   frame(now, events = []) {
     const online = this.online()
+    const room = roomView(this.world, online)
+    let sharedPatch
     for (const [id, ws] of this.peers) {
-      const state = snapshot(this.world, online, id, now)
-      state.events = events.filter((e) => !e.to || e.to === id)
-      this.send(ws, state)
+      const notices = events.filter((e) => !e.to || e.to === id)
+      const peer = this.patchPeers.get(ws)
+      if (!peer) {
+        this.send(ws, { ...snapshot(this.world, online, id, now, room), events: notices })
+        continue
+      }
+      sharedPatch ??= this.updates.next(room)
+      const personal = privatePlayer(this.world.players[id])
+      const signature = JSON.stringify(personal)
+      let message
+      if (peer.personal === null) {
+        message = { ...snapshot(this.world, online, id, now, room), events: notices }
+      } else {
+        message = { t: 'patch', now, ...sharedPatch }
+        if (signature !== peer.personal) message.personal = personal
+        if (notices.length) message.events = notices
+      }
+      peer.personal = this.send(ws, message) ? signature : null
     }
     this.lastFrame = now
   }
@@ -186,7 +211,9 @@ export class CityRoom extends DurableObject {
         }
       }
       const p = join(this.world, m.key, this.online(), now)
-      ws.serializeAttachment({ id: p.id })
+      const patches = m.patches === 1
+      ws.serializeAttachment({ id: p.id, patches: patches ? 1 : 0 })
+      if (patches) this.patchPeers.set(ws, { personal: null })
       this.peers.set(p.id, ws)
       this.save()
       this.send(ws, { t: 'welcome', id: p.id })

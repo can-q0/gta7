@@ -271,6 +271,14 @@ class PoseRoot extends T.Group {
   }
 }
 
+// Visible instances are packed at the start of each buffer on every update.
+function uploadVisible(attribute, count) {
+  if (!count) return
+  attribute.clearUpdateRanges()
+  if (count < attribute.count) attribute.addUpdateRange(0, count * attribute.itemSize)
+  attribute.needsUpdate = true
+}
+
 export class Crowd {
   constructor(scene) {
     this.scene = scene
@@ -308,7 +316,7 @@ export class Crowd {
         }
       }
       this.scene.add(mesh)
-      this.batches.push({ parts, mesh })
+      this.batches.push({ parts, mesh, visibleMatrices: [] })
     }
     this.shadows = new T.InstancedMesh(
       unitPlane,
@@ -326,7 +334,7 @@ export class Crowd {
     this.scene.add(this.shadows)
     this.shadowDummy = new T.Object3D()
     this.shadowDummy.rotation.x = -Math.PI / 2
-    this.ship()
+    this.ship(true)
   }
   animate(dt, time, beat, amp, camera, driving) {
     const pos = camera.position,
@@ -347,9 +355,8 @@ export class Crowd {
     }
     this.ship()
   }
-  ship() {
-    let dirty = false,
-      n = 0
+  ship(dirty = false) {
+    let n = 0
     for (const a of this.actors) {
       if (a.drawn !== a.root.visible) {
         a.drawn = a.root.visible
@@ -365,18 +372,20 @@ export class Crowd {
       this.shadows.setMatrixAt(n++, d.matrix)
     }
     this.shadows.count = n
-    this.shadows.instanceMatrix.needsUpdate = true
-    for (const { parts, mesh } of this.batches) {
-      let index = 0
-      for (const part of parts) {
-        if (!this.actors[part.actor].drawn) continue
-        mesh.setMatrixAt(index, part.node.matrixWorld)
-        if (dirty) mesh.setColorAt(index, part.color)
-        index++
+    uploadVisible(this.shadows.instanceMatrix, n)
+    for (const { parts, mesh, visibleMatrices } of this.batches) {
+      if (dirty) {
+        visibleMatrices.length = 0
+        for (const part of parts) {
+          if (!this.actors[part.actor].drawn) continue
+          mesh.setColorAt(visibleMatrices.length, part.color)
+          visibleMatrices.push(part.node.matrixWorld)
+        }
+        mesh.count = visibleMatrices.length
+        uploadVisible(mesh.instanceColor, mesh.count)
       }
-      mesh.count = index
-      mesh.instanceMatrix.needsUpdate = true
-      if (dirty) mesh.instanceColor.needsUpdate = true
+      for (let i = 0; i < visibleMatrices.length; i++) mesh.setMatrixAt(i, visibleMatrices[i])
+      uploadVisible(mesh.instanceMatrix, mesh.count)
     }
   }
 }
