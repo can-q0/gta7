@@ -1,11 +1,14 @@
 import { clamp } from '../random.js'
-import { STEP } from '../../shared/arena.js'
+import { STEP, primaries, guns, equipped } from '../../shared/arena.js'
 import { byId } from './screen.js'
 
 export class ArenaControls {
   constructor(game) {
     this.game = game
     this.canvas = byId('world')
+    this.cursor = byId('menu-cursor')
+    this.cursorX = innerWidth / 2
+    this.cursorY = innerHeight / 2
     this.keys = new Set()
     this.gun = 0
     this.yaw = this.pitch = 0
@@ -25,12 +28,34 @@ export class ArenaControls {
     document.addEventListener('pointerlockchange', () => {
       const hadLock = this.locked
       this.locked = document.pointerLockElement === this.canvas
+      this.syncCursor()
       if (hadLock && !this.locked && game.match?.phase === 'live' && !game.overlay)
         game.menu('pause')
     })
+    this.canvas.addEventListener('click', (e) => {
+      if (!this.menuPointer || e.button !== 0) return
+      const button = document.elementFromPoint(this.cursorX, this.cursorY)?.closest('button')
+      if (button && game.root.contains(button)) button.click()
+    })
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.menuPointer) return
+        const panel = document
+          .elementFromPoint(this.cursorX, this.cursorY)
+          ?.closest('#ar-room,#ar-round-loadout')
+        if (panel) {
+          e.preventDefault()
+          panel.scrollTop +=
+            e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? panel.clientHeight : 1)
+          this.syncCursor()
+        }
+      },
+      { passive: false }
+    )
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault())
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (!game.playing || game.overlay) return
+      if (!game.playing || game.overlay || this.menuPointer) return
       this.canvas.focus({ preventScroll: true })
       game.audio.unlock()
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
@@ -39,7 +64,13 @@ export class ArenaControls {
     })
     // Mouse events report each button press, including a shot while the aim button is held.
     this.canvas.addEventListener('mousedown', (e) => {
-      if (!game.playing || game.overlay || e.sourceCapabilities?.firesTouchEvents) return
+      if (
+        !game.playing ||
+        game.overlay ||
+        this.menuPointer ||
+        e.sourceCapabilities?.firesTouchEvents
+      )
+        return
       this.focus = !!(e.buttons & 2)
       if (e.button === 0) {
         this.fireDown = this.tap = true
@@ -52,8 +83,21 @@ export class ArenaControls {
       this.focus = !!(e.buttons & 2)
     })
     window.addEventListener('pointermove', (e) => {
+      if (this.menuPointer) {
+        this.cursorX = clamp(this.cursorX + e.movementX, 0, innerWidth - 1)
+        this.cursorY = clamp(this.cursorY + e.movementY, 0, innerHeight - 1)
+        this.syncCursor()
+        return
+      }
       if (!game.playing || game.overlay) return
-      if (this.locked) this.turn(e.movementX, e.movementY)
+      if (
+        this.locked ||
+        (e.pointerType === 'mouse' &&
+          game.match.phase === 'live' &&
+          !this.drag &&
+          e.target === this.canvas)
+      )
+        this.turn(e.movementX, e.movementY)
       else if (this.drag?.id === e.pointerId) {
         this.turn(e.clientX - this.drag.x, e.clientY - this.drag.y)
         this.drag.x = e.clientX
@@ -105,15 +149,32 @@ export class ArenaControls {
       this.fireDown = false
     }
   }
+  get menuPointer() {
+    return this.locked && this.game.match && this.game.match.phase !== 'live' && !this.game.overlay
+  }
+  syncCursor() {
+    const menu = this.menuPointer
+    this.cursor.hidden = !menu
+    if (menu) this.cursor.style.transform = `translate(${this.cursorX}px,${this.cursorY}px)`
+    const button = menu
+      ? document.elementFromPoint(this.cursorX, this.cursorY)?.closest('button')
+      : null
+    if (button !== this.hovered) {
+      this.hovered?.classList.remove('ar-hover')
+      button?.classList.add('ar-hover')
+      this.hovered = button
+    }
+  }
   turn(dx, dy) {
-    const speed = this.focus ? 0.00135 : 0.00235
+    const gear = this.game.player && guns[equipped(this.game.player)]
+    const speed = this.focus && gear ? (0.00135 * gear.aimFov) / 54 : 0.00235
     this.yaw -= dx * speed
     this.pitch = clamp(this.pitch - dy * speed, -1.36, 1.36)
   }
   capture() {
     if (
       this.locked ||
-      this.game.match?.phase !== 'live' ||
+      !this.game.match ||
       this.game.overlay ||
       matchMedia('(pointer:coarse)').matches
     )
@@ -140,10 +201,23 @@ export class ArenaControls {
       e.ctrlKey ||
       e.altKey ||
       e.metaKey ||
-      !this.game.playing ||
+      !this.game.match ||
       e.target instanceof HTMLInputElement
     )
       return
+    if (
+      ['lobby', 'finished', 'countdown'].includes(this.game.match.phase) &&
+      !this.game.overlay &&
+      /^Digit[1-8]$/.test(e.code)
+    ) {
+      e.preventDefault()
+      if (down && !e.repeat)
+        this.game.root
+          .querySelector('[data-primary="' + primaries[Number(e.code.slice(-1)) - 1] + '"]')
+          .click()
+      return
+    }
+    if (!this.game.playing) return
     if (e.code === 'Escape') {
       if (down && !e.repeat) this.game.overlay ? this.game.resume(false) : this.game.menu('pause')
       return

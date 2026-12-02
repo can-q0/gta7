@@ -1,3 +1,12 @@
+// Noise pitch, transient length, low tone and tail for each family.
+const shotVoices = {
+  'Main rifle': [2900, 0.105, 168, 46, 0.17],
+  Sidearm: [4300, 0.075, 220, 70, 0.12],
+  SMG: [3650, 0.061, 197, 65, 0.095],
+  'Semi-auto': [3250, 0.087, 158, 60, 0.145],
+  Sniper: [1950, 0.18, 127, 32, 0.31]
+}
+
 export class ArenaAudio {
   constructor() {
     try {
@@ -41,8 +50,8 @@ export class ArenaAudio {
       osc.start(at)
       osc.stop(at + length + 0.003)
     }
-    if (kind === 'carbine' || kind === 'pistol') {
-      const rifle = kind === 'carbine'
+    if (shotVoices[kind]) {
+      const [pitch, attack, start, end, tail] = shotVoices[kind]
       if (!this.noise) {
         this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
         const data = this.noise.getChannelData(0)
@@ -64,10 +73,10 @@ export class ArenaAudio {
         noise.start(at)
         noise.stop(at + length)
       }
-      burst(0, rifle ? 0.105 : 0.075, rifle ? 2900 : 4300, rifle ? 0.49 : 0.38)
-      tone(0, rifle ? 0.17 : 0.12, rifle ? 168 : 220, rifle ? 46 : 70, 0.25, 'triangle')
+      burst(0, attack, pitch, 0.45)
+      tone(0, tail, start, end, 0.25, 'triangle')
       burst(0.037, 0.035, 4800, 0.085)
-      burst(0.082, 0.135, 1200, 0.07)
+      burst(tail * 0.5, Math.min(0.23, tail * 0.8), pitch * 0.42, 0.07)
     } else if (kind === 'head') {
       tone(0, 0.09, 1280, 1760, 0.12)
       tone(0.042, 0.12, 1890, 2350, 0.075)

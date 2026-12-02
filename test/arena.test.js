@@ -8,6 +8,7 @@ import {
   advanceMatch,
   applyInput,
   guns,
+  primaries,
   equipped,
   selectPrimary,
   damageAt,
@@ -157,7 +158,11 @@ test('every opposing spawn pair has solid cover across its sightline', () => {
 })
 
 test('round primaries have separate magazines, firing modes, range curves and recovering recoil', () => {
-  for (const id of [0, 2, 3]) {
+  const families = primaries.map((i) => guns[i].family)
+  for (const family of ['SMG', 'Semi-auto', 'Main rifle', 'Sniper'])
+    assert.equal(families.filter((f) => f === family).length, 2)
+  assert.equal(primaries.length, 8)
+  for (const id of primaries) {
     const { s, a } = duel()
     s.phase = 'countdown'
     assert.ok(selectPrimary(s, a, id))
@@ -179,6 +184,35 @@ test('round primaries have separate magazines, firing modes, range curves and re
     assert.equal(heatAt(a, a.shotAt + 1000), 0)
     assert.notDeepEqual(shots[0].origin, [a.x, 1.56, a.z])
   }
+})
+
+test('bolt rifles require a fresh press after cycling, with different zoom, pace and damage', () => {
+  for (const id of [7, 8]) {
+    const { s, a } = duel(),
+      events = []
+    s.phase = 'countdown'
+    selectPrimary(s, a, id)
+    s.phase = 'live'
+    const input = (time, fire) => applyInput(s, a, { ...idle, round: s.round, fire }, time, events)
+    const unlock = 7000 + guns[id].delay
+    input(7000, true)
+    input(7100, false)
+    input(unlock - 1, true)
+    input(unlock, true)
+    assert.equal(events.length, 1)
+    input(unlock + 1, false)
+    input(unlock + 2, true)
+    assert.equal(events.length, 2)
+    assert.equal(a.shotWeapon, id)
+  }
+  assert.equal(damageAt(guns[8], 25, false), 100)
+  assert.ok(damageAt(guns[7], 25, false) < 100)
+  assert.ok(guns[7].aimFov > guns[8].aimFov && guns[7].delay < guns[8].delay)
+  const { a, b } = duel()
+  Object.assign(a, { x: -18, z: 0, primary: 4 })
+  Object.assign(b, { x: -18, z: 0, primary: 8 })
+  for (const p of [a, b]) walk(p, { ...idle, forward: 1 })
+  assert.ok(Math.abs(a.z) > Math.abs(b.z))
 })
 
 test('the barrel ray hits intervening cover and applies the selected weapon’s distance curve', () => {
@@ -309,16 +343,19 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
   assert.equal(res.status, 201)
   const { code } = await res.json()
   const url = base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket'
-  const enter = async () => {
-    const g = connect(url)
+  const enter = async (legacy = false) => {
+    const g = connect(url + (legacy ? '' : '?arsenal=2'))
     guests.push(g)
     await g.until((s) => s.players.some((p) => p.id === g.id))
     return g
   }
   const a = await enter()
   await expectRooms(base, [{ code, state: 'Lobby', players: 1 }])
-  const b = await enter()
+  const b = await enter(true)
   await a.until((s) => s.players.length === 2)
+  a.send({ t: 'loadout', primary: 8, round: 0 })
+  await a.until((s) => s.players.find((p) => p.id === a.id).primary === 8)
+  await b.until((s) => s.players.find((p) => p.id === a.id).primary === 3)
   a.send({ t: 'loadout', primary: 3, round: 0 })
   await a.until((s) => s.players.find((p) => p.id === a.id).primary === 3)
   for (const g of [a, b]) g.send({ t: 'ready', ready: true })

@@ -29,6 +29,31 @@ const additive = (color, opacity = 1) =>
 const tracerCore = additive('#fff4c9')
 const tracerGlow = [additive('#ffae61', 0.52), additive('#ffd091', 0.52)]
 
+function modelFor(models, parent, index, hands = false) {
+  if (!models[index]) {
+    const model = weapon(parent, index, hands)
+    if (!hands) model.position.set(0.13, 1.28, -0.28)
+    model.userData.slide = model.getObjectByName('Slide')
+    model.userData.bolt = model.getObjectByName('Bolt')
+    model.visible = false
+    models[index] = model
+  }
+  return models[index]
+}
+function animateAction(model, player, kick, now) {
+  const { slide, bolt } = model.userData
+  if (slide) slide.position.z = 0.021 * kick
+  if (bolt) {
+    const fraction =
+      player.shotWeapon === equipped(player)
+        ? (now - player.shotAt) / guns[equipped(player)].delay
+        : 1
+    const cycle = Math.sin(Math.PI * Math.min(1, Math.max(0, fraction)))
+    bolt.position.z = 0.055 * cycle * cycle
+    bolt.rotation.z = 0.88 * cycle
+  }
+}
+
 function avatar(scene, team) {
   const root = group(scene),
     body = group(root)
@@ -61,11 +86,7 @@ function avatar(scene, team) {
     return { hip, thigh, shin, foot }
   })
   bake(body)
-  const props = guns.map((_, i) => {
-    const g = weapon(root, i)
-    g.position.set(0.13, 1.28, -0.28)
-    return g
-  })
+  const props = []
   const shade = new T.Mesh(
     new T.CircleGeometry(0.4, 20),
     new T.MeshBasicMaterial({
@@ -77,7 +98,7 @@ function avatar(scene, team) {
   )
   shade.rotation.x = -Math.PI / 2
   scene.add(shade)
-  return { root, legs, props, shade, slide: props[1].getObjectByName('Slide'), kick: 0, stride: 0 }
+  return { root, legs, props, shade, kick: 0, stride: 0 }
 }
 
 export class ArenaView {
@@ -100,8 +121,7 @@ export class ArenaView {
     this.handScene = new T.Scene()
     this.handEye = new T.PerspectiveCamera(54, 1, 0.018, 5)
     this.rig = group(this.handScene)
-    this.weapons = guns.map((_, i) => weapon(this.rig, i, true))
-    this.slide = this.weapons[1].getObjectByName('Slide')
+    this.weapons = []
     this.handScene.add(new T.HemisphereLight('#e8f1ff', '#aca18c', 1.18))
     const light = new T.DirectionalLight('#ffe2ba', 2.05)
     light.position.set(-3, 4, 1)
@@ -163,7 +183,9 @@ export class ArenaView {
     } else {
       const avatar = [...this.avatars.values()].find((a) => a.owner === e.id && a.root.visible)
       if (avatar) {
-        avatar.props[model].localToWorld(start.fromArray(weaponPose[model].muzzle))
+        modelFor(avatar.props, avatar.root, model).localToWorld(
+          start.fromArray(weaponPose[model].muzzle)
+        )
         avatar.kick = 1
       }
     }
@@ -240,18 +262,18 @@ export class ArenaView {
       })
       a.kick = snap ? 0 : a.kick * Math.exp(-dt * 20)
       const active = equipped(p)
-      const prop = a.props[active]
+      const prop = modelFor(a.props, a.root, active)
       a.props.forEach((mesh, i) => (mesh.visible = i === active))
       prop.rotation.x +=
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y
-      a.slide.position.z = p.gun ? 0.021 * a.kick : 0
+      animateAction(prop, p, a.kick, now)
       a.shade.position.set(pos.x, 0.012, pos.z)
     }
     this.flinch *= Math.exp(-dt * 13)
     this.kick *= Math.exp(-dt * 20)
     this.focus += (Number(!!(inHand && focus)) - this.focus) * k
-    this.eye.fov = subject ? 73 - this.focus * (equipped(subject) === 3 ? 34 : 19) : 53
+    this.eye.fov = subject ? 73 - this.focus * (73 - guns[equipped(subject)].aimFov) : 53
     this.eye.updateProjectionMatrix()
     if (subject) {
       this.bob += move && inHand ? dt * 10.5 : 0
@@ -291,8 +313,9 @@ export class ArenaView {
         (me.gun ? 0.26 : 0.2) * weight + dip * 0.35,
         -0.04 * weight - dip * 0.59
       )
+      const model = modelFor(this.weapons, this.rig, equipped(me), true)
       this.weapons.forEach((w, i) => (w.visible = equipped(me) === i))
-      this.slide.position.z = me.gun ? 0.021 * this.kick : 0
+      animateAction(model, me, this.kick, now)
       this.flash.visible = this.kick > 0.34
       this.flash.position.fromArray(muzzle)
 
@@ -325,7 +348,13 @@ export class ArenaView {
     }
     this.gl.clear()
     this.gl.render(this.scene, this.eye)
-    if (inHand) {
+    this.scoped = !!(
+      inHand &&
+      match.phase === 'live' &&
+      guns[equipped(me)].family === 'Sniper' &&
+      this.focus > 0.93
+    )
+    if (inHand && !this.scoped) {
       this.gl.clearDepth()
       this.gl.render(this.handScene, this.handEye)
     }

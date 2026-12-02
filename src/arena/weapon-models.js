@@ -8,7 +8,12 @@ export const weaponPose = [
   { muzzle: [0, 0.019, -0.526], sight: 0.116, carry: [0.217, -0.169, -0.579] },
   { muzzle: [0, 0.033, -0.186], sight: 0.073, carry: [0.164, -0.129, -0.52] },
   { muzzle: [0, 0.02, -0.34], sight: 0.087, carry: [0.19, -0.15, -0.55] },
-  { muzzle: [0, 0.019, -0.68], sight: 0.116, carry: [0.22, -0.168, -0.6] }
+  { muzzle: [0, 0.019, -0.68], sight: 0.116, carry: [0.22, -0.168, -0.6] },
+  { muzzle: [0, 0.02, -0.405], sight: 0.087, carry: [0.198, -0.146, -0.55] },
+  { muzzle: [0, 0.019, -0.595], sight: 0.116, carry: [0.224, -0.174, -0.58] },
+  { muzzle: [0, 0.019, -0.526], sight: 0.073, carry: [0.207, -0.153, -0.56] },
+  { muzzle: [0, 0.025, -0.66], sight: 0.121, carry: [0.213, -0.155, -0.57] },
+  { muzzle: [0, 0.025, -0.79], sight: 0.135, carry: [0.225, -0.174, -0.58] }
 ]
 
 function mesh(parent, geometry, finish, x = 0, y = 0, z = 0) {
@@ -118,7 +123,7 @@ function fastener(parent, x, y, z, m) {
   slot.rotation.x = 0.64
 }
 
-function carbine(g, m) {
+function carbine(g, m, label = 'VC   /   0241', optical = true) {
   // Walnut furniture has a continuous comb and heel, with a narrow wrist.
   shell(
     g,
@@ -285,7 +290,7 @@ function carbine(g, m) {
       rib.position.x = side * 0.02
     }
   }
-  badges(g, -0.0337, -0.011, -0.048, ['CALDER WORKS', 'VC   /   0241'])
+  badges(g, -0.0337, -0.011, -0.048, ['CALDER WORKS', label])
   // Curved magazine with pressed channels and a folded floor plate.
   const mag = [
     [-0.135, -0.045],
@@ -385,80 +390,85 @@ function carbine(g, m) {
     0.001
   )
   // A short optical tube has a stepped inner wall and separate knurled collars.
-  const optic = group(g, 0, 0, -0.054)
-  pad(optic, 0, 0.061, -0.004, 0.042, 0.015, 0.096, m.dark)
-  for (const z of [-0.032, 0.024]) pad(optic, 0, 0.079, z, 0.036, 0.032, 0.018, m.blue)
-  turned(
-    optic,
-    0.116,
-    [
-      [-0.079, 0.028],
-      [-0.079, 0.034],
-      [-0.075, 0.037],
-      [-0.05, 0.037],
-      [-0.044, 0.03],
-      [0.017, 0.03],
-      [0.031, 0.038],
-      [0.058, 0.038],
-      [0.062, 0.035],
-      [0.062, 0.03],
-      [0.048, 0.028],
-      [-0.079, 0.028]
-    ],
-    m.blue
-  )
-  for (const z of [-0.07, 0.038, 0.054])
+  if (optical) {
+    const optic = group(g, 0, 0, -0.054)
+    pad(optic, 0, 0.061, -0.004, 0.042, 0.015, 0.096, m.dark)
+    for (const z of [-0.032, 0.024]) pad(optic, 0, 0.079, z, 0.036, 0.032, 0.018, m.blue)
     turned(
       optic,
       0.116,
       [
-        [z - 0.002, 0.037],
-        [z, 0.039],
-        [z + 0.002, 0.037]
+        [-0.079, 0.028],
+        [-0.079, 0.034],
+        [-0.075, 0.037],
+        [-0.05, 0.037],
+        [-0.044, 0.03],
+        [0.017, 0.03],
+        [0.031, 0.038],
+        [0.058, 0.038],
+        [0.062, 0.035],
+        [0.062, 0.03],
+        [0.048, 0.028],
+        [-0.079, 0.028]
       ],
-      m.dark
+      m.blue
     )
-  for (let n = 0; n < 32; n++) {
-    const a = (n * Math.PI) / 16
-    const ridge = pad(
+    for (const z of [-0.07, 0.038, 0.054])
+      turned(
+        optic,
+        0.116,
+        [
+          [z - 0.002, 0.037],
+          [z, 0.039],
+          [z + 0.002, 0.037]
+        ],
+        m.dark
+      )
+    for (let n = 0; n < 32; n++) {
+      const a = (n * Math.PI) / 16
+      const ridge = pad(
+        optic,
+        0.0378 * Math.cos(a),
+        0.116 + 0.0378 * Math.sin(a),
+        0.046,
+        0.002,
+        0.002,
+        0.012,
+        m.dark,
+        0.0005
+      )
+      ridge.rotation.z = a
+    }
+    turned(
       optic,
-      0.0378 * Math.cos(a),
-      0.116 + 0.0378 * Math.sin(a),
-      0.046,
-      0.002,
-      0.002,
-      0.012,
-      m.dark,
-      0.0005
+      0.116,
+      [
+        [0.061, 0.03],
+        [0.062, 0.031],
+        [0.062, 0.032]
+      ],
+      m.edge
     )
-    ridge.rotation.z = a
-  }
-  turned(
-    optic,
-    0.116,
-    [
-      [0.061, 0.03],
-      [0.062, 0.031],
-      [0.062, 0.032]
-    ],
-    m.edge
-  )
-  mesh(optic, new T.CircleGeometry(0.028, 40), m.lens, 0, 0.116, 0.045)
-  rod(optic, [0, 0.14, -0.011], [0, 0.154, -0.011], 0.012, m.dark, 20)
-  rod(optic, [-0.029, 0.116, -0.009], [-0.041, 0.116, -0.009], 0.012, m.satin, 20)
-  for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI) / 6
-    pad(
-      optic,
-      0.0118 * Math.cos(a),
-      0.151,
-      -0.011 + 0.0118 * Math.sin(a),
-      0.002,
-      0.006,
-      0.002,
-      m.blue,
-      0.0005
-    )
+    mesh(optic, new T.CircleGeometry(0.028, 40), m.lens, 0, 0.116, 0.045)
+    rod(optic, [0, 0.14, -0.011], [0, 0.154, -0.011], 0.012, m.dark, 20)
+    rod(optic, [-0.029, 0.116, -0.009], [-0.041, 0.116, -0.009], 0.012, m.satin, 20)
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6
+      pad(
+        optic,
+        0.0118 * Math.cos(a),
+        0.151,
+        -0.011 + 0.0118 * Math.sin(a),
+        0.002,
+        0.006,
+        0.002,
+        m.blue,
+        0.0005
+      )
+    }
+  } else {
+    pad(g, 0, 0.059, 0.075, 0.048, 0.013, 0.017, m.dark)
+    for (const side of [-1, 1]) pad(g, side * 0.014, 0.071, 0.075, 0.007, 0.021, 0.013, m.blue)
   }
   // Slim front sight wings leave the optical window clear.
   pad(g, 0, 0.043, -0.429, 0.023, 0.053, 0.016, m.blue)
@@ -466,7 +476,7 @@ function carbine(g, m) {
   pad(g, 0, 0.065, -0.429, 0.003, 0.017, 0.007, m.edge)
 }
 
-function switchback(g, m) {
+function switchback(g, m, label = 'SWITCHBACK') {
   pad(g, 0, 0.01, -0.07, 0.066, 0.081, 0.35, m.blue, 0.012)
   pad(g, 0, -0.041, -0.208, 0.073, 0.055, 0.11, m.grip, 0.011)
   for (let i = 0; i < 5; i++) pad(g, 0, -0.042, -0.244 + i * 0.018, 0.078, 0.059, 0.005, m.dark)
@@ -499,7 +509,128 @@ function switchback(g, m) {
       for (const side of [-1, 1]) pad(g, side * 0.012, 0.076, z, 0.009, 0.024, 0.013, m.blue)
     else pad(g, 0, 0.079, z, 0.004, 0.018, 0.008, m.white)
   }
-  badges(g, -0.034, 0.005, -0.13, ['SWITCHBACK', 'PORT CALDER'])
+  badges(g, -0.034, 0.005, -0.13, [label, 'PORT CALDER'])
+}
+
+function sniper(g, m, heavy) {
+  const { muzzle, sight } = weaponPose[heavy ? 8 : 7]
+  const stock = heavy ? m.grip : m.wood
+  // Continuous stock silhouette, with a raised comb for the heavy optic.
+  shell(
+    g,
+    [
+      [-0.4, -0.008, 0.019, 0.024],
+      [-0.36, -0.012, 0.033, 0.035],
+      [-0.14, -0.018, 0.039, 0.041],
+      [0.024, -0.022, 0.034, 0.043],
+      [0.095, -0.04, 0.023, 0.034],
+      [0.16, -0.04, 0.03, 0.04],
+      [0.27, -0.031, 0.039, 0.061],
+      [0.345, -0.035, 0.039, 0.071]
+    ],
+    stock
+  )
+  shell(
+    g,
+    [
+      [0.34, -0.035, 0.04, 0.07],
+      [0.36, -0.035, 0.041, 0.072],
+      [0.37, -0.035, 0.039, 0.07]
+    ],
+    m.rubber
+  )
+  if (heavy) pad(g, 0, 0.031, 0.238, 0.067, 0.03, 0.143, m.rubber, 0.01)
+  pad(g, 0, -0.08, -0.077, 0.047, heavy ? 0.085 : 0.053, 0.087, m.dark, 0.006)
+  for (const side of [-1, 1]) {
+    for (const z of [-0.11, -0.087, -0.064])
+      pad(g, side * 0.024, -0.079, z, 0.004, 0.044, 0.007, m.blue)
+    if (heavy) rod(g, [side * 0.027, -0.018, -0.29], [side * 0.05, -0.049, -0.51], 0.008, m.satin)
+  }
+  profile(
+    g,
+    [
+      [0.015, -0.038],
+      [0.051, -0.047],
+      [0.093, -0.13],
+      [0.084, -0.149],
+      [0.052, -0.139],
+      [0.025, -0.082]
+    ],
+    0.037,
+    stock,
+    0.005
+  )
+  rod(g, [-0.004, -0.056, -0.033], [-0.004, -0.084, -0.024], 0.004, m.satin)
+  rod(g, [0, -0.044, -0.054], [0, -0.09, -0.043], 0.005, m.dark)
+  rod(g, [0, -0.09, -0.043], [0, -0.09, 0.033], 0.005, m.dark)
+  turned(
+    g,
+    0.025,
+    [
+      [muzzle[2], 0.009],
+      [muzzle[2], heavy ? 0.025 : 0.016],
+      [muzzle[2] + 0.044, heavy ? 0.025 : 0.017],
+      [muzzle[2] + 0.052, 0.014],
+      [-0.35, heavy ? 0.026 : 0.02],
+      [-0.113, 0.027],
+      [0.055, 0.029],
+      [0.057, 0.024],
+      [0.057, 0.001]
+    ],
+    m.blue
+  )
+  for (const z of [-0.147, 0.001]) {
+    pad(g, 0, 0.065, z, 0.033, 0.054, 0.023, m.dark)
+    turned(
+      g,
+      sight,
+      [
+        [z - 0.009, 0.022],
+        [z - 0.009, 0.03],
+        [z + 0.009, 0.03],
+        [z + 0.009, 0.022]
+      ],
+      m.satin
+    )
+  }
+  const front = heavy ? -0.3 : -0.225,
+    rear = heavy ? 0.093 : 0.06,
+    bell = heavy ? 0.049 : 0.036
+  turned(
+    g,
+    sight,
+    [
+      [front, bell - 0.005],
+      [front, bell],
+      [front + 0.047, bell],
+      [front + 0.101, 0.025],
+      [rear - 0.064, 0.025],
+      [rear - 0.039, 0.036],
+      [rear, 0.036],
+      [rear, 0.031],
+      [rear - 0.012, 0.029],
+      [front, 0.022]
+    ],
+    m.dark
+  )
+  mesh(g, new T.CircleGeometry(0.03, 40), m.lens, 0, sight, rear - 0.012)
+  rod(g, [0, sight + 0.02, -0.068], [0, sight + 0.044, -0.068], 0.015, m.satin, 16)
+  for (const z of [rear - 0.01, rear - 0.017, rear - 0.024])
+    turned(
+      g,
+      sight,
+      [
+        [z - 0.001, 0.036],
+        [z, 0.038],
+        [z + 0.002, 0.036]
+      ],
+      m.grip
+    )
+  const bolt = group(g, 0, 0.025, 0)
+  bolt.name = 'Bolt'
+  rod(bolt, [0.014, 0, 0.027], [0.057, -0.018, 0.048], 0.006, m.satin)
+  ball(bolt, 0.059, -0.019, 0.048, 0.027, 0.027, 0.031, m.dark)
+  badges(g, -0.038, -0.022, -0.125, [heavy ? 'ATLAS' : 'HARRIER', 'CALDER WORKS'])
 }
 
 function pistol(g, m) {
@@ -738,8 +869,8 @@ export function weapon(parent, index, hands = false) {
     if (index === 0) carbine(model, finishes)
     else if (index === 1) pistol(model, finishes)
     else if (index === 2) switchback(model, finishes)
-    else {
-      carbine(model, { ...finishes, wood: finishes.grip })
+    else if (index === 3) {
+      carbine(model, { ...finishes, wood: finishes.grip }, 'LONGVIEW')
       turned(
         model,
         0.019,
@@ -766,16 +897,58 @@ export function weapon(parent, index, hands = false) {
         ],
         finishes.dark
       )
-    }
+    } else if (index === 4) {
+      switchback(model, { ...finishes, blue: finishes.satin }, 'DRIFT')
+      turned(
+        model,
+        0.02,
+        [
+          [-0.405, 0.011],
+          [-0.405, 0.028],
+          [-0.394, 0.031],
+          [-0.276, 0.031],
+          [-0.265, 0.022]
+        ],
+        finishes.dark
+      )
+      shell(
+        model,
+        [
+          [0.094, 0.004, 0.027, 0.036],
+          [0.13, 0.003, 0.031, 0.032],
+          [0.22, -0.016, 0.03, 0.039],
+          [0.262, -0.02, 0.027, 0.047]
+        ],
+        finishes.grip
+      )
+    } else if (index === 5) {
+      carbine(model, { ...finishes, wood: finishes.grip }, 'BREAKWATER')
+      turned(
+        model,
+        0.019,
+        [
+          [-0.595, 0.011],
+          [-0.595, 0.025],
+          [-0.545, 0.025],
+          [-0.536, 0.017],
+          [-0.483, 0.017]
+        ],
+        finishes.dark
+      )
+      for (const z of [-0.34, -0.313, -0.286, -0.259, -0.232])
+        pad(model, 0, -0.014, z, 0.083, 0.065, 0.009, finishes.rubber, 0.004)
+    } else if (index === 6) {
+      carbine(model, { ...finishes, blue: finishes.satin }, 'KESTREL', false)
+    } else if (index === 7 || index === 8) sniper(model, finishes, index === 8)
     if (hands) gloves(model, index !== 1, finishes)
-    const slide = model.getObjectByName('Slide')
-    if (slide) model.remove(slide)
+    const joint = model.getObjectByName('Slide') || model.getObjectByName('Bolt')
+    if (joint) model.remove(joint)
     bake(model)
     model.children.forEach(mapFinish)
-    if (slide) {
-      bake(slide)
-      slide.children.forEach(mapFinish)
-      model.add(slide)
+    if (joint) {
+      bake(joint)
+      joint.children.forEach(mapFinish)
+      model.add(joint)
     }
     prototypes.set(key, model)
   }

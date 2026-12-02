@@ -14,6 +14,10 @@ export const spawnLanes = [-6, 6, -9, 9]
 export const guns = [
   {
     name: 'Vector carbine',
+    family: 'Main rifle',
+    trait: 'Balanced recoil',
+    aimFov: 54,
+    pace: 1,
     icon: 'ion',
     mag: 24,
     reserve: 96,
@@ -31,6 +35,10 @@ export const guns = [
   },
   {
     name: 'Relay sidearm',
+    family: 'Sidearm',
+    trait: 'Backup pistol',
+    aimFov: 55,
+    pace: 1,
     icon: 'pulse',
     mag: 12,
     reserve: 48,
@@ -48,6 +56,10 @@ export const guns = [
   },
   {
     name: 'Switchback SMG',
+    family: 'SMG',
+    trait: 'Fastest fire rate',
+    aimFov: 58,
+    pace: 1.04,
     icon: 'ion',
     mag: 32,
     reserve: 128,
@@ -65,6 +77,10 @@ export const guns = [
   },
   {
     name: 'Longview rifle',
+    family: 'Semi-auto',
+    trait: 'High ranged damage',
+    aimFov: 39,
+    pace: 0.96,
     icon: 'ion',
     mag: 10,
     reserve: 50,
@@ -79,9 +95,114 @@ export const guns = [
     bloom: 0.22,
     spread: 0.029,
     climb: 0.02
+  },
+  {
+    name: 'Drift SMG',
+    family: 'SMG',
+    trait: 'Fast movement and reload',
+    icon: 'ion',
+    mag: 20,
+    reserve: 120,
+    delay: 104,
+    damage: 21,
+    headDamage: 46,
+    reload: 920,
+    automatic: true,
+    farDamage: 13,
+    near: 5,
+    far: 34,
+    bloom: 0.12,
+    spread: 0.041,
+    climb: 0.016,
+    aimFov: 60,
+    pace: 1.14
+  },
+  {
+    name: 'Breakwater rifle',
+    family: 'Main rifle',
+    trait: 'Heavy automatic fire',
+    icon: 'ion',
+    mag: 20,
+    reserve: 80,
+    delay: 175,
+    damage: 37,
+    headDamage: 79,
+    reload: 2080,
+    automatic: true,
+    farDamage: 26,
+    near: 12,
+    far: 46,
+    bloom: 0.25,
+    spread: 0.064,
+    climb: 0.043,
+    aimFov: 51,
+    pace: 0.92
+  },
+  {
+    name: 'Kestrel repeater',
+    family: 'Semi-auto',
+    trait: 'Rapid follow-up taps',
+    icon: 'ion',
+    mag: 18,
+    reserve: 90,
+    delay: 185,
+    damage: 32,
+    headDamage: 68,
+    reload: 1280,
+    automatic: false,
+    farDamage: 21,
+    near: 8,
+    far: 41,
+    bloom: 0.13,
+    spread: 0.032,
+    climb: 0.014,
+    aimFov: 48,
+    pace: 1.05
+  },
+  {
+    name: 'Harrier scout',
+    family: 'Sniper',
+    trait: 'Lightweight, fast bolt',
+    icon: 'ion',
+    mag: 7,
+    reserve: 28,
+    delay: 780,
+    damage: 78,
+    headDamage: 142,
+    reload: 1850,
+    automatic: false,
+    farDamage: 65,
+    near: 14,
+    far: 50,
+    bloom: 0.34,
+    spread: 0.035,
+    climb: 0.037,
+    aimFov: 29,
+    pace: 1.02
+  },
+  {
+    name: 'Atlas heavy',
+    family: 'Sniper',
+    trait: 'One body hit inside 25 m',
+    icon: 'ion',
+    mag: 5,
+    reserve: 20,
+    delay: 1450,
+    damage: 100,
+    headDamage: 165,
+    reload: 2900,
+    automatic: false,
+    farDamage: 91,
+    near: 25,
+    far: 50,
+    bloom: 0.65,
+    spread: 0.058,
+    climb: 0.069,
+    aimFov: 18,
+    pace: 0.78
   }
 ]
-export const primaries = [0, 2, 3]
+export const primaries = [2, 4, 3, 6, 0, 5, 7, 8]
 export const equipped = (p) => (p.gun === 1 ? 1 : (p.primary ?? 0))
 export function selectPrimary(s, p, index) {
   if (!['lobby', 'countdown', 'finished', 'result'].includes(s.phase) || !primaries.includes(index))
@@ -148,6 +269,7 @@ function spawn(p) {
     reserves: [guns[p.primary ?? 0].reserve, guns[1].reserve],
     heat: 0,
     shotAt: 0,
+    shotWeapon: null,
     reloadAt: 0,
     nextShot: 0,
     trigger: false
@@ -249,7 +371,9 @@ export function walk(p, cmd) {
   p.crouch = !!cmd.crouch
   const f = cmd.forward,
     r = cmd.side,
-    scale = (STEP * (p.crouch ? 2.15 : cmd.focus ? 3 : 5.8)) / Math.max(1, Math.hypot(f, r))
+    scale =
+      (STEP * guns[equipped(p)].pace * (p.crouch ? 2.15 : cmd.focus ? 3 : 5.8)) /
+      Math.max(1, Math.hypot(f, r))
   const sin = Math.sin(cmd.yaw),
     cos = Math.cos(cmd.yaw)
   const x = p.x + (r * cos - f * sin) * scale
@@ -377,6 +501,7 @@ function shoot(s, p, cmd, now, events) {
   )
   p.heat = Math.min(1, heat + gear.bloom)
   p.shotAt = now
+  p.shotWeapon = index
   p.mags[p.gun]--
   p.nextShot = now + gear.delay
   const enemy = hit && hit.team !== p.team ? hit : null

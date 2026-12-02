@@ -62,7 +62,7 @@ export function makeScreen() {
       <div class="ar-actions">${act('ready', 'Ready up', 'ar-primary', 'play')}${act('leave', 'Leave room', 'ar-secondary')}</div>
     </section>
     <section id="ar-hud" hidden aria-label="Match HUD">
-      <div class="ar-game-shade"></div>
+      <div class="ar-game-shade"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
       <div class="ar-radar"><div><span class="ar-led"></span>DRYDOCK</div><canvas id="ar-radar" width="175" height="160" aria-label="Teammate radar"></canvas></div>
       <div class="ar-match-clock"><div class="ar-team ar-ember"><small>EMBER</small><b id="ar-ember-score">0</b></div>
         <div class="ar-time"><small id="ar-round">ROUND 01</small><b id="ar-time">01:15</b></div>
@@ -78,7 +78,7 @@ export function makeScreen() {
         <i><b id="ar-hp-bar"></b></i></div>
       <div class="ar-armory"><small id="ar-weapon"></small><div><i id="ar-gun-icon"></i><b id="ar-ammo"></b><span id="ar-reserve"></span></div><em id="ar-load-status"></em></div>
       <div class="ar-bindings">${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('C', 'Crouch')}</div>
-      <button id="ar-capture" data-arena="capture" hidden>Click to aim · or drag to look</button>
+
       <div class="ar-touch"><div id="ar-stick" aria-label="Move"><i></i></div>
         <div class="ar-touch-actions">
           <button id="ar-aim" data-arena="aim" aria-pressed="false">Aim</button>
@@ -110,16 +110,28 @@ export function makeScreen() {
   root.querySelector('#ar-report-slot').append(report)
   const picker = document.createElement('fieldset')
   picker.id = 'ar-loadout'
+  const families = [...new Set(primaries.map((i) => guns[i].family))]
   picker.innerHTML =
-    '<legend>Round primary</legend><div>' +
-    primaries
-      .map((index) => {
-        const g = guns[index]
-        return `<button type="button" data-primary="${index}" aria-pressed="false"><b>${g.name}</b><span>${g.automatic ? 'Auto' : 'Semi-auto'} · ${g.mag} rounds</span></button>`
+    '<legend>Round primary</legend>' +
+    families
+      .map((family) => {
+        const choices = primaries
+          .filter((i) => guns[i].family === family)
+          .map((i) => {
+            const gun = guns[i]
+            return `<button type="button" data-primary="${i}" aria-pressed="false"><b><kbd>${primaries.indexOf(i) + 1}</kbd> ${gun.name}</b><span>${gun.trait}</span></button>`
+          })
+          .join('')
+        return `<div class="ar-family"><strong>${family}</strong>${choices}</div>`
       })
       .join('') +
-    '</div><small id="ar-gun-spec"></small>'
+    '<small id="ar-gun-spec"></small>'
   root.querySelector('#ar-lobby-loadout').append(picker)
+  const cursor = document.createElement('i')
+  cursor.id = 'ar-menu-cursor'
+  cursor.hidden = true
+  cursor.setAttribute('aria-hidden', 'true')
+  root.append(cursor)
   document.body.append(root)
   drawPlan(byId('plan'), null, null)
   return root
@@ -137,8 +149,12 @@ export function loadoutHud(match, me) {
   for (const button of picker.querySelectorAll('button'))
     button.setAttribute('aria-pressed', String(Number(button.dataset.primary) === selected))
   const g = guns[selected]
+  const cadence =
+    g.family === 'Sniper'
+      ? (g.delay / 1000).toFixed(2) + ' s bolt cycle'
+      : Math.round(60000 / g.delay) + ' rpm'
   byId('gun-spec').textContent =
-    `${g.damage} damage inside ${g.near} m · ${g.farDamage} at ${g.far} m · ${Math.round(60000 / g.delay)} rpm · ${(g.reload / 1000).toFixed(1)} s reload`
+    `${g.mag} rounds · ${g.damage} body damage inside ${g.near} m · ${g.farDamage} at ${g.far} m · ${cadence} · ${(g.reload / 1000).toFixed(1)} s reload`
 }
 
 export function renderRoster(el, s, id, stats = false) {
@@ -190,19 +206,23 @@ export function hud(s, me, now, spectating, practice) {
   byId('hud').style.setProperty('--team', colors[me.team])
   byId('weapon').textContent = guns[equipped(me)].name
   const glyph = byId('gun-icon')
-  if (glyph.dataset.gun !== String(me.gun)) {
-    glyph.dataset.gun = String(me.gun)
+  if (glyph.dataset.gun !== String(equipped(me))) {
+    glyph.dataset.gun = String(equipped(me))
     glyph.innerHTML = icon(guns[equipped(me)].icon)
   }
   byId('ammo').textContent = me.mags[me.gun]
   byId('reserve').textContent = '/ ' + me.reserves[me.gun]
   byId('load-status').textContent = me.reloadAt
     ? 'Reloading…'
-    : !me.mags[me.gun]
-      ? me.reserves[me.gun]
-        ? 'Reload'
-        : 'Switch weapon'
-      : ''
+    : guns[equipped(me)].family === 'Sniper' &&
+        me.shotWeapon === equipped(me) &&
+        now < me.shotAt + guns[equipped(me)].delay
+      ? 'Cycling bolt…'
+      : !me.mags[me.gun]
+        ? me.reserves[me.gun]
+          ? 'Reload'
+          : 'Switch weapon'
+        : ''
   byId('reticle').hidden = !me.hp || s.phase !== 'live'
   const announcement = byId('announcer')
   let title = '',

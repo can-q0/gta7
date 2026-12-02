@@ -88,6 +88,7 @@ class ArenaGame {
     root.addEventListener('click', (e) => {
       const choice = e.target.closest('[data-primary]')
       if (choice && this.match) {
+        if (this.match.phase === 'countdown') this.controls.capture()
         const primary = Number(choice.dataset.primary)
         if (this.practice) {
           selectPrimary(this.match, this.player, primary)
@@ -147,7 +148,6 @@ class ArenaGame {
     if (key === 'leave') this.home()
     if (key === 'menu' || key === 'board') this.menu(key === 'board' ? 'board' : 'pause')
     if (key === 'resume') this.resume(true)
-    if (key === 'capture') this.controls.capture()
     if (key === 'swap') this.controls.gun = 1 - this.controls.gun
     if (key === 'reload') this.controls.reload = true
     if (key === 'jump') this.controls.jump = true
@@ -263,6 +263,7 @@ class ArenaGame {
   }
   connect(code) {
     const url = new URL('/api/arenas/' + code + '/socket', base)
+    url.searchParams.set('arsenal', '2')
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = (this.socket = new WebSocket(url))
     this.code = code
@@ -334,6 +335,8 @@ class ArenaGame {
     const s = this.match,
       p = this.player
     if (!s || !p) return
+    if (!p.ready) this.controls.capture()
+    else if (document.pointerLockElement) document.exitPointerLock()
     if (this.practice) {
       const phase = s.phase,
         round = s.round
@@ -345,7 +348,6 @@ class ArenaGame {
       )
       readyUp(s, p, true, this.now)
       this.sync(phase, round)
-      this.controls.capture()
     } else if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({ t: 'ready', ready: !p.ready }))
     }
@@ -366,7 +368,6 @@ class ArenaGame {
       byId('report').hidden = true
     }
     if (s.phase !== oldPhase) {
-      if (s.phase !== 'live' && document.pointerLockElement) document.exitPointerLock()
       if (s.phase === 'lobby') byId('report').hidden = true
       const slot = s.phase === 'finished' ? byId('room') : byId('report-slot')
       slot.append(byId('report'))
@@ -386,6 +387,7 @@ class ArenaGame {
     byId('room').hidden = this.playing
     byId('hud').hidden = !this.playing
     byId('hud').classList.toggle('arming', s.phase === 'countdown')
+    this.controls.syncCursor()
     loadoutHud(s, me)
     if (!this.playing) roomHud(s, me, this.practice, this.code)
     if (this.overlay === 'board' || this.overlay === 'tab')
@@ -394,6 +396,7 @@ class ArenaGame {
   menu(mode) {
     if (!this.playing) return
     this.overlay = mode
+    this.controls.syncCursor()
     this.controls.clear()
     if (mode !== 'tab' && document.pointerLockElement) document.exitPointerLock()
     const scores = mode !== 'pause'
@@ -414,6 +417,7 @@ class ArenaGame {
   }
   resume(capture) {
     this.overlay = ''
+    this.controls.syncCursor()
     byId('overlay').hidden = true
     this.controls.clear()
     byId('world').focus({ preventScroll: true })
@@ -423,7 +427,7 @@ class ArenaGame {
     for (const e of events || []) {
       const local = e.id === this.id
       this.view.shot(e, local)
-      this.audio.play(e.gun ? 'pistol' : 'carbine', !local)
+      this.audio.play(guns[e.weapon ?? e.gun].family, !local)
       if (e.hit && local) {
         const head = e.impact?.zone === 'head'
         this.hitUntil = performance.now() + (e.out ? 620 : 390)
@@ -524,7 +528,6 @@ class ArenaGame {
         (p) => p.id !== this.id && p.team === me.team && p.hp
       )
       hud(this.match, me, now, spectating, this.practice)
-      byId('capture').hidden = this.controls.locked || !!this.overlay || !me.hp
       byId('reticle').classList.toggle('ar-ads', this.controls.focus)
       byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
       byId('crouch').setAttribute('aria-pressed', String(!!me.crouch))
@@ -553,6 +556,7 @@ class ArenaGame {
       focus: this.controls.focus,
       now
     })
+    byId('scope').hidden = !this.view.scoped
   }
 }
 

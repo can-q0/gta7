@@ -10,6 +10,7 @@ import {
   removeFighter
 } from '../shared/arena.js'
 
+const legacyModel = { 4: 2, 5: 0, 6: 3, 7: 3, 8: 3 }
 const tickMs = STEP * 1000
 function validInput(c) {
   return (
@@ -51,7 +52,14 @@ export class ArenaRoom extends DurableObject {
     this.lastSave = this.lastFrame = 0
   }
   attach(id, ws, now) {
-    this.peers.set(id, { ws, at: now, budget: 3 * tickMs, rateAt: now, count: 0 })
+    this.peers.set(id, {
+      ws,
+      arsenal: !!ws.deserializeAttachment()?.arsenal,
+      at: now,
+      budget: 3 * tickMs,
+      rateAt: now,
+      count: 0
+    })
   }
   async create(publicCode = null) {
     if (this.match) return false
@@ -86,7 +94,7 @@ export class ArenaRoom extends DurableObject {
     this.frame(now)
     await this.schedule()
   }
-  fetch() {
+  fetch(request) {
     const [client, ws] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(ws)
     const now = Date.now()
@@ -94,7 +102,10 @@ export class ArenaRoom extends DurableObject {
     const p = this.match && addFighter(this.match, crypto.randomUUID())
     if (!p) ws.close(this.match ? 4003 : 4004, this.match ? 'Room is full.' : 'Room not found.')
     else {
-      ws.serializeAttachment({ id: p.id })
+      ws.serializeAttachment({
+        id: p.id,
+        arsenal: new URL(request.url).searchParams.get('arsenal') === '2'
+      })
       this.attach(p.id, ws, now)
       this.save(now)
       ws.send(JSON.stringify({ t: 'welcome', id: p.id }))
@@ -128,8 +139,20 @@ export class ArenaRoom extends DurableObject {
   }
   frame(now, events = []) {
     if (this.match.publicCode) this.ctx.waitUntil(this.publishListing(now))
-    const message = JSON.stringify({ t: 'arena', now, match: this.match, events })
-    for (const { ws } of this.peers.values()) if (ws.readyState === 1) ws.send(message)
+    const payload = { t: 'arena', now, match: this.match, events }
+    const message = JSON.stringify(payload)
+    let legacy
+    for (const { ws, arsenal } of this.peers.values()) {
+      if (ws.readyState !== 1) continue
+      if (arsenal) ws.send(message)
+      else {
+        // Older tabs only have models for the original four weapon IDs.
+        legacy ??= JSON.stringify(payload, (key, value) =>
+          key === 'primary' || key === 'weapon' ? (legacyModel[value] ?? value) : value
+        )
+        ws.send(legacy)
+      }
+    }
     this.lastFrame = now
   }
   webSocketMessage(ws, raw) {
