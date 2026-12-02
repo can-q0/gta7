@@ -3,9 +3,17 @@ import { clamp } from '../src/random.js'
 import { clubPlaces, streetPlaces, stations, loadout } from '../shared/places.js'
 import { capacity, crewNames } from '../shared/network.js'
 import { routesOnFoot, walkerAt } from '../shared/pedestrians.js'
+import { clubCast, clubReach, socialDistance, guestRoam, onDanceFloor, fiveDuration, nextDropBeat } from '../shared/club.js'
 import { emptyTable, tableAction, tableTick, viewTable } from '../shared/table.js'
 
 const near = (p, x, z, radius) => Math.hypot(p.x - x, p.z - z) < radius
+const bartender = clubCast.find((npc) => npc.role === 'bar')
+const dealer = clubCast.find((npc) => npc.role === 'dealer')
+function withinClubReach(npc, p) {
+  // Clients resolve crowd contacts locally, within each guest's home radius.
+  const offset = npc.role === 'guest' ? guestRoam : 0
+  return socialDistance(npc, p) <= clubReach + offset + 0.05
+}
 const bpms = [126, 118, 136]
 const deckPos = { x: 10.9, z: -1.1 }
 const delivery = { pickup: [9.7, -31.7], drop: [9.7, 21.2] }
@@ -75,8 +83,10 @@ export function join(w, key, online, now) {
   }
   p.slot = slot
   p.name = crewNames[slot]
+  stopTalking(w, p, now)
   p.speed = 0
   p.anim = 'idle'
+  p.social = null
   p.nextTip = 0
   p.lastPose = now
   p.driveTime = null
@@ -103,6 +113,7 @@ function park(w, now) {
 function relocate(w, p, area, x, z, yaw, now) {
   stopTalking(w, p, now)
   Object.assign(p, {
+    social: null,
     area,
     x,
     z,
@@ -127,6 +138,7 @@ function dismount(w, p, now) {
 export function disconnect(w, p, now) {
   if (w.car.driver === p.id || w.car.passenger === p.id) dismount(w, p, now)
   stopTalking(w, p, now)
+  p.social = null
   p.anim = 'idle'
   p.speed = 0
   p.nextTip = 0
@@ -215,14 +227,14 @@ export function move(w, p, m, now) {
   p.yaw = yaw % (2 * Math.PI)
   p.speed = clamp(speed, car ? -8 : 0, max)
   p.style = [0, 1, 2].includes(m.style) ? m.style : 0
-  p.anim =
-    club && m.anim === 'dance' && Math.abs(x) < 7.9 && z > -7.6 && z < 8.4
-      ? 'dance'
-      : !car && m.anim === 'walk'
-        ? 'walk'
-        : 'idle'
-  if (p.anim === 'dance' && !p.nextTip) p.nextTip = now + (32 * 60000) / bpms[w.music.track]
-  if (p.anim !== 'dance') p.nextTip = 0
+  if (p.social && (m.anim === 'walk' || !near(p, p.social.x, p.social.z, 0.9))) p.social = null
+  p.anim = !car && m.anim === 'walk' ? 'walk' : 'idle'
+  if (p.social?.kind === 'five') p.anim = 'five'
+  else if (club && m.anim === 'dance' && (onDanceFloor(x, z) || p.social?.kind === 'dance'))
+    p.anim = 'dance'
+  const earnsTips = p.anim === 'dance' && onDanceFloor(x, z)
+  if (earnsTips && !p.nextTip) p.nextTip = now + (32 * 60000) / bpms[w.music.track]
+  if (!earnsTips) p.nextTip = 0
   if (car)
     Object.assign(w.car, {
       at: carSampleTime(p, w.car, m.driveTime, now),
@@ -371,13 +383,15 @@ export function act(w, p, m, online, now, events) {
       if ([0, 1, 2].includes(m.track)) {
         w.music.track = m.track
         w.music.since = now
+        w.music.dropBeat = null
         for (const q of Object.values(w.players))
           if (q.nextTip) q.nextTip = now + (32 * 60000) / bpms[m.track]
       }
       if (['orbit', 'rush', 'drift'].includes(m.show)) w.music.show = m.show
       break
     case 'drink': {
-      if (p.area !== 'club' || Math.abs(p.x + 10.78) > 2.8 || Math.abs(p.z - 1.15) > 5.3)
+      const alongBar = Math.abs(p.x + 10.78) <= 2.8 && Math.abs(p.z - 1.15) <= 5.3
+      if (p.area !== 'club' || (!alongBar && !withinClubReach(bartender, p)))
         return 'Visit the Eclipse bar.'
       if (!['soda', 'fizz'].includes(m.item)) return 'Choose a drink.'
       const cost = m.item === 'soda' ? 10 : 25
@@ -422,7 +436,7 @@ export function act(w, p, m, online, now, events) {
       break
     }
     case 'cards':
-      if (p.area !== 'club' || !near(p, deckPos.x, deckPos.z, 3.7))
+      if (p.area !== 'club' || (!near(p, deckPos.x, deckPos.z, 3.7) && !withinClubReach(dealer, p)))
         return 'Visit the blackjack table.'
       return tableAction(w.table, w.players, p.id, m, now)
     case 'noise':
@@ -436,9 +450,40 @@ export function act(w, p, m, online, now, events) {
     case 'shot':
       shot(w, p, m, now, events)
       break
+    case 'clubSocial': {
+      if (m.kind === 'end') {
+        if (!p.social) break
+        p.social = null
+        p.anim = 'idle'
+        p.nextTip = 0
+        break
+      }
+      const npc = clubCast.find((a) => a.id === m.npc)
+      if (p.area !== 'club' || !npc || p.talk !== npc.id || !withinClubReach(npc, p))
+        return 'Talk to someone nearby first.'
+      if (m.kind === 'drop' && npc.role === 'dj') {
+        const beat = ((now - w.music.since) * bpms[w.music.track]) / 60000
+        if (w.music.dropBeat != null && beat < w.music.dropBeat + 8) return 'Lux already has a drop queued.'
+        w.music.dropBeat = nextDropBeat(beat)
+      } else if (npc.role === 'guest' && ['dance', 'five'].includes(m.kind)) {
+        p.social = { kind: m.kind, npc: npc.id, at: elapsed(w, now), yaw: p.yaw, x: p.x, z: p.z }
+        p.anim = m.kind
+      } else return 'That action is unavailable here.'
+      stopTalking(w, p, now)
+      break
+    }
     case 'talk': {
       stopTalking(w, p, now)
       if (!Number.isInteger(m.npc) || m.npc < 0 || m.npc > 98) break
+      if (p.area === 'club') {
+        const npc = clubCast.find((a) => a.id === m.npc)
+        if (!npc || !withinClubReach(npc, p)) return 'Move closer to talk.'
+        if ([...online].some((id) => {
+          const other = w.players[id]
+          return id !== p.id && other.area === 'club' && (other.talk === npc.id || other.social?.npc === npc.id)
+        })) return npc.name + ' is with another crew member.'
+        p.social = null
+      }
       const route = p.area === 'street' && routesOnFoot.find((r) => r.id === m.npc)
       if (route) {
         const t = elapsed(w, now),
@@ -462,6 +507,11 @@ export function tick(w, online, now, events) {
   const cop = w.police
   for (const id of online) {
     const p = w.players[id]
+    if (p.social?.kind === 'five' && elapsed(w, now) - p.social.at >= fiveDuration) {
+      p.social = null
+      p.anim = 'idle'
+      important = true
+    }
     if (now - p.lastShot > 500) p.energy = Math.min(100, p.energy + dt * 20)
     if (p.nextTip && now >= p.nextTip && p.anim === 'dance') {
       const tip = p.fizz > now ? 40 : 20
@@ -526,7 +576,7 @@ export function tick(w, online, now, events) {
 
 export function publicPlayer(p) {
   const { id, name, slot, area, x, y, z, yaw, speed, anim, style, rev, weapon, talk } = p
-  return { id, name, slot, area, x, y, z, yaw, speed, anim, style, rev, weapon, talk }
+  return { id, name, slot, area, x, y, z, yaw, speed, anim, style, rev, weapon, talk, social: p.social ?? null }
 }
 export function roomView(w, online) {
   return {

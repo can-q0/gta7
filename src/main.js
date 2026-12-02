@@ -3,6 +3,8 @@ import { Multiplayer } from './multiplayer.js'
 import { Display } from './display.js'
 import { loadSurfaceTextures } from './surface-materials.js'
 import { createClub, clubPlaces } from './club.js'
+import { fiveLift } from './club-floor.js'
+import { clubReach, fiveDuration, nextDropBeat, onDanceFloor, socialDistance } from '../shared/club.js'
 import { createCity, streetPlaces } from './city.js'
 import { Soundtrack } from './sound.js'
 import { loadout } from './arcade.js'
@@ -49,6 +51,7 @@ class Game {
     this.hudElapsed = 0
     this.cityClock = 0
     this.dancing = false
+    this.clubSocial = null
     this.danceStyle = 0
     this.tipBeat = 0
     this.heat = 0
@@ -204,9 +207,13 @@ class Game {
     })
     const release = (e) => {
       if (this.drag?.id === e.pointerId) {
+        if (e.type === 'pointerup' && this.drag.shoot && this.drag.travel < 6 && this.area === 'club') {
+          const person = this.club.personAt(this.display.camera, this.drag.aimX, this.drag.aimY)
+          if (person) this.talk(person)
+        }
         if (
           e.type === 'pointerup' &&
-          this.drag.shoot &&
+          this.drag?.shoot &&
           !this.drag.repeated &&
           this.drag.travel < 6 &&
           this.weapon &&
@@ -350,14 +357,19 @@ class Game {
   }
   nearestPerson(range = 2.1) {
     let best = null,
-      dist = range
+      score = Infinity
     for (const a of this.world.people.actors) {
       if (a === this.world.hero) continue
-      const p = a.root.position,
-        d = this.dist(p.x, p.z)
-      if (d < dist) {
+      const p = a.root.position, club = this.area === 'club'
+      const d = club ? socialDistance(a, this.position, p) : this.dist(p.x, p.z)
+      if (d > range) continue
+      // When shoulders overlap, looking at a guest breaks the proximity tie.
+      const facing = club ? ((this.position.x - p.x) * Math.sin(this.yaw) +
+        (this.position.z - p.z) * Math.cos(this.yaw)) / (this.dist(p.x, p.z) || 1) : 0
+      const rank = d - 0.4 * facing
+      if (rank < score) {
         best = a
-        dist = d
+        score = rank
       }
     }
     return best
@@ -471,6 +483,13 @@ class Game {
   }
   context() {
     if (this.inCar) return { id: 'leave-car', zone: 'COMET GT', label: 'Leave vehicle' }
+    if (this.clubSocial) {
+      return {
+        id: 'end-social',
+        zone: this.clubSocial.kind === 'dance' ? dances[this.danceStyle] + ' · ' + this.socialGuest.name : this.socialGuest.name,
+        label: this.clubSocial.kind === 'dance' ? 'Leave the duet' : 'Cancel high five'
+      }
+    }
     if (this.dancing)
       return { id: 'dance', zone: 'DANCING · ' + dances[this.danceStyle], label: 'Stop dancing' }
     const pos = this.world.hero.root.position
@@ -486,7 +505,7 @@ class Game {
         return { id: 'bar', zone: 'ECLIPSE BAR', label: 'Order a drink' }
       if (this.dist(0, 12.2) < 2.32)
         return { id: 'exit', zone: 'NEON MILE', label: 'Leave the club' }
-      if (Math.abs(pos.x) < 7.85 && pos.z < 8.35 && pos.z > -7.55)
+      if (onDanceFloor(pos.x, pos.z))
         return { id: 'dance', zone: 'DANCE FLOOR', label: 'Start dancing' }
     } else {
       if (this.job && this.dist(this.deliveryPlace().x, this.deliveryPlace().z) < 2.15)
@@ -519,6 +538,7 @@ class Game {
     if (person)
       return {
         id: 'talk',
+        person,
         zone: person.role === 'police' ? 'CITY POLICE' : 'NEARBY',
         label: 'Talk to ' + person.name
       }
@@ -531,8 +551,9 @@ class Game {
   }
   interact() {
     if (this.ui.mode || this.travelling) return
-    const { id } = this.context()
-    if (id === 'dance') {
+    const { id, person } = this.context()
+    if (id === 'end-social') this.stopClubSocial()
+    else if (id === 'dance') {
       this.dancing = !this.dancing
       this.world.hero.style = this.danceStyle
       this.tipBeat = this.music.beat
@@ -545,18 +566,19 @@ class Game {
     else if (id === 'car') this.enterCar()
     else if (id === 'ride') this.net.action('ride')
     else if (id === 'leave-car') this.leaveCar()
-    else if (id === 'talk') this.talk()
+    else if (id === 'talk') this.talk(person)
     else if (id === 'delivery') this.deliver()
     this.ui.hud()
   }
   secondary() {
     if (this.ui.mode) return
+    if (this.clubSocial?.kind === 'five') return
     if (this.dancing) {
       this.danceStyle = (this.danceStyle + 1) % 3
       this.world.hero.style = this.danceStyle
       this.ui.toast(dances[this.danceStyle], 1250)
     } else if (this.inCar) this.noise()
-    else if (matchMedia('(pointer:coarse)').matches && this.nearestPerson()) this.talk()
+    else if (matchMedia('(pointer:coarse)').matches && this.nearestPerson(this.area === 'club' ? clubReach : 2.1)) this.talk()
     else if (this.jump <= 0.001) this.up = 4.65
   }
   mark(area, id) {
@@ -583,6 +605,7 @@ class Game {
   transfer(area, arrival, name, parking = null) {
     if (this.net.code) return this.net.action('travel', { area, place: 'door' })
     if (this.travelling) return
+    this.stopClubSocial()
     this.travelling = true
     this.clearKeys()
     get('transition').classList.add('flash')
@@ -629,6 +652,11 @@ class Game {
     }, 170)
   }
   placeInRoom(p, car) {
+    this.setClubSocial(null)
+    if (this.ui.mode === 'talk') {
+      this.endTalk(false)
+      this.ui.close()
+    }
     if (p.area === 'street' && !this.city) this.city = createCity(this.club.art)
     this.area = p.area
     this.driving = car.driver === p.id
@@ -717,14 +745,24 @@ class Game {
     this.ui.controls()
     if (announce) this.ui.toast('Back on foot', 1200)
   }
-  talk() {
-    if (this.inCar || this.ui.mode) return
-    const a = this.nearestPerson(2.35)
-    if (!a) {
+  talk(a = this.nearestPerson(clubReach)) {
+    if (this.inCar || this.ui.mode || this.travelling) return
+    if (!a || (this.area === 'club' && socialDistance(a, this.position, a.root.position) > clubReach)) {
       this.ui.toast('Move closer to someone to talk', 1700)
       return
     }
-    if (this.net.code) this.net.action('talk', { npc: a.id })
+    this.stopClubSocial()
+    if (this.net.code) {
+      this.net.action('talk', { npc: a.id })
+      if (this.area === 'club') return
+    }
+    this.startTalk(a)
+  }
+  startTalk(a) {
+    if (this.dancing) {
+      this.dancing = false
+      this.ui.controls()
+    }
     this.talking = a
     this.oldAnim = a.anim
     this.oldTurn = a.root.rotation.y
@@ -732,46 +770,112 @@ class Game {
     const p = this.world.hero.root.position
     a.root.rotation.y = Math.atan2(p.x - a.root.position.x, p.z - a.root.position.z)
     this.world.hero.root.rotation.y = a.root.rotation.y + Math.PI
-    this.dialogue =
-      a.role === 'police'
+    this.dialogue = a.greeting ?? (a.role === 'police'
         ? 'Evening. Music sounds good from here. Keep the horn down on my block.'
-        : a.role === 'dj'
-          ? 'This next one is yours. Use the booth to change the track and light show.'
-          : a.role === 'bar'
-            ? 'Citrus soda for the road, midnight fizz for the dance floor.'
-            : a.role === 'dealer'
-              ? 'There’s a seat for you. Dealer stands on seventeen.'
-              : this.area === 'street'
-                ? [
-                    'Follow the lights over the water. The wheel is right out on Solana Pier.',
-                    'I take Harbor Way when the freeway gets busy. It runs straight down to the docks.',
-                    'See those rings at Pulse Yard? I can never tag the last one.',
-                    'Eclipse is still open. You can hear the bass from the sidewalk.'
-                  ][a.id % 4]
-                : [
-                    'Stay for the next drop. Lux always saves the best bass line for after two.',
-                    'The floor really moves when the whole room finds the same beat.',
-                    'I came for one hand of blackjack. Then I heard this set.',
-                    'See that mirror ball? Best seat in the house is right underneath it.'
-                  ][a.id % 4]
+        : [
+            'Follow the lights over the water. The wheel is right out on Solana Pier.',
+            'I take Harbor Way when the freeway gets busy. It runs straight down to the docks.',
+            'See those rings at Pulse Yard? I can never tag the last one.',
+            'Eclipse is still open. You can hear the bass from the sidewalk.'
+          ][a.id % 4])
     this.ui.open('talk')
   }
-  endTalk() {
+  endTalk(notifyRoom = true) {
     if (this.talking) {
-      if (this.net.ready) this.net.action('talk', { npc: null })
+      if (notifyRoom && this.net.ready) this.net.action('talk', { npc: null })
       this.talking.anim = this.oldAnim
       this.talking.root.rotation.y = this.oldTurn
       this.talking = null
     }
   }
+  clubAction(kind) {
+    const a = this.talking
+    if (this.area !== 'club' || this.ui.mode !== 'talk' || !a) return
+    if (kind === ({ dj: 'dj', bar: 'bar', dealer: 'table' })[a.role]) {
+      this.ui.open(kind)
+      return
+    }
+    if (kind === 'drop' && a.role === 'dj') {
+      if (this.music.dropBeat != null && this.music.beat < this.music.dropBeat + 8) {
+        this.ui.toast('Lux already has a drop queued')
+        return
+      }
+      if (this.net.code) this.net.action('clubSocial', { npc: a.id, kind })
+      else {
+        this.music.dropBeat = nextDropBeat(this.music.beat)
+        this.ui.toast('Lux is counting in the drop')
+      }
+      this.ui.close()
+      return
+    }
+    if (a.role !== 'guest' || !['five', 'dance'].includes(kind)) return
+    const yaw = this.world.hero.root.rotation.y
+    if (this.net.code) this.net.action('clubSocial', { npc: a.id, kind })
+    this.ui.close()
+    if (!this.net.code) this.setClubSocial({ npc: a.id, kind, at: this.time, yaw })
+  }
+  setClubSocial(social) {
+    if (!social && !this.clubSocial) return
+    const guest = social && this.club.people.actors.find((a) => a.id === social.npc)
+    if (social && (!guest || this.area !== 'club')) return
+    this.clubSocial = social
+    this.socialGuest = guest
+    this.dancing = social?.kind === 'dance'
+    this.club.hero.inStep = this.dancing
+    this.club.hero.five = 0
+    this.tipBeat = this.music.beat
+    if (social) {
+      this.yaw = social.yaw + Math.PI
+      this.club.hero.root.rotation.y = social.yaw
+      this.club.hero.style = this.danceStyle
+      this.ui.toast(this.dancing ? 'Dancing with ' + guest.name + ' · Change your move to lead' : 'High five with ' + guest.name, 1900)
+    }
+    this.ui.controls()
+  }
+  stopClubSocial() {
+    if (!this.clubSocial) return
+    if (this.net.ready) this.net.action('clubSocial', { kind: 'end' })
+    this.setClubSocial(null)
+  }
+  moveClub(dt, driveX, driveZ) {
+    const time = this.net.ready ? this.net.time : this.time
+    const peers = this.net.peers.filter((p) => p.area === 'club')
+    const sessions = []
+    const addSession = (person, talk, social, style) => {
+      if (social) {
+        const age = time - social.at
+        if (social.kind !== 'five' || age < fiveDuration)
+          sessions.push({ ...social, x: person.x, z: person.z, style, age })
+      } else if (talk != null) sessions.push({ npc: talk, kind: 'talk', x: person.x, z: person.z })
+    }
+    if (this.clubSocial?.kind === 'five') {
+      const age = time - this.clubSocial.at
+      if (age >= fiveDuration) this.setClubSocial(null)
+      else {
+        const lift = fiveLift(age), pos = this.socialGuest.root.position
+        if (lift === 1 && this.club.hero.five < 1 && this.dist(pos.x, pos.z) < 0.9)
+          this.music.cue('clap')
+        this.club.hero.five = lift
+      }
+    }
+    addSession(this.position, this.talking?.id, this.clubSocial, this.danceStyle)
+    for (const p of peers) addSession(p, p.talk, p.social, p.style)
+    const floor = this.club.crowdFloor
+    floor.player.order = 100 + (this.net.state?.self.slot ?? 0)
+    floor.player.vx = this.vx
+    floor.player.vz = this.vz
+    floor.advance(dt, {
+      time, beat: this.music.beat, driveX, driveZ, sessions, peers,
+      dropBeat: this.music.dropBeat, cheering: this.cheerUntil > this.time
+    })
+    this.vx = floor.player.vx
+    this.vz = floor.player.vz
+  }
   ask() {
     const a = this.talking
-    this.dialogue =
-      a?.role === 'police'
+    this.dialogue = a?.tip ?? (a?.role === 'police'
         ? 'Night Dispatch pays for record deliveries. Look for the green kiosk across the road.'
-        : this.area === 'club'
-          ? 'The blackjack table is under the brass lamp on the right. Or stay here and dance for tips.'
-          : 'Look for the Comet on your map. Route 8 runs east from Neon Mile to the beach.'
+        : 'Look for the Comet on your map. Route 8 runs east from Neon Mile to the beach.')
   }
   buy(item) {
     if (this.net.code) {
@@ -914,30 +1018,63 @@ class Game {
     const sp = sprint ? (this.time < this.fastUntil ? 6.7 : 5.1) : 2.65
     const dx = (side * Math.cos(this.yaw) - fx * Math.sin(this.yaw)) / l,
       dz = (-fx * Math.cos(this.yaw) - side * Math.sin(this.yaw)) / l
-    this.vx = approach(this.vx, dx * sp, input ? 13 : 29, dt)
-    this.vz = approach(this.vz, dz * sp, input ? 13 : 29, dt)
-    this.speed = Math.hypot(this.vx, this.vz)
-    if (input && Math.abs(side) + Math.abs(fx) > 0.1 && this.dancing) {
-      this.dancing = false
-      this.ui.controls()
+    if (input && Math.abs(side) + Math.abs(fx) > 0.1) {
+      if (this.clubSocial) this.stopClubSocial()
+      else if (this.dancing) {
+        this.dancing = false
+        this.ui.controls()
+      }
     }
+    if (this.area === 'club') this.moveClub(dt, dx * sp, dz * sp)
+    else {
+      this.vx = approach(this.vx, dx * sp, input ? 13 : 29, dt)
+      this.vz = approach(this.vz, dz * sp, input ? 13 : 29, dt)
+      this.moveStreet(dt)
+    }
+    this.speed = Math.hypot(this.vx, this.vz)
+    if (this.clubSocial) {
+      const partner = this.socialGuest.root.position
+      const yaw = Math.atan2(partner.x - pos.x, partner.z - pos.z)
+      hero.root.rotation.y += angleDelta(hero.root.rotation.y, yaw) * (1 - Math.exp(-dt * 12))
+    } else if (this.speed > 0.1 && !this.dancing && !this.talking)
+      hero.root.rotation.y +=
+        angleDelta(hero.root.rotation.y, Math.atan2(this.vx, this.vz)) * Math.min(1, dt * 12)
+    this.up -= 13.5 * dt
+    this.jump = Math.max(0, this.jump + this.up * dt)
+    if (!this.jump) this.up = 0
+    pos.y = this.ground(pos.x, pos.z) + this.jump
+    if (this.area === 'street' && isWater(pos.x, pos.z) && !pierHeight(pos.x, pos.z))
+      pos.y -= 1.05 + 0.057 * Math.sin(this.time * 1.74)
+    hero.anim = this.clubSocial?.kind === 'five' ? 'five' : this.dancing ? 'dance'
+      : this.talking && this.area === 'club' ? 'talk' : this.speed > 0.11 ? 'walk' : 'idle'
+    hero.speed = this.speed
+    if (!this.net.code && this.dancing && onDanceFloor(pos.x, pos.z) && this.music.beat - this.tipBeat >= 32) {
+      this.tipBeat = this.music.beat
+      const tip = this.time < this.tipsUntil ? 40 : 20
+      this.cash += tip
+      this.seen.dance = true
+      this.save()
+      this.music.cue('win')
+      this.ui.toast('Dance floor tip · +' + dollars(tip), 1850)
+    }
+  }
+  moveStreet(dt) {
+    const hero = this.city.hero, pos = hero.root.position
     const [xmin, xmax, zmin, zmax] = this.world.limits
     const allowed = (x, z) => {
       if (!this.world.colliders.clear(x, z)) return false
-      if (this.area === 'street') {
-        for (const vehicle of [this.city.car, this.city.copCar]) {
-          const car = vehicle.root,
-            cos = Math.cos(car.rotation.y),
-            sin = Math.sin(car.rotation.y),
-            dx = x - car.position.x,
-            dz = z - car.position.z
-          if (
-            Math.abs(dx * cos - dz * sin) < 1.06 &&
-            Math.abs(dx * sin + dz * cos) < 2.2 &&
-            Math.hypot(dx, dz) < Math.hypot(pos.x - car.position.x, pos.z - car.position.z)
-          )
-            return false
-        }
+      for (const vehicle of [this.city.car, this.city.copCar]) {
+        const car = vehicle.root,
+          cos = Math.cos(car.rotation.y),
+          sin = Math.sin(car.rotation.y),
+          dx = x - car.position.x,
+          dz = z - car.position.z
+        if (
+          Math.abs(dx * cos - dz * sin) < 1.06 &&
+          Math.abs(dx * sin + dz * cos) < 2.2 &&
+          Math.hypot(dx, dz) < Math.hypot(pos.x - car.position.x, pos.z - car.position.z)
+        )
+          return false
       }
       for (const a of this.world.people.actors) {
         if (a === hero || Math.abs(a.root.position.y - pos.y) > 1) continue
@@ -955,26 +1092,6 @@ class Game {
       z = clamp(pos.z + this.vz * dt, zmin, zmax)
     if (allowed(x, pos.z)) pos.x = x
     if (allowed(pos.x, z)) pos.z = z
-    if (this.speed > 0.1 && !this.dancing)
-      hero.root.rotation.y +=
-        angleDelta(hero.root.rotation.y, Math.atan2(this.vx, this.vz)) * Math.min(1, dt * 12)
-    this.up -= 13.5 * dt
-    this.jump = Math.max(0, this.jump + this.up * dt)
-    if (!this.jump) this.up = 0
-    pos.y = this.ground(pos.x, pos.z) + this.jump
-    if (this.area === 'street' && isWater(pos.x, pos.z) && !pierHeight(pos.x, pos.z))
-      pos.y -= 1.05 + 0.057 * Math.sin(this.time * 1.74)
-    hero.anim = this.dancing ? 'dance' : this.speed > 0.11 ? 'walk' : 'idle'
-    hero.speed = this.speed
-    if (!this.net.code && this.dancing && this.music.beat - this.tipBeat >= 32) {
-      this.tipBeat = this.music.beat
-      const tip = this.time < this.tipsUntil ? 40 : 20
-      this.cash += tip
-      this.seen.dance = true
-      this.save()
-      this.music.cue('win')
-      this.ui.toast('Dance floor tip · +' + dollars(tip), 1850)
-    }
   }
   drive(dt) {
     const c = this.city.car,
@@ -1071,7 +1188,8 @@ class Game {
         shared ? this.net.time : this.time,
         this.music.beat,
         this.music.index,
-        this.show
+        this.show,
+        this.music.dropBeat
       )
     else {
       this.cityClock = shared ? this.net.time : this.cityClock + dt
@@ -1083,6 +1201,7 @@ class Game {
     else if (!this.riding) this.move(dt)
     this.music.motor(this.inCar ? this.city.car.speed : null)
     this.camera(dt)
+    this.ui.pointAtPerson()
     const amp = this.cheerUntil > this.time ? 1.55 : 1
     if (this.time - this.lastShot > 0.5) this.energy = Math.min(100, this.energy + dt * 20)
     if (this.area === 'street') {

@@ -964,6 +964,29 @@ i[data-icon] {
   margin: 0 0 21px;
   color: #f3e9dc;
 }
+.social-actions {
+  margin-bottom: 16px;
+}
+#npc-prompt {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 5px;
+  background: #17141fe8;
+  border: 1px solid #f3d2e366;
+  color: #fff1f6;
+  white-space: nowrap;
+  font: 600 13px Barlow, sans-serif;
+}
+#npc-prompt kbd {
+  color: #ffc3df;
+}
+#npc-prompt[hidden], .panel-open #npc-prompt {
+  display: none;
+}
 .outfit {
   display: inline-grid;
   place-items: center;

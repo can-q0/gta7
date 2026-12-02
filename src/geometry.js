@@ -350,13 +350,19 @@ export function reflectiveFloor(scene, w, d, outdoor = false) {
 }
 export function bounds() {
   const boxes = []
+  const circles = []
   return {
     boxes,
+    circles,
     add(x, z, w, d) {
       boxes.push({ x, z, hw: w * 0.5, hd: d * 0.5 })
     },
+    addCircle(x, z, r) {
+      circles.push({ x, z, r })
+    },
     clear(x, z, r = 0.32) {
-      return !boxes.some((b) => Math.abs(x - b.x) < b.hw + r && Math.abs(z - b.z) < b.hd + r)
+      return !boxes.some((b) => Math.abs(x - b.x) < b.hw + r && Math.abs(z - b.z) < b.hd + r) &&
+        !circles.some((b) => (x - b.x) ** 2 + (z - b.z) ** 2 < (r + b.r) ** 2)
     },
   }
 }

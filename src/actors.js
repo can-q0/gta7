@@ -719,7 +719,7 @@ export class Character {
     this.tipV = 0
   }
   update(dt, time, beat, amp = 1) {
-    const p = this.phase,
+    const p = this.inStep ? 0 : this.phase,
       anim = this.anim,
       dance = anim === 'dance',
       walk = anim === 'walk',
@@ -753,6 +753,17 @@ export class Character {
     )
     const flinch = Math.max(0, (this.flinchUntil ?? 0) - time) / 0.8
     this.torso.rotation.x -= 0.4 * flinch
+    const yaw = this.root.rotation.y
+    const lean = (this.recoilX || 0) * Math.sin(yaw) + (this.recoilZ || 0) * Math.cos(yaw)
+    const sideLean = (this.recoilX || 0) * Math.cos(yaw) - (this.recoilZ || 0) * Math.sin(yaw)
+    const brace = Math.min(1, Math.hypot(lean, sideLean) * 2.4)
+    this.hips.position.y -= 0.09 * brace
+    this.hips.position.x += 0.12 * sideLean
+    this.torso.rotation.x += lean * 0.8
+    this.torso.rotation.z -= sideLean
+    const cheer = anim === 'cheer', clap = anim === 'clap'
+    const bounce = (1 - Math.cos(beatAngle)) * 0.5
+    if (cheer || clap) this.hips.position.y -= bounce * (cheer ? 0.105 : 0.035)
     this.head.rotation.set(
       dance ? 0.05 + 0.16 * Math.sin(beatAngle - 0.45) : walk ? 0.025 * step : idle * 0.024,
       dance ? 0.22 * Math.sin(beatAngle * 0.25 + p) : 0.099 * Math.sin(time * 0.57 + p),
@@ -773,6 +784,15 @@ export class Character {
         : dance
           ? 0.25 + 0.2 * pulse + 0.08 * s * sway
           : 0.08
+      if (cheer || clap) {
+        thigh.rotation.x -= 0.24 * bounce
+        knee.rotation.x += 0.48 * bounce
+      }
+      // Catch weight on one foot and bend the knee on the side of the contact.
+      const catchStep = brace * (s * sideLean > 0 ? 1 : 0.5)
+      thigh.rotation.x -= 0.32 * catchStep
+      thigh.rotation.z += s * 0.17 * catchStep
+      knee.rotation.x += 0.56 * catchStep
       ankle.rotation.x = -(thigh.rotation.x + knee.rotation.x) * 0.83
       ankle.rotation.z = -thigh.rotation.z * 0.5
     })
@@ -815,6 +835,26 @@ export class Character {
         ex = -0.6 - 0.3 * Math.cos(time * 2 + p)
         az = s * 0.28
       }
+      if (clap) {
+        ax = -0.94
+        ay = s * (0.13 - 0.65 * bounce)
+        az = s * (0.45 - 0.8 * bounce)
+        ex = -1.07
+      }
+      if (cheer) {
+        ax = -0.5 - 0.24 * bounce
+        az = s * (2.32 + 0.56 * bounce)
+        ex = -0.48 - 0.34 * (1 - bounce)
+      }
+      if (anim === 'five' && s === (this.role === 'player' ? 1 : -1)) {
+        const lift = this.five || 0
+        ax -= 1.45 * lift
+        az += s * 0.11 * lift
+        ex -= 0.97 * lift
+      }
+      az += s * 0.42 * brace
+      ax -= 0.54 * brace
+      ex -= 0.38 * brace
       if (this.armed && s === -1) {
         ax = -1.19
         az = -0.25

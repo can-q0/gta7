@@ -28,6 +28,9 @@ Visit **Pulse Yard** to try the arcade weapons. Click a floating hologram to tag
 
 ## Around the club
 
+- Walk up to any of the 24 guests or three staff. Press **T**, click the person, or tap their name to start a conversation. Ask a guest for a high five or invite them to dance. During a duet, **Space** changes both dancers’ moves, nearby guests step back and clap, and **E** or walking away ends it.
+- Guests shift their weight and step sideways on the beat. Brush past a shoulder to squeeze through, or sprint into a group to see the impact travel from person to person. The bar stools, lounge tables, and stage edge have physical contact.
+- Ask Lux for a bass drop. Listen for the snare roll and watch the lights draw together before a wave of raised hands travels from the booth to the back of the club. Crew members share the downbeat and see one another’s duets and high fives.
 - Dance to three original tracks. Change moves with Space. The crowd tips $20 every 32 beats. Hair, jewelry, a two-link belt bandanna, and skirt fabric respond to motion with damped springs.
 - Approach the DJ booth to change tracks and switch among three lighting programs. The dancers, booth meters, and light pulses follow the selected tempo.
 - At the bar, citrus soda boosts sprint speed for 30 seconds. Midnight fizz doubles dance tips for one minute.
@@ -45,7 +48,7 @@ Visit **Pulse Yard** to try the arcade weapons. Click a floating hologram to tag
 | Shift | Sprint |
 | E | Use the nearby activity, enter or leave the car, or stop dancing |
 | Space | Jump, change dance move, or apply the handbrake |
-| T | Talk to someone nearby |
+| T | Talk to someone nearby. Inside Eclipse, you can also click or tap the person or their name |
 | H | Cheer inside, make noise outside, or honk while driving |
 | M / R | Open the map or club radio |
 | Q / 1–4 | Open the weapon wheel or select a slot. Use 1 to holster |

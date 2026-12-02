@@ -33,6 +33,7 @@ export class Soundtrack {
   constructor(track = 0) {
     this.index = track
     this.beat = 0
+    this.dropBeat = null
     this.enabled = false
     this.paused = false
     this.outside = false
@@ -93,6 +94,7 @@ export class Soundtrack {
   choose(index) {
     this.index = (index + tracks.length) % tracks.length
     this.beat = 0
+    this.dropBeat = null
     this.sync()
   }
   tone(t, duration, f, type, vol, cutoff = 0, endFreq = 0) {
@@ -140,6 +142,19 @@ export class Soundtrack {
         bar = Math.floor(this.step / 16)
       const t = this.next,
         root = freq(tr.root, tr.bass[bar % 4])
+      if (!this.outside && this.dropBeat != null) {
+        const offset = this.step - this.dropBeat * 4
+        if (offset >= -16 && offset < 0) {
+          // The snare roll doubles twice before the downbeat.
+          const spacing = offset < -8 ? 4 : offset < -4 ? 2 : 1
+          if (offset % spacing === 0) this.hat(t, 0.1, 850 + (16 + offset) * 155, 0.16)
+          if (offset === -4) this.tone(t, div * 3.5, tr.root * 2, 'sawtooth', 0.09, 2100, tr.root * 8)
+        }
+        if (offset === 0) {
+          this.tone(t, 0.85, tr.root, 'sine', 0.88, 0, tr.root / 3)
+          this.hat(t, 0.38, 3100, 0.31)
+        }
+      }
       if (s % 4 === 0) this.tone(t, 0.29, 145, 'sine', 0.88, 0, 43)
       if (s === 4 || s === 12) {
         this.hat(t, 0.13, 1150, 0.25)
@@ -205,6 +220,9 @@ export class Soundtrack {
         2400,
         kind === 'tag' ? freq * 1.45 : freq * 0.31
       )
+    } else if (kind === 'clap') {
+      this.hat(t, 0.068, 1050, 0.4)
+      this.tone(t, 0.052, 245, 'triangle', 0.17, 1200, 130)
     } else if (kind === 'cheer') {
       for (const [i, n] of [270, 335, 417].entries())
         this.tone(t + i * 0.047, 0.43, n, 'triangle', 0.085, 1550, n * 1.48)

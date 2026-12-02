@@ -4,6 +4,8 @@ import { RemoteCar } from './remote-car.js'
 import { clamp, angleDelta } from './random.js'
 import { applyRoomUpdate, capacity, cloudOrigin, crewColors, protocol, validCode } from '../shared/network.js'
 import { routesOnFoot, walkerAt } from '../shared/pedestrians.js'
+import { fiveDuration } from '../shared/club.js'
+import { fiveLift } from './club-floor.js'
 
 const $ = (id) => document.getElementById(id)
 const local = ['localhost', '127.0.0.1'].includes(location.hostname)
@@ -332,6 +334,20 @@ export class Multiplayer {
         }
       : null
     this.syncMusic()
+    if (p.area === 'club') {
+      if (p.talk != null && g.talking?.id !== p.talk && (p.talk !== previous?.self.talk || relocated)) {
+        const npc = g.club.people.actors.find((a) => a.id === p.talk)
+        if (npc && !g.ui.mode && !g.travelling) g.startTalk(npc)
+        else if (this.ready) this.action('talk', { npc: null })
+      }
+      const changed =
+        p.social?.at !== previous?.self.social?.at ||
+        p.social?.npc !== previous?.self.social?.npc ||
+        p.social?.kind !== previous?.self.social?.kind
+      if (changed || relocated) g.setClubSocial(p.social ?? null)
+      if (m.music.dropBeat != null && previous && m.music.dropBeat !== previous.music.dropBeat)
+        g.ui.toast('Lux is counting in the drop')
+    }
     if (previous?.players.length !== m.players.length) this.showStatus('Connected')
     if (
       ['crew', 'table', 'dispatch', 'dj', 'radio', 'bar'].includes(g.ui.mode) &&
@@ -350,6 +366,7 @@ export class Multiplayer {
       m = this.state.music
     const changed = g.music.index !== m.track
     if (changed) g.music.choose(m.track)
+    g.music.dropBeat = m.dropBeat ?? null
     const beat = Math.max(0, ((this.now - m.since) * g.music.track.bpm) / 60000)
     if (changed || Math.abs(g.music.beat - beat) > 0.19) {
       g.music.beat = beat
@@ -462,6 +479,11 @@ export class Multiplayer {
         actor.revision = p.rev
         actor.absent = driver || passenger
         actor.anim = p.anim
+        actor.inStep = p.social?.kind === 'dance'
+        const fiveAge = p.social?.kind === 'five' ? this.time - p.social.at : fiveDuration
+        const lift = fiveLift(fiveAge)
+        if (lift === 1 && actor.five < 1 && g.dist(pos.x, pos.z) < 6) g.music.cue('clap')
+        actor.five = lift
         actor.style = p.style
         actor.speed = p.speed
         actor.armed = g.area === 'street' && !!p.weapon
@@ -490,7 +512,7 @@ export class Multiplayer {
       }
       crowd.animate(dt, g.time, g.music.beat, 1, cam, false)
     }
-    this.drawConversations()
+    if (g.area === 'street') this.drawConversations()
   }
   drawConversations() {
     const g = this.g

@@ -20,6 +20,8 @@ import {
 } from './geometry.js'
 import { canvasSurface, eclipseArt, roughTexture } from './art.js'
 import { Crowd } from './actors.js'
+import { ClubFloor } from './club-floor.js'
+import { clubCast, clubReach, socialDistance, dropEnergy } from '../shared/club.js'
 import { seeded } from './random.js'
 import { tiles } from './surface-materials.js'
 
@@ -106,10 +108,12 @@ function sofa(p, x, z, rot = 0) {
   for (const s of [-1, 1]) box(g, s * 1.68, 0.62, 0, 0.18, 0.48, 1.16, leather)
   box(g, 0, 0.28, 0.565, 3.2, 0.025, 0.02, neon('#ff558b', 1.3))
 }
-function stool(p, x, z) {
+function stool(p, x, z, colliders) {
   cylinder(p, x, 0.07, z, 0.49, 0.11, iron)
   cylinder(p, x, 0.45, z, 0.091, 0.8, steel)
   cylinder(p, x, 0.88, z, 0.53, 0.13, velvet, 1, 20)
+  const center = p.localToWorld(new T.Vector3(x, 0, z))
+  colliders.addCircle(center.x, center.z, 0.265)
 }
 function barRoom(p, colliders, r) {
   const g = group(p, -13.6, 0, 1.15)
@@ -149,7 +153,7 @@ function barRoom(p, colliders, r) {
   for (let i = -3; i <= 3; i += 2) {
     const z = 2.4
     const x = -13.6 + 3.96
-    stool(p, x, 1.15 - i * 1.13)
+    stool(p, x, 1.15 - i * 1.13, colliders)
     cylinder(g, i, 0.13 + 1.32, z, 0.23, 0.25, solid('#b9a798', 'metal'), 1.18, 10)
   }
   colliders.add(-10.77, 1.15, 1.1, 9.6)
@@ -211,7 +215,7 @@ function tableRoom(p, colliders) {
   }
   for (let i = 0; i < 3; i++) {
     const a = 0.45 + i * 1.12
-    stool(table, 1.91 * Math.cos(a), 1.36 * Math.sin(a))
+    stool(table, 1.91 * Math.cos(a), 1.36 * Math.sin(a), colliders)
   }
   sign(p, 'BLACKJACK', 13.54, 3.54, -1.1, 5.44, 0.86, '#8bffdf', -Math.PI / 2, { italic: true })
   const fixture = group(p, 10.92, 3.48, -1.1)
@@ -445,6 +449,7 @@ export function createClub() {
       tz = z + Math.cos(rot) * 1.65
     cylinder(p, tx, 0.26, tz, 0.2, 0.5, gold)
     cylinder(p, tx, 0.57, tz, 1.05, 0.099, iron, 1, 32)
+    colliders.addCircle(tx, tz, 0.525)
     cylinder(p, tx, 0.72, tz, 0.122, 0.21, amber, 1, 12)
   }
   const exit = group(p, 0, 0, 12.29)
@@ -540,86 +545,21 @@ export function createClub() {
   point(scene, '#ff9167', 58, 12, -10.2, 3, 1.5)
   const people = new Crowd(scene)
   const hero = people.add({ id: 99, role: 'player', name: 'Player', x: 0, z: 4.2, turn: Math.PI })
-  people.add({ id: 51, role: 'dj', name: 'Lux', x: 0, y: 0.86, z: -9.94, scale: 1.08, anim: 'dj' })
-  people.add({ id: 43, role: 'dealer', name: 'Vera', x: 12.2, z: -1.65, turn: -1.12, anim: 'deal' })
-  people.add({
-    id: 36,
-    role: 'bar',
-    name: 'Mica',
-    x: -12.08,
-    z: 1.52,
-    turn: Math.PI / 2,
-    anim: 'deal',
-  })
-  const names = [
-    'Indigo',
-    'Ari',
-    'Nova',
-    'Luca',
-    'Mo',
-    'Kit',
-    'Nia',
-    'Jules',
-    'Zee',
-    'Pax',
-    'Rae',
-    'Milo',
-    'Sol',
-    'Imani',
-    'Azra',
-    'Remi',
-    'Val',
-    'Isa',
-    'Tess',
-    'Ro',
-    'Jo',
-    'Mars',
-    'Nico',
-    'Cleo',
-    'Yuki',
-    'Lea',
-  ]
-  const spots = [
-    [-2.4, 2.0],
-    [2.55, 1.1],
-    [-4.65, 3.55],
-    [4.7, 3.9],
-    [-5.72, -0.2],
-    [-3.26, -1.7],
-    [-0.68, -0.72],
-    [1.57, -2.2],
-    [4.28, -1.15],
-    [6.11, -2.85],
-    [-6.86, -3.75],
-    [-4.5, -4.87],
-    [-2.2, -4.36],
-    [0.09, -4.68],
-    [2.6, -4.95],
-    [5.22, -5.37],
-    [-5.8, 5.55],
-    [6.9, 5.85],
-    [-8.43, -0.8],
-    [8.39, -4.2],
-    [-9, 5.85],
-    [8.05, 7.65],
-    [-2.3, 7.48],
-    [3.98, 8.63],
-  ]
-  spots.forEach(([x, z], i) =>
-    people.add({
-      id: i + 1,
-      name: names[i],
-      x,
-      z,
-      turn: [0, 3, 6, 10, 15, 17].includes(i)
+  for (const npc of clubCast) {
+    const i = npc.id - 1
+    const turn = npc.role === 'guest'
+      ? [0, 3, 6, 10, 15, 17].includes(i)
         ? (i % 2 ? 0.45 : -0.65) + r() * 1.3
-        : i < 18
-          ? Math.PI + (r() - 0.5) * 2.9
-          : r() * 6.28,
-      anim: i < 18 ? 'dance' : 'idle',
-      style: i % 3,
-    })
-  )
+        : i < 18 ? Math.PI + (r() - 0.5) * 2.9 : r() * 6.28
+      : npc.turn
+    const actor = people.add({ ...npc, turn, style: i % 3 })
+    actor.counter = npc.counter
+    actor.greeting = npc.greeting
+    actor.tip = npc.tip
+  }
+  const limits = [-13.37, 13.37, -11.91, 11.95]
+  const crowdFloor = new ClubFloor(people.actors, colliders, limits)
+  const picker = new T.Raycaster(), feet = new T.Vector3(), head = new T.Vector3()
   people.prepare()
   const particleGeo = new T.BufferGeometry(),
     dust = []
@@ -644,26 +584,45 @@ export function createClub() {
     floor,
     art,
     places: clubPlaces,
-    limits: [-13.37, 13.37, -11.91, 11.95],
-    tick(t, beat, track, show = 'orbit') {
+    limits,
+    crowdFloor,
+    personAt(camera, x, y) {
+      picker.setFromCamera({ x, y }, camera)
+      let target = null, depth = Infinity
+      for (const { actor, pos } of crowdFloor.people) {
+        if (socialDistance(actor, hero.root.position, pos) > clubReach) continue
+        feet.copy(pos)
+        feet.y += 0.22
+        head.copy(pos)
+        head.y += 1.76 * actor.root.scale.y
+        if (picker.ray.distanceSqToSegment(feet, head) > 0.34 ** 2) continue
+        const distance = pos.distanceToSquared(camera.position)
+        if (distance < depth) { target = actor; depth = distance }
+      }
+      return target
+    },
+    tick(t, beat, track, show = 'orbit', dropBeat = null) {
       ballTime.value = t
       visuals.beat.value = beat
       visuals.track.value = track
       floor.material.uniforms.clock.value = t
+      const energy = dropEnergy(beat, dropBeat)
+      const buildup = energy > 0 && beat < dropBeat
+      const focus = buildup ? energy * 1.6 : 0
       const pulse = (1 + Math.cos(beat * Math.PI * 2)) * 0.5,
         sweep = show === 'rush' ? 1.65 : show === 'drift' ? 0.48 : 1
       for (const [i, b] of beams.entries()) {
-        const a = t * 0.29 * sweep + b.phase,
+        const a = t * 0.29 * sweep + b.phase + energy * 2,
           amp = show === 'drift' ? 0.65 : 1.65
         b.vec
           .set(
-            b.aim[0] + Math.sin(a) * amp - b.x,
+            (b.aim[0] + Math.sin(a) * amp) * (1 - focus) - b.x,
             b.aim[1] - b.y,
-            b.aim[2] + Math.cos(a * 0.76) * amp - b.z
+            (b.aim[2] + Math.cos(a * 0.76) * amp) * (1 - focus) - b.z
           )
           .normalize()
         b.source.quaternion.setFromUnitVectors(down, b.vec)
-        b.m.uniforms.strength.value = (0.36 + 0.14 * pulse) * (show === 'drift' ? 0.78 : 1)
+        b.m.uniforms.strength.value = (0.36 + 0.14 * pulse + energy * 0.34) * (show === 'drift' ? 0.78 : 1)
         b.m.uniforms.tint.value.copy(b.home).offsetHSL(track * 0.1, 0, 0)
         const reach = -b.source.position.y / b.vec.y,
           stretch = -1 / b.vec.y
@@ -677,13 +636,13 @@ export function createClub() {
           b.vec.z * scale
         )
         const tint = b.m.uniforms.tint.value,
-          power = 0.19 + 0.2 * pulse
+          power = 0.19 + 0.2 * pulse + 0.32 * energy
         uniforms.beamColors.value[i].set(tint.r * power, tint.g * power, tint.b * power, stretch)
       }
       lasers.forEach((l, i) => {
         l.rotation.z = Math.sin(t * 0.21 * sweep + i) * 0.105
-        l.rotation.y = Math.sin(t * 0.13 + i) * 0.095
-        l.material.opacity = (show === 'drift' ? 0.1 : 0.2) + pulse * 0.13
+        l.rotation.y = Math.sin(t * 0.13 + i) * 0.095 + (i ? -1 : 1) * energy * 0.26
+        l.material.opacity = (show === 'drift' ? 0.1 : 0.2) + pulse * 0.13 + energy * 0.21
       })
       pinkLight.intensity = 118 + 22 * pulse
       blueLight.intensity = 125 + 18 * (1 - pulse)

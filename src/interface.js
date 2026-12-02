@@ -1,4 +1,6 @@
 import { roomLink } from './multiplayer.js'
+import { Vector3 } from 'three'
+import { clubReach } from '../shared/club.js'
 import { crewColors } from '../shared/network.js'
 import { version } from '../package.json'
 import { loadout } from './arcade.js'
@@ -61,6 +63,7 @@ export class Interface {
     this.mapArea = 'club'
     this.bet = 50
     this.lastTrack = -1
+    this.npcPoint = new Vector3()
     document.querySelectorAll('i[data-icon]').forEach((i) => {
       i.innerHTML = icon(i.dataset.icon)
     })
@@ -104,6 +107,8 @@ export class Interface {
     const g = this.g
     const touchRun = document.querySelector('#touch [data-act="run"]'),
       alt = document.querySelector('#touch [data-act="alt"]')
+    this.touchAlt = alt
+    alt.hidden = g.clubSocial?.kind === 'five'
     touchRun.textContent = g.driving ? 'BRAKE' : 'RUN'
     touchRun.ariaLabel = g.driving ? 'Hold handbrake' : 'Toggle sprint'
     alt.textContent = g.driving ? 'HORN' : g.dancing ? 'MOVE' : 'ACT'
@@ -129,8 +134,32 @@ export class Interface {
         : g.dancing
           ? hint('Space', 'Change move', 'alt')
           : '<span class="hint"><kbd>Shift</kbd> Sprint</span>') +
+      (g.area === 'club' ? hint('T', 'Talk', 'talk') : '') +
       hint('M', 'Map', 'map') +
       (g.driving ? hint('H', 'Horn', 'horn') : '')
+  }
+  pointAtPerson() {
+    const g = this.g, el = $('npc-prompt')
+    const person = g.area === 'club' && !this.mode && !g.travelling && !g.clubSocial
+      ? g.nearestPerson(clubReach) : null
+    if (person !== this.npcTarget) {
+      this.npcTarget = person
+      if (person) el.lastElementChild.textContent = 'Talk to ' + person.name
+    }
+    if (!person) {
+      el.hidden = true
+      return
+    }
+    this.npcPoint.copy(person.root.position)
+    this.npcPoint.y += 1.96 * person.root.scale.y
+    g.display.camera.updateMatrixWorld()
+    this.npcPoint.project(g.display.camera)
+    const { x, y, z } = this.npcPoint
+    el.hidden = z < -1 || z > 1 || Math.abs(x) > 0.85 || Math.abs(y) > 0.82
+    if (!el.hidden) {
+      el.style.left = (50 + 50 * x) + '%'
+      el.style.top = (50 - 50 * y) + '%'
+    }
   }
   toast(message, time = 3400) {
     const el = $('toast')
@@ -196,6 +225,10 @@ export class Interface {
       $('wanted').ariaLabel = g.heat + ' of 5 wanted stars'
       this.heat = g.heat
     }
+    if (g.area === 'club' && !g.dancing) {
+      this.touchAlt.textContent = this.npcTarget ? 'TALK' : 'ACT'
+      this.touchAlt.ariaLabel = this.npcTarget ? 'Talk to ' + this.npcTarget.name : 'Jump'
+    }
     $('objective-text').textContent = g.objective()
     if (!this.mode) {
       drawMap($('radar'), g, g.area)
@@ -207,6 +240,7 @@ export class Interface {
     const g = this.g
     if (!this.mode) this.returnFocus = document.activeElement
     if (this.mode === 'pause' && mode !== 'pause') g.pause(false)
+    if (this.mode === 'talk' && mode !== 'talk') g.endTalk()
     this.mode = mode
     $('reticle').hidden = true
     g.clearKeys()
@@ -370,7 +404,7 @@ export class Interface {
           ['Sprint', 'Shift'],
           ['Interact / leave car', 'E'],
           ['Jump / change dance', 'Space'],
-          ['Talk to nearby NPC', 'T'],
+          ['Talk to someone nearby', 'T'],
           ['Cheer / honk', 'H'],
           ['Handbrake in car', 'Space'],
           ['City map', 'M'],
@@ -493,18 +527,32 @@ export class Interface {
         '</p>'
     } else if (m === 'talk') {
       const a = g.talking
+      const roles = { dj: 'DJ BOOTH', bar: 'BARTENDER', dealer: 'BLACKJACK DEALER', guest: 'ECLIPSE GUEST' }
       html =
         title(
           a?.role === 'police'
             ? 'NEON MILE POLICE'
             : g.area === 'club'
-              ? 'CLUB ECLIPSE'
+              ? roles[a.role]
               : 'NEON MILE',
           a?.name || 'Guest'
         ) +
         '<p class="quote">“' +
         g.dialogue +
-        '”</p><div class="row">' +
+        '”</p>'
+      if (g.area === 'club') {
+        let options
+        if (a.role === 'dj') options =
+          choice('social-drop', 'levels', 'Call for a bass drop', 'Lux counts it in on the next phrase') +
+          choice('social-dj', 'music', 'Request a track', 'Choose the music and lights')
+        else if (a.role === 'bar') options = choice('social-bar', 'glass', 'Order a drink', 'See Mica’s drinks and prices')
+        else if (a.role === 'dealer') options = choice('social-table', 'spade', 'Take a seat', 'Join Vera’s blackjack table')
+        else options =
+          choice('social-dance', 'music', 'Dance together', 'Lead the moves while the crowd makes room') +
+          choice('social-five', 'hand', 'High five', 'Meet palms with ' + a.name)
+        html += '<div class="stack social-actions">' + options + '</div>'
+      }
+      html += '<div class="row">' +
         act('ask', a?.role === 'police' ? 'Ask about the neighborhood' : 'Ask for a tip') +
         act('close', 'See you', true) +
         '</div>'
@@ -717,6 +765,14 @@ export class Interface {
     g.unlock()
     if (a === 'interact') {
       g.interact()
+      return
+    }
+    if (a === 'talk' || a === 'talk-target') {
+      g.talk(a === 'talk-target' ? this.npcTarget : undefined)
+      return
+    }
+    if (a.startsWith('social-')) {
+      g.clubAction(a.slice(7))
       return
     }
     if (a === 'alt') {
