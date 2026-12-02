@@ -1,0 +1,65 @@
+name: Deploy Nightshift to Cloudflare
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightshift-cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://nightshift-after-hours.hotel-atlas-can.workers.dev
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:cloudflare
+
+      - name: Deploy the Worker and game assets
+        id: deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          main_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "Skipping deployment because main now points to $main_sha." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the production environment.}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID in the production environment.}"
+          npm exec -- cf deploy --prebuilt --tag "${GITHUB_SHA:0:12}" --message "$GITHUB_REPOSITORY@$GITHUB_SHA"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the public game matches this build
+        if: steps.deploy.outputs.published == 'true'
+        run: |
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error --compressed --max-time 10 \
+                "https://nightshift-after-hours.hotel-atlas-can.workers.dev/?release=$GITHUB_SHA" \
+                | cmp -s dist/index.html -; then
+              echo "Verified the public game for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The public game does not match the GitHub build."
+          exit 1
