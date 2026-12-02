@@ -6,7 +6,9 @@ import { weaponFinishes } from './weapon-finishes.js'
 const prototypes = new Map()
 export const weaponPose = [
   { muzzle: [0, 0.019, -0.526], sight: 0.116, carry: [0.217, -0.169, -0.579] },
-  { muzzle: [0, 0.033, -0.186], sight: 0.073, carry: [0.164, -0.129, -0.52] }
+  { muzzle: [0, 0.033, -0.186], sight: 0.073, carry: [0.164, -0.129, -0.52] },
+  { muzzle: [0, 0.02, -0.34], sight: 0.087, carry: [0.19, -0.15, -0.55] },
+  { muzzle: [0, 0.019, -0.68], sight: 0.116, carry: [0.22, -0.168, -0.6] }
 ]
 
 function mesh(parent, geometry, finish, x = 0, y = 0, z = 0) {
@@ -464,6 +466,42 @@ function carbine(g, m) {
   pad(g, 0, 0.065, -0.429, 0.003, 0.017, 0.007, m.edge)
 }
 
+function switchback(g, m) {
+  pad(g, 0, 0.01, -0.07, 0.066, 0.081, 0.35, m.blue, 0.012)
+  pad(g, 0, -0.041, -0.208, 0.073, 0.055, 0.11, m.grip, 0.011)
+  for (let i = 0; i < 5; i++) pad(g, 0, -0.042, -0.244 + i * 0.018, 0.078, 0.059, 0.005, m.dark)
+  turned(
+    g,
+    0.02,
+    [
+      [-0.34, 0.012],
+      [-0.34, 0.02],
+      [-0.32, 0.02],
+      [-0.31, 0.014],
+      [-0.23, 0.014]
+    ],
+    m.dark
+  )
+  for (const side of [-1, 1]) {
+    rod(g, [side * 0.024, 0.015, 0.092], [side * 0.024, 0.003, 0.265], 0.008, m.satin)
+    pad(g, side * 0.034, 0.021, -0.072, 0.004, 0.017, 0.077, m.dark)
+    for (let i = 0; i < 3; i++)
+      pad(g, side * 0.034, 0.024, -0.21 + i * 0.02, 0.003, 0.015, 0.012, m.recess)
+  }
+  pad(g, 0, -0.028, 0.265, 0.057, 0.1, 0.022, m.rubber, 0.007)
+  pad(g, 0, -0.086, 0.05, 0.044, 0.132, 0.056, m.grip, 0.008).rotation.x = -0.23
+  pad(g, 0, -0.105, -0.088, 0.04, 0.178, 0.043, m.dark, 0.004).rotation.x = 0.08
+  pad(g, 0, -0.08, -0.014, 0.017, 0.009, 0.072, m.blue)
+  pad(g, 0, -0.057, -0.047, 0.017, 0.055, 0.01, m.blue)
+  for (const z of [-0.21, 0.07]) {
+    pad(g, 0, 0.06, z, 0.032, 0.025, 0.019, m.dark)
+    if (z > 0)
+      for (const side of [-1, 1]) pad(g, side * 0.012, 0.076, z, 0.009, 0.024, 0.013, m.blue)
+    else pad(g, 0, 0.079, z, 0.004, 0.018, 0.008, m.white)
+  }
+  badges(g, -0.034, 0.005, -0.13, ['SWITCHBACK', 'PORT CALDER'])
+}
+
 function pistol(g, m) {
   profile(
     g,
@@ -698,8 +736,38 @@ export function weapon(parent, index, hands = false) {
     const model = new T.Group(),
       finishes = weaponFinishes()
     if (index === 0) carbine(model, finishes)
-    else pistol(model, finishes)
-    if (hands) gloves(model, index === 0, finishes)
+    else if (index === 1) pistol(model, finishes)
+    else if (index === 2) switchback(model, finishes)
+    else {
+      carbine(model, { ...finishes, wood: finishes.grip })
+      turned(
+        model,
+        0.019,
+        [
+          [-0.68, 0.012],
+          [-0.68, 0.019],
+          [-0.64, 0.019],
+          [-0.63, 0.013],
+          [-0.51, 0.015]
+        ],
+        finishes.satin
+      )
+      turned(
+        model,
+        0.116,
+        [
+          [-0.235, 0.027],
+          [-0.235, 0.038],
+          [-0.196, 0.038],
+          [-0.164, 0.029],
+          [-0.117, 0.029],
+          [-0.117, 0.026],
+          [-0.235, 0.027]
+        ],
+        finishes.dark
+      )
+    }
+    if (hands) gloves(model, index !== 1, finishes)
     const slide = model.getObjectByName('Slide')
     if (slide) model.remove(slide)
     bake(model)

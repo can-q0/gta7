@@ -8,6 +8,11 @@ import {
   advanceMatch,
   applyInput,
   guns,
+  equipped,
+  selectPrimary,
+  damageAt,
+  heatAt,
+  wallDistance,
   newMatch,
   openFloor,
   readyUp,
@@ -34,7 +39,7 @@ function duel() {
     b = addFighter(s, 'b')
   readyUp(s, a, true, 0)
   readyUp(s, b, true, 0)
-  advanceMatch(s, 3000)
+  advanceMatch(s, s.until)
   return { s, a, b }
 }
 
@@ -49,7 +54,7 @@ test('cover blocks movement and shots, weapon switching cancels a reload, and fr
   assert.ok(a.z > 1.6 && a.z < 2.2 && openFloor(a.x, a.z))
   shoot(3200)
   assert.equal(b.hp, 100)
-  assert.equal(events[0].end[2], 1.6)
+  assert.ok(Math.abs(events[0].end[2] - 1.6) < 0.003)
   assert.equal(a.mags[0], guns[0].mag - 1)
   shoot(3210)
   assert.equal(events.length, 1)
@@ -80,7 +85,7 @@ test('team elimination resets both spawns each round and supports a full first-t
     Object.assign(a, { x: 6, z: 4 })
     Object.assign(b, { x: 6, z: -4 })
     for (let n = 0; n < 4; n++)
-      applyInput(s, a, { ...idle, round: s.round, fire: true }, (now += 200), [])
+      applyInput(s, a, { ...idle, round: s.round, fire: true }, (now += 650), [])
     assert.equal(s.score[0], i)
     assert.equal(s.winner, 0)
     assert.equal(b.hp, 0)
@@ -109,46 +114,92 @@ test('team elimination resets both spawns each round and supports a full first-t
   assert.deepEqual(s.score, [0, 0])
 })
 
-test('spawn pairs see each other, crouching lowers the target and head impacts carry distinct damage and direction', () => {
+test('crouching lowers the target and head impacts carry distinct damage and direction', () => {
   const { s, a, b } = duel(),
     events = []
   const fire = (pitch, time) =>
     applyInput(s, a, { ...idle, round: s.round, focus: true, fire: true, pitch }, time, events)
-  fire(-0.009, 3100)
+  Object.assign(a, { x: 6, z: 4 })
+  Object.assign(b, { x: 6, z: -4 })
+  fire(-0.05, 3100)
   assert.equal(b.hp, 74)
   assert.equal(events.at(-1).impact.zone, 'body')
   assert.equal(events.at(-1).impact.side, 'front')
-  fire(0, 3350)
+  fire(0, 3750)
   assert.equal(b.hp, 9)
   assert.equal(events.at(-1).impact.zone, 'head')
   applyInput(s, b, { ...idle, round: s.round, yaw: Math.PI, crouch: true }, 3400, events)
-  fire(0, 3600)
+  fire(0, 4350)
   assert.equal(events.at(-1).hit, null)
-  fire(Math.atan2(1.1 - 1.56, a.z - b.z), 3850)
+  fire(Math.atan2(1.1 - 1.56, a.z - b.z), 5050)
   assert.equal(b.hp, 0)
   assert.equal(events.at(-1).impact.zone, 'head')
   assert.ok(events.at(-1).impact.y > 1.45)
 })
 
-test('all eight fighters start with their opposite spawn in view', () => {
+test('every opposing spawn pair has solid cover across its sightline', () => {
   const s = newMatch()
   const players = Array.from({ length: capacity }, (_, i) => addFighter(s, String(i)))
-  for (const p of players) readyUp(s, p, true, 0)
-  advanceMatch(s, s.until)
-  const events = []
-  for (const p of players) {
-    const opposite = players.find((q) => p.team !== q.team && p.x === q.x)
-    assert.ok(opposite)
-    applyInput(
-      s,
-      p,
-      { ...idle, round: s.round, yaw: p.yaw, pitch: p.pitch, fire: true },
-      3100,
-      events
-    )
-    assert.equal(events.at(-1).hit, opposite.id)
-    assert.equal(events.at(-1).impact.side, 'front')
+  for (const p of players)
+    for (const q of players.filter((q) => q.team !== p.team)) {
+      const origin = [p.x, 1.56, p.z]
+      for (const offset of [-0.32, 0.32]) {
+        const delta = [q.x + offset - p.x, 0.3, q.z - p.z],
+          dist = Math.hypot(...delta)
+        assert.ok(
+          wallDistance(
+            origin,
+            delta.map((v) => v / dist)
+          ) < dist
+        )
+      }
+    }
+})
+
+test('round primaries have separate magazines, firing modes, range curves and recovering recoil', () => {
+  for (const id of [0, 2, 3]) {
+    const { s, a } = duel()
+    s.phase = 'countdown'
+    assert.ok(selectPrimary(s, a, id))
+    const gear = guns[id]
+    assert.equal(a.mags[0], gear.mag)
+    assert.equal(a.mags[1], guns[1].mag)
+    s.phase = 'live'
+    assert.equal(selectPrimary(s, a, 2), false)
+    assert.equal(equipped(a), id)
+    assert.ok(damageAt(gear, 5, false) > damageAt(gear, 50, false))
+    assert.equal(damageAt(gear, 50, false), gear.farDamage)
+    const shots = []
+    const fire = (time) => applyInput(s, a, { ...idle, round: s.round, fire: true }, time, shots)
+    fire(7000)
+    const firstHeat = a.heat
+    for (let n = 1; n <= 8; n++) fire(7000 + n * gear.delay)
+    assert.equal(shots.length, gear.automatic ? 9 : 1)
+    if (gear.automatic) assert.ok(a.heat > 3 * firstHeat)
+    assert.equal(heatAt(a, a.shotAt + 1000), 0)
+    assert.notDeepEqual(shots[0].origin, [a.x, 1.56, a.z])
   }
+})
+
+test('the barrel ray hits intervening cover and applies the selected weapon’s distance curve', () => {
+  function shot(x, startZ, targetZ, pitch, focus) {
+    const { s, a, b } = duel(),
+      events = []
+    Object.assign(a, { x, z: startZ, primary: 2 })
+    Object.assign(b, { x, z: targetZ })
+    applyInput(s, a, { ...idle, round: s.round, fire: true, pitch, focus }, 7000, events)
+    return events[0]
+  }
+  const blocked = shot(-3.71, 2.2, -4, -0.05, false)
+  assert.equal(blocked.hit, null)
+  assert.ok(Math.abs(blocked.end[2] - 1.6) < 0.002)
+  assert.equal(shot(-3.71, 2.2, -4, -0.05, true).hit, 'b')
+  const near = shot(-18, 3, -3, -0.05, true),
+    far = shot(-18, 21, -21, -0.009, true)
+  assert.equal(near.impact.zone, 'body')
+  assert.equal(far.impact.zone, 'body')
+  assert.equal(near.impact.damage, guns[2].damage)
+  assert.equal(far.impact.damage, guns[2].farDamage)
 })
 
 test('incoming directions follow the victim as they turn', () => {
@@ -159,7 +210,8 @@ test('incoming directions follow the victim as they turn', () => {
   ]) {
     const { s, a, b } = duel(),
       events = []
-    b.yaw = yaw
+    Object.assign(a, { x: 6, z: 4 })
+    Object.assign(b, { x: 6, z: -4, yaw })
     applyInput(s, a, { ...idle, round: s.round, pitch: a.pitch, fire: true }, 3100, events)
     assert.equal(events[0].impact.side, side)
   }
@@ -267,6 +319,8 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
   await expectRooms(base, [{ code, state: 'Lobby', players: 1 }])
   const b = await enter()
   await a.until((s) => s.players.length === 2)
+  a.send({ t: 'loadout', primary: 3, round: 0 })
+  await a.until((s) => s.players.find((p) => p.id === a.id).primary === 3)
   for (const g of [a, b]) g.send({ t: 'ready', ready: true })
   await a.until((s) => s.phase === 'live')
   const late = await enter()
@@ -283,9 +337,19 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
     4003
   )
   await expectRooms(base, [{ code, state: 'Running', players: 8 }])
-  for (let i = 0; i < 20 && a.state.phase === 'live'; i++) {
-    a.send({ t: 'input', steps: [a.step({ fire: true }), a.step({ fire: true })] })
-    await sleep(68)
+  // Both players leave the protected bays through the outside lane.
+  for (let i = 0; i < 46; i++) {
+    for (const [guest, side, yaw] of [
+      [a, -1, 0],
+      [b, 1, Math.PI]
+    ]) {
+      guest.send({ t: 'input', steps: [guest.step({ side, yaw }), guest.step({ side, yaw })] })
+    }
+    await sleep(70)
+  }
+  for (let i = 0; i < 5 && a.state.phase === 'live'; i++) {
+    a.send({ t: 'input', steps: [a.step({ fire: false }), a.step({ fire: true })] })
+    await sleep(650)
   }
   for (const g of [a, b, late]) {
     await g.until((s) => s.phase === 'result')

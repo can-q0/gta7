@@ -10,7 +10,7 @@ export const yard = { x: 20, z: 24 }
 export const stanceScale = (p) => (p.crouch ? 0.68 : 1)
 export const eyeHeight = (p) => EYE * stanceScale(p)
 export const teams = ['Ember', 'Tide']
-export const spawnLanes = [-5.6, 5.6, -17.6, 17.6]
+export const spawnLanes = [-6, 6, -9, 9]
 export const guns = [
   {
     name: 'Vector carbine',
@@ -20,7 +20,14 @@ export const guns = [
     delay: 135,
     damage: 26,
     headDamage: 65,
-    reload: 1550
+    reload: 1550,
+    automatic: true,
+    farDamage: 17,
+    near: 9,
+    far: 43,
+    bloom: 0.17,
+    spread: 0.048,
+    climb: 0.024
   },
   {
     name: 'Relay sidearm',
@@ -30,12 +37,78 @@ export const guns = [
     delay: 240,
     damage: 36,
     headDamage: 80,
-    reload: 1050
+    reload: 1050,
+    automatic: false,
+    farDamage: 16,
+    near: 6,
+    far: 35,
+    bloom: 0.2,
+    spread: 0.052,
+    climb: 0.025
+  },
+  {
+    name: 'Switchback SMG',
+    icon: 'ion',
+    mag: 32,
+    reserve: 128,
+    delay: 85,
+    damage: 22,
+    headDamage: 49,
+    reload: 1380,
+    automatic: true,
+    farDamage: 10,
+    near: 7,
+    far: 37,
+    bloom: 0.2,
+    spread: 0.075,
+    climb: 0.037
+  },
+  {
+    name: 'Longview rifle',
+    icon: 'ion',
+    mag: 10,
+    reserve: 50,
+    delay: 360,
+    damage: 46,
+    headDamage: 92,
+    reload: 1850,
+    automatic: false,
+    farDamage: 38,
+    near: 15,
+    far: 50,
+    bloom: 0.22,
+    spread: 0.029,
+    climb: 0.02
   }
 ]
+export const primaries = [0, 2, 3]
+export const equipped = (p) => (p.gun === 1 ? 1 : (p.primary ?? 0))
+export function selectPrimary(s, p, index) {
+  if (!['lobby', 'countdown', 'finished', 'result'].includes(s.phase) || !primaries.includes(index))
+    return false
+  p.primary = index
+  if (s.phase === 'countdown') {
+    p.mags[0] = guns[index].mag
+    p.reserves[0] = guns[index].reserve
+  }
+  return true
+}
+export function heatAt(p, now) {
+  return Math.max(0, (p.heat || 0) - Math.max(0, now - (p.shotAt ?? now) - 130) * 0.0019)
+}
+export const spreadAt = (gear, heat, focus, crouch) =>
+  gear.spread * heat * (focus ? 0.63 : 1) * (crouch ? 0.8 : 1)
+export function damageAt(gear, distance, head) {
+  const fraction = clamp((distance - gear.near) / (gear.far - gear.near), 0, 1)
+  const body = gear.damage + fraction * (gear.farDamage - gear.damage)
+  return Math.round(body * (head ? gear.headDamage / gear.damage : 1))
+}
 
 const cover = (x, z, w, d, h, paint) => ({ x, z, w, d, h, paint })
 export const covers = [
+  ...[-1, 1].flatMap((side) =>
+    [-7.5, 7.5].map((x) => cover(x, side * 17.6, 7.4, 2.1, 3.15, side > 0 ? 'oxide' : 'teal'))
+  ),
   cover(0, 0, 7.2, 3.2, 3.15, 'bone'),
   cover(-9.2, 4.2, 3.3, 9.4, 3.15, 'teal'),
   cover(9.2, -4.2, 3.3, 9.4, 3.15, 'oxide'),
@@ -71,8 +144,10 @@ function spawn(p) {
     vy: 0,
     hp: 100,
     gun: 0,
-    mags: guns.map((g) => g.mag),
-    reserves: guns.map((g) => g.reserve),
+    mags: [guns[p.primary ?? 0].mag, guns[1].mag],
+    reserves: [guns[p.primary ?? 0].reserve, guns[1].reserve],
+    heat: 0,
+    shotAt: 0,
     reloadAt: 0,
     nextShot: 0,
     trigger: false
@@ -99,7 +174,7 @@ export function addFighter(s, id) {
 function beginRound(s, now) {
   s.phase = 'countdown'
   s.round++
-  s.until = now + 3000
+  s.until = now + 6500
   s.winner = -1
   for (const p of s.players) spawn(p)
 }
@@ -152,7 +227,7 @@ export function removeFighter(s, id, now) {
 export function advanceMatch(s, now) {
   for (const p of s.players) {
     if (p.reloadAt && now >= p.reloadAt) {
-      const qty = Math.min(guns[p.gun].mag - p.mags[p.gun], p.reserves[p.gun])
+      const qty = Math.min(guns[equipped(p)].mag - p.mags[p.gun], p.reserves[p.gun])
       p.mags[p.gun] += qty
       p.reserves[p.gun] -= qty
       p.reloadAt = 0
@@ -251,14 +326,12 @@ function fighterImpact(p, origin, dir, limit) {
   }
   return hit
 }
-function shoot(s, p, now, events) {
-  const origin = [p.x, p.y + eyeHeight(p), p.z],
-    dir = lookVector(p.yaw, p.pitch)
-  let dist = wallDistance(origin, dir),
+function trace(s, p, origin, dir, limit = 90) {
+  let dist = Math.min(limit, wallDistance(origin, dir)),
     hit = null,
     impact = null
   for (const q of s.players) {
-    if (!q.hp || p === q) continue
+    if (!q.hp || q === p) continue
     const contact = fighterImpact(q, origin, dir, dist)
     if (contact) {
       dist = contact.distance
@@ -266,12 +339,49 @@ function shoot(s, p, now, events) {
       impact = contact
     }
   }
-  const gear = guns[p.gun]
+  return { hit, impact, dist, end: origin.map((v, i) => v + dir[i] * dist) }
+}
+function shoot(s, p, cmd, now, events) {
+  const index = equipped(p),
+    gear = guns[index],
+    heat = heatAt(p, now)
+  const angle = Math.random() * Math.PI * 2
+  const radius = Math.sqrt(Math.random()) * spreadAt(gear, heat, cmd.focus, p.crouch)
+  const dir = lookVector(
+    p.yaw + Math.cos(angle) * radius,
+    p.pitch + heat * gear.climb + Math.sin(angle) * radius
+  )
+  const eye = [p.x, p.y + eyeHeight(p), p.z]
+  const aim = trace(s, p, eye, dir)
+  // Converge the barrel ray on the sight picture, stopping at intervening cover.
+  const forward = lookVector(p.yaw, p.pitch),
+    reach = p.gun === 1 ? 0.36 : 0.53,
+    side = cmd.focus ? 0 : 0.16
+  const offset = [
+    forward[0] * reach + Math.cos(p.yaw) * side,
+    forward[1] * reach - (cmd.focus ? 0.09 : 0.15),
+    forward[2] * reach - Math.sin(p.yaw) * side
+  ]
+  const length = Math.hypot(...offset),
+    unit = offset.map((n) => n / length)
+  const clearance = Math.max(0, Math.min(length, wallDistance(eye, unit) - 0.012))
+  const origin = eye.map((n, i) => n + unit[i] * clearance)
+  const vector = aim.end.map((n, i) => n - origin[i]),
+    distance = Math.max(0.00001, Math.hypot(...vector))
+  const { hit, impact, end } = trace(
+    s,
+    p,
+    origin,
+    vector.map((n) => n / distance),
+    distance + 0.002
+  )
+  p.heat = Math.min(1, heat + gear.bloom)
+  p.shotAt = now
   p.mags[p.gun]--
   p.nextShot = now + gear.delay
   const enemy = hit && hit.team !== p.team ? hit : null
   if (enemy) {
-    const damage = impact.zone === 'head' ? gear.headDamage : gear.damage
+    const damage = damageAt(gear, impact.distance, impact.zone === 'head')
     impact.damage = Math.min(enemy.hp, damage)
     enemy.hp -= impact.damage
     if (!enemy.hp) {
@@ -283,7 +393,8 @@ function shoot(s, p, now, events) {
     id: p.id,
     gun: p.gun,
     origin,
-    end: origin.map((v, i) => v + dir[i] * dist),
+    end,
+    weapon: index,
     hit: enemy?.id ?? null,
     impact: enemy ? impact : null,
     out: !!enemy && !enemy.hp
@@ -302,7 +413,7 @@ export function applyInput(s, p, cmd, now, events) {
   }
   if (s.phase !== 'live') return
   walk(p, cmd)
-  const gear = guns[p.gun]
+  const gear = guns[equipped(p)]
   if (
     (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&
     !p.reloadAt &&
@@ -310,7 +421,13 @@ export function applyInput(s, p, cmd, now, events) {
     p.reserves[p.gun]
   )
     p.reloadAt = now + gear.reload
-  if (cmd.fire && (!p.gun || !p.trigger) && !p.reloadAt && p.mags[p.gun] > 0 && now >= p.nextShot)
-    shoot(s, p, now, events)
+  if (
+    cmd.fire &&
+    (gear.automatic || !p.trigger) &&
+    !p.reloadAt &&
+    p.mags[p.gun] > 0 &&
+    now >= p.nextShot
+  )
+    shoot(s, p, cmd, now, events)
   p.trigger = cmd.fire
 }

@@ -1,7 +1,7 @@
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
 import { capacity } from '../../shared/network.js'
-import { guns, teams, WIN_SCORE } from '../../shared/arena.js'
+import { guns, equipped, primaries, teams, WIN_SCORE } from '../../shared/arena.js'
 
 export const byId = (id) => document.getElementById('ar-' + id)
 const act = (action, label, cls = '', glyph = '') =>
@@ -57,6 +57,7 @@ export function makeScreen() {
       </div>
       <input id="ar-share-url" aria-label="Invite link" readonly hidden>
       <div id="ar-roster" class="ar-roster"></div>
+      <div id="ar-lobby-loadout"></div>
       <p id="ar-room-note" role="status"></p>
       <div class="ar-actions">${act('ready', 'Ready up', 'ar-primary', 'play')}${act('leave', 'Leave room', 'ar-secondary')}</div>
     </section>
@@ -71,6 +72,7 @@ export function makeScreen() {
       <div id="ar-reticle"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
       <div id="ar-hurt"></div><b id="ar-hit-feedback" hidden></b><i id="ar-damage-direction" hidden></i>
       <div id="ar-announcer" class="ar-announcer" role="status"><small></small><strong></strong></div>
+      <div id="ar-round-loadout"></div>
       <div id="ar-report-slot"></div>
       <div class="ar-health"><small id="ar-identity"></small><div><span>+</span><b id="ar-hp">100</b><small>HP</small></div>
         <i><b id="ar-hp-bar"></b></i></div>
@@ -106,9 +108,37 @@ export function makeScreen() {
   report.innerHTML = `<canvas width="156" height="204" aria-label="Hit locations on your character"></canvas>
     <div><small>Elimination report</small><strong></strong><p></p><span></span></div>`
   root.querySelector('#ar-report-slot').append(report)
+  const picker = document.createElement('fieldset')
+  picker.id = 'ar-loadout'
+  picker.innerHTML =
+    '<legend>Round primary</legend><div>' +
+    primaries
+      .map((index) => {
+        const g = guns[index]
+        return `<button type="button" data-primary="${index}" aria-pressed="false"><b>${g.name}</b><span>${g.automatic ? 'Auto' : 'Semi-auto'} · ${g.mag} rounds</span></button>`
+      })
+      .join('') +
+    '</div><small id="ar-gun-spec"></small>'
+  root.querySelector('#ar-lobby-loadout').append(picker)
   document.body.append(root)
   drawPlan(byId('plan'), null, null)
   return root
+}
+
+export function loadoutHud(match, me) {
+  const picker = byId('loadout')
+  const slot = byId(['lobby', 'finished'].includes(match.phase) ? 'lobby-loadout' : 'round-loadout')
+  if (picker.parentNode !== slot) slot.append(picker)
+  picker.hidden = match.phase === 'live' || match.phase === 'result'
+  if (picker.hidden) return
+  const selected = me.primary ?? 0
+  if (picker.dataset.selected === String(selected)) return
+  picker.dataset.selected = selected
+  for (const button of picker.querySelectorAll('button'))
+    button.setAttribute('aria-pressed', String(Number(button.dataset.primary) === selected))
+  const g = guns[selected]
+  byId('gun-spec').textContent =
+    `${g.damage} damage inside ${g.near} m · ${g.farDamage} at ${g.far} m · ${Math.round(60000 / g.delay)} rpm · ${(g.reload / 1000).toFixed(1)} s reload`
 }
 
 export function renderRoster(el, s, id, stats = false) {
@@ -158,11 +188,11 @@ export function hud(s, me, now, spectating, practice) {
   byId('hp').textContent = me.hp
   byId('hp-bar').style.width = me.hp + '%'
   byId('hud').style.setProperty('--team', colors[me.team])
-  byId('weapon').textContent = guns[me.gun].name
+  byId('weapon').textContent = guns[equipped(me)].name
   const glyph = byId('gun-icon')
   if (glyph.dataset.gun !== String(me.gun)) {
     glyph.dataset.gun = String(me.gun)
-    glyph.innerHTML = icon(guns[me.gun].icon)
+    glyph.innerHTML = icon(guns[equipped(me)].icon)
   }
   byId('ammo').textContent = me.mags[me.gun]
   byId('reserve').textContent = '/ ' + me.reserves[me.gun]
@@ -173,7 +203,7 @@ export function hud(s, me, now, spectating, practice) {
         ? 'Reload'
         : 'Switch weapon'
       : ''
-  byId('reticle').hidden = !me.hp || s.phase === 'result'
+  byId('reticle').hidden = !me.hp || s.phase !== 'live'
   const announcement = byId('announcer')
   let title = '',
     sub = ''

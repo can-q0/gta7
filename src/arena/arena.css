@@ -82,7 +82,7 @@
 .ar-feed .icon { margin: 0 8px; }
 #ar-reticle, #ar-hitmark { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); }
 #ar-reticle { width: 17px; height: 17px; filter: drop-shadow(0 0 1px #161d19); background: radial-gradient(circle at center,#fff4d9 0 1px,transparent 1.45px); }
-#ar-reticle i, #ar-reticle b { position: absolute; inset: 0; background: linear-gradient(to right, #fff4d9 0 25%, transparent 25% 75%, #fff4d9 75%) center / 100% 2px no-repeat; }
+#ar-reticle i, #ar-reticle b { position: absolute; inset: 0;  }
 #ar-reticle b { transform: rotate(90deg); }
 #ar-reticle.ar-ads { width: 3px; height: 3px; border-radius: 50%; background: #ff6951; box-shadow: 0 0 3px #f55d3c90; }
 #ar-reticle.ar-ads i, #ar-reticle.ar-ads b { display: none; }
@@ -363,3 +363,21 @@
     top: 35%;
   }
 }
+
+#ar-loadout { margin: 11px 0 0; min-width:0; padding: 9px; border:1px solid var(--line); background:#172427f5; pointer-events:auto; }
+#ar-loadout legend { font-size:13px; padding:0 5px; color:var(--ivory); }
+#ar-loadout > div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
+#ar-loadout button { padding:7px 5px; text-align:left; background:#283638; border:1px solid transparent; color:var(--ivory); }
+#ar-loadout button[aria-pressed="true"] { border-color:var(--amber); background:#413b30; }
+#ar-loadout button b,#ar-loadout button span {display:block;}
+#ar-loadout button b {font:700 16px Condensed,sans-serif;}
+#ar-loadout button span {font-size:11px; margin-top:2px;}
+#arena #ar-gun-spec { display:block; margin-top:6px; font-size:10px; text-transform:none; letter-spacing:0; }
+#ar-round-loadout { position:absolute; bottom:19%; left:50%; transform:translateX(-50%); width:min(450px,95vw); }
+#ar-reticle i::before,#ar-reticle i::after,#ar-reticle b::before,#ar-reticle b::after {content:'';position:absolute;top:calc(50% - 1px);width:5px;height:2px;background:#fff4d9;}
+#ar-reticle i::before,#ar-reticle b::before {right:calc(50% + 4px + var(--gap,0px));}
+#ar-reticle i::after,#ar-reticle b::after {left:calc(50% + 4px + var(--gap,0px));}
+#ar-reticle.ar-ads.bloom i,#ar-reticle.ar-ads.bloom b {display:block;}
+@media(pointer:coarse) { #ar-round-loadout { bottom:auto; top:43%; } }
+
+#ar-hud.arming .ar-touch, #ar-hud.arming #ar-capture { display:none; }

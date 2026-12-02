@@ -6,6 +6,7 @@ import {
   applyInput,
   newMatch,
   readyUp,
+  selectPrimary,
   removeFighter
 } from '../shared/arena.js'
 
@@ -155,6 +156,16 @@ export class ArenaRoom extends DurableObject {
     const before = this.match.phase,
       events = []
     advanceMatch(this.match, now)
+    if (
+      m?.t === 'loadout' &&
+      m.round === this.match.round &&
+      selectPrimary(this.match, p, m.primary)
+    ) {
+      this.save(now)
+      this.frame(now)
+      if (before !== this.match.phase) this.ctx.waitUntil(this.schedule())
+      return
+    }
     if (m?.t === 'ready' && typeof m.ready === 'boolean') {
       readyUp(this.match, p, m.ready, now)
     } else if (

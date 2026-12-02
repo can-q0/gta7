@@ -5,6 +5,11 @@ import {
   advanceMatch,
   applyInput,
   newMatch,
+  selectPrimary,
+  heatAt,
+  spreadAt,
+  equipped,
+  guns,
   readyUp,
   walk
 } from '../../shared/arena.js'
@@ -15,7 +20,16 @@ import { ArenaView, colors } from './view.js'
 import { ArenaControls } from './controls.js'
 import { PracticeBot } from './bot.js'
 import { ArenaAudio } from './audio.js'
-import { byId, hud, makeScreen, renderRoster, roomHud, drawReport, roomList } from './screen.js'
+import {
+  byId,
+  hud,
+  makeScreen,
+  renderRoster,
+  roomHud,
+  drawReport,
+  roomList,
+  loadoutHud
+} from './screen.js'
 
 const base =
   import.meta.env.VITE_ROOM_ORIGIN ||
@@ -72,6 +86,16 @@ class ArenaGame {
         : 'Finding rooms…'
     this.syncSound()
     root.addEventListener('click', (e) => {
+      const choice = e.target.closest('[data-primary]')
+      if (choice && this.match) {
+        const primary = Number(choice.dataset.primary)
+        if (this.practice) {
+          selectPrimary(this.match, this.player, primary)
+          loadoutHud(this.match, this.player)
+        } else if (this.socket?.readyState === WebSocket.OPEN)
+          this.socket.send(JSON.stringify({ t: 'loadout', primary, round: this.match.round }))
+        return
+      }
       const action = e.target.closest('[data-arena]')?.dataset.arena
       const room = e.target.closest('[data-room]')?.dataset.room
       if (room) this.join(room)
@@ -188,14 +212,12 @@ class ArenaGame {
     this.localTime = 0
     this.id = 'local'
     this.match = newMatch()
-    const me = addFighter(this.match, this.id),
-      bot = addFighter(this.match, 'bot')
+    addFighter(this.match, this.id)
+    const bot = addFighter(this.match, 'bot')
     bot.name = 'Rook'
     this.bot = new PracticeBot()
     readyUp(this.match, bot, true, 0)
-    readyUp(this.match, me, true, 0)
-    this.sync('lobby', 0)
-    this.controls.capture()
+    this.sync(undefined, 0)
   }
   onlineAvailable() {
     if (location.protocol !== 'file:') return true
@@ -344,6 +366,7 @@ class ArenaGame {
       byId('report').hidden = true
     }
     if (s.phase !== oldPhase) {
+      if (s.phase !== 'live' && document.pointerLockElement) document.exitPointerLock()
       if (s.phase === 'lobby') byId('report').hidden = true
       const slot = s.phase === 'finished' ? byId('room') : byId('report-slot')
       slot.append(byId('report'))
@@ -362,6 +385,8 @@ class ArenaGame {
     byId('home').hidden = true
     byId('room').hidden = this.playing
     byId('hud').hidden = !this.playing
+    byId('hud').classList.toggle('arming', s.phase === 'countdown')
+    loadoutHud(s, me)
     if (!this.playing) roomHud(s, me, this.practice, this.code)
     if (this.overlay === 'board' || this.overlay === 'tab')
       renderRoster(byId('score-list'), s, this.id, true)
@@ -503,6 +528,15 @@ class ArenaGame {
       byId('reticle').classList.toggle('ar-ads', this.controls.focus)
       byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
       byId('crouch').setAttribute('aria-pressed', String(!!me.crouch))
+    }
+    if (this.playing && me) {
+      const gear = guns[equipped(me)],
+        heat = heatAt(me, now)
+      const spread = spreadAt(gear, heat, this.controls.focus, me.crouch)
+      const radius =
+        (Math.tan(spread) * innerHeight) / (2 * Math.tan((this.view.eye.fov * Math.PI) / 360))
+      byId('reticle').style.setProperty('--gap', Math.min(90, radius) + 'px')
+      byId('reticle').classList.toggle('bloom', heat > 0.02)
     }
     byId('hitmark').hidden = byId('hit-feedback').hidden = t >= this.hitUntil
     byId('damage-direction').hidden = t >= this.hurtUntil

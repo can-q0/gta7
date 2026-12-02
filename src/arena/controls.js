@@ -25,7 +25,8 @@ export class ArenaControls {
     document.addEventListener('pointerlockchange', () => {
       const hadLock = this.locked
       this.locked = document.pointerLockElement === this.canvas
-      if (hadLock && !this.locked && game.playing && !game.overlay) game.menu('pause')
+      if (hadLock && !this.locked && game.match?.phase === 'live' && !game.overlay)
+        game.menu('pause')
     })
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault())
     this.canvas.addEventListener('pointerdown', (e) => {
@@ -112,7 +113,7 @@ export class ArenaControls {
   capture() {
     if (
       this.locked ||
-      !this.game.playing ||
+      this.game.match?.phase !== 'live' ||
       this.game.overlay ||
       matchMedia('(pointer:coarse)').matches
     )

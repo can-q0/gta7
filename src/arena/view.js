@@ -1,7 +1,16 @@
 import * as T from 'three'
 import { ball, bake, box, flare, group, neon, rod, solid } from '../geometry.js'
 import { angleDelta } from '../random.js'
-import { covers, eyeHeight, stanceScale, spawnLanes, guns, yard } from '../../shared/arena.js'
+import {
+  covers,
+  equipped,
+  heatAt,
+  eyeHeight,
+  stanceScale,
+  spawnLanes,
+  guns,
+  yard
+} from '../../shared/arena.js'
 import { buildYard } from './yard.js'
 import { weapon, weaponPose } from './weapon-models.js'
 
@@ -116,6 +125,7 @@ export class ArenaView {
     this.flash.visible = false
     this.avatars = new Map()
     this.traces = []
+    this.pendingShots = []
     this.kick = 0
     this.flinch = 0
     this.focus = 0
@@ -132,12 +142,18 @@ export class ArenaView {
     this.handEye.updateProjectionMatrix()
   }
   shot(e, local) {
-    const start = new T.Vector3(...e.origin)
+    this.pendingShots.push({ e, local })
     if (local) {
       this.kick = 1
       this.flash.rotation.z = Math.random() * Math.PI * 2
+    }
+  }
+  emitTracer(e, local) {
+    const model = e.weapon ?? e.gun
+    const start = new T.Vector3(...e.origin)
+    if (local) {
       this.rig.updateWorldMatrix(true, false)
-      start.fromArray(weaponPose[e.gun].muzzle).applyMatrix4(this.rig.matrixWorld)
+      start.fromArray(weaponPose[model].muzzle).applyMatrix4(this.rig.matrixWorld)
       // Match the muzzle on screen across the viewmodel and world camera projections.
       const fovScale =
         this.handEye.projectionMatrix.elements[5] / this.eye.projectionMatrix.elements[5]
@@ -147,9 +163,9 @@ export class ArenaView {
     } else {
       const avatar = [...this.avatars.values()].find((a) => a.owner === e.id && a.root.visible)
       if (avatar) {
-        avatar.props[e.gun].localToWorld(start.fromArray(weaponPose[e.gun].muzzle))
+        avatar.props[model].localToWorld(start.fromArray(weaponPose[model].muzzle))
         avatar.kick = 1
-      } else start.y -= 0.19
+      }
     }
     const end = new T.Vector3(...e.end)
     const delta = end.clone().sub(start),
@@ -186,7 +202,7 @@ export class ArenaView {
       delta,
       distance,
       age: 0,
-      flight: Math.min(0.105, Math.max(0.032, distance / 330))
+      flight: Math.min(0.14, Math.max(0.065, distance / 330))
     })
   }
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now }) {
@@ -223,9 +239,9 @@ export class ArenaView {
         shin.rotation.x = -2 * bend
       })
       a.kick = snap ? 0 : a.kick * Math.exp(-dt * 20)
-      const prop = a.props[p.gun]
-      a.props[1 - p.gun].visible = false
-      prop.visible = true
+      const active = equipped(p)
+      const prop = a.props[active]
+      a.props.forEach((mesh, i) => (mesh.visible = i === active))
       prop.rotation.x +=
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y
@@ -235,7 +251,7 @@ export class ArenaView {
     this.flinch *= Math.exp(-dt * 13)
     this.kick *= Math.exp(-dt * 20)
     this.focus += (Number(!!(inHand && focus)) - this.focus) * k
-    this.eye.fov = subject ? 73 - this.focus * 19 : 53
+    this.eye.fov = subject ? 73 - this.focus * (equipped(subject) === 3 ? 34 : 19) : 53
     this.eye.updateProjectionMatrix()
     if (subject) {
       this.bob += move && inHand ? dt * 10.5 : 0
@@ -245,7 +261,9 @@ export class ArenaView {
         subject.z
       )
       this.eye.rotation.set(
-        vision ? pitch + this.flinch * 0.012 : subject.pitch,
+        vision
+          ? pitch + heatAt(me, now) * guns[equipped(me)].climb + this.flinch * 0.012
+          : subject.pitch,
         vision ? yaw : subject.yaw,
         vision ? this.flinch * 0.016 : 0,
         'YXZ'
@@ -255,11 +273,41 @@ export class ArenaView {
       this.eye.position.set(15.8 + pan, 7.4, 18.8 - pan * 0.35)
       this.eye.lookAt(-2.5, 4.5, -7.2)
     }
+    if (inHand) {
+      const g = guns[equipped(me)],
+        reload = me.reloadAt ? Math.max(0, Math.min(1, (me.reloadAt - now) / g.reload)) : 0
+      const dip = Math.sin(Math.PI * reload),
+        weight = 1 - this.focus
+      const { carry, sight, muzzle } = weaponPose[equipped(me)]
+      this.rig.position.set(
+        carry[0] * weight * Math.min(1, this.handEye.aspect / 1.4),
+        carry[1] * weight - sight * this.focus - dip * 0.13,
+        carry[2] + this.kick * 0.047
+      )
+      this.rig.position.x += (move ? Math.cos(this.bob) * 0.008 : 0) * weight
+      this.rig.position.y += Math.sin(time * 1.6) * 0.0018
+      this.rig.rotation.set(
+        this.kick * 0.077 - dip * 0.45,
+        (me.gun ? 0.26 : 0.2) * weight + dip * 0.35,
+        -0.04 * weight - dip * 0.59
+      )
+      this.weapons.forEach((w, i) => (w.visible = equipped(me) === i))
+      this.slide.position.z = me.gun ? 0.021 * this.kick : 0
+      this.flash.visible = this.kick > 0.34
+      this.flash.position.fromArray(muzzle)
+
+      this.flash.scale.setScalar(this.kick * (me.gun ? 0.82 : 1))
+    }
+    this.eye.updateMatrixWorld()
+    // Resolve shots only after this frame's camera, recoil and muzzle pose agree.
+    for (const { e, local } of this.pendingShots)
+      this.emitTracer(e, local && inHand && (e.weapon ?? e.gun) === equipped(me))
+    this.pendingShots.length = 0
     for (let i = this.traces.length - 1; i >= 0; i--) {
       const fx = this.traces[i],
         t = fx.age
-      const front = Math.min(1, (t + 0.012) / fx.flight) * fx.distance
-      const tail = Math.min(front, Math.max(0, t / fx.flight - 0.31) * fx.distance)
+      const front = Math.min(fx.distance, 0.72 + (t / fx.flight) * fx.distance)
+      const tail = Math.min(front, Math.max(0, (t - 0.042) / fx.flight) * fx.distance)
       fx.streak.position.copy(fx.start).addScaledVector(fx.delta, (front + tail) / 2)
       fx.streak.scale.y = Math.max(0.01, front - tail)
       fx.streak.visible = t < fx.flight
@@ -278,29 +326,6 @@ export class ArenaView {
     this.gl.clear()
     this.gl.render(this.scene, this.eye)
     if (inHand) {
-      const g = guns[me.gun],
-        reload = me.reloadAt ? Math.max(0, Math.min(1, (me.reloadAt - now) / g.reload)) : 0
-      const dip = Math.sin(Math.PI * reload),
-        weight = 1 - this.focus
-      const { carry, sight, muzzle } = weaponPose[me.gun]
-      this.rig.position.set(
-        carry[0] * weight * Math.min(1, this.handEye.aspect / 1.4),
-        carry[1] * weight - sight * this.focus - dip * 0.13,
-        carry[2] + this.kick * 0.047
-      )
-      this.rig.position.x += (move ? Math.cos(this.bob) * 0.008 : 0) * weight
-      this.rig.position.y += Math.sin(time * 1.6) * 0.0018
-      this.rig.rotation.set(
-        this.kick * 0.077 - dip * 0.45,
-        (me.gun ? 0.26 : 0.2) * weight + dip * 0.35,
-        -0.04 * weight - dip * 0.59
-      )
-      this.weapons.forEach((w, i) => (w.visible = me.gun === i))
-      this.slide.position.z = me.gun ? 0.021 * this.kick : 0
-      this.flash.visible = this.kick > 0.34
-      this.flash.position.fromArray(muzzle)
-      this.flash.position.z -= 0.045
-      this.flash.scale.setScalar(this.kick * (me.gun ? 0.82 : 1))
       this.gl.clearDepth()
       this.gl.render(this.handScene, this.handEye)
     }
