@@ -361,16 +361,22 @@ export class ArenaRoom extends DurableObject {
     this.scheduleBots()
     if (this.match.publicCode) this.ctx.waitUntil(this.publishListing(now))
     const payload = { t: 'arena', now, match: this.match, events }
-    const message = JSON.stringify(payload)
+    const competitive = this.match.mode === 'competitive'
+    // In competitive matches, bots are indistinguishable from live players in outgoing frames.
+    const stripBot = competitive
+      ? (key, value) => (key === 'bot' || key === 'compWaves' ? undefined : value)
+      : undefined
+    const message = JSON.stringify(payload, stripBot)
     let legacy
     for (const { ws, arsenal } of this.peers.values()) {
       if (ws.readyState !== 1) continue
       if (arsenal) ws.send(message)
       else {
         // Older tabs only have models for the original four weapon IDs.
-        legacy ??= JSON.stringify(payload, (key, value) =>
-          key === 'primary' || key === 'weapon' ? (legacyModel[value] ?? value) : value
-        )
+        legacy ??= JSON.stringify(payload, (key, value) => {
+          if (competitive && (key === 'bot' || key === 'compWaves')) return undefined
+          return key === 'primary' || key === 'weapon' ? (legacyModel[value] ?? value) : value
+        })
         ws.send(legacy)
       }
     }

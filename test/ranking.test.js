@@ -336,6 +336,8 @@ test('MatchHub tracks active users/players, runs competitive & friendly random m
   assert.equal(arenaA.state.mode, 'competitive')
   assert.equal(arenaA.state.players.length, 2)
   assert.notEqual(arenaA.state.players[0].team, arenaA.state.players[1].team)
+  assert.equal(arenaA.state.compWaves, undefined, 'bot-fill wave metadata is hidden in competitive frames')
+  assert.ok(arenaA.state.players.every((p) => p.bot === undefined), 'bot flag is never exposed in competitive frames')
 
   const statusRes = await fetch(`${base}/api/hub/status?key=${keyA}`)
   assert.equal(statusRes.status, 200)
@@ -346,42 +348,13 @@ test('MatchHub tracks active users/players, runs competitive & friendly random m
   await arenaA.close()
   await arenaB.close()
 
-  // 4. Solo ranked rivals ticket flow: start -> complete -> RP increases, history saved, replay blocked
-  const ticketRes = await fetch(`${base}/api/hub/solo-ranked`, {
+  // 4. Rivals is unranked: solo-ranked RP settlement endpoint is not available
+  const noSoloRes = await fetch(`${base}/api/hub/solo-ranked`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ key: keyA, teamSize: 2 })
   })
-  assert.equal(ticketRes.status, 201)
-  const { ticket, rivals } = await ticketRes.json()
-  assert.equal(rivals.length, 3)
-
-  const completeRes = await fetch(`${base}/api/hub/solo-ranked/complete`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      key: keyA,
-      ticket,
-      frags: 9,
-      deaths: 2,
-      myScore: 5,
-      oppScore: 1,
-      elimAvgRp: 1500
-    })
-  })
-  assert.equal(completeRes.status, 200)
-  const completed = await completeRes.json()
-  assert.ok(completed.settlement.delta > 0)
-  assert.equal(completed.profile.rp, 1000 + completed.settlement.delta)
-  assert.equal(completed.profile.wins, 1)
-  assert.equal(completed.history.length, 1)
-
-  const replayRes = await fetch(`${base}/api/hub/solo-ranked/complete`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key: keyA, ticket, frags: 9, deaths: 0, myScore: 5, oppScore: 0 })
-  })
-  assert.equal(replayRes.status, 400)
+  assert.equal(noSoloRes.status, 404)
 
   // 5. Profile update validates unlocks (can equip silver finish at 1000+ RP, rejects apex/diamond halo)
   const profRes = await fetch(`${base}/api/hub/profile`, {

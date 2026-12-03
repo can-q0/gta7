@@ -72,20 +72,6 @@ export default {
         if (!profile) return json(req, { error: 'Invalid player key.' }, 400)
         return json(req, { profile })
       }
-      if (path === '/api/hub/solo-ranked' && req.method === 'POST') {
-        const body = await readJson(req)
-        if (!body?.key) return json(req, { error: 'Invalid player key.' }, 400)
-        const data = await hub.createSoloTicket(body.key, body.teamSize)
-        if (!data) return json(req, { error: 'Could not start ranked rivals match.' }, 400)
-        return json(req, data, 201)
-      }
-      if (path === '/api/hub/solo-ranked/complete' && req.method === 'POST') {
-        const body = await readJson(req)
-        if (!body?.key || !body?.ticket) return json(req, { error: 'Invalid match ticket.' }, 400)
-        const data = await hub.completeSoloTicket(body.key, body)
-        if (!data) return json(req, { error: 'Match ticket expired or already settled.' }, 400)
-        return json(req, data)
-      }
       return json(req, { error: 'Unknown hub endpoint.' }, 404)
     }
     const rooms = collection === 'arenas' ? env.ARENAS : env.ROOMS

@@ -545,6 +545,33 @@ export function removeFighter(s, id, now) {
   }
 }
 
+const competitiveCallsigns = [
+  'Vex',
+  'Kira',
+  'Mako',
+  'Nyx',
+  'Talon',
+  'Sable',
+  'Cinder',
+  'Zara',
+  'Juno',
+  'Echo',
+  'Rio',
+  'Vega',
+  'Skye',
+  'Dex',
+  'Kestrel',
+  'Bram',
+  'Flux',
+  'Lira',
+  'Orin',
+  'Tessa',
+  'Kade',
+  'Mina',
+  'Soren',
+  'Nadia'
+]
+
 function addRankedBot(s, team, now) {
   const slot = freeTeamSlot(s.players, team)
   if (slot < 0) return null
@@ -555,12 +582,28 @@ function addRankedBot(s, team, now) {
   const offsets = [-120, 140, -60, 180, -90, 90, -40, 210]
   const rp = clamp(avgRp + (offsets[slot % offsets.length] || 0), 120, 3400)
   const rank = rankForRp(rp)
-  const name = botNames.find((n) => !s.players.some((p) => p.name === n)) || botNames[slot % botNames.length]
-  const bot = addFighter(s, 'bot-' + slot + '-' + (s.compBotSeq = (s.compBotSeq || 0) + 1), now, name, team, {
-    rp,
-    finish: FINISHES[Math.min(FINISHES.length - 1, rank.index)].id,
-    title: TITLES[Math.min(TITLES.length - 1, rank.index)].id
-  })
+  const seed = Math.abs((s.compStartedAt || 0) + slot * 7 + (s.compBotSeq || 0) * 13)
+  let name = null
+  for (let i = 0; i < competitiveCallsigns.length; i++) {
+    const cand = competitiveCallsigns[(seed + i) % competitiveCallsigns.length]
+    if (!s.players.some((p) => p.name.toLowerCase() === cand.toLowerCase())) {
+      name = cand
+      break
+    }
+  }
+  name ||= competitiveCallsigns[slot % competitiveCallsigns.length]
+  const bot = addFighter(
+    s,
+    'comp-' + slot + '-' + (s.compBotSeq = (s.compBotSeq || 0) + 1),
+    now,
+    name,
+    team,
+    {
+      rp,
+      finish: FINISHES[Math.min(FINISHES.length - 1, rank.index)].id,
+      title: TITLES[Math.min(TITLES.length - 1, rank.index)].id
+    }
+  )
   if (!bot) return null
   bot.bot = botLevelForRp(rp)
   return bot

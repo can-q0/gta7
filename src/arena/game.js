@@ -35,8 +35,7 @@ import { ArenaAudio } from './audio.js'
 import {
   loadLocalProfile,
   mergeServerProfile,
-  saveLocalProfile,
-  settleLocalProfile
+  saveLocalProfile
 } from './profile.js'
 import {
   byId,
@@ -344,24 +343,22 @@ class ArenaGame {
     byId('queue-meta').textContent = isComp
       ? `${qCount} in ranked queue · ${activeUsers} active users · ${activePlayers} active players · Rank window ±${band} RP`
       : `${qCount} in friendly queue · ${activeUsers} active users · Looking for open friendly lobby`
-    byId('queue-fill').hidden = !isComp
   }
   startQueue(mode) {
     if (this.busy) return
     if (location.protocol === 'file:') {
-      if (mode === 'competitive') {
-        this.notice('Offline build: starting a local Competitive match against Ranked Rivals.')
-        this.startRankedRivals()
-      } else {
-        this.notice('Offline build: online matchmaking requires npm run dev or the hosted game.')
-      }
+      this.notice(
+        mode === 'competitive'
+          ? 'Competitive ranked matches require the online game server. Try Rivals · Unranked for offline play.'
+          : 'Offline build: online matchmaking requires npm run dev or the hosted game.'
+      )
       return
     }
     if (!this.sendHub({ t: 'queue', mode })) {
       this.connectHub()
       this.notice(
         mode === 'competitive'
-          ? 'Connecting to matchmaker… You can also jump right into Ranked vs Rivals.'
+          ? 'Connecting to matchmaker… Try again in a moment, or warm up in Rivals · Unranked.'
           : 'Connecting to matchmaker… Try again in a moment.'
       )
       return
@@ -501,12 +498,10 @@ class ArenaGame {
     if (key === 'queue-competitive') this.startQueue('competitive')
     if (key === 'queue-friendly') this.startQueue('friendly')
     if (key === 'cancel-queue') this.cancelQueue()
-    if (key === 'solo-ranked') this.startRankedRivals()
+    if (key === 'rivals') this.startRivals()
     if (key === 'next-ranked') {
-      const wasPractice = this.practice
       this.home()
-      if (wasPractice) this.startRankedRivals()
-      else this.startQueue('competitive')
+      this.startQueue('competitive')
     }
     if (key === 'offline') this.startOffline()
     if (key === 'create') this.create()
@@ -597,40 +592,22 @@ class ArenaGame {
     this.bots = new ArenaBots()
     this.sync(undefined, 0)
   }
-  async startRankedRivals() {
+  startRivals() {
     if (this.busy) return
     this.cancelQueue()
     const teamSize = Number(byId('rival-size')?.value) === 1 ? 1 : 2
-    let ticket = null
-    let rivals = null
-    if (location.protocol !== 'file:') {
-      this.setBusy(true)
-      this.notice('Matching with ranked rivals…')
-      try {
-        const res = await fetch(base + '/api/hub/solo-ranked', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: this.profile.key, teamSize })
-        })
-        if (res.ok) {
-          const data = await res.json()
-          ticket = data.ticket
-          rivals = data.rivals
-          if (data.profile) this.profile = mergeServerProfile(this.profile, data.profile)
-        }
-      } catch {
-        /* fallback to local ranked rivals */
-      } finally {
-        this.setBusy(false)
-      }
-    }
-    if (!rivals) rivals = rankedRivalsFor(this.profile.rp, teamSize, byId('name').value || this.profile.name)
+    const rivals = rankedRivalsFor(
+      this.profile.rp,
+      teamSize,
+      byId('name').value || this.profile.name
+    )
     this.home()
     this.practice = true
-    this.soloTicket = ticket
     this.localTime = 0
     this.id = 'local'
-    this.match = newMatch(this.selectedMap, { mode: 'competitive' })
+    // Rivals is strictly unranked against bots (no competitive RP earned or lost).
+    this.match = newMatch(this.selectedMap, { mode: 'friendly' })
+    this.match.rivals = true
     addFighter(this.match, this.id, 0, byId('name').value || this.profile.name, 0, {
       key: this.profile.key,
       rp: this.profile.rp,
@@ -646,65 +623,9 @@ class ArenaGame {
       if (botFighter) botFighter.bot = r.level || botLevelForRp(r.rp)
     }
     this.bots = new ArenaBots()
-    this.sendHub({ t: 'status', status: 'in-match', mode: 'competitive' })
     forceStart(this.match, 0)
     this.sync('lobby', 0)
     this.controls.capture()
-  }
-  async settlePracticeRanked() {
-    const s = this.match,
-      me = this.player
-    if (!s || !me || s.mode !== 'competitive' || this.localSettlement) return
-    const enemies = s.players.filter((p) => p.team !== me.team)
-    const opponentAvgRp = enemies.length
-      ? Math.round(enemies.reduce((a, p) => a + p.rp, 0) / enemies.length)
-      : this.profile.rp
-    const elimAvgRp = me.elimCount > 0 ? Math.round(me.elimRpSum / me.elimCount) : opponentAvgRp
-    const payload = {
-      ticket: this.soloTicket,
-      key: this.profile.key,
-      frags: me.frags,
-      deaths: me.deaths,
-      myScore: s.score[me.team],
-      oppScore: s.score[1 - me.team],
-      elimAvgRp
-    }
-    let settled = false
-    if (this.soloTicket && location.protocol !== 'file:') {
-      try {
-        const res = await fetch(base + '/api/hub/solo-ranked/complete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        })
-        if (res.ok) {
-          const data = await res.json()
-          this.localSettlement = data.settlement
-          this.profile = mergeServerProfile(this.profile, data.profile, data.history)
-          settled = true
-        }
-      } catch {}
-    }
-    this.soloTicket = null
-    if (!settled) {
-      const { settlement, profile } = settleLocalProfile(this.profile, {
-        opponentAvgRp,
-        elimAvgRp,
-        frags: me.frags,
-        deaths: me.deaths,
-        won: s.winner === me.team,
-        draw: s.winner < 0,
-        myScore: s.score[me.team],
-        oppScore: s.score[1 - me.team]
-      })
-      this.localSettlement = settlement
-      this.profile = profile
-    }
-    me.rp = this.profile.rp
-    me.rank = this.profile.rank.label
-    me.tier = this.profile.rank.id
-    this.refreshProfileUi()
-    roomHud(s, me, this.practice, this.code, this.localSettlement)
   }
   changeSquads(change) {
     if (!this.match) return
@@ -716,7 +637,10 @@ class ArenaGame {
   updateBotMenu() {
     const bots = this.match.players.filter((p) => p.bot)
     byId('live-bots').hidden =
-      this.overlay !== 'pause' || this.match.hostId !== this.id || !bots.length
+      this.match.mode === 'competitive' ||
+      this.overlay !== 'pause' ||
+      this.match.hostId !== this.id ||
+      !bots.length
     if (!byId('live-bots').hidden)
       byId('live-level').value = bots.every((p) => p.bot === bots[0].bot) ? bots[0].bot : ''
   }
@@ -858,8 +782,8 @@ class ArenaGame {
   start() {
     const s = this.match,
       p = this.player
-    if (this.practice && s?.mode === 'competitive' && s.phase === 'finished') {
-      this.startRankedRivals()
+    if (this.practice && s?.rivals && s.phase === 'finished') {
+      this.startRivals()
       return
     }
     if (!s || !p || p.id !== s.hostId || !s.players.some((q) => q.team !== p.team)) return
@@ -907,9 +831,6 @@ class ArenaGame {
       } else if (!oldPhase || ['lobby', 'finished'].includes(oldPhase)) {
         byId('world').focus({ preventScroll: true })
       }
-      if (s.phase === 'finished' && this.practice && s.mode === 'competitive') {
-        this.settlePracticeRanked()
-      }
     }
     this.root.classList.toggle('playing', this.playing)
     byId('home').hidden = true
@@ -944,12 +865,12 @@ class ArenaGame {
     if (scores) renderRoster(byId('score-list'), this.match, this.id, true)
     byId('game-mode').textContent =
       this.match.mode === 'competitive'
-        ? this.practice
-          ? 'Competitive · Ranked Rivals'
-          : 'Competitive · Ranked'
-        : this.practice
-          ? 'Offline match'
-          : 'Friendly · Room ' + this.code
+        ? 'Competitive · Ranked'
+        : this.match.rivals
+          ? 'Rivals · Unranked vs bots'
+          : this.practice
+            ? 'Offline match'
+            : 'Friendly · Room ' + this.code
     byId('pause-note').textContent = this.practice
       ? ''
       : 'The online match continues while this menu is open.'

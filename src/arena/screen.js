@@ -118,10 +118,10 @@ export function makeScreen() {
           <div id="ar-comp-idle">
             <div class="ar-actions">
               ${act('queue-competitive', 'Find competitive match', 'ar-primary', 'target')}
-              ${act('solo-ranked', 'Ranked vs rivals', 'ar-secondary', 'play')}
-              <select id="ar-rival-size" class="ar-select-inline" aria-label="Ranked rival squad size">
-                <option value="2" selected>2v2 Rivals</option>
-                <option value="1">1v1 Duel</option>
+              ${act('rivals', 'Rivals · Unranked', 'ar-secondary', 'play')}
+              <select id="ar-rival-size" class="ar-select-inline" aria-label="Rivals squad size">
+                <option value="2" selected>2v2 vs bots</option>
+                <option value="1">1v1 vs bot</option>
               </select>
             </div>
           </div>
@@ -133,7 +133,6 @@ export function makeScreen() {
             </div>
             <div id="ar-queue-meta" class="ar-queue-meta"></div>
             <div class="ar-actions">
-              <button id="ar-queue-fill" type="button" data-arena="solo-ranked" class="ar-btn ar-primary">${icon('play')}Start vs ranked rivals</button>
               ${act('cancel-queue', 'Cancel search', 'ar-secondary')}
             </div>
           </div>
@@ -578,7 +577,8 @@ export function renderRoster(el, s, id, stats = false, setup = false) {
         const metaBits = [
           `<span style="color:${rank.color}">${esc(rank.shortLabel)} · ${p.rp ?? 1000} RP</span>`
         ]
-        if (p.bot) metaBits.push(esc(levelName(p.bot) + ' bot'))
+        // Never reveal bot status in competitive matches; show titles identically to players.
+        if (p.bot && s.mode !== 'competitive') metaBits.push(esc(levelName(p.bot) + ' bot'))
         else if (p.title && p.title !== 'contender') metaBits.push(esc(title.name))
         who.innerHTML = `${rankCrestSvg(rank.id, 15)}<span><b>${esc(p.name)}${p.id === id ? ' (you)' : ''}</b><small>${metaBits.join(' · ')}</small></span>`
         const status = document.createElement('span')
@@ -615,7 +615,7 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     (landing && s.phase === 'countdown' ? 'DOCKING · ' : 'ROUND ') +
     String(s.round).padStart(2, '0')
   byId('mode-tag').textContent =
-    s.mode === 'competitive' ? 'COMPETITIVE' : practice ? 'OFFLINE' : 'FRIENDLY'
+    s.mode === 'competitive' ? 'COMPETITIVE' : s.rivals ? 'RIVALS' : practice ? 'OFFLINE' : 'FRIENDLY'
   byId('time').textContent = canWalk(s)
     ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
     : '—'
@@ -695,8 +695,8 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   drawPlan(byId('radar'), s, me, now)
 }
 
-function fmtClock(ms) {
-  const sec = Math.max(0, Math.ceil(ms / 1000))
+function fmtElapsed(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000))
   return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0')
 }
 
@@ -705,18 +705,19 @@ export function competitiveFillNote(s, now) {
     return ''
   const elapsed = Math.max(0, now - s.compStartedAt)
   if (elapsed < COMP_NO_BOT_MS) {
-    return `Searching for active players · No new bots for ${fmtClock(COMP_NO_BOT_MS - elapsed)} · Full bot fill at 1:20`
+    return `Searching for active players… (${fmtElapsed(elapsed)})`
   }
   if (elapsed < COMP_FILL_GAPS_MS) {
-    return `Ranked bots added (1 per team) · Filling all remaining gaps & starting in ${fmtClock(COMP_FILL_GAPS_MS - elapsed)}`
+    return `Players joining squads… (${fmtElapsed(elapsed)})`
   }
-  return 'Filling remaining gaps with ranked bots · Starting match…'
+  return 'Squads ready · Starting match…'
 }
 
 export function roomHud(s, me, practice, code, localSettlement = null, now = Date.now()) {
   const teams = arenaMap(s.map).teams
   const finished = s.phase === 'finished'
   const competitive = s.mode === 'competitive'
+  const rivals = !!s.rivals
   const winScore = s.rules?.winScore || WIN_SCORE
   byId('room-title').textContent = finished
     ? s.winner >= 0
@@ -728,17 +729,19 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
       : 'Match drawn'
     : competitive
       ? 'Competitive match'
-      : 'Friendly lobby'
+      : rivals
+        ? 'Rivals match'
+        : 'Friendly lobby'
   byId('room-eyebrow').lastElementChild.textContent = competitive
-    ? practice
-      ? 'Competitive · Ranked Rivals'
-      : 'Competitive · Ranked'
-    : practice
-      ? 'Offline · Group Rules'
-      : s.publicCode
-        ? 'Friendly · Open room'
-        : 'Friendly · Private room'
-  byId('room-invite').hidden = practice || competitive
+    ? 'Competitive · Ranked'
+    : rivals
+      ? 'Rivals · Unranked vs bots'
+      : practice
+        ? 'Offline · Group Rules'
+        : s.publicCode
+          ? 'Friendly · Open room'
+          : 'Friendly · Private room'
+  byId('room-invite').hidden = practice || competitive || rivals
   byId('room-code').textContent = code || ''
 
   const settlement = competitive && finished ? localSettlement || s.settlement?.[me.id] || null : null
@@ -746,29 +749,32 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
 
   const host = s.hostId === me.id
   const rulesBox = byId('room-rules')
-  if (!competitive && !finished && host) {
+  if (!competitive && !rivals && !finished && host) {
     rulesBox.hidden = false
     rulesBox.innerHTML =
       '<div class="ar-rules-title">Group rules (unranked)</div><div class="ar-rules-grid">' +
       rulesControlHtml('room', s.rules || { winScore: 5, roundSec: 75, weapons: 'all', maxHp: 100, friendlyFire: false }) +
       '</div>'
-  } else if (!competitive && s.rules) {
+  } else if (!competitive && !rivals && s.rules) {
     rulesBox.hidden = false
     rulesBox.innerHTML = `<div class="ar-rules-summary">Group rules: First to ${winScore} · ${s.rules.roundSec}s · ${s.rules.weapons} · ${s.rules.maxHp} HP${s.rules.friendlyFire ? ' · Friendly fire ON' : ''}</div>`
   } else {
     rulesBox.hidden = true
   }
 
-  byId('bot-setup').hidden = competitive || !host
-  renderRoster(byId('roster'), s, me.id, finished, !competitive)
+  byId('bot-setup').hidden = competitive || rivals || !host
+  renderRoster(byId('roster'), s, me.id, finished, !competitive && !rivals)
   const hasOpponent = s.players.some((p) => p.team !== me.team)
   const start = byId('room').querySelector('[data-arena="start"]')
   const nextRanked = byId('next-ranked')
   if (competitive && finished) {
-    start.hidden = !practice
+    start.hidden = true
+    nextRanked.hidden = false
+  } else if (rivals && finished) {
+    start.hidden = false
     start.disabled = false
     start.textContent = 'Play rivals again'
-    nextRanked.hidden = false
+    nextRanked.hidden = true
   } else {
     start.hidden = competitive || !host
     start.disabled = !hasOpponent
@@ -779,17 +785,19 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
   byId('room-note').textContent =
     finished && competitive
       ? 'Ranked match settled. Queue again to keep climbing.'
-      : fillNote
-        ? fillNote
-        : !host
-          ? competitive
-            ? 'Waiting for matched players…'
-            : 'Ready. Waiting for the host to start.'
-          : !hasOpponent
-            ? practice
-              ? 'Add an opponent to start.'
-              : 'Add an opponent or invite a friend to the other team.'
-            : 'Everyone is ready.'
+      : rivals
+        ? 'Unranked Rivals match against bots — no Rank Points earned or lost.'
+        : fillNote
+          ? fillNote
+          : !host
+            ? competitive
+              ? 'Waiting for matched players…'
+              : 'Ready. Waiting for the host to start.'
+            : !hasOpponent
+              ? practice
+                ? 'Add an opponent to start.'
+                : 'Add an opponent or invite a friend to the other team.'
+              : 'Everyone is ready.'
   if (!finished && s.map === 'breakwater')
     byId('room-note').textContent += me.team
       ? ' Defenders deploy 1.5 seconds after launch. Climb the yellow ladder on the back of the harbor tower or head for the docks.'
