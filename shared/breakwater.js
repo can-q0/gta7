@@ -6,8 +6,9 @@ export const landing = {
   z: 65,
   shore: 10,
   teams: ['Raiders', 'Defenders'],
-  approach: 8000,
-  defenderDelay: 1500,
+  launchDelay: 1000,
+  approach: 9000,
+  defenderDelay: 2500,
   launchZ: 51,
   water: -1.23,
   swimY: -2.45,
@@ -107,17 +108,28 @@ export function dryLand(x, z) {
   )
 }
 const glideMs = 850
+export function boatLaunchAt(s) {
+  if (s?.arrival == null) return 0
+  return s.arrival - landing.approach + landing.launchDelay
+}
+export function boatHeld(s, now) {
+  return s?.arrival != null && now < boatLaunchAt(s)
+}
 export function boatThrottle(s, now) {
   if (s?.boat?.sinking) return 0
+  if (boatHeld(s, now)) return 0
   if (s?.boat?.manual) return Math.min(1, Math.max(0, s.boat.throttle || 0))
-  if (s?.arrival == null || now < s.arrival - landing.approach) return 0
+  if (s?.arrival == null || now < boatLaunchAt(s)) return 0
   return Math.max(0, Math.min(1, (s.arrival + glideMs - now) / glideMs))
 }
 export function boatZ(s, now) {
   if (s?.boat && (s.boat.manual || s.boat.sinking)) return s.boat.z
   if (s?.arrival == null) return 27
+  const launchAt = boatLaunchAt(s)
+  if (now <= launchAt) return landing.launchZ
   if (now < s.arrival) {
-    const progress = Math.max(0, 1 - (s.arrival - now) / landing.approach)
+    const travel = Math.max(1, landing.approach - landing.launchDelay)
+    const progress = Math.max(0, 1 - (s.arrival - now) / travel)
     return (
       landing.launchZ - (landing.launchZ - 27.65) * (progress + 0.22 * progress * (1 - progress))
     )
@@ -413,9 +425,28 @@ export function stepBoat(s, now, driverCmd = null, fixedDt = null, driverRef = n
     return 0
   }
   if (!dt) return 0
-  const fwd = driverCmd ? Math.max(-1, Math.min(1, driverCmd.forward || 0)) : 0
   const side = driverCmd ? Math.max(-1, Math.min(1, driverCmd.side || 0)) : 0
   boat.steer += (side - boat.steer) * (1 - Math.exp(-dt * 8.5))
+  // Hold the hull stationary during the opening 1-second launch window even if a driver is at the helm.
+  if (boatHeld(s, now)) {
+    boat.speed = 0
+    boat.throttle = 0
+    const syncHeld = (p) => {
+      if (!p?.riding) return
+      if (p.id === boat.driver) {
+        p.boatLx = BOAT_DRIVER_SEAT.x
+        p.boatLz = BOAT_DRIVER_SEAT.z
+        p.y = landing.deckY
+        p.vy = 0
+      }
+      syncRiderToBoat(p, boat)
+    }
+    for (const p of s.players || []) syncHeld(p)
+    if (driverRef && !s.players?.includes(driverRef)) syncHeld(driverRef)
+    boat.lastAt = now
+    return 0
+  }
+  const fwd = driverCmd ? Math.max(-1, Math.min(1, driverCmd.forward || 0)) : 0
   const targetThrottle = driverCmd ? Math.abs(fwd) : 0
   boat.throttle += (targetThrottle - boat.throttle) * (1 - Math.exp(-dt * 7))
   if (fwd > 0) boat.speed = Math.min(11.5, boat.speed + fwd * 8.2 * dt)

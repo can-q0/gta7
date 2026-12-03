@@ -134,6 +134,12 @@ test('an early jump enters slow water and each marked ladder leads back to dry g
   for (let i = 71; i <= 100; i++) input(s, a, start + i * tick, { side: 1 })
   assert.ok(a.x - x > 0.4 && a.x - x < 1.8)
   assert.equal(a.waterEntry, entry)
+  // Swimmers cannot fire or reload their weapon while in the water
+  const swimShots = []
+  const sidearmBefore = a.mags[1]
+  input(s, a, start + 4000, { fire: true, gun: 1 }, swimShots)
+  assert.equal(swimShots.length, 0, 'cannot fire weapon while swimming')
+  assert.equal(a.mags[1], sidearmBefore)
   Object.assign(a, { x: -2.8, z: 23.5, swimVx: 0, swimVz: 0, y: landing.swimY, swimming: true })
   for (let i = 0; i < 90; i++) input(s, a, start + 4000 + i * tick, { forward: 1, jump: true })
   assert.ok(a.z >= 23 && a.swimming)
@@ -221,13 +227,13 @@ test('the defender starts late, climbs the rear tower, can hit the moving boat a
     events = []
   selectPrimary(s, b, 8)
   const z = b.z
-  input(s, b, start + 1499, { forward: 1, fire: true }, events)
+  input(s, b, start + landing.defenderDelay - 1, { forward: 1, fire: true }, events)
   assert.equal(b.z, z)
   assert.equal(events.length, 0)
   input(s, a, start, { fire: true }, events)
   assert.equal(events.length, 1)
   b.x = tower.x
-  let now = start + 1500
+  let now = start + landing.defenderDelay
   for (let i = 0; i < 135; i++) {
     now += tick
     advanceMatch(s, now)
@@ -253,7 +259,7 @@ test('the defender starts late, climbs the rear tower, can hit the moving boat a
   // Walk off the side on a fresh round if the elevated hit ended the duel.
   if (s.phase === 'result') {
     advanceMatch(s, s.until)
-    now = s.arrival - landing.approach + 1600
+    now = s.arrival - landing.approach + landing.defenderDelay + 100
   }
   Object.assign(b, { x: tower.x + tower.w / 2 - 0.2, z: tower.z, y: tower.h, vy: 0 })
   for (let i = 0; i < 80; i++) {
@@ -274,7 +280,7 @@ test('attackers can press Drive at the helm in a 4v4 match to steer anywhere in 
 
   const driver = attackers[0]
   const passenger = attackers[1]
-  // Move driver to the stern helm and press Drive
+  // Move driver to the stern helm immediately at round start (during the 1s launch hold)
   driver.x = s.boat.x + BOAT_HELM.x
   driver.z = s.boat.z + BOAT_HELM.z
   driver.boatLx = BOAT_HELM.x
@@ -285,10 +291,24 @@ test('attackers can press Drive at the helm in a 4v4 match to steer anywhere in 
   assert.equal(driver.driving, true)
   assert.equal(s.boat.manual, true)
 
-  // Steer right and drive forward toward the eastern bay / Pier 02
+  // During the first 1 second, the boat stays at the launch line even with a driver pressing forward
+  const launchX = s.boat.x
+  const launchZ = s.boat.z
+  let now = start + tick
+  for (let i = 0; i < 20; i++) {
+    now += tick
+    advanceMatch(s, now)
+    input(s, driver, now, { forward: 1, side: 1 })
+  }
+  assert.ok(now < start + landing.launchDelay)
+  assert.equal(s.boat.x, launchX, 'boat does not move X during the 1s launch hold')
+  assert.equal(s.boat.z, launchZ, 'boat does not move Z during the 1s launch hold')
+  assert.equal(s.boat.speed, 0, 'boat speed stays 0 during the 1s launch hold')
+
+  // After the 1-second launch hold ends, the boat immediately accelerates and steers right
   const startX = s.boat.x
   const startPassX = passenger.x
-  let now = start + tick
+  now = start + landing.launchDelay
   for (let i = 0; i < 65; i++) {
     now += tick
     advanceMatch(s, now)
@@ -350,11 +370,11 @@ test('client boat prediction stays locked to helm with zero reconciliation lag-b
   driver.boatLx = BOAT_HELM.x
   driver.boatLz = BOAT_HELM.z
 
-  // Simulate client prediction clone (matching src/arena/game.js)
+  // Simulate client prediction clone (matching src/arena/game.js) once launch hold finishes
   let predicted = { ...driver }
   let predictedBoat = { ...server.boat }
   const pending = []
-  let now = start + tick
+  let now = start + landing.launchDelay + tick
 
   // Queue 12 steps: enter helm then drive forward + steer right
   for (let seq = 1; seq <= 12; seq++) {
@@ -432,6 +452,54 @@ test('client boat prediction stays locked to helm with zero reconciliation lag-b
   assert.equal(dockMatch.boat.driver, null)
   assert.equal(captain.riding, true)
   assert.equal(captain.swimming, false)
+})
+
+test('back-side bots also leave the boat cleanly when docked at a pier side or stern-out, and autopilot waits 1 second before moving', () => {
+  const s = newMatch(landing.id),
+    human = addFighter(s, 'human'),
+    ai = new ArenaBots()
+  s.hostId = human.id
+  configureSquads(s, human, { t: 'addBot', team: 0, level: 'medium' }, start)
+  configureSquads(s, human, { t: 'addBot', team: 0, level: 'medium' }, start)
+  configureSquads(s, human, { t: 'addBot', team: 0, level: 'hard' }, start)
+  configureSquads(s, human, { t: 'addBot', team: 1, level: 'easy' }, start)
+  startMatch(s, human, start)
+
+  // Autopilot holds at launchZ for the first 1 second, then moves forward
+  assert.equal(boatZ(s, start + 500), landing.launchZ)
+  assert.equal(boatZ(s, start + landing.launchDelay), landing.launchZ)
+  assert.ok(boatZ(s, start + landing.launchDelay + 1000) < landing.launchZ - 1)
+
+  // Human docks the boat along the EAST SIDE of Pier 01 and steps onto dry land, leaving back-side bots aboard
+  const nowStart = start + landing.launchDelay + 2000
+  s.boat.manual = true
+  s.boat.driver = null
+  s.boat.x = 0.4
+  s.boat.z = 18.5
+  s.boat.yaw = 0.25
+  s.boat.speed = 0
+  Object.assign(human, { x: -4, z: 16, y: 0, riding: false, driving: false })
+  const raiderBots = s.players.filter((p) => p.bot && p.team === 0)
+  // Place two bots on the back side of the boat (lz = +2.0, +2.8)
+  for (const [idx, b] of raiderBots.entries()) {
+    b.riding = true
+    b.boatLx = idx % 2 ? 0.9 : -0.9
+    b.boatLz = idx === 0 ? -0.8 : 2.0 + idx * 0.4
+    const w = boatWorld(s.boat, b.boatLx, b.boatLz)
+    b.x = w.x
+    b.z = w.z
+    b.y = landing.deckY
+  }
+  let now = nowStart
+  for (let i = 0; i < 180; i++) {
+    now += tick
+    advanceMatch(s, now)
+    ai.step(s, now, [])
+  }
+  assert.ok(
+    raiderBots.every((b) => !b.riding && !b.primaryLost && dryLand(b.x, b.z)),
+    'all bots including rear-deck bots disembark cleanly onto Pier 01'
+  )
 })
 
 test('raider bots drive the boat themselves when no human attacker is aboard, and yield the helm when a human is aboard', () => {

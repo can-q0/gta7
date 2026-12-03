@@ -352,7 +352,7 @@ export class ArenaView {
       !overview &&
       (me?.hp ? me : match.players.find((p) => p.id !== id && p.team === me?.team && p.hp))
     const vision = subject && subject.id === id,
-      inHand = vision && match.phase !== 'result' && !subject.driving
+      inHand = vision && match.phase !== 'result' && !subject.driving && !subject.swimming
     const k = 1 - Math.exp(-dt * 18)
     for (const a of this.avatars.values()) a.root.visible = a.shade.visible = false
     for (const p of match?.players || []) {
@@ -409,8 +409,9 @@ export class ArenaView {
           joint.rotation.x = -1.16 + sideSign * steer * 0.28
           joint.rotation.z = sideSign * 0.16 - steer * 0.15
         } else {
-          joint.rotation.x = p.swimming ? (i === 0 ? -1.1 + 1.22 * Math.sin(stroke) : -0.18) : 0
-          joint.rotation.z = p.swimming && i === 0 ? -0.52 - 0.38 * Math.cos(stroke) : 0
+          const armStroke = stroke + i * Math.PI
+          joint.rotation.x = p.swimming ? -1.1 + 1.22 * Math.sin(armStroke) : 0
+          joint.rotation.z = p.swimming ? (i === 0 ? -1 : 1) * (0.42 + 0.3 * Math.cos(armStroke)) : 0
         }
       }
       const bend = Math.acos(a.root.scale.y)
@@ -429,7 +430,7 @@ export class ArenaView {
       a.kick = snap ? 0 : a.kick * Math.exp(-dt * 20)
       const active = equipped(p)
       const prop = modelFor(a.props, a.figure, active)
-      a.props.forEach((mesh, i) => (mesh.visible = !p.driving && i === active))
+      a.props.forEach((mesh, i) => (mesh.visible = !p.driving && !p.swimming && i === active))
       prop.rotation.x +=
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y

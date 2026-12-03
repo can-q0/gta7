@@ -972,7 +972,13 @@ export function applyInput(s, p, cmd, now, events) {
     checkSurvivors(s, now)
     return
   }
-  if (!canWalk(s) || p.driving) return
+  if (!canWalk(s) || p.driving || p.swimming) {
+    if (p.swimming) {
+      p.reloadAt = 0
+      p.trigger = false
+    }
+    return
+  }
   const gear = guns[equipped(p)]
   if (
     (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&

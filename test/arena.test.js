@@ -547,11 +547,11 @@ test('a listed Breakwater room carries idle raiders to the pier on the room cloc
   a.send({ t: 'start' })
   const start = await a.until((s) => s.phase === 'countdown')
   assert.equal(start.arrival, start.until)
-  assert.equal(start.arrival - start.roundStarted, 8000)
+  assert.equal(start.arrival - start.roundStarted, 9000)
   assert.ok(start.players[0].riding && !start.players[1].riding)
   b.send({ t: 'input', steps: [b.step({ yaw: Math.PI, forward: 1, fire: true })] })
   await b.until((s) => s.phase === 'countdown')
-  await sleep(1650)
+  await sleep(2650)
   b.send({ t: 'input', steps: [b.step({ yaw: Math.PI, forward: 1, fire: true })] })
   await b.until(
     (s) => s.players[1].ack >= 2 && s.players[1].mags[0] === start.players[1].mags[0] - 1

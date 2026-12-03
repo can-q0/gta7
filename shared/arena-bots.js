@@ -17,6 +17,7 @@ import {
   boatWorld,
   dryLand,
   landing,
+  landRects,
   nearHelm
 } from './breakwater.js'
 import { angleDelta, clamp } from '../src/random.js'
@@ -201,13 +202,43 @@ const botDockRoutes = [
 function botDockRoute(round) {
   return botDockRoutes[Math.max(0, (round || 1) - 1) % botDockRoutes.length]
 }
-function nearestLandTarget(bot) {
-  const candidates = [
-    point(-8, landing.piers[0].tip - 1.2),
-    point(15, landing.piers[1].tip - 1.2),
-    point(clamp(bot.x, -36, 36), landing.shore - 1.2)
-  ]
-  return candidates.reduce((a, b) => (distance(bot, a) < distance(bot, b) ? a : b))
+function nearestLandTarget(p) {
+  let best = null,
+    bestD = Infinity
+  for (const r of landRects) {
+    const halfW = Math.max(0.5, r.w / 2 - 1.1)
+    const halfD = Math.max(0.5, r.d / 2 - 1.1)
+    const cx = clamp(p.x, r.x - halfW, r.x + halfW)
+    const cz = clamp(p.z, r.z - halfD, r.z + halfD)
+    const d = Math.hypot(cx - p.x, cz - p.z)
+    if (d < bestD) {
+      bestD = d
+      best = point(cx, cz)
+    }
+  }
+  return best || point(-8, landing.piers[0].tip - 1.2)
+}
+const boatExitLocalPoints = [
+  [0, -4.0],
+  [-1.55, -2.5],
+  [1.55, -2.5],
+  [-1.95, 0],
+  [1.95, 0],
+  [-1.95, 2.8],
+  [1.95, 2.8],
+  [0, 3.8]
+]
+function boatDockExit(boat) {
+  let best = null
+  for (const [lx, lz] of boatExitLocalPoints) {
+    const edge = boatWorld(boat, lx, lz)
+    const shore = nearestLandTarget(edge)
+    const gap = distance(edge, shore)
+    if (!best || gap < best.gap) {
+      best = { lx, lz, edge, shore, gap }
+    }
+  }
+  return best
 }
 function landAhead(from, to, reach = 2.6) {
   const d = distance(from, to)
@@ -315,18 +346,26 @@ export class ArenaBot {
         return cmd
       }
       if (!humanOnBoat && !s.boat.botDocked && !s.boat.driver) {
-        const riders = s.players.filter((p) => p.bot && p.team === 0 && p.hp > 0 && p.riding)
-        const captain = riders.reduce((best, cur) => (!best || cur.slot > best.slot ? cur : best), null)
-        if (captain && captain.id === bot.id) {
-          const boat = boatState(s, now)
-          if (nearHelm(bot, s, now)) {
-            cmd.drive = true
+        const boat = boatState(s, now)
+        // If a human already docked the boat right next to dry land and hopped off, disembark immediately.
+        if (s.boat.manual && boatDockExit(boat).gap < 4.8) {
+          s.boat.botDocked = true
+        } else {
+          const riders = s.players.filter((p) => p.bot && p.team === 0 && p.hp > 0 && p.riding)
+          const captain = riders.reduce(
+            (best, cur) => (!best || cur.slot > best.slot ? cur : best),
+            null
+          )
+          if (captain && captain.id === bot.id) {
+            if (nearHelm(bot, s, now)) {
+              cmd.drive = true
+              return cmd
+            }
+            const helmPos = boatWorld(boat, BOAT_HELM.x, BOAT_HELM.z)
+            steer(cmd, bot, helmPos, 1)
+            cmd.yaw = heading(bot, helmPos)
             return cmd
           }
-          const helmPos = boatWorld(boat, BOAT_HELM.x, BOAT_HELM.z)
-          steer(cmd, bot, helmPos, 1)
-          cmd.yaw = heading(bot, helmPos)
-          return cmd
         }
       }
     }
@@ -427,6 +466,9 @@ export class ArenaBot {
     if (disembark || bot.swimming) {
       cmd.forward = cmd.side = 0
       if (bot.swimming) {
+        cmd.fire = false
+        cmd.focus = false
+        cmd.reload = false
         const ladder = landing.ladders.reduce((a, b) =>
           distance(bot, a) < distance(bot, b) ? a : b
         )
@@ -437,20 +479,28 @@ export class ArenaBot {
         steer(cmd, bot, goal, 1)
         look ??= heading(bot, goal)
       } else if (s.boat?.manual) {
-        // When a player or bot drives the boat to a pier or quay, bots head toward the bow and jump ashore once close and slowed down.
+        // Check from the boat's closest edge to land so rear-deck bots always disembark too.
         const boat = boatState(s, now)
-        const nearest = nearestLandTarget(bot)
+        const exit = boatDockExit(boat)
         const boatSlow = !s.boat.driver || Math.abs(s.boat.speed) < 3.5
-        if (boatSlow && distance(bot, nearest) < 9.5) {
+        if (boatSlow && (s.boat.botDocked || exit.gap < 5.2)) {
+          const shore = exit.shore
           const loc = boatLocal(boat, bot.x, bot.z)
-          const canJumpNow = bot.riding && landAhead(bot, nearest, 2.75)
-          const walkGoal =
-            bot.riding && !canJumpNow && (Math.abs(loc.x) > 0.75 || loc.z > -1.8)
-              ? boatWorld(boat, 0, -3.5)
-              : nearest
+          const canJumpNow = bot.riding && landAhead(bot, shore, 2.85)
+          let walkGoal = shore
+          if (bot.riding && !canJumpNow) {
+            // Guide rear-deck bots forward along the centerline before stepping out to the exit edge.
+            const deckExit = boatWorld(boat, exit.lx * 0.72, exit.lz * 0.85)
+            walkGoal =
+              Math.abs(loc.x) > 0.85 && Math.abs(loc.z - exit.lz) > 2.2
+                ? boatWorld(boat, 0, clamp(loc.z - Math.sign(loc.z - exit.lz) * 2.4, -3.5, 3.2))
+                : distance(bot, deckExit) > 1.35
+                  ? deckExit
+                  : shore
+          }
           steer(cmd, bot, walkGoal, 1)
           cmd.jump = canJumpNow
-          look ??= heading(bot, nearest)
+          look ??= heading(bot, shore)
         }
       } else if (now >= s.arrival - 350) {
         const goal = point(-8, landing.piers[0].tip - 1)

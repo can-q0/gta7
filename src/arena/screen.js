@@ -1,4 +1,4 @@
-import { landing as harbor, boatState, nearHelm, BOAT_MAX_HP } from '../../shared/breakwater.js'
+import { landing as harbor, boatHeld, boatState, nearHelm, BOAT_MAX_HP } from '../../shared/breakwater.js'
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
 import { capacity } from '../../shared/network.js'
@@ -211,7 +211,7 @@ export function makeScreen() {
       <div id="ar-reticle" class="ar-ret-cross"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
       <div id="ar-hurt"></div><b id="ar-hit-feedback" hidden></b><i id="ar-damage-direction" hidden></i>
       <div id="ar-announcer" class="ar-announcer" role="status"><small></small><strong></strong></div>
-      <div id="ar-swim-hint" hidden>Primary lost · Swim toward a yellow ladder to climb</div>
+      <div id="ar-swim-hint" hidden>Weapons stowed · Swim toward a yellow ladder to climb</div>
       <div id="ar-boat-hud" class="ar-boat-hud" hidden>
         <div><small>BOAT HULL</small><b id="ar-boat-hp">360</b></div>
         <i><b id="ar-boat-hp-bar"></b></i>
@@ -643,7 +643,9 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   drivePrompt.hidden = !(canDriveNow || showHelmHint)
   if (canDriveNow) {
     drivePrompt.textContent = me.driving
-      ? 'Driving boat · WASD steer & throttle · Press E or tap to leave'
+      ? boatHeld(s, now)
+        ? 'Launching in 1s · Ready at the helm · WASD to steer'
+        : 'Driving boat · WASD steer & throttle · Press E or tap to leave'
       : 'Drive the Boat · Press E or Tap'
     drivePrompt.classList.toggle('is-driving', !!me.driving)
     drivePrompt.classList.remove('is-hint')
@@ -687,7 +689,11 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   byId('hp').textContent = me.hp
   byId('hp-bar').style.width = Math.min(100, Math.round((me.hp / maxHp) * 100)) + '%'
   byId('hud').style.setProperty('--team', colors[me.team])
-  byId('weapon').textContent = me.driving ? 'Helm controls' : guns[equipped(me)].name
+  byId('weapon').textContent = me.driving
+    ? 'Helm controls'
+    : me.swimming
+      ? 'Swimming'
+      : guns[equipped(me)].name
   const glyph = byId('gun-icon')
   if (glyph.dataset.gun !== String(equipped(me))) {
     glyph.dataset.gun = String(equipped(me))
@@ -697,20 +703,22 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   byId('reserve').textContent = '/ ' + me.reserves[me.gun]
   byId('load-status').textContent = me.driving
     ? 'WASD to steer'
-    : me.reloadAt
-      ? 'Reloading…'
-      : guns[equipped(me)].family === 'Sniper' &&
-          me.shotWeapon === equipped(me) &&
-          now < me.shotAt + guns[equipped(me)].delay
-        ? 'Cycling bolt…'
-        : !me.mags[me.gun]
-          ? me.reserves[me.gun]
-            ? 'Reload'
-            : 'Switch weapon'
-          : ''
+    : me.swimming
+      ? 'Weapons unavailable'
+      : me.reloadAt
+        ? 'Reloading…'
+        : guns[equipped(me)].family === 'Sniper' &&
+            me.shotWeapon === equipped(me) &&
+            now < me.shotAt + guns[equipped(me)].delay
+          ? 'Cycling bolt…'
+          : !me.mags[me.gun]
+            ? me.reserves[me.gun]
+              ? 'Reload'
+              : 'Switch weapon'
+            : ''
   const ret = byId('reticle')
   for (const r of RETICLES) ret.classList.toggle('ar-ret-' + r.id, r.id === reticleId)
-  ret.hidden = !me.hp || !canWalk(s) || !deployed(s, me, now) || !!me.driving
+  ret.hidden = !me.hp || !canWalk(s) || !deployed(s, me, now) || !!me.driving || !!me.swimming
   const announcement = byId('announcer')
   let title = '',
     sub = ''
@@ -737,9 +745,11 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
       if (!me.driving) {
         if (!boat?.driver) {
           title = 'Drive the Boat'
-          sub = nearHelm(me, s, now)
-            ? 'Press E or tap Drive · Steer to any pier or shore'
-            : 'Head to the rear helm · Press E or tap Drive'
+          sub = boatHeld(s, now)
+            ? 'Boat launches in 1s · Head to the rear helm · Press E or tap Drive'
+            : nearHelm(me, s, now)
+              ? 'Press E or tap Drive · Steer to any pier or shore'
+              : 'Head to the rear helm · Press E or tap Drive'
         } else if (s.phase === 'countdown') {
           title = 'Boat inbound'
           sub = 'Teammate at the helm · Weapons live · Jump to disembark'
@@ -882,8 +892,8 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
               : 'Everyone is ready.'
   if (!finished && s.map === 'breakwater')
     byId('room-note').textContent += me.team
-      ? ' Defenders deploy 1.5 seconds after launch. Climb the yellow ladder on the back of the harbor tower or head for the docks.'
-      : ' Raiders can fire from the boat as soon as it launches. Jump to the pier at docking, or swim to a yellow ladder with your sidearm.'
+      ? ' Defenders deploy 2.5 seconds after round start. Climb the yellow ladder on the back of the harbor tower or head for the docks.'
+      : ' Raiders launch after 1 second — head to the rear helm to Drive the Boat to any dock. Weapons are stowed while swimming.'
 }
 
 export function drawReport(hits, shooter) {
