@@ -145,6 +145,21 @@ export class ArenaControls {
     byId('fire').onlostpointercapture = () => {
       this.fireDown = false
     }
+    const bindHold = (id, prop) => {
+      const el = byId(id)
+      if (!el) return
+      el.onpointerdown = (e) => {
+        e.preventDefault()
+        el.setPointerCapture(e.pointerId)
+        this[prop] = true
+      }
+      el.onlostpointercapture = () => {
+        this[prop] = false
+      }
+    }
+    bindHold('touch-up', 'upHold')
+    bindHold('touch-down', 'downHold')
+    bindHold('touch-plant', 'interactHold')
   }
   get menuPointer() {
     return (
@@ -194,7 +209,16 @@ export class ArenaControls {
     this.stickId = null
     this.crouchToggle = false
     this.forward = this.side = 0
-    this.fireDown = this.tap = this.reload = this.jump = this.focus = this.drive = false
+    this.fireDown =
+      this.tap =
+      this.reload =
+      this.jump =
+      this.focus =
+      this.drive =
+      this.upHold =
+      this.downHold =
+      this.interactHold =
+        false
     const stick = byId('stick')
     if (stick) stick.firstElementChild.style.transform = ''
   }
@@ -237,7 +261,9 @@ export class ArenaControls {
     }
     if (
       this.game.overlay ||
-      !/^(Key[WASDFRCE]|Arrow(Up|Down|Left|Right)|Digit[12]|Space)$/.test(e.code)
+      !/^(Key[WASDFRCE]|Arrow(Up|Down|Left|Right)|Digit[12]|Space|ShiftLeft|ShiftRight)$/.test(
+        e.code
+      )
     )
       return
     if (e.target instanceof HTMLButtonElement && e.code === 'Space') return
@@ -273,7 +299,10 @@ export class ArenaControls {
       jump: this.jump,
       fire: this.fireDown || this.tap || !!key('KeyF'),
       reload: this.reload,
-      drive: this.drive
+      drive: this.drive,
+      up: this.upHold || this.keys.has('Space'),
+      down: this.downHold || this.keys.has('KeyC') || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+      interact: this.interactHold || this.keys.has('KeyE')
     }
     this.tap = this.jump = this.reload = this.drive = false
     return c

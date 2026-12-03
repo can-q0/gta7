@@ -15,6 +15,7 @@ const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => alphabet[n % 32]).join('')
 
+const normMap = (m) => (m === 'breakwater' || m === 'blacktop' ? m : 'drydock')
 export const validPlayerKey = (key) => typeof key === 'string' && /^[a-f0-9]{16,64}$/i.test(key)
 
 function defaultNameFor(key) {
@@ -308,7 +309,7 @@ export class MatchHub extends DurableObject {
       this.rooms.set(code, {
         code,
         mode: info.mode || 'friendly',
-        map: info.map === 'breakwater' ? 'breakwater' : 'drydock',
+        map: normMap(info.map),
         phase: info.phase || 'lobby',
         players: info.players,
         humans: Number.isFinite(info.humans) ? info.humans : info.players,
@@ -501,7 +502,7 @@ export class MatchHub extends DurableObject {
     for (const entry of compQueue) {
       const waitMs = Math.max(0, now - (entry.c.queuedAt || now))
       const windowRp = 350 + Math.floor(waitMs / 2000) * 180
-      const wantMap = entry.c.map === 'breakwater' ? 'breakwater' : 'drydock'
+      const wantMap = normMap(entry.c.map)
       const openComp = [...this.rooms.values()]
         .filter(
           (r) =>
@@ -539,7 +540,7 @@ export class MatchHub extends DurableObject {
     for (let i = 0; i < remaining.length; i++) {
       if (used.has(i)) continue
       const anchor = remaining[i]
-      const anchorMap = anchor.c.map === 'breakwater' ? 'breakwater' : 'drydock'
+      const anchorMap = normMap(anchor.c.map)
       const group = [anchor]
       used.add(i)
       const anchorWait = Math.max(0, now - (anchor.c.queuedAt || now))
@@ -547,7 +548,7 @@ export class MatchHub extends DurableObject {
       for (let j = i + 1; j < remaining.length && group.length < 8; j++) {
         if (used.has(j)) continue
         const cand = remaining[j]
-        const candMap = cand.c.map === 'breakwater' ? 'breakwater' : 'drydock'
+        const candMap = normMap(cand.c.map)
         if (candMap !== anchorMap) continue
         const candWait = Math.max(0, now - (cand.c.queuedAt || now))
         const allowed = Math.max(windowRp, 350 + Math.floor(candWait / 2000) * 180)
@@ -713,7 +714,7 @@ export class MatchHub extends DurableObject {
       }
       info.status = 'queue'
       info.mode = m.mode
-      info.map = m.map === 'breakwater' ? 'breakwater' : 'drydock'
+      info.map = normMap(m.map)
       info.queuedAt = Date.now()
       ws.serializeAttachment(info)
       this.send(ws, { t: 'queued', mode: m.mode, queuedAt: info.queuedAt })

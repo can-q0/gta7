@@ -34,6 +34,9 @@ function validInput(c) {
     [c.fire, c.reload, c.focus, c.jump].every((v) => typeof v === 'boolean') &&
     (c.crouch === undefined || typeof c.crouch === 'boolean') &&
     (c.drive === undefined || typeof c.drive === 'boolean') &&
+    (c.up === undefined || typeof c.up === 'boolean') &&
+    (c.down === undefined || typeof c.down === 'boolean') &&
+    (c.interact === undefined || typeof c.interact === 'boolean') &&
     (c.gun === 0 || c.gun === 1)
   )
 }
@@ -195,10 +198,16 @@ export class ArenaRoom extends DurableObject {
       this.match.boat &&
       (this.match.boat.sinking ||
         (this.match.boat.manual && !this.match.boat.driver && Math.abs(this.match.boat.speed) > 0.05))
+    const heliActive =
+      this.match.heli &&
+      (this.match.heli.destroyed ||
+        this.match.heli.extracted ||
+        (!this.match.heli.pilot && this.match.heli.y > 0.05) ||
+        this.match.bomb?.state === 'planted')
     const active =
       this.peers.size &&
       canWalk(this.match) &&
-      (this.match.players.some((p) => p.bot && p.hp) || boatMoving)
+      (this.match.players.some((p) => p.bot && p.hp) || boatMoving || heliActive)
     if (!active) {
       clearTimeout(this.botTimer)
       this.botTimer = null
@@ -479,7 +488,7 @@ export class ArenaRoom extends DurableObject {
       this.reportToHub()
       this.ctx.waitUntil(this.schedule())
     }
-    const frameGap = p.driving ? 45 : 60
+    const frameGap = p.driving || p.piloting ? 45 : 60
     const justDrove = peer.lastDriveAt === now
     if (transition || rosterChanged || justDrove || events.length || now - this.lastFrame >= frameGap)
       this.frame(now, events)

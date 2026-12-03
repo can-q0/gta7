@@ -26,7 +26,14 @@ import {
   swimLean,
   landRects
 } from '../../shared/breakwater.js'
+import {
+  blacktop,
+  HELI_PILOT_SEAT,
+  HELI_CABIN_SEATS,
+  heliWorld
+} from '../../shared/blacktop.js'
 import { buildLanding } from './landing-yard.js'
+import { buildBlacktop } from './blacktop-yard.js'
 import { buildYard } from './yard.js'
 import { weapon, weaponPose } from './weapon-models.js'
 import { applyRankFinish } from './weapon-finishes.js'
@@ -204,6 +211,7 @@ export class ArenaView {
       const scene = new T.Scene()
       let update
       if (name === landing.id) update = buildLanding(scene)
+      else if (name === blacktop.id) update = buildBlacktop(scene)
       else {
         const tide = buildYard(scene, this.gl)
         update = (s, now, time) => {
@@ -304,8 +312,11 @@ export class ArenaView {
   }
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn }) {
     const raid = this.map === landing.id
+    const heliMap = this.map === blacktop.id
     const rawBoat = raid ? boatState(match, now) : null
+    const rawHeli = heliMap ? match?.heli || null : null
     let boat = rawBoat
+    let heli = rawHeli
     let boatRenderDyaw = 0
     if (raid && rawBoat) {
       const resetBoat =
@@ -337,7 +348,38 @@ export class ArenaView {
       this.renderBoat = null
       this.renderBoatRound = null
     }
-    this.updateEnvironment(match, now, time, boat)
+    if (heliMap && rawHeli) {
+      const resetHeli =
+        !this.renderHeli ||
+        this.renderHeliRound !== match?.round ||
+        Math.hypot(rawHeli.x - this.renderHeli.x, rawHeli.z - this.renderHeli.z) > 18
+      if (resetHeli) {
+        this.renderHeli = { ...rawHeli }
+      } else {
+        const prevHeliYaw = this.renderHeli.yaw || 0
+        const hk = 1 - Math.exp(-dt * 24)
+        this.renderHeli.x += (rawHeli.x - this.renderHeli.x) * hk
+        this.renderHeli.y += ((rawHeli.y || 0) - (this.renderHeli.y || 0)) * hk
+        this.renderHeli.z += (rawHeli.z - this.renderHeli.z) * hk
+        const nextYaw = prevHeliYaw + angleDelta(prevHeliYaw, rawHeli.yaw || 0) * hk
+        this.renderHeli.yaw = Math.atan2(Math.sin(nextYaw), Math.cos(nextYaw))
+        boatRenderDyaw = angleDelta(prevHeliYaw, this.renderHeli.yaw)
+        this.renderHeli.pitch += ((rawHeli.pitch || 0) - (this.renderHeli.pitch || 0)) * hk
+        this.renderHeli.roll += ((rawHeli.roll || 0) - (this.renderHeli.roll || 0)) * hk
+        this.renderHeli.rpm += ((rawHeli.rpm ?? 1) - (this.renderHeli.rpm ?? 1)) * hk
+        this.renderHeli.landed = rawHeli.landed
+        this.renderHeli.destroyed = rawHeli.destroyed
+        this.renderHeli.extracted = rawHeli.extracted
+        this.renderHeli.pilot = rawHeli.pilot
+        this.renderHeli.hp = rawHeli.hp
+      }
+      this.renderHeliRound = match?.round
+      heli = this.renderHeli
+    } else {
+      this.renderHeli = null
+      this.renderHeliRound = null
+    }
+    this.updateEnvironment(match, now, time, heliMap ? heli : boat)
     const center = boat ? boat.z : 0
     const sea = seaTime(match, now),
       hull = raid ? boatPose(boat, sea, boat.manual ? boat.throttle || 0 : boatThrottle(match, now)) : null
@@ -359,7 +401,7 @@ export class ArenaView {
       !overview &&
       (me?.hp ? me : match.players.find((p) => p.id !== id && p.team === me?.team && p.hp))
     const vision = subject && subject.id === id,
-      inHand = vision && match.phase !== 'result' && !subject.driving && !subject.swimming
+      inHand = vision && match.phase !== 'result' && !subject.driving && !subject.piloting && !subject.swimming
     const k = 1 - Math.exp(-dt * 18)
     for (const a of this.avatars.values()) a.root.visible = a.shade.visible = false
     for (const p of match?.players || []) {
@@ -388,30 +430,40 @@ export class ArenaView {
       motion.x += (targetX - motion.x) * blend
       motion.y += (p.y - motion.y) * blend
       motion.z += (targetZ - motion.z) * blend
-      if (manualRide) {
+      if (heliMap && p.inHeli && heli) {
+        const seat = p.piloting
+          ? HELI_PILOT_SEAT
+          : HELI_CABIN_SEATS[(p.heliSeat || 0) % HELI_CABIN_SEATS.length]
+        const hw = heliWorld(heli, seat.x, seat.y, seat.z)
+        pos.set(hw.x, hw.y, hw.z)
+        motion.set(hw.x, hw.y, hw.z)
+      } else if (manualRide) {
         const w = boatWorld(boat, motion.x, motion.z)
         pos.set(w.x, motion.y + deckLift(p, { x: motion.x, z: motion.z }), w.z)
       } else {
         pos.set(motion.x, motion.y + deckLift(p), motion.z + (riding ? center : 0))
       }
-      const travel = reset || p.driving ? 0 : Math.hypot(motion.x - previousX, motion.z - previousZ)
+      const travel =
+        reset || p.driving || p.inHeli ? 0 : Math.hypot(motion.x - previousX, motion.z - previousZ)
       a.riding = riding
       a.manualRide = manualRide
       const climbing = p.towerLadder || p.onLadder
-      const speed = climbing || reset || p.driving ? 0 : Math.min(7, travel / Math.max(0.001, dt))
+      const speed =
+        climbing || reset || p.driving || p.inHeli ? 0 : Math.min(7, travel / Math.max(0.001, dt))
       a.speed = reset ? 0 : a.speed + (speed - a.speed) * (1 - Math.exp(-dt * 9))
       a.owner = p.id
       a.round = match.round
-      const targetYaw = p.driving && boat ? boat.yaw || 0 : p.yaw
+      const targetYaw =
+        p.driving && boat ? boat.yaw || 0 : p.piloting && heli ? heli.yaw || 0 : p.yaw
       a.root.rotation.y += angleDelta(a.root.rotation.y, targetYaw) * (snap ? 1 : k)
       a.stride = reset ? 0 : a.stride + travel * 5.6
       const stroke = sea * 5.4 + p.slot * 0.75
       const steer = p.driving && boat ? boat.steer || 0 : 0
-      a.pivot.rotation.x = p.driving ? 0.08 : swimLean(p)
+      a.pivot.rotation.x = p.driving || p.piloting ? 0.08 : swimLean(p)
       a.pivot.rotation.z = p.driving ? -steer * 0.09 : 0
       for (const [i, joint] of a.shoulders.entries()) {
-        if (p.driving) {
-          // Animated driving posture: both arms reach forward to grip & turn the helm wheel.
+        if (p.driving || p.piloting) {
+          // Animated driving/piloting posture: both arms reach forward to grip controls.
           const sideSign = i === 0 ? -1 : 1
           joint.rotation.x = -1.16 + sideSign * steer * 0.28
           joint.rotation.z = sideSign * 0.16 - steer * 0.15
@@ -424,7 +476,7 @@ export class ArenaView {
       const bend = Math.acos(a.root.scale.y)
       a.legs.forEach(({ hip, thigh, shin, foot }, i) => {
         hip.scale.y = 1 / a.root.scale.y
-        hip.rotation.x = p.driving
+        hip.rotation.x = p.driving || p.inHeli
           ? 0.06
           : p.swimming
             ? 0.37 * Math.sin(stroke * 1.5 + i * Math.PI)
@@ -437,12 +489,14 @@ export class ArenaView {
       a.kick = snap ? 0 : a.kick * Math.exp(-dt * 20)
       const active = equipped(p)
       const prop = modelFor(a.props, a.figure, active)
-      a.props.forEach((mesh, i) => (mesh.visible = !p.driving && !p.swimming && i === active))
+      a.props.forEach(
+        (mesh, i) => (mesh.visible = !p.driving && !p.piloting && !p.swimming && i === active)
+      )
       prop.rotation.x +=
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y
       animateAction(prop, p, a.kick, now)
-      a.shade.visible = !p.swimming && !climbing
+      a.shade.visible = !p.swimming && !climbing && !p.inHeli
       a.shade.rotation.set(
         -Math.PI / 2 + (riding ? hull.pitch : 0),
         0,
@@ -468,54 +522,76 @@ export class ArenaView {
       this.eye.updateProjectionMatrix()
     }
     if (subject) {
-      if (vision && subject.driving && Math.abs(boatRenderDyaw) > 1e-6 && onBoatTurn) {
+      if (vision && (subject.driving || subject.piloting) && Math.abs(boatRenderDyaw) > 1e-6 && onBoatTurn) {
         yaw = onBoatTurn(boatRenderDyaw)
       }
       const climbing = !!(subject.towerLadder || subject.onLadder)
-      const walking = move && inHand && !subject.swimming && !climbing
+      const walking = move && inHand && !subject.swimming && !climbing && !subject.inHeli
       this.bob += walking ? dt * 10.5 : 0
       const manualOnDeck = !!(raid && boat && boat.manual && subject.riding)
       const subjLoc = manualOnDeck ? riderLocal(subject) : null
       const subjWorld = manualOnDeck ? boatWorld(boat, subjLoc.x, subjLoc.z) : null
-      this.cameraTarget.set(
-        subjWorld ? subjWorld.x : subject.x,
-        subject.y +
-          deckLift(subject, subjLoc) +
-          eyeHeight(subject) +
-          (walking ? Math.sin(this.bob * 2) * 0.016 : 0),
-        (subjWorld ? subjWorld.z : displayedZ(subject)) - (subject.towerLadder ? 0.24 : 0)
-      )
+      const pilotingHeli = !!(heliMap && heli && subject.inHeli && subject.piloting)
+      const ridingHeli = !!(heliMap && heli && subject.inHeli && !subject.piloting)
+      if (pilotingHeli) {
+        // Elevated tactical 3rd-person chase camera behind the helicopter for clear landing & flight!
+        const camYaw = vision ? yaw : heli.yaw || 0
+        const camBackX = Math.sin(camYaw) * 12.2
+        const camBackZ = Math.cos(camYaw) * 12.2
+        this.cameraTarget.set(
+          heli.x + camBackX,
+          Math.max(1.8, (heli.y || 0) + 5.2 - Math.sin(vision ? pitch : -0.22) * 3.8),
+          heli.z + camBackZ
+        )
+      } else if (ridingHeli) {
+        const seat = HELI_CABIN_SEATS[(subject.heliSeat || 0) % HELI_CABIN_SEATS.length]
+        const hw = heliWorld(heli, seat.x, seat.y, seat.z)
+        this.cameraTarget.set(hw.x, hw.y + eyeHeight(subject) - 0.18, hw.z)
+      } else {
+        this.cameraTarget.set(
+          subjWorld ? subjWorld.x : subject.x,
+          subject.y +
+            deckLift(subject, subjLoc) +
+            eyeHeight(subject) +
+            (walking ? Math.sin(this.bob * 2) * 0.016 : 0),
+          (subjWorld ? subjWorld.z : displayedZ(subject)) - (subject.towerLadder ? 0.24 : 0)
+        )
+      }
       // Ease the fixed simulation steps and both ends of the ladder at render rate.
       const sameView = this.cameraOwner === subject.id && this.cameraRound === match.round
       const watching = !vision && sameView
       if (climbing) this.ladderUntil = time + 0.2
       if (watching && subject.riding && !manualOnDeck && this.cameraDeckZ != null)
         this.eye.position.z += center - this.cameraDeckZ
-      if ((watching && !manualOnDeck) || (sameView && (climbing || time < this.ladderUntil)))
+      if ((watching && !manualOnDeck && !pilotingHeli) || (sameView && (climbing || time < this.ladderUntil)))
         this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 24))
       else this.eye.position.copy(this.cameraTarget)
       this.cameraDeckZ = subject.riding && !manualOnDeck ? center : null
       this.cameraOwner = subject.id
       this.cameraRound = match.round
-      this.eye.rotation.set(
-        vision
-          ? pitch + heatAt(me, now) * guns[equipped(me)].climb + this.flinch * 0.012
-          : watching
-            ? this.eye.rotation.x + (subject.pitch - this.eye.rotation.x) * k
-            : subject.pitch,
-        vision
-          ? yaw
-          : watching
-            ? this.eye.rotation.y + angleDelta(this.eye.rotation.y, subject.yaw) * k
-            : subject.yaw,
-        (vision ? this.flinch * 0.016 : 0) +
-          (subject.riding && raid
-            ? hull.roll * 0.48
-            : subject.swimming
-              ? 0.018 * Math.sin(sea * 5.4)
-              : 0),
-        'YXZ'
-      )
+      if (pilotingHeli) {
+        this.eye.lookAt(heli.x, (heli.y || 0) + 1.4, heli.z)
+      } else {
+        this.eye.rotation.set(
+          vision
+            ? pitch + heatAt(me, now) * guns[equipped(me)].climb + this.flinch * 0.012
+            : watching
+              ? this.eye.rotation.x + (subject.pitch - this.eye.rotation.x) * k
+              : subject.pitch,
+          vision
+            ? yaw
+            : watching
+              ? this.eye.rotation.y + angleDelta(this.eye.rotation.y, subject.yaw) * k
+              : subject.yaw,
+          (vision ? this.flinch * 0.016 : 0) +
+            (subject.riding && raid
+              ? hull.roll * 0.48
+              : subject.swimming
+                ? 0.018 * Math.sin(sea * 5.4)
+                : 0),
+          'YXZ'
+        )
+      }
     } else {
       this.cameraOwner = null
       this.ladderUntil = 0
@@ -523,6 +599,9 @@ export class ArenaView {
       if (raid) {
         this.eye.position.set(24 + pan * 0.6, 10.5, 62)
         this.eye.lookAt(6, -1.5, 16)
+      } else if (heliMap) {
+        this.eye.position.set(42 + pan * 1.4, 24, 62)
+        this.eye.lookAt(0, 2, -6)
       } else {
         this.eye.position.set(16.8 + pan, 8.3, 22.8 - pan * 0.35)
         this.eye.lookAt(-6, 3.3, -4.8)
@@ -650,7 +729,44 @@ function planBackdrop(yard, w, h, hasPlayers) {
     c.fillStyle = '#f1c774'
     for (const l of landing.ladders) c.fillRect(X(l.x) - 1.25, Z(l.z) - 1, 2.5, 2.5)
   }
-  const step = yard === landing ? 6 : 3
+  if (yard === blacktop) {
+    // Outer airspace + extraction zone ring + central compound tarmac + helipads + bomb sites
+    c.fillStyle = '#253136'
+    c.fillRect(X(minX), Z(minZ), (maxX - minX) * scale, (maxZ - minZ) * scale)
+    c.strokeStyle = '#ffb45788'
+    c.setLineDash([4, 3])
+    c.strokeRect(
+      X(-blacktop.extractRadius),
+      Z(-blacktop.extractRadius),
+      blacktop.extractRadius * 2 * scale,
+      blacktop.extractRadius * 2 * scale
+    )
+    c.setLineDash([])
+    c.fillStyle = '#3d4d4d'
+    c.fillRect(
+      X(-blacktop.compound),
+      Z(-blacktop.compound),
+      blacktop.compound * 2 * scale,
+      blacktop.compound * 2 * scale
+    )
+    for (const pad of blacktop.pads) {
+      c.strokeStyle = '#e5b254'
+      c.lineWidth = 1.2
+      c.beginPath()
+      c.arc(X(pad.x), Z(pad.z), pad.radius * scale, 0, Math.PI * 2)
+      c.stroke()
+    }
+    for (const site of blacktop.sites) {
+      c.fillStyle = site.id === 'A' ? '#ff9f5a44' : '#72e3d444'
+      c.beginPath()
+      c.arc(X(site.x), Z(site.z), site.radius * scale, 0, Math.PI * 2)
+      c.fill()
+      c.fillStyle = site.id === 'A' ? '#ffbe7d' : '#9ff5ea'
+      c.font = 'bold 9px sans-serif'
+      c.fillText(site.id, X(site.x) - 3, Z(site.z) + 3)
+    }
+  }
+  const step = yard === landing ? 6 : yard === blacktop ? 12 : 3
   c.strokeStyle = '#adc0b81b'
   c.lineWidth = 1
   c.beginPath()
@@ -706,6 +822,31 @@ export function drawPlan(canvas, match, me, now) {
       c.restore()
     }
   }
+  if (yard === blacktop && match) {
+    const h = match.heli
+    if (h && !h.destroyed) {
+      c.save()
+      c.translate(X(h.x), Z(h.z))
+      c.rotate(-(h.yaw || 0))
+      c.strokeStyle = '#ffe599'
+      c.lineWidth = 1.4
+      c.beginPath()
+      c.moveTo(-4, -4)
+      c.lineTo(4, 4)
+      c.moveTo(4, -4)
+      c.lineTo(-4, 4)
+      c.stroke()
+      c.fillStyle = h.extracted ? '#7ef5a6' : '#f1c774'
+      c.fillRect(-1.8, -3.4, 3.6, 6.8)
+      c.restore()
+    }
+    if (match.bomb?.state === 'planted') {
+      c.fillStyle = '#ff4d3b'
+      c.beginPath()
+      c.arc(X(match.bomb.x), Z(match.bomb.z), 3.6, 0, Math.PI * 2)
+      c.fill()
+    }
+  }
   const markers = match?.players
     ? match.players.filter((p) => p.hp && p.team === me?.team)
     : yard === landing
@@ -713,7 +854,12 @@ export function drawPlan(canvas, match, me, now) {
           { x: -8, z: landing.launchZ, yaw: 0, team: 0 },
           { x: 0, z: -63, yaw: Math.PI, team: 1 }
         ]
-      : spawnLanes.flatMap((x) => [
+      : yard === blacktop
+        ? [
+            { x: 0, z: 92, yaw: 0, team: 0 },
+            { x: -12, z: -22, yaw: 0, team: 1 }
+          ]
+        : spawnLanes.flatMap((x) => [
           { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },
           { x, z: yard.z - 3.2, yaw: spawnHeading(x, 0), team: 0 }
         ])

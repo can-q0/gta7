@@ -116,6 +116,10 @@ class ArenaGame {
     this.seq = this.time = this.accumulator = this.localTime = 0
     this.offset = null
     this.predictedBoat = null
+    this.predictedHeli = null
+    this.predictedBomb = null
+    this.lastBombBeepAt = 0
+    this.lastDetonatedRound = 0
     this.localShotCredits = 0
     this.localShotUntil = 0
     this.localNextShot = 0
@@ -210,10 +214,14 @@ class ArenaGame {
     }
     addEventListener('resize', () => this.view.resize())
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.audio.boatEngine(0)
+      if (document.hidden) {
+        this.audio.boatEngine(0)
+        this.audio.heliRotor(0)
+      }
     })
     addEventListener('pagehide', () => {
       this.audio.boatEngine(0)
+      this.audio.heliRotor(0)
       this.socket?.close(1000, 'Page closed')
       this.hubSocket?.close(1000, 'Page closed')
     })
@@ -447,7 +455,9 @@ class ArenaGame {
     byId('map-rules').textContent =
       map.id === 'breakwater'
         ? 'Land by speedboat or defend the piers. First team to five rounds wins.'
-        : 'One life per round. First team to five wins.'
+        : map.id === 'blacktop'
+          ? 'Fly the helicopter in, plant at Site A or B, and extract by air before detonation. 6 rounds · Switch sides after Round 4.'
+          : 'One life per round. First team to five wins.'
     for (const button of this.root.querySelectorAll('[data-map]'))
       button.setAttribute('aria-pressed', String(button.dataset.map === map.id))
     for (const el of this.root.querySelectorAll('[data-map-name]')) el.textContent = map.name
@@ -559,8 +569,10 @@ class ArenaGame {
     clearTimeout(this.deadline)
     ws?.close(1000, 'Left arena')
     this.marketOpen = false
-    this.match = this.predicted = this.predictedBoat = null
+    this.match = this.predicted = this.predictedBoat = this.predictedHeli = this.predictedBomb = null
     this.offset = null
+    this.audio.boatEngine(0)
+    this.audio.heliRotor(0)
     this.localShotCredits = 0
     this.localShotUntil = 0
     this.localNextShot = 0
@@ -770,11 +782,19 @@ class ArenaGame {
       }
       this.predicted = { ...p }
       this.predictedBoat = this.match.boat ? { ...this.match.boat } : null
+      this.predictedHeli = this.match.heli ? { ...this.match.heli } : null
+      this.predictedBomb = this.match.bomb ? { ...this.match.bomb } : null
       this.pending = this.pending.filter((cmd) => cmd.seq > p.ack && cmd.round === this.match.round)
       if (canWalk(this.match) && p.hp) {
-        const predMatch = this.predictedBoat
-          ? { ...this.match, boat: this.predictedBoat }
-          : this.match
+        const predMatch =
+          this.predictedBoat || this.predictedHeli
+            ? {
+                ...this.match,
+                ...(this.predictedBoat ? { boat: this.predictedBoat } : {}),
+                ...(this.predictedHeli ? { heli: this.predictedHeli } : {}),
+                ...(this.predictedBomb ? { bomb: this.predictedBomb } : {})
+              }
+            : this.match
         for (const cmd of this.pending)
           walk(this.predicted, cmd, predMatch, Math.max(m.now, cmd.at))
       }
@@ -944,6 +964,15 @@ class ArenaGame {
         byId('hitmark').classList.toggle('head', !!e.boatSunk)
         this.audio.play(e.boatSunk ? 'head' : 'hit')
       }
+      if (e.heliHit && local) {
+        this.hitUntil = performance.now() + (e.heliDestroyed ? 900 : 390)
+        byId('hit-feedback').textContent = e.heliDestroyed
+          ? 'Helicopter destroyed!'
+          : `Heli hull  ·  -${e.heliDamage}  (${e.heliHp} HP)`
+        byId('hit-feedback').classList.toggle('head', !!e.heliDestroyed)
+        byId('hitmark').classList.toggle('head', !!e.heliDestroyed)
+        this.audio.play(e.heliDestroyed ? 'bomb-blast' : 'hit')
+      }
       if (e.hit && local) {
         const head = e.impact?.zone === 'head'
         this.hitUntil = performance.now() + (e.out ? 620 : 390)
@@ -1021,7 +1050,17 @@ class ArenaGame {
       let firedNow = false
       if (this.predicted && canWalk(s) && p.hp) {
         if (s.boat && !this.predictedBoat) this.predictedBoat = { ...s.boat }
-        const predMatch = this.predictedBoat ? { ...s, boat: this.predictedBoat } : s
+        if (s.heli && !this.predictedHeli) this.predictedHeli = { ...s.heli }
+        if (s.bomb && !this.predictedBomb) this.predictedBomb = { ...s.bomb }
+        const predMatch =
+          this.predictedBoat || this.predictedHeli
+            ? {
+                ...s,
+                ...(this.predictedBoat ? { boat: this.predictedBoat } : {}),
+                ...(this.predictedHeli ? { heli: this.predictedHeli } : {}),
+                ...(this.predictedBomb ? { bomb: this.predictedBomb } : {})
+              }
+            : s
         walk(this.predicted, cmd, predMatch, cmd.at)
         const pr = this.predicted
         const wantGun =
@@ -1041,7 +1080,9 @@ class ArenaGame {
           gear = guns[index]
         if (
           !pr.driving &&
+          !pr.piloting &&
           !pr.swimming &&
+          !(predMatch.bomb && (predMatch.bomb.planterId === pr.id || predMatch.bomb.defuserId === pr.id)) &&
           deployed(s, pr, cmd.at) &&
           cmd.fire &&
           (gear.automatic || !this.localTrigger) &&
@@ -1108,12 +1149,38 @@ class ArenaGame {
     const me = this.practice ? this.player : this.predicted
     const now = this.now
     const displayMatch =
-      !this.practice && this.match && this.predictedBoat
-        ? { ...this.match, boat: this.predictedBoat }
+      !this.practice && this.match && (this.predictedBoat || this.predictedHeli)
+        ? {
+            ...this.match,
+            ...(this.predictedBoat ? { boat: this.predictedBoat } : {}),
+            ...(this.predictedHeli ? { heli: this.predictedHeli } : {}),
+            ...(this.predictedBomb ? { bomb: this.predictedBomb } : {})
+          }
         : this.match
     const inbound =
       displayMatch?.map === 'breakwater' && me?.hp && !me.team && !(this.practice && this.overlay)
     this.audio.boatEngine(inbound ? boatThrottle(displayMatch, now) * (me.riding ? 1 : 0.28) : 0)
+    const heliActive =
+      displayMatch?.map === 'blacktop' &&
+      displayMatch.heli &&
+      !displayMatch.heli.destroyed &&
+      this.playing &&
+      !(this.practice && this.overlay)
+    this.audio.heliRotor(heliActive ? displayMatch.heli.rpm ?? 0.5 : 0, !!me?.inHeli)
+    if (displayMatch?.map === 'blacktop' && displayMatch.bomb) {
+      const b = displayMatch.bomb
+      if (b.state === 'planted' && this.playing) {
+        const left = Math.max(0, (b.detonateAt - now) / 1000)
+        const gap = left < 5 ? 240 : left < 12 ? 480 : 950
+        if (t - this.lastBombBeepAt >= gap) {
+          this.lastBombBeepAt = t
+          this.audio.play('bomb-beep')
+        }
+      } else if (b.state === 'detonated' && this.lastDetonatedRound !== displayMatch.round) {
+        this.lastDetonatedRound = displayMatch.round
+        this.audio.play('bomb-blast')
+      }
+    }
     if (this.playing && me && t - this.lastHud > 82) {
       this.lastHud = t
       const spectating = displayMatch.players.find(

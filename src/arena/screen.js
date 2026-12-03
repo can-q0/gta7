@@ -1,4 +1,12 @@
 import { landing as harbor, boatHeld, boatState, nearHelm, BOAT_MAX_HP } from '../../shared/breakwater.js'
+import {
+  blacktop,
+  HELI_MAX_HP,
+  isAttacker,
+  nearBombSite,
+  nearHeli,
+  nearPlantedBomb
+} from '../../shared/blacktop.js'
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
 import { capacity } from '../../shared/network.js'
@@ -100,6 +108,7 @@ export function makeScreen() {
         <div class="ar-map-choices" role="group" aria-label="Choose arena map">
           <button type="button" data-map="drydock" aria-pressed="true">Drydock</button>
           <button type="button" data-map="breakwater" aria-pressed="false">Breakwater</button>
+          <button type="button" data-map="blacktop" aria-pressed="false">Blacktop</button>
         </div>
         <div class="ar-mode-tabs" role="tablist" aria-label="Arena game modes">
           <button id="ar-tab-comp" type="button" role="tab" aria-selected="true" data-arena="mode-competitive" class="ar-mode-tab is-active">
@@ -211,9 +220,14 @@ export function makeScreen() {
       <div id="ar-reticle" class="ar-ret-cross"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
       <div id="ar-hurt"></div><b id="ar-hit-feedback" hidden></b><i id="ar-damage-direction" hidden></i>
       <div id="ar-announcer" class="ar-announcer" role="status"><small></small><strong></strong></div>
+      <div id="ar-bomb-hud" class="ar-bomb-hud" hidden>
+        <div><small id="ar-bomb-label">BOMB</small><b id="ar-bomb-timer">35.0s</b></div>
+        <i><b id="ar-bomb-bar"></b></i>
+        <em id="ar-bomb-sub"></em>
+      </div>
       <div id="ar-swim-hint" hidden>Weapons stowed · Swim toward a yellow ladder to climb</div>
       <div id="ar-boat-hud" class="ar-boat-hud" hidden>
-        <div><small>BOAT HULL</small><b id="ar-boat-hp">360</b></div>
+        <div><small id="ar-vehicle-label">BOAT HULL</small><b id="ar-boat-hp">360</b></div>
         <i><b id="ar-boat-hp-bar"></b></i>
       </div>
       <button id="ar-drive-prompt" type="button" data-arena="drive" class="ar-drive-prompt" hidden>Press E · Drive boat</button>
@@ -231,7 +245,10 @@ export function makeScreen() {
           <button data-arena="swap" aria-label="Switch gun">Swap</button>
           <button data-arena="reload" aria-label="Reload">Reload</button>
           <button data-arena="jump" aria-label="Jump">Jump</button>
-          <button id="ar-touch-drive" data-arena="drive" aria-label="Drive boat" hidden>Drive</button>
+          <button id="ar-touch-drive" data-arena="drive" aria-label="Drive or board vehicle" hidden>Drive</button>
+          <button id="ar-touch-up" aria-label="Helicopter ascend" hidden>Up</button>
+          <button id="ar-touch-down" aria-label="Helicopter descend" hidden>Down</button>
+          <button id="ar-touch-plant" aria-label="Plant or detach bomb" hidden>Plant</button>
           <button id="ar-fire" aria-label="Fire weapon">${icon('target')}</button>
         </div></div>
     </section>
@@ -612,22 +629,77 @@ export function renderRoster(el, s, id, stats = false, setup = false) {
 export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   const teams = arenaMap(s.map).teams,
     landing = s.map === 'breakwater',
+    heliMap = s.map === 'blacktop',
     maxHp = s.rules?.maxHp || 100,
     rank = rankForRp(me.rp)
   byId('swim-hint').hidden = !(me.hp && me.swimming && canWalk(s))
   const boat = landing ? boatState(s, now) : null
+  const heli = heliMap ? s.heli : null
+  const bomb = heliMap ? s.bomb : null
+  const atk = heliMap ? isAttacker(s, me) : me.team === 0
+
+  // Vehicle HUD (Boat on Breakwater / Helicopter on Blacktop)
   const boatHud = byId('boat-hud')
   const showBoat = !!(landing && boat && me.hp && (me.riding || me.driving || (me.team === 0 && boat.sinking)))
-  boatHud.hidden = !showBoat
+  const showHeli = !!(heliMap && heli && me.hp && (me.inHeli || atk || heli.destroyed))
+  boatHud.hidden = !(showBoat || showHeli)
   if (showBoat) {
     const pct = Math.max(0, Math.min(100, Math.round(((boat.hp ?? BOAT_MAX_HP) / (boat.maxHp || BOAT_MAX_HP)) * 100)))
+    byId('vehicle-label').textContent = 'BOAT HULL'
     byId('boat-hp').textContent = boat.sinking ? 'SINKING' : `${boat.hp} HP`
     const bar = byId('boat-hp-bar')
     bar.style.width = pct + '%'
     bar.classList.toggle('is-warn', pct <= 50 && pct > 25)
     bar.classList.toggle('is-crit', pct <= 25 || boat.sinking)
+  } else if (showHeli) {
+    const pct = Math.max(0, Math.min(100, Math.round(((heli.hp ?? HELI_MAX_HP) / (heli.maxHp || HELI_MAX_HP)) * 100)))
+    byId('vehicle-label').textContent = heli.extracted
+      ? 'HELICOPTER · EXTRACTED'
+      : `HELICOPTER · ALT ${Math.round(heli.y || 0)}M`
+    byId('boat-hp').textContent = heli.destroyed ? 'DOWN' : heli.extracted ? 'SAFE' : `${heli.hp} HP`
+    const bar = byId('boat-hp-bar')
+    bar.style.width = pct + '%'
+    bar.classList.toggle('is-warn', pct <= 50 && pct > 25)
+    bar.classList.toggle('is-crit', pct <= 25 || heli.destroyed)
   }
-  const canDriveNow = !!(landing && canWalk(s) && me.hp && (me.driving || nearHelm(me, s, now)))
+
+  // Bomb Objective HUD (Blacktop)
+  const bombHud = byId('bomb-hud')
+  const plantingMe = !!(bomb && bomb.planterId === me.id && bomb.plantProgress > 0)
+  const defusingMe = !!(bomb && bomb.defuserId === me.id && bomb.defuseProgress > 0)
+  const showBombHud = !!(heliMap && bomb && (bomb.state === 'planted' || plantingMe || defusingMe))
+  bombHud.hidden = !showBombHud
+  if (showBombHud) {
+    const bar = byId('bomb-bar')
+    if (plantingMe) {
+      byId('bomb-label').textContent = 'PLANTING BOMB…'
+      byId('bomb-timer').textContent = `${Math.round(bomb.plantProgress * 100)}%`
+      byId('bomb-sub').textContent = 'Hold E to finish planting'
+      bar.style.width = `${Math.round(bomb.plantProgress * 100)}%`
+      bar.className = 'is-plant'
+    } else if (defusingMe) {
+      byId('bomb-label').textContent = 'DETACHING BOMB…'
+      byId('bomb-timer').textContent = `${Math.round(bomb.defuseProgress * 100)}%`
+      byId('bomb-sub').textContent = 'Hold E to detach'
+      bar.style.width = `${Math.round(bomb.defuseProgress * 100)}%`
+      bar.className = 'is-defuse'
+    } else if (bomb.state === 'planted') {
+      const left = Math.max(0, (bomb.detonateAt - now) / 1000)
+      const pct = Math.max(0, Math.min(100, (left / 35) * 100))
+      byId('bomb-label').textContent = `SITE ${bomb.siteId || 'A'} · BOMB ARMED`
+      byId('bomb-timer').textContent = left.toFixed(1) + 's'
+      byId('bomb-sub').textContent = heli?.extracted
+        ? 'SQUAD EXTRACTED · DEFENDERS MUST DETACH!'
+        : atk
+          ? 'GET TO HELICOPTER & FLY PAST ORANGE BEACONS!'
+          : 'RUSH SITE & HOLD E TO DETACH BOMB!'
+      bar.style.width = `${pct}%`
+      bar.className = left < 8 ? 'is-crit' : 'is-armed'
+    }
+  }
+
+  // Context action prompt + mobile touch controls
+  const canDriveBoat = !!(landing && canWalk(s) && me.hp && (me.driving || nearHelm(me, s, now)))
   const showHelmHint = !!(
     landing &&
     canWalk(s) &&
@@ -637,63 +709,116 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     boat &&
     !boat.sinking &&
     !boat.driver &&
-    !canDriveNow
+    !canDriveBoat
   )
+  const siteHere = heliMap && canWalk(s) ? nearBombSite(me, s) : null
+  const defuseHere = heliMap && canWalk(s) ? nearPlantedBomb(me, s) : false
+  const canHeliToggle = !!(heliMap && canWalk(s) && me.hp && nearHeli(me, s) && !siteHere && !defuseHere)
   const drivePrompt = byId('drive-prompt')
-  drivePrompt.hidden = !(canDriveNow || showHelmHint)
-  if (canDriveNow) {
-    drivePrompt.textContent = me.driving
-      ? boatHeld(s, now)
-        ? 'Launching in 1s · Ready at the helm · WASD to steer'
-        : 'Driving boat · WASD steer & throttle · Press E or tap to leave'
-      : 'Drive the Boat · Press E or Tap'
-    drivePrompt.classList.toggle('is-driving', !!me.driving)
-    drivePrompt.classList.remove('is-hint')
-  } else if (showHelmHint) {
-    drivePrompt.textContent = 'Go to rear helm to Drive the Boat'
-    drivePrompt.classList.remove('is-driving')
-    drivePrompt.classList.add('is-hint')
-  }
   const touchDrive = byId('touch-drive')
-  if (touchDrive) {
-    touchDrive.hidden = !canDriveNow
-    touchDrive.textContent = me.driving ? 'Leave' : 'Drive'
-    touchDrive.classList.toggle('is-driving', !!me.driving)
+  const touchUp = byId('touch-up')
+  const touchDown = byId('touch-down')
+  const touchPlant = byId('touch-plant')
+  if (touchUp) touchUp.hidden = !(heliMap && me.piloting && canWalk(s))
+  if (touchDown) touchDown.hidden = !(heliMap && me.piloting && canWalk(s))
+  if (touchPlant) {
+    touchPlant.hidden = !(siteHere || defuseHere)
+    touchPlant.textContent = defuseHere ? 'Detach' : 'Plant'
+  }
+  if (heliMap) {
+    const showPrompt = !!(canWalk(s) && me.hp && (me.piloting || me.inHeli || siteHere || defuseHere || canHeliToggle))
+    drivePrompt.hidden = !showPrompt
+    if (showPrompt) {
+      drivePrompt.classList.toggle('is-driving', !!(me.piloting || me.inHeli))
+      drivePrompt.classList.remove('is-hint')
+      if (me.piloting) {
+        drivePrompt.textContent = heli?.extracted
+          ? 'EXTRACTED! Waiting for bomb detonation…'
+          : bomb?.state === 'planted'
+            ? 'BOMB ARMED! Fly outside the orange beacons to EXTRACT!'
+            : heli?.landed
+              ? 'Landed · Press E to exit · Space to lift off'
+              : 'Flying · WASD steer · Space Up · C/Shift Down · Land & press E to exit'
+      } else if (me.inHeli) {
+        drivePrompt.textContent =
+          heli?.y <= 2.6 ? 'Press E or Space · Drop onto compound' : 'Airborne in cabin · Clear to fire from doors'
+      } else if (siteHere) {
+        drivePrompt.textContent = `Hold E · Plant Bomb at ${siteHere.name}`
+      } else if (defuseHere) {
+        drivePrompt.textContent = 'Hold E · Detach Bomb'
+      } else if (canHeliToggle) {
+        drivePrompt.textContent = heli?.pilot ? 'Press E · Board Helicopter' : 'Press E · Pilot Helicopter'
+      }
+    }
+    if (touchDrive) {
+      touchDrive.hidden = !(canHeliToggle && (!me.inHeli || (heli && heli.y <= 2.6)))
+      touchDrive.textContent = me.inHeli ? 'Exit' : 'Fly'
+      touchDrive.classList.toggle('is-driving', !!me.inHeli)
+    }
+  } else {
+    drivePrompt.hidden = !(canDriveBoat || showHelmHint)
+    if (canDriveBoat) {
+      drivePrompt.textContent = me.driving
+        ? boatHeld(s, now)
+          ? 'Launching in 1s · Ready at the helm · WASD to steer'
+          : 'Driving boat · WASD steer & throttle · Press E or tap to leave'
+        : 'Drive the Boat · Press E or Tap'
+      drivePrompt.classList.toggle('is-driving', !!me.driving)
+      drivePrompt.classList.remove('is-hint')
+    } else if (showHelmHint) {
+      drivePrompt.textContent = 'Go to rear helm to Drive the Boat'
+      drivePrompt.classList.remove('is-driving')
+      drivePrompt.classList.add('is-hint')
+    }
+    if (touchDrive) {
+      touchDrive.hidden = !canDriveBoat
+      touchDrive.textContent = me.driving ? 'Leave' : 'Drive'
+      touchDrive.classList.toggle('is-driving', !!me.driving)
+    }
   }
   const seconds = Math.max(0, Math.ceil((s.until - now) / 1000))
   byId('ember-score').textContent = s.score[0]
   byId('tide-score').textContent = s.score[1]
   byId('round').textContent =
-    (landing && s.phase === 'countdown' ? 'DOCKING · ' : 'ROUND ') +
-    String(s.round).padStart(2, '0')
+    (landing && s.phase === 'countdown'
+      ? 'DOCKING · '
+      : heliMap
+        ? `R${s.round}/${blacktop.maxRounds} · `
+        : 'ROUND ') + (heliMap ? (atk ? 'ATK' : 'DEF') : String(s.round).padStart(2, '0'))
   byId('mode-tag').textContent =
     s.mode === 'competitive' ? 'COMPETITIVE' : s.rivals ? 'RIVALS' : practice ? 'OFFLINE' : 'FRIENDLY'
   byId('time').textContent = canWalk(s)
     ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
     : '—'
   byId('identity').textContent =
-    teams[me.team] +
+    (heliMap ? (atk ? 'Attackers' : 'Defenders') : teams[me.team]) +
     '  /  ' +
     me.name +
     '  ·  ' +
     rank.shortLabel +
-    (me.driving
-      ? '  /  Driving'
-      : me.swimming
-        ? '  /  Swimming'
-        : me.primaryLost
-          ? '  /  Sidearm only'
-          : me.crouch
-            ? '  /  Crouched'
-            : '')
+    (me.piloting
+      ? '  /  Piloting'
+      : me.extracted
+        ? '  /  Extracted'
+        : me.driving
+          ? '  /  Driving'
+          : me.swimming
+            ? '  /  Swimming'
+            : me.primaryLost
+              ? '  /  Sidearm only'
+              : me.crouch
+                ? '  /  Crouched'
+                : '')
   byId('hp').textContent = me.hp
   byId('hp-bar').style.width = Math.min(100, Math.round((me.hp / maxHp) * 100)) + '%'
   byId('hud').style.setProperty('--team', colors[me.team])
-  byId('weapon').textContent = me.driving
-    ? 'Helm controls'
-    : me.swimming
-      ? 'Swimming'
-      : guns[equipped(me)].name
+  byId('weapon').textContent = me.piloting
+    ? 'Flight controls'
+    : me.driving
+      ? 'Helm controls'
+      : me.swimming
+        ? 'Swimming'
+        : guns[equipped(me)].name
   const glyph = byId('gun-icon')
   if (glyph.dataset.gun !== String(equipped(me))) {
     glyph.dataset.gun = String(equipped(me))
@@ -701,24 +826,26 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   }
   byId('ammo').textContent = me.mags[me.gun]
   byId('reserve').textContent = '/ ' + me.reserves[me.gun]
-  byId('load-status').textContent = me.driving
-    ? 'WASD to steer'
-    : me.swimming
-      ? 'Weapons unavailable'
-      : me.reloadAt
-        ? 'Reloading…'
-        : guns[equipped(me)].family === 'Sniper' &&
-            me.shotWeapon === equipped(me) &&
-            now < me.shotAt + guns[equipped(me)].delay
-          ? 'Cycling bolt…'
-          : !me.mags[me.gun]
-            ? me.reserves[me.gun]
-              ? 'Reload'
-              : 'Switch weapon'
-            : ''
+  byId('load-status').textContent = me.piloting
+    ? 'WASD · Space/C'
+    : me.driving
+      ? 'WASD to steer'
+      : me.swimming
+        ? 'Weapons unavailable'
+        : me.reloadAt
+          ? 'Reloading…'
+          : guns[equipped(me)].family === 'Sniper' &&
+              me.shotWeapon === equipped(me) &&
+              now < me.shotAt + guns[equipped(me)].delay
+            ? 'Cycling bolt…'
+            : !me.mags[me.gun]
+              ? me.reserves[me.gun]
+                ? 'Reload'
+                : 'Switch weapon'
+              : ''
   const ret = byId('reticle')
   for (const r of RETICLES) ret.classList.toggle('ar-ret-' + r.id, r.id === reticleId)
-  ret.hidden = !me.hp || !canWalk(s) || !deployed(s, me, now) || !!me.driving || !!me.swimming
+  ret.hidden = !me.hp || !canWalk(s) || !deployed(s, me, now) || !!me.driving || !!me.piloting || !!me.swimming
   const announcement = byId('announcer')
   let title = '',
     sub = ''
@@ -733,7 +860,17 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     !boat.driver &&
     s.arrival != null &&
     now - s.arrival < 3500
-  if (me.hp && landing && !me.team && me.riding && boat?.sinking && canWalk(s)) {
+  if (heliMap && s.phase === 'countdown' && me.hp) {
+    const swapBanner = s.round === blacktop.swapAfter + 1
+    title = swapBanner
+      ? 'SWITCHING SIDES!'
+      : atk
+        ? 'Fly the Helicopter'
+        : 'Defend Sites A & B'
+    sub = atk
+      ? 'Land in compound · Plant at Site A or B · Extract in helicopter before blast'
+      : 'Stop the bomb plant or detach it before detonation'
+  } else if (me.hp && landing && !me.team && me.riding && boat?.sinking && canWalk(s)) {
     title = 'Boat sinking!'
     sub = 'Jump clear · Swim to a yellow dock ladder'
   } else if (
@@ -775,8 +912,11 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
           s.round
     }
   } else if (s.phase === 'result') {
-    title = s.winner < 0 ? 'Round drawn' : teams[s.winner] + (landing ? ' win' : ' wins')
-    sub = 'Next round in ' + seconds
+    title =
+      s.winner < 0
+        ? 'No point awarded'
+        : (heliMap ? (s.winner === (s.attackTeam ?? 0) ? 'Attackers win' : 'Defenders win') : teams[s.winner] + (landing ? ' win' : ' wins'))
+    sub = (s.roundReason ? s.roundReason + '  ·  ' : '') + 'Next round in ' + seconds
   } else if (!me.hp) {
     title = spectating ? 'Watching ' + spectating.name : 'Spectating'
     sub = 'Back in next round'
@@ -894,6 +1034,9 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
     byId('room-note').textContent += me.team
       ? ' Defenders deploy 2.5 seconds after round start. Climb the yellow ladder on the back of the harbor tower or head for the docks.'
       : ' Raiders launch after 1 second — head to the rear helm to Drive the Boat to any dock. Weapons are stowed while swimming.'
+  if (!finished && s.map === 'blacktop')
+    byId('room-note').textContent +=
+      ' Blacktop: 6-round helicopter bomb extraction (sides switch after Round 4). Attackers must plant at Site A or B and extract ≥1 player in the helicopter before detonation.'
 }
 
 export function drawReport(hits, shooter) {

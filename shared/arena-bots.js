@@ -20,9 +20,20 @@ import {
   landRects,
   nearHelm
 } from './breakwater.js'
+import {
+  blacktop,
+  isAttacker,
+  nearBombSite,
+  nearHeli,
+  nearPlantedBomb,
+  onCompoundGround
+} from './blacktop.js'
 import { angleDelta, clamp } from '../src/random.js'
 
-const navFloor = (x, z, map) => openFloor(x, z, map) && (map !== 'breakwater' || dryLand(x, z))
+const navFloor = (x, z, map) =>
+  openFloor(x, z, map) &&
+  (map !== 'breakwater' || dryLand(x, z)) &&
+  (map !== 'blacktop' || onCompoundGround(x, z))
 function clearPath(a, b, map) {
   const dx = b.x - a.x,
     dz = b.z - a.z
@@ -140,6 +151,18 @@ function patrol(s, bot) {
   const lane = Math.floor(bot.slot / 2)
   const side = (lane + s.round) % 2 ? -1 : 1
   const front = bot.team ? 1 : -1
+  if (s.map === blacktop.id) {
+    const sites = blacktop.sites
+    const sA = sites[0],
+      sB = sites[1]
+    return isAttacker(s, bot)
+      ? [point(sA.x, sA.z), point(sB.x, sB.z), point(0, -10)]
+      : [
+          point(lane % 2 === 0 ? sA.x + side * 4 : sB.x - side * 4, lane % 2 === 0 ? sA.z + 4 : sB.z - 4),
+          point(side * 12, -8),
+          point(lane % 2 === 0 ? sB.x : sA.x, lane % 2 === 0 ? sB.z : sA.z)
+        ]
+  }
   if (s.map !== landing.id)
     return [
       [side * 4, -front * 14],
@@ -275,6 +298,193 @@ export class ArenaBot {
   constructor() {
     this.round = -1
   }
+  blacktopInput(s, bot, cmd, skill, level, now) {
+    this.blacktopGoal = null
+    const heli = s.heli,
+      bomb = s.bomb,
+      atk = isAttacker(s, bot)
+    if (!heli || !bomb) return null
+    if (bot.extracted) return cmd
+
+    const aliveTeam = s.players
+      .filter((p) => p.team === bot.team && p.hp > 0 && !p.extracted)
+      .sort((a, b) => a.slot - b.slot)
+    const botIdx = aliveTeam.findIndex((p) => p.id === bot.id)
+    const hasHumanAlly = aliveTeam.some((p) => !p.bot)
+    const targetPad = blacktop.pads[(s.round - 1) % blacktop.pads.length]
+    const targetSite = blacktop.sites[(s.round - 1) % blacktop.sites.length]
+
+    // 1. HELICOPTER PILOT LOGIC (Attackers)
+    if (atk && bot.inHeli && bot.piloting && heli.pilot === bot.id) {
+      // Phase A: Bomb already planted -> wait briefly for boarding teammates, then climb & extract!
+      if (bomb.state === 'planted') {
+        const fuseLeft = (bomb.detonateAt - now) / 1000
+        const teammatesOutside = aliveTeam.filter((p) => !p.inHeli && p.id !== bot.id)
+        const waitMore =
+          heli.landed &&
+          teammatesOutside.length > 0 &&
+          fuseLeft > 15 &&
+          heli.hp > 220 &&
+          now - (bomb.plantedAt || now) < 6500
+        if (waitMore) {
+          cmd.yaw = heli.yaw || 0
+          return cmd
+        }
+        // Pick the closest open extraction boundary (South/East/North/West)
+        const exPoints = [
+          point(heli.x, 102),
+          point(102, heli.z),
+          point(heli.x, -102),
+          point(-102, heli.z)
+        ]
+        const exGoal = exPoints.reduce((a, b) => (distance(heli, a) < distance(heli, b) ? a : b))
+        const desiredYaw = heading(heli, exGoal)
+        const err = angleDelta(heli.yaw || 0, desiredYaw)
+        cmd.yaw = heli.yaw || 0
+        cmd.up = heli.y < 11
+        cmd.down = heli.y > 16
+        cmd.side = clamp(-err * 2.1, -1, 1)
+        cmd.forward = heli.y < 3.0 ? 0.25 : Math.abs(err) > 1.1 ? 0.35 : 1
+        return cmd
+      }
+      // Phase B: Infil -> fly to target landing pad and touch down smoothly
+      const dist = distance(heli, targetPad)
+      if (heli.landed && dist < 8.5) {
+        // Landed at LZ! Step out to guard heli (or go plant if solo)
+        cmd.drive = true
+        return cmd
+      }
+      const desiredYaw = heading(heli, targetPad)
+      const err = angleDelta(heli.yaw || 0, desiredYaw)
+      cmd.yaw = heli.yaw || 0
+      if (dist > 10) {
+        cmd.up = heli.y < 10
+        cmd.down = heli.y > 14
+        cmd.side = clamp(-err * 2.0, -1, 1)
+        cmd.forward = Math.abs(err) > 1.1 ? 0.35 : dist > 22 ? 1 : 0.65
+      } else {
+        cmd.side = clamp(-err * 1.4, -1, 1)
+        cmd.forward = dist > 3.2 ? 0.32 : 0
+        cmd.down = true
+      }
+      return cmd
+    }
+
+    // 2. PASSENGER INSIDE HELICOPTER (Attackers)
+    if (atk && bot.inHeli) {
+      // If bomb isn't planted yet and heli is landed/hovering low over compound, jump out!
+      if (bomb.state === 'carried' && heli.y <= 2.4 && onCompoundGround(heli.x, heli.z)) {
+        cmd.drive = true
+        return cmd
+      }
+      // If nobody is piloting and no human is aboard, step into pilot seat!
+      if (!heli.pilot && !hasHumanAlly) {
+        heli.pilot = bot.id
+        bot.piloting = true
+        return cmd
+      }
+      // Otherwise look toward compound and engage visible defenders from cabin doors
+      return null
+    }
+
+    // 3. ATTACKER ON GROUND — TACTICAL ROLES (Pilot/Guard, Planter, 2 Cover Escorts)
+    if (atk) {
+      const wantExfil = bomb.state === 'planted' && !heli.destroyed && !heli.extracted
+      // Role assignment among ground attacker bots:
+      // - If bomb is planted: pilot/guard (or closest attacker if no pilot) sprints to heli to fly out!
+      // - While bomb is carried: if >=2 attackers, last bot guards the heli while others push & plant!
+      const closestToHeli = aliveTeam.reduce(
+        (best, p) => (!best || distance(p, heli) < distance(best, heli) ? p : best),
+        null
+      )
+      const isHeliGuard =
+        !wantExfil &&
+        aliveTeam.length >= 2 &&
+        botIdx === aliveTeam.length - 1 &&
+        !heli.destroyed &&
+        onCompoundGround(heli.x, heli.z)
+      const shouldBoardHeli =
+        wantExfil &&
+        (!heli.pilot ? closestToHeli?.id === bot.id || botIdx === aliveTeam.length - 1 : heli.landed)
+
+      if (shouldBoardHeli && heli.y <= 2.8) {
+        if (nearHeli(bot, s)) {
+          cmd.drive = true
+          return cmd
+        }
+        const dir = this.navigate(cmd, bot, point(heli.x, heli.z), s, 1, now)
+        const contact = visibleContact(s, bot, this.target, now, false)
+        const look = contact ? contact.yaw : dir ?? cmd.yaw
+        cmd.yaw = bot.yaw + clamp(angleDelta(bot.yaw, look), -skill.turn * STEP, skill.turn * STEP)
+        return cmd
+      }
+
+      // Planting the bomb at Site A or Site B
+      if (bomb.state === 'carried' && !isHeliGuard) {
+        const inSite = nearBombSite(bot, s)
+        const planterBusy = bomb.planterId && bomb.planterId !== bot.id
+        if (inSite && !planterBusy) {
+          const threat = visibleContact(s, bot, this.target, now, false)
+          // Plant if clear or already started planting and threat isn't point-blank
+          if (!threat || threat.range > 13 || bomb.planterId === bot.id) {
+            cmd.interact = true
+            cmd.forward = cmd.side = 0
+            return cmd
+          }
+        }
+        if (!inSite && !planterBusy && (botIdx === 0 || !aliveTeam[0] || aliveTeam[0].bot)) {
+          this.blacktopGoal = point(targetSite.x, targetSite.z)
+        } else {
+          // Cover escort holds angles near the bomb site
+          const flank = botIdx % 2 ? 5.5 : -5.5
+          this.blacktopGoal = point(
+            clamp(targetSite.x + flank, -48, 48),
+            clamp(targetSite.z + (botIdx % 2 ? -4 : 4), -48, 48)
+          )
+        }
+      } else if (isHeliGuard) {
+        // Clever strategy: stay near the helicopter guarding exfil until bomb is planted!
+        this.blacktopGoal = point(
+          clamp(heli.x + (heli.x > 0 ? -4.5 : 4.5), -48, 48),
+          clamp(heli.z + (heli.z > 0 ? -4.5 : 4.5), -48, 48)
+        )
+      } else if (bomb.state === 'planted') {
+        // Cover the planted bomb from defenders trying to defuse!
+        const flank = botIdx % 2 ? 6.5 : -6.5
+        this.blacktopGoal = point(
+          clamp(bomb.x + flank, -48, 48),
+          clamp(bomb.z + (botIdx % 2 ? 5 : -5), -48, 48)
+        )
+      }
+      return null
+    }
+
+    // 4. DEFENDER ON GROUND — ROTATE & DEFUSE (DETACH) BOMB
+    if (!atk) {
+      if (bomb.state === 'planted') {
+        const fuseLeft = (bomb.detonateAt - now) / 1000
+        const defuserBusy = bomb.defuserId && bomb.defuserId !== bot.id
+        if (nearPlantedBomb(bot, s) && !defuserBusy) {
+          const threat = visibleContact(s, bot, this.target, now, false)
+          // Stick the defuse if clear OR low on fuse time!
+          if (!threat || threat.range > 11 || fuseLeft < 7.5 || bomb.defuserId === bot.id) {
+            cmd.interact = true
+            cmd.forward = cmd.side = 0
+            return cmd
+          }
+        }
+        this.blacktopGoal = point(bomb.x, bomb.z)
+      } else {
+        // Rotate smartly between Site A, Site B, and watching the helicopter's LZ!
+        if (botIdx === 0) this.blacktopGoal = point(blacktop.sites[0].x, blacktop.sites[0].z)
+        else if (botIdx === 1) this.blacktopGoal = point(blacktop.sites[1].x, blacktop.sites[1].z)
+        else if (onCompoundGround(heli.x, heli.z))
+          this.blacktopGoal = point(clamp(heli.x, -46, 46), clamp(heli.z, -46, 46))
+        else this.blacktopGoal = null
+      }
+    }
+    return null
+  }
   hear(origin, bot, now) {
     if (Math.hypot(origin[0] - bot.x, origin[2] - bot.z) > 38) return
     // A gunshot is an approximate area at the time of firing.
@@ -317,11 +527,18 @@ export class ArenaBot {
       focus: false,
       jump: false,
       drive: false,
+      up: false,
+      down: false,
+      interact: false,
       gun: 0,
       yaw: bot.yaw,
       pitch: bot.pitch
     }
     if (!canWalk(s) || !bot.hp || !deployed(s, bot, now)) return cmd
+    if (s.map === blacktop.id) {
+      const early = this.blacktopInput(s, bot, cmd, skill, level, now)
+      if (early) return early
+    }
     const onHarbor = s.map === landing.id
     // When no real human attacker is on the boat, a Raider bot takes the helm and drives to dock.
     if (onHarbor && !bot.team && bot.riding && s.boat && !s.boat.sinking) {
@@ -509,11 +726,13 @@ export class ArenaBot {
             partner.z - flank * Math.sin(partner.yaw)
           )
         : null
-      destination = clue || rally || this.patrol[this.leg]
+      destination = clue || (s.map === blacktop.id && this.blacktopGoal) || rally || this.patrol[this.leg]
       if (distance(bot, destination) < 1.35) {
         if (clue) look = heading(bot, clue) + Math.sin(phase * 2) * 0.85
-        else if (!escort) this.leg = (this.leg + 1) % this.patrol.length
-        destination = clue || escort ? null : this.patrol[this.leg]
+        else if (!escort && !(s.map === blacktop.id && this.blacktopGoal))
+          this.leg = (this.leg + 1) % this.patrol.length
+        destination =
+          clue || escort || (s.map === blacktop.id && this.blacktopGoal) ? null : this.patrol[this.leg]
       }
     }
     cmd.reload = bot.mags[cmd.gun] === 0 || (!contact && bot.mags[cmd.gun] < gun.mag * 0.55)

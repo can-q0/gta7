@@ -15,6 +15,16 @@ import {
   moveLanding,
   landRects
 } from './breakwater.js'
+import {
+  blacktop,
+  newHeli,
+  newBomb,
+  stepHeli,
+  damageHeli,
+  heliLocal,
+  blacktopSpawn,
+  moveBlacktop
+} from './blacktop.js'
 import { clamp } from '../src/random.js'
 import { crewNames } from './network.js'
 import {
@@ -278,7 +288,8 @@ export const covers = [
   cover(8.8, -13.5, 4.8, 1.65, 1.45, 'barrier')
 ]
 const drydock = { id: 'drydock', name: 'Drydock', ...yard, covers, teams }
-export const arenaMap = (id) => (id === landing.id ? landing : drydock)
+export const arenaMap = (id) =>
+  id === landing.id ? landing : id === blacktop.id ? blacktop : drydock
 export const canWalk = (s) =>
   s.phase === 'live' || (s.map === landing.id && s.phase === 'countdown')
 export function openFloor(x, z, id, y = 0) {
@@ -315,6 +326,9 @@ export function newMatch(id, options = {}) {
     phase: 'lobby',
     round: 0,
     score: [0, 0],
+    attackTeam: 0,
+    sidesSwapped: false,
+    roundReason: '',
     until: 0,
     winner: -1,
     settlement: null,
@@ -362,7 +376,15 @@ function spawn(p, s, now) {
           swimVx: 0,
           swimVz: 0
         }
-      : {})
+      : s.map === blacktop.id
+        ? {
+            ...blacktopSpawn(p, s, now),
+            riding: false,
+            driving: false,
+            swimming: false,
+            primaryLost: false
+          }
+        : {})
   })
 }
 function freeTeamSlot(players, team) {
@@ -482,12 +504,30 @@ function beginRound(s, now) {
   s.phase = 'countdown'
   s.round++
   s.roundStarted = now
-  s.until = now + (s.map === landing.id ? landing.approach : 6500)
+  s.roundReason = ''
   if (s.map === landing.id) {
+    s.until = now + landing.approach
     s.arrival = s.until
     s.boat = newBoat(now)
-  } else {
+    s.heli = null
+    s.bomb = null
+    s.attackTeam = 0
+    s.sidesSwapped = false
+  } else if (s.map === blacktop.id) {
+    const swapped = s.round > blacktop.swapAfter
+    s.sidesSwapped = swapped
+    s.attackTeam = swapped ? 1 : 0
+    s.until = now + (s.round === blacktop.swapAfter + 1 ? 4500 : 3500)
     s.boat = null
+    s.heli = newHeli(s.round, now)
+    s.bomb = newBomb()
+  } else {
+    s.until = now + 6500
+    s.boat = null
+    s.heli = null
+    s.bomb = null
+    s.attackTeam = 0
+    s.sidesSwapped = false
   }
   s.winner = -1
   for (const p of s.players) spawn(p, s, now)
@@ -501,10 +541,14 @@ export function forceStart(s, now) {
     return false
   s.score = [0, 0]
   s.round = 0
+  s.attackTeam = 0
+  s.sidesSwapped = false
+  s.roundReason = ''
   s.settlement = null
   for (const p of s.players) {
     p.frags = p.deaths = 0
     p.elimRpSum = p.elimCount = 0
+    p.plants = p.defuses = 0
   }
   beginRound(s, now)
   return true
@@ -513,15 +557,65 @@ export function startMatch(s, host, now) {
   if (!host || host.id !== s.hostId || host.bot) return
   forceStart(s, now)
 }
-function endRound(s, winner, now) {
-  const winScore = s.rules?.winScore || WIN_SCORE
+function endRound(s, winner, now, reason = '') {
+  const isHeliMap = s.map === blacktop.id
+  const winScore = isHeliMap ? blacktop.winScore : s.rules?.winScore || WIN_SCORE
   s.winner = winner
+  s.roundReason = reason
   if (winner >= 0) s.score[winner]++
-  s.phase = s.score.includes(winScore) ? 'finished' : 'result'
-  s.until = s.phase === 'finished' ? 0 : now + 3400
+  const reachedWin = s.score.includes(winScore)
+  const reachedLimit = isHeliMap && s.round >= blacktop.maxRounds
+  if (reachedWin || reachedLimit) {
+    s.phase = 'finished'
+    s.winner = s.score[0] === s.score[1] ? -1 : Number(s.score[1] > s.score[0])
+    s.until = 0
+  } else {
+    s.phase = 'result'
+    s.until = now + 3600
+  }
+}
+function checkBlacktopRound(s, now) {
+  if (s.phase !== 'live' || !s.bomb) return
+  const atk = s.attackTeam ?? 0,
+    def = 1 - atk
+  const bomb = s.bomb,
+    heli = s.heli
+  if (bomb.state === 'defused') {
+    endRound(s, def, now, 'Bomb detached by defenders')
+    return
+  }
+  if (bomb.state === 'planted' && now >= bomb.detonateAt) {
+    bomb.state = 'detonated'
+    if (heli?.extracted && (heli.extractedCount || 0) > 0) {
+      endRound(s, atk, now, 'Bomb detonated · Squad extracted')
+    } else {
+      endRound(s, -1, now, 'Bomb detonated · No extraction (0–0)')
+    }
+    return
+  }
+  const liveAtk = s.players.filter((p) => p.team === atk && p.hp > 0)
+  const liveDef = s.players.filter((p) => p.team === def && p.hp > 0)
+  if (bomb.state === 'carried') {
+    // Eliminating all defenders alone does NOT win: attackers must still plant and extract!
+    // If all attackers die before planting, defenders win 1 point.
+    if (liveAtk.length === 0) {
+      endRound(s, def, now, 'Attackers eliminated before plant')
+    }
+    return
+  }
+  if (bomb.state === 'planted') {
+    const liveGroundAtk = liveAtk.filter((p) => !p.extracted)
+    if (liveDef.length === 0 && (heli?.extracted || liveGroundAtk.length === 0)) {
+      bomb.detonateAt = Math.min(bomb.detonateAt, now + 2200)
+    }
+  }
 }
 function checkSurvivors(s, now) {
   if (!canWalk(s)) return
+  if (s.map === blacktop.id) {
+    checkBlacktopRound(s, now)
+    return
+  }
   const live = s.players.filter((p) => p.hp > 0)
   if (!live.some((p) => p.team === 0) || !live.some((p) => p.team === 1))
     endRound(s, live[0]?.team ?? -1, now)
@@ -529,6 +623,15 @@ function checkSurvivors(s, now) {
 export function removeFighter(s, id, now) {
   const hadBots = s.players.some((p) => p.bot)
   if (s.boat?.driver === id) s.boat.driver = null
+  if (s.heli?.pilot === id) s.heli.pilot = null
+  if (s.bomb?.planterId === id) {
+    s.bomb.planterId = null
+    s.bomb.plantProgress = 0
+  }
+  if (s.bomb?.defuserId === id) {
+    s.bomb.defuserId = null
+    s.bomb.defuseProgress = 0
+  }
   s.players = s.players.filter((p) => p.id !== id)
   const human = s.players.find((p) => !p.bot)
   if (s.hostId === id) s.hostId = human?.id ?? null
@@ -703,6 +806,8 @@ export function advanceCompetitiveFill(s, now) {
 export function advanceMatch(s, now) {
   if (s.map === landing.id && s.boat && (!s.boat.driver || s.boat.sinking || !s.boat.manual))
     stepBoat(s, now)
+  if (s.map === blacktop.id && s.heli && (!s.heli.pilot || s.heli.destroyed || s.heli.extracted))
+    stepHeli(s, now)
   const boat = s.map === landing.id ? boatState(s, now) : null
   for (const p of s.players) {
     if (s.map === landing.id && p.hp) {
@@ -717,13 +822,32 @@ export function advanceMatch(s, now) {
     }
   }
   advanceCompetitiveFill(s, now)
+  if (s.map === blacktop.id && s.phase === 'live') {
+    checkBlacktopRound(s, now)
+    if (s.phase !== 'live') return
+  }
   if (!s.until || now < s.until) return
   if (s.phase === 'countdown') {
     s.phase = 'live'
-    s.until = now + (s.rules?.roundSec ? s.rules.roundSec * 1000 : ROUND_MS)
+    const roundMs =
+      s.map === blacktop.id
+        ? blacktop.roundSec * 1000
+        : s.rules?.roundSec
+          ? s.rules.roundSec * 1000
+          : ROUND_MS
+    s.until = now + roundMs
     checkSurvivors(s, now)
   } else if (s.phase === 'result') beginRound(s, now)
   else if (s.phase === 'live') {
+    if (s.map === blacktop.id) {
+      if (s.bomb?.state === 'planted') {
+        s.until = s.bomb.detonateAt + 500
+        checkBlacktopRound(s, now)
+      } else {
+        endRound(s, 1 - (s.attackTeam ?? 0), now, 'Time expired · No bomb planted')
+      }
+      return
+    }
     const totals = [0, 0]
     for (const p of s.players) if (p.hp > 0) totals[p.team] += 1000 + p.hp
     endRound(s, totals[0] === totals[1] ? -1 : Number(totals[1] > totals[0]), now)
@@ -748,6 +872,17 @@ export function walk(p, cmd, s, now) {
     cos = Math.cos(cmd.yaw)
   if (s?.map === landing.id)
     return moveLanding(
+      p,
+      s,
+      cmd,
+      now,
+      (r * cos - f * sin) * scale,
+      (-f * cos - r * sin) * scale,
+      STEP,
+      openFloor
+    )
+  if (s?.map === blacktop.id)
+    return moveBlacktop(
       p,
       s,
       cmd,
@@ -829,7 +964,7 @@ export function wallDistance(origin, dir, id) {
     dx = dir[0],
     dy = dir[1],
     dz = dir[2]
-  let distance = map === landing ? 260 : 90
+  let distance = map === landing || map === blacktop ? 260 : 90
   const boxes = mapBoxes(map)
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i]
@@ -926,6 +1061,17 @@ function boatImpact(s, origin, dir, limit) {
   const dist = rayBox(o, d, [-2.22, -1.05, -4.42], [2.22, 0.52, 4.45])
   return dist < limit ? dist : Infinity
 }
+function heliImpact(s, origin, dir, limit) {
+  if (s.map !== blacktop.id || !s.heli || s.heli.destroyed || s.heli.extracted) return Infinity
+  const h = s.heli
+  const c = Math.cos(h.yaw || 0),
+    sn = Math.sin(h.yaw || 0)
+  const localO = heliLocal(h, origin[0], origin[2])
+  const o = [localO.x, origin[1] - (h.y || 0), localO.z]
+  const d = [dir[0] * c - dir[2] * sn, dir[1], dir[0] * sn + dir[2] * c]
+  const dist = rayBox(o, d, [-1.75, 0.1, -3.7], [1.75, 2.35, 3.6])
+  return dist < limit ? dist : Infinity
+}
 function shoot(s, p, cmd, now, events) {
   const index = equipped(p),
     gear = guns[index],
@@ -958,7 +1104,10 @@ function shoot(s, p, cmd, now, events) {
   let end = traceEnd
   let boatHit = false,
     boatDamage = 0,
-    boatSunk = false
+    boatSunk = false,
+    heliHit = false,
+    heliDamage = 0,
+    heliDestroyed = false
   if (!hit && (!p.riding || p.team === 1)) {
     const bDist = boatImpact(s, origin, shotDir, dist)
     if (Number.isFinite(bDist)) {
@@ -966,6 +1115,15 @@ function shoot(s, p, cmd, now, events) {
       boatDamage = damageAt(gear, bDist, false)
       boatSunk = damageBoat(s, boatDamage, now)
       end = origin.map((v, i) => v + shotDir[i] * bDist)
+    }
+  }
+  if (!hit && !p.inHeli && s.map === blacktop.id) {
+    const hDist = heliImpact(s, origin, shotDir, dist)
+    if (Number.isFinite(hDist)) {
+      heliHit = true
+      heliDamage = damageAt(gear, hDist, false)
+      heliDestroyed = damageHeli(s, heliDamage, now)
+      end = origin.map((v, i) => v + shotDir[i] * hDist)
     }
   }
   p.heat = Math.min(1, heat + gear.bloom)
@@ -981,6 +1139,19 @@ function shoot(s, p, cmd, now, events) {
     target.hp -= impact.damage
     if (!target.hp) {
       target.deaths++
+      if (s.heli?.pilot === target.id) {
+        s.heli.pilot = null
+        target.piloting = false
+      }
+      target.inHeli = false
+      if (s.bomb?.planterId === target.id) {
+        s.bomb.planterId = null
+        s.bomb.plantProgress = 0
+      }
+      if (s.bomb?.defuserId === target.id) {
+        s.bomb.defuserId = null
+        s.bomb.defuseProgress = 0
+      }
       if (target.team !== p.team) {
         p.frags++
         p.elimRpSum = (p.elimRpSum || 0) + (target.rp ?? DEFAULT_RP)
@@ -997,9 +1168,10 @@ function shoot(s, p, cmd, now, events) {
     hit: impact?.damage ? target.id : null,
     impact: target ? impact : null,
     out: !!target && !target.hp,
-    ...(boatHit ? { boatHit: true, boatDamage, boatHp: s.boat?.hp ?? 0, boatSunk } : {})
+    ...(boatHit ? { boatHit: true, boatDamage, boatHp: s.boat?.hp ?? 0, boatSunk } : {}),
+    ...(heliHit ? { heliHit: true, heliDamage, heliHp: s.heli?.hp ?? 0, heliDestroyed } : {})
   })
-  if (target && !target.hp) checkSurvivors(s, now)
+  if ((target && !target.hp) || heliDestroyed) checkSurvivors(s, now)
 }
 export function applyInput(s, p, cmd, now, events) {
   if (cmd.round !== s.round || !p.hp || !['live', 'countdown'].includes(s.phase)) return
@@ -1024,13 +1196,14 @@ export function applyInput(s, p, cmd, now, events) {
     checkSurvivors(s, now)
     return
   }
-  if (!canWalk(s) || p.driving || p.swimming) {
+  if (!canWalk(s) || p.driving || p.piloting || p.swimming) {
     if (p.swimming) {
       p.reloadAt = 0
       p.trigger = false
     }
     return
   }
+  if (s.map === blacktop.id && (s.bomb?.planterId === p.id || s.bomb?.defuserId === p.id)) return
   const gear = guns[equipped(p)]
   if (
     (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&

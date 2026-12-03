@@ -67,6 +67,49 @@ export class ArenaAudio {
     )
     this.engine.gain.gain.setTargetAtTime(0.043 * throttle, t, 0.12)
   }
+  heliRotor(rpm, aboard = false) {
+    const c = this.ctx
+    if (!rpm || this.muted || c?.state !== 'running') {
+      if (this.rotor) {
+        const { motor, lfo, gain } = this.rotor
+        gain.gain.setTargetAtTime(0, c.currentTime, 0.05)
+        motor.stop(c.currentTime + 0.25)
+        lfo.stop(c.currentTime + 0.25)
+        this.rotor = null
+      }
+      return
+    }
+    if (!this.rotor) {
+      const motor = c.createOscillator(),
+        lfo = c.createOscillator(),
+        lfoGain = c.createGain(),
+        filter = c.createBiquadFilter(),
+        gain = c.createGain()
+      motor.type = 'sawtooth'
+      filter.type = 'lowpass'
+      filter.frequency.value = 140
+      lfo.type = 'sine'
+      lfo.frequency.value = 14
+      lfoGain.gain.value = 0.018
+      gain.gain.value = 0
+      lfo.connect(lfoGain).connect(gain.gain)
+      motor.connect(filter).connect(gain).connect(c.destination)
+      motor.onended = () => {
+        motor.disconnect()
+        lfo.disconnect()
+        lfoGain.disconnect()
+        filter.disconnect()
+        gain.disconnect()
+      }
+      motor.start()
+      lfo.start()
+      this.rotor = { motor, lfo, gain }
+    }
+    const t = c.currentTime
+    this.rotor.motor.frequency.setTargetAtTime(28 + rpm * 24, t, 0.08)
+    this.rotor.lfo.frequency.setTargetAtTime(8 + rpm * 10, t, 0.08)
+    this.rotor.gain.gain.setTargetAtTime((aboard ? 0.048 : 0.022) * rpm, t, 0.1)
+  }
   play(kind, remote = false) {
     const c = this.ctx
     if (this.muted || c?.state !== 'running') return
@@ -116,6 +159,11 @@ export class ArenaAudio {
     } else if (kind === 'harbor horn') {
       tone(0, 0.72, 132, 129, 0.115, 'sawtooth')
       tone(0.035, 0.79, 198, 194, 0.068, 'triangle')
+    } else if (kind === 'bomb-beep') {
+      tone(0, 0.075, 1180, 1180, 0.09, 'square')
+    } else if (kind === 'bomb-blast') {
+      tone(0, 0.95, 115, 24, 0.34, 'sawtooth')
+      tone(0.04, 0.72, 72, 18, 0.28, 'triangle')
     } else if (kind === 'head') {
       tone(0, 0.09, 1280, 1760, 0.12)
       tone(0.042, 0.12, 1890, 2350, 0.075)
