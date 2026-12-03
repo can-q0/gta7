@@ -12,11 +12,21 @@ import {
 } from './breakwater.js'
 import { clamp } from '../src/random.js'
 import { crewNames } from './network.js'
-import { DEFAULT_RP, rankForRp, sanitizeRules } from './ranking.js'
+import {
+  DEFAULT_RP,
+  FINISHES,
+  TITLES,
+  botLevelForRp,
+  rankForRp,
+  sanitizeRules
+} from './ranking.js'
 
 export const STEP = 1 / 30
 export const WIN_SCORE = 5
 export const ROUND_MS = 75000
+export const COMP_NO_BOT_MS = 30000
+export const COMP_BOT_INTERVAL_MS = 50000
+export const COMP_FILL_GAPS_MS = 80000
 export const EYE = 1.56
 export const yard = { x: 20, z: 24 }
 export const stanceScale = (p) => (p.crouch ? 0.68 : 1)
@@ -283,10 +293,14 @@ export function openFloor(x, z, id, y = 0) {
 export function newMatch(id, options = {}) {
   const mode = options?.mode === 'competitive' ? 'competitive' : 'friendly'
   const rules = sanitizeRules(options?.rules, mode === 'competitive')
+  const compFill = mode === 'competitive' && Boolean(options?.compFill)
   return {
     map: arenaMap(id).id,
     mode,
     rules,
+    compFill,
+    compStartedAt: compFill && Number.isFinite(options?.compStartedAt) ? options.compStartedAt : null,
+    compWaves: 0,
     phase: 'lobby',
     round: 0,
     score: [0, 0],
@@ -501,13 +515,26 @@ export function removeFighter(s, id, now) {
   s.players = s.players.filter((p) => p.id !== id)
   const human = s.players.find((p) => !p.bot)
   if (s.hostId === id) s.hostId = human?.id ?? null
+  if (!human && s.compFill) {
+    Object.assign(s, { ...newMatch(s.map, { mode: s.mode, rules: s.rules, compFill: true }), arrival: null, players: [] })
+    return
+  }
   if (!human || !s.players.some((p) => p.team === 0) || !s.players.some((p) => p.team === 1)) {
     const mode = s.mode,
-      rules = s.rules
-    Object.assign(s, { ...newMatch(s.map, { mode, rules }), arrival: null, players: s.players })
+      rules = s.rules,
+      compFill = s.compFill,
+      compStartedAt = s.compStartedAt,
+      compWaves = s.compWaves
+    Object.assign(s, {
+      ...newMatch(s.map, { mode, rules, compFill }),
+      compStartedAt: human ? compStartedAt : null,
+      compWaves: human ? compWaves : 0,
+      arrival: null,
+      players: s.players
+    })
     for (const p of s.players)
       Object.assign(p, { ready: true, hp: 0, frags: 0, deaths: 0, elimRpSum: 0, elimCount: 0 })
-    if (hadBots) return
+    if (hadBots || compFill) return
     // Split the remaining teammates so they can ready up again.
     for (const other of s.players.slice(Math.ceil(s.players.length / 2))) {
       other.team = 1 - s.players[0].team
@@ -517,6 +544,102 @@ export function removeFighter(s, id, now) {
     checkSurvivors(s, now)
   }
 }
+
+function addRankedBot(s, team, now) {
+  const slot = freeTeamSlot(s.players, team)
+  if (slot < 0) return null
+  const humans = s.players.filter((p) => !p.bot)
+  const avgRp = humans.length
+    ? Math.round(humans.reduce((sum, p) => sum + (p.rp ?? DEFAULT_RP), 0) / humans.length)
+    : DEFAULT_RP
+  const offsets = [-120, 140, -60, 180, -90, 90, -40, 210]
+  const rp = clamp(avgRp + (offsets[slot % offsets.length] || 0), 120, 3400)
+  const rank = rankForRp(rp)
+  const name = botNames.find((n) => !s.players.some((p) => p.name === n)) || botNames[slot % botNames.length]
+  const bot = addFighter(s, 'bot-' + slot + '-' + (s.compBotSeq = (s.compBotSeq || 0) + 1), now, name, team, {
+    rp,
+    finish: FINISHES[Math.min(FINISHES.length - 1, rank.index)].id,
+    title: TITLES[Math.min(TITLES.length - 1, rank.index)].id
+  })
+  if (!bot) return null
+  bot.bot = botLevelForRp(rp)
+  return bot
+}
+
+export function replaceBotForHuman(s, preferredTeam, now) {
+  if (s.mode !== 'competitive') return false
+  const bots = s.players.filter((p) => p.bot)
+  if (!bots.length) return false
+  const target =
+    (preferredTeam === 0 || preferredTeam === 1
+      ? bots.find((b) => b.team === preferredTeam)
+      : null) ||
+    bots.sort((a, b) => {
+      const aTeamBots = bots.filter((x) => x.team === a.team).length
+      const bTeamBots = bots.filter((x) => x.team === b.team).length
+      return bTeamBots - aTeamBots
+    })[0]
+  if (!target) return false
+  s.players = s.players.filter((p) => p.id !== target.id)
+  if (s.phase === 'live') checkSurvivors(s, now)
+  return true
+}
+
+export function nextCompetitiveFillAt(s) {
+  if (
+    s.mode !== 'competitive' ||
+    !s.compFill ||
+    s.phase === 'finished' ||
+    !s.compStartedAt ||
+    !s.players.some((p) => !p.bot) ||
+    s.players.length >= crewNames.length
+  )
+    return 0
+  const waves = s.compWaves || 0
+  const firstAt = s.compStartedAt + COMP_NO_BOT_MS
+  const gapFillAt = s.compStartedAt + COMP_FILL_GAPS_MS
+  if (waves === 0) return firstAt
+  const nextWaveAt = firstAt + waves * COMP_BOT_INTERVAL_MS
+  return Math.min(nextWaveAt, gapFillAt)
+}
+
+export function advanceCompetitiveFill(s, now) {
+  if (s.mode !== 'competitive' || !s.compFill || s.phase === 'finished') return false
+  if (!s.players.some((p) => !p.bot)) return false
+  if (s.compStartedAt == null) s.compStartedAt = now
+  s.compWaves ??= 0
+  const elapsed = now - s.compStartedAt
+  // First 30 seconds: no new bots.
+  if (elapsed < COMP_NO_BOT_MS) return false
+
+  let changed = false
+  if (elapsed >= COMP_FILL_GAPS_MS) {
+    // After 1 minute and 20 seconds: directly fill all remaining gaps with bots.
+    while (s.players.length < crewNames.length) {
+      const c0 = s.players.filter((p) => p.team === 0).length
+      const c1 = s.players.filter((p) => p.team === 1).length
+      const team = c0 <= c1 ? 0 : 1
+      if (!addRankedBot(s, team, now)) break
+      changed = true
+    }
+    const targetWaves = 1 + Math.floor((elapsed - COMP_NO_BOT_MS) / COMP_BOT_INTERVAL_MS)
+    if (s.compWaves < targetWaves) s.compWaves = targetWaves
+    if (s.phase === 'lobby' && s.players.some((p) => p.team === 0) && s.players.some((p) => p.team === 1)) {
+      forceStart(s, now)
+      changed = true
+    }
+  } else {
+    // After the first 30 seconds, every 50 seconds add one bot to each team.
+    const targetWaves = 1 + Math.floor((elapsed - COMP_NO_BOT_MS) / COMP_BOT_INTERVAL_MS)
+    while (s.compWaves < targetWaves) {
+      if (addRankedBot(s, 0, now)) changed = true
+      if (addRankedBot(s, 1, now)) changed = true
+      s.compWaves++
+    }
+  }
+  return changed
+}
+
 export function advanceMatch(s, now) {
   for (const p of s.players) {
     if (s.map === landing.id && p.hp) {
@@ -530,6 +653,7 @@ export function advanceMatch(s, now) {
       p.reloadAt = 0
     }
   }
+  advanceCompetitiveFill(s, now)
   if (!s.until || now < s.until) return
   if (s.phase === 'countdown') {
     s.phase = 'live'

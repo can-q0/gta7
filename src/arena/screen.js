@@ -12,7 +12,9 @@ import {
   canWalk,
   deployed,
   nextRoundPurchase,
-  WIN_SCORE
+  WIN_SCORE,
+  COMP_NO_BOT_MS,
+  COMP_FILL_GAPS_MS
 } from '../../shared/arena.js'
 import {
   FINISHES,
@@ -693,7 +695,25 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   drawPlan(byId('radar'), s, me, now)
 }
 
-export function roomHud(s, me, practice, code, localSettlement = null) {
+function fmtClock(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000))
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0')
+}
+
+export function competitiveFillNote(s, now) {
+  if (!s || s.mode !== 'competitive' || !s.compFill || !s.compStartedAt || s.phase !== 'lobby')
+    return ''
+  const elapsed = Math.max(0, now - s.compStartedAt)
+  if (elapsed < COMP_NO_BOT_MS) {
+    return `Searching for active players · No new bots for ${fmtClock(COMP_NO_BOT_MS - elapsed)} · Full bot fill at 1:20`
+  }
+  if (elapsed < COMP_FILL_GAPS_MS) {
+    return `Ranked bots added (1 per team) · Filling all remaining gaps & starting in ${fmtClock(COMP_FILL_GAPS_MS - elapsed)}`
+  }
+  return 'Filling remaining gaps with ranked bots · Starting match…'
+}
+
+export function roomHud(s, me, practice, code, localSettlement = null, now = Date.now()) {
   const teams = arenaMap(s.map).teams
   const finished = s.phase === 'finished'
   const competitive = s.mode === 'competitive'
@@ -755,17 +775,21 @@ export function roomHud(s, me, practice, code, localSettlement = null) {
     start.textContent = finished ? 'Start rematch' : 'Start match'
     nextRanked.hidden = true
   }
-  byId('room-note').textContent = finished && competitive
-    ? 'Ranked match settled. Queue again to keep climbing.'
-    : !host
-      ? competitive
-        ? 'Waiting for matched players…'
-        : 'Ready. Waiting for the host to start.'
-      : !hasOpponent
-        ? practice
-          ? 'Add an opponent to start.'
-          : 'Add an opponent or invite a friend to the other team.'
-        : 'Everyone is ready.'
+  const fillNote = competitiveFillNote(s, now)
+  byId('room-note').textContent =
+    finished && competitive
+      ? 'Ranked match settled. Queue again to keep climbing.'
+      : fillNote
+        ? fillNote
+        : !host
+          ? competitive
+            ? 'Waiting for matched players…'
+            : 'Ready. Waiting for the host to start.'
+          : !hasOpponent
+            ? practice
+              ? 'Add an opponent to start.'
+              : 'Add an opponent or invite a friend to the other team.'
+            : 'Everyone is ready.'
   if (!finished && s.map === 'breakwater')
     byId('room-note').textContent += me.team
       ? ' Defenders deploy 1.5 seconds after launch. Climb the yellow ladder on the back of the harbor tower or head for the docks.'

@@ -8,6 +8,8 @@ import {
   applyInput,
   forceStart,
   newMatch,
+  nextCompetitiveFillAt,
+  replaceBotForHuman,
   startMatch,
   selectPrimary,
   removeFighter
@@ -77,12 +79,17 @@ export class ArenaRoom extends DurableObject {
     const code = this.meta?.code || this.match?.publicCode
     if (!hub || !code) return
     const humans = this.match ? this.match.players.filter((p) => !p.bot) : []
+    const avgRp = humans.length
+      ? Math.round(humans.reduce((sum, p) => sum + (p.rp ?? 1000), 0) / humans.length)
+      : 1000
     const info =
       this.match && humans.length
         ? {
             mode: this.match.mode || 'friendly',
             phase: this.match.phase,
             players: this.match.players.length,
+            humans: humans.length,
+            avgRp,
             publicMatch: !!(this.meta?.publicMatch || this.match.publicCode),
             roster: humans.map((p) => ({ key: p.key, name: p.name, rp: p.rp }))
           }
@@ -174,9 +181,11 @@ export class ArenaRoom extends DurableObject {
     this.lastSave = now
   }
   schedule() {
-    // Round clocks also run when every tab is in the background.
-    // Batched input can end a round between milliseconds. Wake on or after its deadline.
-    const deadline = Math.ceil(this.match.until)
+    // Round clocks and competitive bot-fill timers also run when every tab is in the background.
+    // Batched input can end a round between milliseconds. Wake on or after the earliest deadline.
+    const roundAt = Math.ceil(this.match.until) || 0
+    const fillAt = Math.ceil(nextCompetitiveFillAt(this.match)) || 0
+    const deadline = roundAt && fillAt ? Math.min(roundAt, fillAt) : roundAt || fillAt
     return deadline ? this.ctx.storage.setAlarm(deadline) : this.ctx.storage.deleteAlarm()
   }
   scheduleBots() {
@@ -224,12 +233,13 @@ export class ArenaRoom extends DurableObject {
       await this.publishListing(now)
       return
     }
-    const before = this.match.phase
+    const before = this.match.phase,
+      beforeCount = this.match.players.length
     advanceMatch(this.match, now)
     if (before !== 'finished' && this.match.phase === 'finished') await this.settleIfNeeded(now)
     this.save(now)
     this.frame(now)
-    if (before !== this.match.phase) this.reportToHub()
+    if (before !== this.match.phase || beforeCount !== this.match.players.length) this.reportToHub()
     await this.schedule()
   }
   async fetch(request) {
@@ -275,6 +285,18 @@ export class ArenaRoom extends DurableObject {
         fighterMeta = { key }
       }
     }
+    if (this.match?.mode === 'competitive') {
+      // Balance incoming humans onto the team with fewer humans and replace a bot if needed.
+      if (requestedTeam == null) {
+        const h0 = this.match.players.filter((q) => !q.bot && q.team === 0).length
+        const h1 = this.match.players.filter((q) => !q.bot && q.team === 1).length
+        requestedTeam = h0 <= h1 ? 0 : 1
+      }
+      const teamCount = this.match.players.filter((q) => q.team === requestedTeam).length
+      if (teamCount >= 4 || this.match.players.length >= 8) {
+        replaceBotForHuman(this.match, requestedTeam, now)
+      }
+    }
     const p =
       this.match &&
       addFighter(this.match, crypto.randomUUID(), now, requestedName, requestedTeam, fighterMeta)
@@ -285,12 +307,18 @@ export class ArenaRoom extends DurableObject {
         arsenal: url.searchParams.get('arsenal') === '2'
       })
       this.attach(p.id, ws, now)
+      if (this.match.mode === 'competitive' && this.match.compFill && this.match.compStartedAt == null) {
+        this.match.compStartedAt = now
+      }
+      const humans0 = this.match.players.some((q) => !q.bot && q.team === 0)
+      const humans1 = this.match.players.some((q) => !q.bot && q.team === 1)
       if (
-        this.meta?.autoStart &&
         this.match.phase === 'lobby' &&
-        this.match.players.length >= Math.max(2, this.meta.expectedCount || 2) &&
-        this.match.players.some((q) => q.team === 0) &&
-        this.match.players.some((q) => q.team === 1)
+        ((this.meta?.autoStart &&
+          this.match.players.length >= Math.max(2, this.meta.expectedCount || 2) &&
+          this.match.players.some((q) => q.team === 0) &&
+          this.match.players.some((q) => q.team === 1)) ||
+          (this.match.mode === 'competitive' && humans0 && humans1))
       ) {
         forceStart(this.match, now)
         this.meta.autoStart = false
@@ -371,6 +399,7 @@ export class ArenaRoom extends DurableObject {
       return
     }
     const before = this.match.phase,
+      beforeCount = this.match.players.length,
       events = []
     advanceMatch(this.match, now)
     if (
@@ -413,19 +442,20 @@ export class ArenaRoom extends DurableObject {
     } else return
     this.bots.listen(this.match, events, now)
     const transition = before !== this.match.phase
+    const rosterChanged = beforeCount !== this.match.players.length
     if (transition && this.match.phase === 'finished') {
       await this.settleIfNeeded(now)
     }
-    if (transition || events.some((e) => e.out) || now - this.lastSave > 2000) this.save(now)
+    if (transition || rosterChanged || events.some((e) => e.out) || now - this.lastSave > 2000) this.save(now)
     else if (!this.pendingSave) {
       // Flush the last batch even if every player stops sending input before hibernation.
       this.pendingSave = setTimeout(() => this.save(Date.now()), 2000 - (now - this.lastSave))
     }
-    if (transition) {
+    if (transition || rosterChanged) {
       this.reportToHub()
       this.ctx.waitUntil(this.schedule())
     }
-    if (transition || events.length || now - this.lastFrame >= 60) this.frame(now, events)
+    if (transition || rosterChanged || events.length || now - this.lastFrame >= 60) this.frame(now, events)
   }
   webSocketClose(ws, code) {
     const id = ws.deserializeAttachment()?.id

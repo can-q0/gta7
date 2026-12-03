@@ -40,6 +40,7 @@ import {
 } from './profile.js'
 import {
   byId,
+  competitiveFillNote,
   hud,
   makeScreen,
   renderHomeRules,
@@ -919,7 +920,7 @@ class ArenaGame {
     this.controls.syncCursor()
     this.refreshMarket()
     if (this.overlay === 'pause') this.updateBotMenu()
-    if (!this.playing) roomHud(s, me, this.practice, this.code, this.localSettlement)
+    if (!this.playing) roomHud(s, me, this.practice, this.code, this.localSettlement, this.now)
     if (this.overlay === 'board' || this.overlay === 'tab')
       renderRoster(byId('score-list'), s, this.id, true)
   }
@@ -1059,6 +1060,16 @@ class ArenaGame {
     if (this.queueMode && t - this.lastQueueTick > 500) {
       this.lastQueueTick = t
       this.updateQueueUi()
+    }
+    if (
+      this.match?.mode === 'competitive' &&
+      this.match.phase === 'lobby' &&
+      this.match.compFill &&
+      t - this.lastQueueTick > 500
+    ) {
+      this.lastQueueTick = t
+      const note = competitiveFillNote(this.match, this.now)
+      if (note) byId('room-note').textContent = note
     }
     if (!this.match && t >= this.nextList && location.protocol !== 'file:') this.refreshRooms()
     this.time += dt

@@ -9,11 +9,18 @@ import {
   unlockedRewards
 } from '../shared/ranking.js'
 import {
+  COMP_BOT_INTERVAL_MS,
+  COMP_FILL_GAPS_MS,
+  COMP_NO_BOT_MS,
   addFighter,
+  advanceCompetitiveFill,
   advanceMatch,
   applyInput,
   configureSquads,
   newMatch,
+  nextCompetitiveFillAt,
+  removeFighter,
+  replaceBotForHuman,
   setRules,
   startMatch
 } from '../shared/arena.js'
@@ -170,6 +177,58 @@ test('friendly mode supports group rules and team switching while competitive lo
   const p1 = addFighter(comp, 'p1', 0, 'Player1', undefined, { rp: 1200 })
   assert.equal(setRules(comp, p1, { winScore: 3 }), false)
   assert.equal(configureSquads(comp, p1, { t: 'team', team: 1 }, 0), false)
+})
+
+test('competitive bot-fill waits 30s, adds 1 bot per team every 50s, and fills all gaps after 1m20s', () => {
+  assert.equal(COMP_NO_BOT_MS, 30000)
+  assert.equal(COMP_BOT_INTERVAL_MS, 50000)
+  assert.equal(COMP_FILL_GAPS_MS, 80000)
+
+  const t0 = 100000
+  const s = newMatch('drydock', { mode: 'competitive', compFill: true, compStartedAt: t0 })
+  addFighter(s, 'h1', t0, 'Alpha', 0, { rp: 1350 })
+
+  // 0s -> 29.999s: strictly no new bots
+  assert.equal(advanceCompetitiveFill(s, t0 + 10000), false)
+  assert.equal(advanceCompetitiveFill(s, t0 + 29999), false)
+  assert.equal(s.players.filter((p) => p.bot).length, 0)
+  assert.equal(nextCompetitiveFillAt(s), t0 + 30000)
+
+  // At 30s: adds 1 bot to Ember and 1 bot to Tide
+  assert.equal(advanceCompetitiveFill(s, t0 + 30000), true)
+  const botsAt30 = s.players.filter((p) => p.bot)
+  assert.equal(botsAt30.length, 2)
+  assert.equal(botsAt30.filter((p) => p.team === 0).length, 1)
+  assert.equal(botsAt30.filter((p) => p.team === 1).length, 1)
+  assert.equal(s.phase, 'lobby')
+  assert.equal(nextCompetitiveFillAt(s), t0 + 80000)
+
+  // Between 30s and 1m20s: no extra bots yet
+  assert.equal(advanceCompetitiveFill(s, t0 + 55000), false)
+  assert.equal(advanceCompetitiveFill(s, t0 + 79999), false)
+  assert.equal(s.players.filter((p) => p.bot).length, 2)
+
+  // At 1m20s (80s): directly fills all remaining gaps to 4v4 and starts the match
+  assert.equal(advanceCompetitiveFill(s, t0 + 80000), true)
+  assert.equal(s.players.length, 8)
+  assert.equal(s.players.filter((p) => p.team === 0).length, 4)
+  assert.equal(s.players.filter((p) => p.team === 1).length, 4)
+  assert.equal(s.phase, 'countdown')
+  assert.equal(nextCompetitiveFillAt(s), 0)
+
+  // After 1m20s, if a fighter leaves creating a gap, it directly fills the gap again
+  const dropBot = s.players.find((p) => p.bot && p.team === 1)
+  removeFighter(s, dropBot.id, t0 + 85000)
+  assert.equal(s.players.length, 7)
+  assert.equal(advanceCompetitiveFill(s, t0 + 85100), true)
+  assert.equal(s.players.length, 8)
+  assert.equal(s.players.filter((p) => p.team === 1).length, 4)
+
+  // Incoming human replaces a bot so active players are never blocked
+  assert.equal(replaceBotForHuman(s, 1, t0 + 86000), true)
+  const h2 = addFighter(s, 'h2', t0 + 86000, 'Bravo', 1, { rp: 1400 })
+  assert.ok(h2 && !h2.bot && h2.team === 1)
+  assert.equal(s.players.length, 8)
 })
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

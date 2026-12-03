@@ -310,6 +310,8 @@ export class MatchHub extends DurableObject {
         mode: info.mode || 'friendly',
         phase: info.phase || 'lobby',
         players: info.players,
+        humans: Number.isFinite(info.humans) ? info.humans : info.players,
+        avgRp: Number.isFinite(info.avgRp) ? info.avgRp : DEFAULT_RP,
         publicMatch: !!info.publicMatch,
         roster: Array.isArray(info.roster) ? info.roster.slice(0, 8) : [],
         updatedAt: Date.now()
@@ -484,7 +486,9 @@ export class MatchHub extends DurableObject {
 
   async tryMatchmake() {
     const now = Date.now()
-    // 1. Competitive ranked matchmaking (pair closest RP within expanding window)
+    this.pruneRooms(now)
+    // 1. Competitive ranked matchmaking:
+    // First route into any open compatible Competitive room (< 8 humans, within RP window).
     const compQueue = []
     for (const [ws, c] of this.clients) {
       if (ws.readyState === 1 && c.status === 'queue' && c.mode === 'competitive') {
@@ -492,16 +496,53 @@ export class MatchHub extends DurableObject {
       }
     }
     compQueue.sort((a, b) => a.c.rp - b.c.rp)
+    const remaining = []
+    for (const entry of compQueue) {
+      const waitMs = Math.max(0, now - (entry.c.queuedAt || now))
+      const windowRp = 350 + Math.floor(waitMs / 2000) * 180
+      const openComp = [...this.rooms.values()]
+        .filter(
+          (r) =>
+            r.mode === 'competitive' &&
+            r.phase !== 'finished' &&
+            (r.humans ?? r.players) < 8 &&
+            Math.abs((r.avgRp ?? DEFAULT_RP) - entry.c.rp) <= windowRp
+        )
+        .sort(
+          (a, b) =>
+            Math.abs((a.avgRp ?? DEFAULT_RP) - entry.c.rp) -
+            Math.abs((b.avgRp ?? DEFAULT_RP) - entry.c.rp)
+        )[0]
+      if (openComp) {
+        openComp.humans = (openComp.humans ?? openComp.players) + 1
+        openComp.players = Math.max(openComp.players, openComp.humans)
+        openComp.updatedAt = now
+        entry.c.status = 'in-match'
+        entry.c.roomCode = openComp.code
+        entry.ws.serializeAttachment(entry.c)
+        this.send(entry.ws, {
+          t: 'matched',
+          code: openComp.code,
+          mode: 'competitive'
+        })
+      } else {
+        remaining.push(entry)
+      }
+    }
+
+    // Group remaining queued players by closest RP and open a Competitive room with timed bot fill
+    // (0–30s: no bots; after 30s every 50s: +1 bot/team; after 1m20s: directly fill remaining gaps).
     const used = new Set()
-    for (let i = 0; i < compQueue.length; i++) {
+    for (let i = 0; i < remaining.length; i++) {
       if (used.has(i)) continue
-      const anchor = compQueue[i]
+      const anchor = remaining[i]
       const group = [anchor]
+      used.add(i)
       const anchorWait = Math.max(0, now - (anchor.c.queuedAt || now))
       const windowRp = 350 + Math.floor(anchorWait / 2000) * 180
-      for (let j = i + 1; j < compQueue.length && group.length < 8; j++) {
+      for (let j = i + 1; j < remaining.length && group.length < 8; j++) {
         if (used.has(j)) continue
-        const cand = compQueue[j]
+        const cand = remaining[j]
         const candWait = Math.max(0, now - (cand.c.queuedAt || now))
         const allowed = Math.max(windowRp, 350 + Math.floor(candWait / 2000) * 180)
         if (Math.abs(cand.c.rp - anchor.c.rp) <= allowed) {
@@ -509,45 +550,49 @@ export class MatchHub extends DurableObject {
           used.add(j)
         }
       }
-      if (group.length >= 2) {
-        // Ensure even team count (2, 4, 6, or 8) for fair competitive matches
-        if (group.length % 2 === 1) {
-          const popped = group.pop()
-          const poppedIdx = compQueue.indexOf(popped)
-          used.delete(poppedIdx)
-        }
-        used.add(i)
-        // Snake-draft by RP so both teams have balanced average ranks
-        const byRp = [...group].sort((a, b) => b.c.rp - a.c.rp)
-        const teamMap = {}
-        const snake = [0, 1, 1, 0, 0, 1, 1, 0]
-        byRp.forEach((entry, idx) => {
-          if (entry.c.key) teamMap[entry.c.key] = snake[idx]
-        })
-        const code = await this.createArenaRoom({
+      const byRp = [...group].sort((a, b) => b.c.rp - a.c.rp)
+      const teamMap = {}
+      const snake = [0, 1, 1, 0, 0, 1, 1, 0]
+      byRp.forEach((entry, idx) => {
+        if (entry.c.key) teamMap[entry.c.key] = snake[idx]
+      })
+      const avgRp = Math.round(group.reduce((sum, e) => sum + e.c.rp, 0) / group.length)
+      const code = await this.createArenaRoom({
+        mode: 'competitive',
+        compFill: true,
+        autoStart: group.length >= 2,
+        expectedCount: group.length,
+        teamMap
+      })
+      if (code) {
+        // Register immediately so any concurrent player queuing joins this same room.
+        this.rooms.set(code, {
+          code,
           mode: 'competitive',
-          autoStart: true,
-          expectedCount: group.length,
-          teamMap
+          phase: 'lobby',
+          players: group.length,
+          humans: group.length,
+          avgRp,
+          publicMatch: false,
+          roster: byRp.map((e) => ({ key: e.c.key, name: e.c.name, rp: e.c.rp })),
+          updatedAt: now
         })
-        if (code) {
-          const rosterPreview = byRp.map((e, idx) => ({
-            name: e.c.name,
-            rp: e.c.rp,
-            rank: rankForRp(e.c.rp),
-            team: snake[idx]
-          }))
-          for (const entry of group) {
-            entry.c.status = 'in-match'
-            entry.c.roomCode = code
-            entry.ws.serializeAttachment(entry.c)
-            this.send(entry.ws, {
-              t: 'matched',
-              code,
-              mode: 'competitive',
-              players: rosterPreview
-            })
-          }
+        const rosterPreview = byRp.map((e, idx) => ({
+          name: e.c.name,
+          rp: e.c.rp,
+          rank: rankForRp(e.c.rp),
+          team: snake[idx]
+        }))
+        for (const entry of group) {
+          entry.c.status = 'in-match'
+          entry.c.roomCode = code
+          entry.ws.serializeAttachment(entry.c)
+          this.send(entry.ws, {
+            t: 'matched',
+            code,
+            mode: 'competitive',
+            players: rosterPreview
+          })
         }
       }
     }
