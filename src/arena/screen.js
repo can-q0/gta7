@@ -97,6 +97,10 @@ export function makeScreen() {
           <span class="ar-dot"></span><b id="ar-pulse-text">1 online</b>
         </div>
         <button id="ar-rank-pill" type="button" data-arena="rewards" class="ar-rank-pill" aria-label="Open rank and rewards"></button>
+        <div class="ar-music-pill">
+          <button id="ar-music" type="button" data-arena="music" aria-label="Toggle tension music" title="Toggle tension music (M)"></button>
+          <button id="ar-music-next" type="button" data-arena="music-next" aria-label="Next tension track" title="Next track (N)">${icon('next')}</button>
+        </div>
         <button id="ar-audio" data-arena="sound" aria-label="Mute sound"></button>
         ${act('city', 'Back to city', 'ar-city', 'door')}
       </div>
@@ -259,7 +263,11 @@ export function makeScreen() {
         <div id="ar-score-list" class="ar-roster" hidden></div>
         <div id="ar-keys" class="ar-keys">
           ${control('WASD', 'Move')}${control('Mouse / arrows', 'Look')}${control('Click / F', 'Fire')}
-          ${control('Right click', 'Aim + click to fire')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('E', 'Drive boat')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('Tab', 'Scoreboard')}
+          ${control('Right click', 'Aim + click to fire')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('E', 'Drive / Board')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('M / N', 'Music / Next')}${control('Tab', 'Scoreboard')}
+        </div>
+        <div class="ar-pause-music">
+          <button id="ar-pause-music" type="button" data-arena="music" class="ar-btn ar-secondary"></button>
+          <button type="button" data-arena="music-next" class="ar-btn ar-secondary" aria-label="Next tension track">${icon('next')} Next track</button>
         </div>
         <label id="ar-live-bots" class="ar-bot-level" hidden>Difficulty for all bots <select id="ar-live-level"><option value="" disabled>Mixed</option>${levelOptions}</select></label>
         <p id="ar-pause-note"></p>

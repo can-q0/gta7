@@ -227,11 +227,15 @@ export class ArenaControls {
       e.ctrlKey ||
       e.altKey ||
       e.metaKey ||
-      !this.game.match ||
       e.target instanceof HTMLInputElement ||
       e.target instanceof HTMLSelectElement
     )
       return
+    if (e.code === 'KeyM' || e.code === 'KeyN') {
+      if (down && !e.repeat) this.game.action(e.code === 'KeyM' ? 'music' : 'music-next')
+      return
+    }
+    if (!this.game.match) return
     if (
       !this.game.overlay &&
       (e.code === 'KeyB' || (e.code === 'Escape' && this.game.marketOpen))

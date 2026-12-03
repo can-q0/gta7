@@ -36,6 +36,7 @@ import { ArenaView, colors, drawPlan } from './view.js'
 import { ArenaControls } from './controls.js'
 import { ArenaBots } from '../../shared/arena-bots.js'
 import { ArenaAudio } from './audio.js'
+import { classifyTension } from './tension-score.js'
 import {
   loadLocalProfile,
   mergeServerProfile,
@@ -112,6 +113,9 @@ class ArenaGame {
     this.view.setFinish(this.profile.loadout.finish)
     this.showMap(this.selectedMap)
     this.audio = new ArenaAudio()
+    this.root.addEventListener('pointerdown', (e) => {
+      if (!e.target?.closest?.('[data-arena="sound"]')) this.audio.unlock()
+    })
     this.controls = new ArenaControls(this)
     this.seq = this.time = this.accumulator = this.localTime = 0
     this.offset = null
@@ -468,6 +472,19 @@ class ArenaGame {
   syncSound() {
     byId('audio').innerHTML = icon(this.audio.muted ? 'mute' : 'sound')
     byId('audio').setAttribute('aria-label', this.audio.muted ? 'Enable sound' : 'Mute sound')
+    const on = this.audio.musicEnabled
+    const title = this.audio.trackTitle
+    const musicBtn = byId('music')
+    if (musicBtn) {
+      musicBtn.innerHTML = `${icon('music')}<span>${on ? title : 'Music off'}</span>`
+      musicBtn.classList.toggle('is-muted', !on)
+      musicBtn.setAttribute('aria-pressed', String(on))
+    }
+    const pauseMusic = byId('pause-music')
+    if (pauseMusic) {
+      pauseMusic.innerHTML = `${icon('music')} ${on ? title : 'Music off'}`
+      pauseMusic.setAttribute('aria-pressed', String(on))
+    }
   }
   notice(text) {
     byId('notice').textContent = text
@@ -498,6 +515,16 @@ class ArenaGame {
     if (key === 'city') return backToCity()
     if (key === 'sound') {
       this.audio.toggle()
+      this.syncSound()
+      return
+    }
+    if (key === 'music') {
+      this.audio.toggleMusic()
+      this.syncSound()
+      return
+    }
+    if (key === 'music-next') {
+      this.audio.nextTrack()
       this.syncSound()
       return
     }
@@ -881,6 +908,9 @@ class ArenaGame {
       slot.append(byId('report'))
       if (s.phase === 'live' || s.phase === 'result' || s.phase === 'finished')
         this.audio.play(s.map === 'breakwater' && s.phase === 'live' ? 'harbor horn' : 'round')
+      if (s.phase === 'result' || s.phase === 'finished') {
+        this.audio.roundSting(s.winner != null && s.winner === me?.team)
+      }
       if (!this.playing) {
         this.overlay = ''
         this.controls.clear()
@@ -1167,6 +1197,16 @@ class ArenaGame {
       this.playing &&
       !(this.practice && this.overlay)
     this.audio.heliRotor(heliActive ? displayMatch.heli.rpm ?? 0.5 : 0, !!me?.inHeli)
+    if (t - (this.lastMusicAt || 0) > 160) {
+      this.lastMusicAt = t
+      const tension = classifyTension(
+        displayMatch,
+        me,
+        now,
+        this.playing && !(this.practice && this.overlay)
+      )
+      this.audio.updateMusic({ ...tension, round: displayMatch?.round || 0 })
+    }
     if (displayMatch?.map === 'blacktop' && displayMatch.bomb) {
       const b = displayMatch.bomb
       if (b.state === 'planted' && this.playing) {

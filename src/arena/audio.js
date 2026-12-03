@@ -1,3 +1,5 @@
+import { TensionScore } from './tension-score.js'
+
 // Noise pitch, transient length, low tone and tail for each family.
 const shotVoices = {
   'Main rifle': [2900, 0.105, 168, 46, 0.17],
@@ -14,12 +16,28 @@ export class ArenaAudio {
     } catch {
       this.muted = false
     }
+    this.score = new TensionScore()
+    this.score.setMuted(this.muted)
+  }
+  get musicEnabled() {
+    return this.score.active
+  }
+  get trackTitle() {
+    return this.score.track.title
   }
   unlock() {
     if (this.muted) return
     try {
       this.ctx ||= new (window.AudioContext || window.webkitAudioContext)()
-      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {})
+      this.score.attach(this.ctx)
+      if (this.ctx.state === 'suspended') {
+        this.ctx
+          .resume()
+          .then(() => this.score.applyLevel())
+          .catch(() => {})
+      } else {
+        this.score.applyLevel()
+      }
     } catch {
       /* Audio is optional. */
     }
@@ -29,7 +47,24 @@ export class ArenaAudio {
     try {
       localStorage.setItem('nightshift.drydock.mute', this.muted ? '1' : '0')
     } catch {}
+    this.score.setMuted(this.muted)
     this.unlock()
+  }
+  toggleMusic() {
+    const on = this.score.toggleEnabled()
+    if (on && !this.muted) this.unlock()
+    return on
+  }
+  nextTrack() {
+    const tr = this.score.next()
+    if (this.score.enabled && !this.muted) this.unlock()
+    return tr
+  }
+  updateMusic(state) {
+    this.score.update(state)
+  }
+  roundSting(won) {
+    this.score.roundSting(won)
   }
   boatEngine(throttle) {
     const c = this.ctx
