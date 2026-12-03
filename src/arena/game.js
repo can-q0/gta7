@@ -110,6 +110,8 @@ class ArenaGame {
     this.audio = new ArenaAudio()
     this.controls = new ArenaControls(this)
     this.seq = this.time = this.accumulator = this.localTime = 0
+    this.offset = null
+    this.predictedBoat = null
     this.pending = []
     this.batch = []
     this.epoch = 0
@@ -548,7 +550,8 @@ class ArenaGame {
     clearTimeout(this.deadline)
     ws?.close(1000, 'Left arena')
     this.marketOpen = false
-    this.match = this.predicted = null
+    this.match = this.predicted = this.predictedBoat = null
+    this.offset = null
     this.code = this.id = ''
     this.practice = false
     this.soloTicket = null
@@ -724,7 +727,11 @@ class ArenaGame {
       clearTimeout(this.deadline)
       const phase = this.match?.phase,
         round = this.match?.round
-      this.offset = m.now - performance.now()
+      const sample = m.now - performance.now()
+      this.offset =
+        this.offset == null || Math.abs(sample - this.offset) > 250
+          ? sample
+          : this.offset + (sample - this.offset) * 0.15
       this.match = m.match
       const p = this.player
       if (!p) return
@@ -741,10 +748,15 @@ class ArenaGame {
       }
       this.sync(phase, round)
       this.predicted = { ...p }
+      this.predictedBoat = this.match.boat ? { ...this.match.boat } : null
       this.pending = this.pending.filter((cmd) => cmd.seq > p.ack && cmd.round === this.match.round)
-      if (canWalk(this.match) && p.hp)
+      if (canWalk(this.match) && p.hp) {
+        const predMatch = this.predictedBoat
+          ? { ...this.match, boat: this.predictedBoat }
+          : this.match
         for (const cmd of this.pending)
-          walk(this.predicted, cmd, this.match, Math.max(m.now, cmd.at))
+          walk(this.predicted, cmd, predMatch, Math.max(m.now, cmd.at))
+      }
       this.effects(m.events)
     }
     ws.onclose = (e) => {
@@ -961,9 +973,22 @@ class ArenaGame {
       const prev = s.phase,
         round = s.round,
         events = []
+      const prevBoatYaw = s.boat?.yaw || 0
       this.localTime += STEP * 1000
       advanceMatch(s, this.now)
       applyInput(s, p, cmd, this.now, events)
+      if (p.driving && s.boat) {
+        const dyaw = Math.atan2(
+          Math.sin(s.boat.yaw - prevBoatYaw),
+          Math.cos(s.boat.yaw - prevBoatYaw)
+        )
+        if (dyaw) {
+          this.controls.yaw = Math.atan2(
+            Math.sin(this.controls.yaw + dyaw),
+            Math.cos(this.controls.yaw + dyaw)
+          )
+        }
+      }
       this.bots.listen(s, events, this.now)
       this.bots.step(s, this.now, events)
       this.effects(events)
@@ -974,7 +999,24 @@ class ArenaGame {
         return
       }
       cmd.at = this.now
-      if (this.predicted && canWalk(s) && p.hp) walk(this.predicted, cmd, s, cmd.at)
+      if (this.predicted && canWalk(s) && p.hp) {
+        if (s.boat && !this.predictedBoat) this.predictedBoat = { ...s.boat }
+        const prevBoatYaw = this.predictedBoat?.yaw || 0
+        const predMatch = this.predictedBoat ? { ...s, boat: this.predictedBoat } : s
+        walk(this.predicted, cmd, predMatch, cmd.at)
+        if (this.predicted.driving && this.predictedBoat) {
+          const dyaw = Math.atan2(
+            Math.sin(this.predictedBoat.yaw - prevBoatYaw),
+            Math.cos(this.predictedBoat.yaw - prevBoatYaw)
+          )
+          if (dyaw) {
+            this.controls.yaw = Math.atan2(
+              Math.sin(this.controls.yaw + dyaw),
+              Math.cos(this.controls.yaw + dyaw)
+            )
+          }
+        }
+      }
       this.pending.push(cmd)
       this.batch.push(cmd)
       if (this.batch.length >= 2 || cmd.drive) {
@@ -1012,12 +1054,16 @@ class ArenaGame {
     }
     const me = this.practice ? this.player : this.predicted
     const now = this.now
+    const displayMatch =
+      !this.practice && this.match && this.predictedBoat
+        ? { ...this.match, boat: this.predictedBoat }
+        : this.match
     const inbound =
-      this.match?.map === 'breakwater' && me?.hp && !me.team && !(this.practice && this.overlay)
-    this.audio.boatEngine(inbound ? boatThrottle(this.match, now) * (me.riding ? 1 : 0.28) : 0)
+      displayMatch?.map === 'breakwater' && me?.hp && !me.team && !(this.practice && this.overlay)
+    this.audio.boatEngine(inbound ? boatThrottle(displayMatch, now) * (me.riding ? 1 : 0.28) : 0)
     if (this.playing && me && t - this.lastHud > 82) {
       this.lastHud = t
-      const spectating = this.match.players.find(
+      const spectating = displayMatch.players.find(
         (p) => p.id !== this.id && p.team === me.team && p.hp
       )
       if (me.fallHit && now - me.fallHit.at < 700) {
@@ -1025,7 +1071,7 @@ class ArenaGame {
         byId('hit-feedback').textContent = 'Fall damage · ' + me.fallHit.damage + ' HP'
         byId('hit-feedback').classList.remove('head')
       }
-      hud(this.match, me, now, spectating, this.practice, this.profile.loadout.reticle)
+      hud(displayMatch, me, now, spectating, this.practice, this.profile.loadout.reticle)
       byId('reticle').classList.toggle('ar-ads', this.controls.focus)
       byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
       byId('crouch').setAttribute('aria-pressed', String(!!me.crouch))
@@ -1047,7 +1093,7 @@ class ArenaGame {
       Math.max(0, (Math.max(this.hurtUntil, this.fallUntil || 0) - t) / 270)
     )
     this.view.draw({
-      match: this.match,
+      match: displayMatch,
       id: this.id,
       me,
       yaw: this.controls.yaw,

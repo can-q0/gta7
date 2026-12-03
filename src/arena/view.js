@@ -12,10 +12,12 @@ import {
   guns
 } from '../../shared/arena.js'
 import {
+  BOAT_DRIVER_SEAT,
   landing,
   boatZ,
   boatState,
   boatLocal,
+  boatWorld,
   boatThrottle,
   tower,
   onTowerDeck,
@@ -297,15 +299,51 @@ export class ArenaView {
     })
   }
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now }) {
-    this.updateEnvironment(match, now, time)
     const raid = this.map === landing.id
-    const boat = raid ? boatState(match, now) : null
+    const rawBoat = raid ? boatState(match, now) : null
+    let boat = rawBoat
+    if (raid && rawBoat) {
+      const resetBoat =
+        !this.renderBoat ||
+        this.renderBoatRound !== match?.round ||
+        Math.hypot(rawBoat.x - this.renderBoat.x, rawBoat.z - this.renderBoat.z) > 12
+      if (resetBoat || (!rawBoat.manual && !rawBoat.sinking)) {
+        this.renderBoat = { ...rawBoat }
+      } else {
+        const bk = 1 - Math.exp(-dt * 26)
+        this.renderBoat.x += (rawBoat.x - this.renderBoat.x) * bk
+        this.renderBoat.z += (rawBoat.z - this.renderBoat.z) * bk
+        const nextYaw = this.renderBoat.yaw + angleDelta(this.renderBoat.yaw, rawBoat.yaw || 0) * bk
+        this.renderBoat.yaw = Math.atan2(Math.sin(nextYaw), Math.cos(nextYaw))
+        this.renderBoat.steer += ((rawBoat.steer || 0) - (this.renderBoat.steer || 0)) * bk
+        this.renderBoat.throttle += ((rawBoat.throttle || 0) - (this.renderBoat.throttle || 0)) * bk
+        this.renderBoat.sinkDepth += ((rawBoat.sinkDepth || 0) - (this.renderBoat.sinkDepth || 0)) * bk
+        this.renderBoat.speed = rawBoat.speed
+        this.renderBoat.driver = rawBoat.driver
+        this.renderBoat.manual = rawBoat.manual
+        this.renderBoat.sinking = rawBoat.sinking
+        this.renderBoat.hp = rawBoat.hp
+      }
+      this.renderBoatRound = match?.round
+      boat = this.renderBoat
+    } else {
+      this.renderBoat = null
+      this.renderBoatRound = null
+    }
+    this.updateEnvironment(match, now, time, boat)
     const center = boat ? boat.z : 0
     const sea = seaTime(match, now),
-      hull = raid ? boatPose(boat, sea, boatThrottle(match, now)) : null
-    const deckLift = (p) => {
+      hull = raid ? boatPose(boat, sea, boat.manual ? boat.throttle || 0 : boatThrottle(match, now)) : null
+    const riderLocal = (p) => {
+      if (p.driving) return BOAT_DRIVER_SEAT
+      if (p.boatLx != null && p.boatLz != null) return { x: p.boatLx, z: p.boatLz }
+      return boatLocal(rawBoat || boat, p.x, p.z)
+    }
+    const deckLift = (p, localOverride = null) => {
       if (!p.riding || !raid || !boat) return 0
-      const loc = boat.manual ? boatLocal(boat, p.x, p.z) : { x: p.x - boat.x, z: p.z - (p.boatZ ?? boat.z) }
+      const loc =
+        localOverride ||
+        (boat.manual ? riderLocal(p) : { x: p.x - boat.x, z: p.z - (p.boatZ ?? boat.z) })
       return hull.heave + loc.x * hull.roll - loc.z * hull.pitch
     }
     const displayedZ = (p) => p.z + (raid && p.riding && !boat?.manual ? center - p.boatZ : 0)
@@ -328,22 +366,30 @@ export class ArenaView {
       a.root.scale.y += (stanceScale(p) - a.root.scale.y) * (a.round === match.round ? k : 1)
       const pos = a.root.position
       const snap = a.owner !== p.id || a.round !== match.round
-      // Smooth a rider in deck coordinates. Translating the boat under a still
+      // Smooth a rider in deck coordinates. Translating or turning the boat under a still
       // teammate must neither drag their model behind the deck nor drive their gait.
       const riding = raid && p.riding
-      const manualRide = riding && boat?.manual
-      const targetZ = riding && !manualRide ? p.z - p.boatZ : p.z
+      const manualRide = !!(riding && boat?.manual)
+      const loc = manualRide ? riderLocal(p) : null
+      const targetX = manualRide ? loc.x : p.x
+      const targetZ = manualRide ? loc.z : riding ? p.z - p.boatZ : p.z
       const motion = a.motion
       const previousX = motion.x,
         previousZ = motion.z
-      const reset = snap || a.riding !== riding
+      const reset = snap || a.riding !== riding || a.manualRide !== manualRide
       const blend = reset ? 1 : k
-      motion.x += (p.x - motion.x) * blend
+      motion.x += (targetX - motion.x) * blend
       motion.y += (p.y - motion.y) * blend
       motion.z += (targetZ - motion.z) * blend
-      pos.set(motion.x, motion.y + deckLift(p), motion.z + (riding && !manualRide ? center : 0))
+      if (manualRide) {
+        const w = boatWorld(boat, motion.x, motion.z)
+        pos.set(w.x, motion.y + deckLift(p, { x: motion.x, z: motion.z }), w.z)
+      } else {
+        pos.set(motion.x, motion.y + deckLift(p), motion.z + (riding ? center : 0))
+      }
       const travel = reset || p.driving ? 0 : Math.hypot(motion.x - previousX, motion.z - previousZ)
       a.riding = riding
+      a.manualRide = manualRide
       const climbing = p.towerLadder || p.onLadder
       const speed = climbing || reset || p.driving ? 0 : Math.min(7, travel / Math.max(0.001, dt))
       a.speed = reset ? 0 : a.speed + (speed - a.speed) * (1 - Math.exp(-dt * 9))
@@ -398,7 +444,7 @@ export class ArenaView {
       a.shade.position.set(
         pos.x,
         p.riding
-          ? landing.deckY + deckLift(p) + 0.012
+          ? landing.deckY + deckLift(p, manualRide ? { x: motion.x, z: motion.z } : null) + 0.012
           : raid && onTowerDeck(p)
             ? tower.h + 0.012
             : 0.012,
@@ -414,24 +460,27 @@ export class ArenaView {
       const climbing = !!(subject.towerLadder || subject.onLadder)
       const walking = move && inHand && !subject.swimming && !climbing
       this.bob += walking ? dt * 10.5 : 0
+      const manualOnDeck = !!(raid && boat && boat.manual && subject.riding)
+      const subjLoc = manualOnDeck ? riderLocal(subject) : null
+      const subjWorld = manualOnDeck ? boatWorld(boat, subjLoc.x, subjLoc.z) : null
       this.cameraTarget.set(
-        subject.x,
+        subjWorld ? subjWorld.x : subject.x,
         subject.y +
-          deckLift(subject) +
+          deckLift(subject, subjLoc) +
           eyeHeight(subject) +
           (walking ? Math.sin(this.bob * 2) * 0.016 : 0),
-        displayedZ(subject) - (subject.towerLadder ? 0.24 : 0)
+        (subjWorld ? subjWorld.z : displayedZ(subject)) - (subject.towerLadder ? 0.24 : 0)
       )
       // Ease the fixed simulation steps and both ends of the ladder at render rate.
       const sameView = this.cameraOwner === subject.id && this.cameraRound === match.round
       const watching = !vision && sameView
       if (climbing) this.ladderUntil = time + 0.2
-      if (watching && subject.riding && this.cameraDeckZ != null)
+      if (watching && subject.riding && !manualOnDeck && this.cameraDeckZ != null)
         this.eye.position.z += center - this.cameraDeckZ
-      if (watching || (sameView && (climbing || time < this.ladderUntil)))
+      if ((watching && !manualOnDeck) || (sameView && (climbing || time < this.ladderUntil)))
         this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 24))
       else this.eye.position.copy(this.cameraTarget)
-      this.cameraDeckZ = subject.riding ? center : null
+      this.cameraDeckZ = subject.riding && !manualOnDeck ? center : null
       this.cameraOwner = subject.id
       this.cameraRound = match.round
       this.eye.rotation.set(

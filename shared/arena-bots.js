@@ -10,7 +10,15 @@ import {
   heatAt,
   applyInput
 } from './arena.js'
-import { dryLand, landing } from './breakwater.js'
+import {
+  BOAT_HELM,
+  boatLocal,
+  boatState,
+  boatWorld,
+  dryLand,
+  landing,
+  nearHelm
+} from './breakwater.js'
 import { angleDelta, clamp } from '../src/random.js'
 
 const navFloor = (x, z, map) => openFloor(x, z, map) && (map !== 'breakwater' || dryLand(x, z))
@@ -184,6 +192,29 @@ function steer(cmd, from, to, speed) {
   cmd.forward = Math.cos(delta) * speed
   cmd.side = -Math.sin(delta) * speed
 }
+const botDockRoutes = [
+  { waypoints: [point(-8, 27.4)], shore: point(-8, 21.8) },
+  { waypoints: [point(15, 29.5), point(15, 23.4)], shore: point(15, 17.8) },
+  { waypoints: [point(-22, 29), point(-22, 14.4)], shore: point(-22, 8.8) },
+  { waypoints: [point(26, 29), point(26, 14.4)], shore: point(26, 8.8) }
+]
+function botDockRoute(round) {
+  return botDockRoutes[Math.max(0, (round || 1) - 1) % botDockRoutes.length]
+}
+function nearestLandTarget(bot) {
+  const candidates = [
+    point(-8, landing.piers[0].tip - 1.2),
+    point(15, landing.piers[1].tip - 1.2),
+    point(clamp(bot.x, -36, 36), landing.shore - 1.2)
+  ]
+  return candidates.reduce((a, b) => (distance(bot, a) < distance(bot, b) ? a : b))
+}
+function landAhead(from, to, reach = 2.6) {
+  const d = distance(from, to)
+  if (!d) return dryLand(from.x, from.z)
+  const step = Math.min(d, reach)
+  return dryLand(from.x + ((to.x - from.x) / d) * step, from.z + ((to.z - from.z) / d) * step)
+}
 export class ArenaBot {
   constructor() {
     this.round = -1
@@ -212,6 +243,7 @@ export class ArenaBot {
       this.roundStarted = s.roundStarted
       this.patrol = patrol(s, bot)
       this.leg = 0
+      this.dockLeg = 0
       this.target = this.seen = this.sound = this.destination = this.cover = null
       this.nextCover = 0
       this.ally = null
@@ -226,11 +258,78 @@ export class ArenaBot {
       reload: false,
       focus: false,
       jump: false,
+      drive: false,
       gun: 0,
       yaw: bot.yaw,
       pitch: bot.pitch
     }
     if (!canWalk(s) || !bot.hp || !deployed(s, bot, now)) return cmd
+    const onHarbor = s.map === landing.id
+    // When no real human attacker is on the boat, a Raider bot takes the helm and drives to dock.
+    if (onHarbor && !bot.team && bot.riding && s.boat && !s.boat.sinking) {
+      const humanOnBoat = s.players.some((p) => !p.bot && p.team === 0 && p.hp > 0 && p.riding)
+      if (bot.driving && s.boat.driver === bot.id) {
+        if (humanOnBoat) {
+          cmd.drive = true
+          return cmd
+        }
+        const boat = boatState(s, now)
+        const dockPlan = botDockRoute(s.round)
+        if (
+          this.dockLeg < dockPlan.waypoints.length - 1 &&
+          distance(boat, dockPlan.waypoints[this.dockLeg]) < 4.2
+        ) {
+          this.dockLeg++
+        }
+        const goal = dockPlan.waypoints[this.dockLeg]
+        const dist = distance(boat, goal)
+        const desiredYaw = heading(boat, goal)
+        const err = angleDelta(boat.yaw || 0, desiredYaw)
+        const finalLeg = this.dockLeg === dockPlan.waypoints.length - 1
+        const bow = boatWorld(boat, 0, -4.35)
+        const arrived = finalLeg && (dist < 1.9 || distance(bow, dockPlan.shore) < 2.2)
+        cmd.yaw = boat.yaw || 0
+        cmd.pitch = 0
+        if (arrived) {
+          if (Math.abs(boat.speed) > 1.8) {
+            cmd.forward = -0.8
+            cmd.side = 0
+          } else {
+            s.boat.botDocked = true
+            cmd.drive = true
+          }
+          return cmd
+        }
+        cmd.side = clamp(-err * 1.9, -1, 1)
+        cmd.forward = finalLeg
+          ? dist < 5.2 && boat.speed > 4.2
+            ? -0.45
+            : dist < 9.5
+              ? 0.34
+              : Math.abs(err) > 1.0
+                ? 0.35
+                : 1
+          : Math.abs(err) > 1.1
+            ? 0.4
+            : 1
+        return cmd
+      }
+      if (!humanOnBoat && !s.boat.botDocked && !s.boat.driver) {
+        const riders = s.players.filter((p) => p.bot && p.team === 0 && p.hp > 0 && p.riding)
+        const captain = riders.reduce((best, cur) => (!best || cur.slot > best.slot ? cur : best), null)
+        if (captain && captain.id === bot.id) {
+          const boat = boatState(s, now)
+          if (nearHelm(bot, s, now)) {
+            cmd.drive = true
+            return cmd
+          }
+          const helmPos = boatWorld(boat, BOAT_HELM.x, BOAT_HELM.z)
+          steer(cmd, bot, helmPos, 1)
+          cmd.yaw = heading(bot, helmPos)
+          return cmd
+        }
+      }
+    }
     cmd.gun = bot.primaryLost || bot.mags[0] + bot.reserves[0] === 0 ? 1 : 0
     const gun = guns[cmd.gun === 1 ? 1 : bot.primary || 0]
     // Teammates are on the same radar the player sees. Escort a moving human,
@@ -324,7 +423,6 @@ export class ArenaBot {
       }
     }
     cmd.reload = bot.mags[cmd.gun] === 0 || (!contact && bot.mags[cmd.gun] < gun.mag * 0.55)
-    const onHarbor = s.map === landing.id
     const disembark = onHarbor && !bot.team && !bot.swimming && !dryLand(bot.x, bot.z)
     if (disembark || bot.swimming) {
       cmd.forward = cmd.side = 0
@@ -339,16 +437,19 @@ export class ArenaBot {
         steer(cmd, bot, goal, 1)
         look ??= heading(bot, goal)
       } else if (s.boat?.manual) {
-        // When a player drives the boat to another pier or quay, bots jump ashore once near dry land.
-        const targets = [
-          point(-8, landing.piers[0].tip - 1),
-          point(15, landing.piers[1].tip - 1),
-          point(Math.max(-38, Math.min(38, bot.x)), landing.shore - 1.2)
-        ]
-        const nearest = targets.reduce((a, b) => (distance(bot, a) < distance(bot, b) ? a : b))
-        if (distance(bot, nearest) < 6.5) {
-          steer(cmd, bot, nearest, 1)
-          cmd.jump = bot.riding && distance(bot, nearest) < 3.6
+        // When a player or bot drives the boat to a pier or quay, bots head toward the bow and jump ashore once close and slowed down.
+        const boat = boatState(s, now)
+        const nearest = nearestLandTarget(bot)
+        const boatSlow = !s.boat.driver || Math.abs(s.boat.speed) < 3.5
+        if (boatSlow && distance(bot, nearest) < 9.5) {
+          const loc = boatLocal(boat, bot.x, bot.z)
+          const canJumpNow = bot.riding && landAhead(bot, nearest, 2.75)
+          const walkGoal =
+            bot.riding && !canJumpNow && (Math.abs(loc.x) > 0.75 || loc.z > -1.8)
+              ? boatWorld(boat, 0, -3.5)
+              : nearest
+          steer(cmd, bot, walkGoal, 1)
+          cmd.jump = canJumpNow
           look ??= heading(bot, nearest)
         }
       } else if (now >= s.arrival - 350) {

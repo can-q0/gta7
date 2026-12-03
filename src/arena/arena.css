@@ -574,5 +574,12 @@
 .ar-boat-hud > i > b { display:block; height:100%; background:#75d9cd; transition:width .15s ease,background .15s ease; }
 .ar-boat-hud > i > b.is-warn { background:#ffb875; }
 .ar-boat-hud > i > b.is-crit { background:#f06055; }
-.ar-drive-prompt { position:absolute; left:50%; bottom:104px; transform:translateX(-50%); padding:7px 14px; background:#18272be8; border:1px solid var(--amber); color:var(--ivory); font:600 13px Barlow,sans-serif; letter-spacing:.03em; border-radius:2px; cursor:pointer; white-space:nowrap; }
+.ar-drive-prompt { position:absolute; left:50%; bottom:104px; transform:translateX(-50%); max-width:calc(100vw - 24px); padding:7px 14px; background:#18272be8; border:1px solid var(--amber); color:var(--ivory); font:600 13px Barlow,sans-serif; letter-spacing:.03em; border-radius:2px; cursor:pointer; text-align:center; touch-action:manipulation; }
 .ar-drive-prompt.is-driving { border-color:#75d9cd; background:#14282ce8; color:#dffaf6; }
+.ar-drive-prompt.is-hint { border-color:#ffb87588; background:#142124cc; color:#e6e2d2; pointer-events:none; }
+#ar-touch-drive { border-color:var(--amber); background:#2c2217e8; color:#ffe2b8; font-weight:700; }
+#ar-touch-drive.is-driving { border-color:#75d9cd; background:#132a2de8; color:#dffaf6; }
+@media (pointer: coarse) {
+  .ar-boat-hud { bottom:166px; }
+  .ar-drive-prompt { bottom:216px; font-size:12px; padding:6px 12px; }
+}

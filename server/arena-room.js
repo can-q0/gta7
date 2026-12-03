@@ -444,15 +444,18 @@ export class ArenaRoom extends DurableObject {
       m.steps.every(validInput)
     ) {
       // Only time earned on the room clock can move a player. Packet arrival can be bursty.
-      peer.budget = Math.min(8 * tickMs, peer.budget + Math.max(0, now - peer.at))
+      peer.budget = Math.min(8 * tickMs, peer.budget + Math.max(0, now - peer.at) * 1.03)
       peer.at = now
+      let drove = false
       for (const [i, c] of m.steps.entries()) {
         if (c.seq <= p.ack) continue
         p.ack = c.seq
+        if (c.drive) drove = true
         if (peer.budget + 0.001 < tickMs) continue
         peer.budget -= tickMs
         applyInput(this.match, p, c, now - (m.steps.length - i - 1) * tickMs, events)
       }
+      if (drove) peer.lastDriveAt = now
     } else return
     this.bots.listen(this.match, events, now)
     const transition = before !== this.match.phase
@@ -469,7 +472,10 @@ export class ArenaRoom extends DurableObject {
       this.reportToHub()
       this.ctx.waitUntil(this.schedule())
     }
-    if (transition || rosterChanged || events.length || now - this.lastFrame >= 60) this.frame(now, events)
+    const frameGap = p.driving ? 45 : 60
+    const justDrove = peer.lastDriveAt === now
+    if (transition || rosterChanged || justDrove || events.length || now - this.lastFrame >= frameGap)
+      this.frame(now, events)
   }
   webSocketClose(ws, code) {
     const id = ws.deserializeAttachment()?.id

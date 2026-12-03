@@ -8,6 +8,7 @@ import {
   startMatch,
   advanceMatch,
   applyInput,
+  walk,
   STEP,
   removeFighter,
   openFloor,
@@ -16,8 +17,10 @@ import {
   eyeHeight
 } from '../shared/arena.js'
 import {
+  BOAT_DRIVER_SEAT,
   BOAT_HELM,
   BOAT_MAX_HP,
+  boatWorld,
   boatZ,
   landing,
   dryLand,
@@ -336,4 +339,158 @@ test('attackers can press Drive at the helm in a 4v4 match to steer anywhere in 
   }
   assert.ok(s.boat.sinkDepth >= 0.72)
   assert.ok(attackers.every((p) => !p.riding && p.swimming && p.primaryLost))
+})
+
+test('client boat prediction stays locked to helm with zero reconciliation lag-back and gentle docking never sinks the boat', () => {
+  const server = round(4)
+  const driver = server.players.find((p) => p.team === 0)
+  // Place driver at the helm on server and client snapshot
+  driver.x = server.boat.x + BOAT_HELM.x
+  driver.z = server.boat.z + BOAT_HELM.z
+  driver.boatLx = BOAT_HELM.x
+  driver.boatLz = BOAT_HELM.z
+
+  // Simulate client prediction clone (matching src/arena/game.js)
+  let predicted = { ...driver }
+  let predictedBoat = { ...server.boat }
+  const pending = []
+  let now = start + tick
+
+  // Queue 12 steps: enter helm then drive forward + steer right
+  for (let seq = 1; seq <= 12; seq++) {
+    now += tick
+    const cmd = {
+      seq,
+      round: server.round,
+      at: now,
+      yaw: 0,
+      pitch: 0,
+      gun: 0,
+      forward: seq === 1 ? 0 : 1,
+      side: seq === 1 ? 0 : 1,
+      focus: false,
+      crouch: false,
+      jump: false,
+      fire: false,
+      reload: false,
+      drive: seq === 1
+    }
+    walk(predicted, cmd, { ...server, boat: predictedBoat }, cmd.at)
+    pending.push(cmd)
+    const seat = boatWorld(predictedBoat, BOAT_DRIVER_SEAT.x, BOAT_DRIVER_SEAT.z)
+    assert.ok(Math.hypot(predicted.x - seat.x, predicted.z - seat.z) < 1e-6, 'predicted player stays locked to helm seat')
+  }
+
+  const preReconBoat = { x: predictedBoat.x, z: predictedBoat.z, yaw: predictedBoat.yaw }
+  const preReconPlayer = { x: predicted.x, z: predicted.z }
+
+  // Server processes the first 5 commands and broadcasts a snapshot
+  for (const cmd of pending.slice(0, 5)) {
+    advanceMatch(server, cmd.at)
+    applyInput(server, driver, cmd, cmd.at, [])
+    driver.ack = cmd.seq
+  }
+
+  // Client reconciles from server snapshot and replays the remaining 7 unacked steps
+  predicted = { ...driver }
+  predictedBoat = { ...server.boat }
+  const remaining = pending.filter((c) => c.seq > driver.ack)
+  for (const cmd of remaining) {
+    walk(predicted, cmd, { ...server, boat: predictedBoat }, cmd.at)
+  }
+
+  assert.ok(Math.abs(predictedBoat.x - preReconBoat.x) < 1e-6, 'no boat X lag-back on reconciliation')
+  assert.ok(Math.abs(predictedBoat.z - preReconBoat.z) < 1e-6, 'no boat Z lag-back on reconciliation')
+  assert.ok(Math.abs(predictedBoat.yaw - preReconBoat.yaw) < 1e-6, 'no boat yaw snap on reconciliation')
+  assert.ok(Math.hypot(predicted.x - preReconPlayer.x, predicted.z - preReconPlayer.z) < 1e-6, 'no driver camera lag-back')
+
+  // Gentle docking / brushing Pier 01 while steering never wedges or sinks the boat
+  const dockMatch = round(2)
+  const captain = dockMatch.players[0]
+  captain.x = dockMatch.boat.x + BOAT_HELM.x
+  captain.z = dockMatch.boat.z + BOAT_HELM.z
+  captain.boatLx = BOAT_HELM.x
+  captain.boatLz = BOAT_HELM.z
+  input(dockMatch, captain, start + tick, { drive: true })
+  dockMatch.boat.x = -1.5
+  dockMatch.boat.z = 27.6
+  dockMatch.boat.yaw = 0
+  dockMatch.boat.speed = 4.0
+  let t = start + 2 * tick
+  for (let i = 0; i < 45; i++) {
+    t += tick
+    advanceMatch(dockMatch, t)
+    input(dockMatch, captain, t, { forward: 0.4, side: -0.6 })
+  }
+  assert.equal(dockMatch.boat.sinking, false, 'gentle pier brush does not sink the boat')
+  assert.equal(dockMatch.boat.hp, BOAT_MAX_HP, 'gentle docking takes zero hull damage')
+
+  // Jumping while driving leaves the helm cleanly on deck without falling in water
+  t += tick
+  input(dockMatch, captain, t, { jump: true })
+  assert.equal(captain.driving, false)
+  assert.equal(dockMatch.boat.driver, null)
+  assert.equal(captain.riding, true)
+  assert.equal(captain.swimming, false)
+})
+
+test('raider bots drive the boat themselves when no human attacker is aboard, and yield the helm when a human is aboard', () => {
+  // Case 1: Human is Defender, all 4 Raiders are bots -> a Raider bot drives the boat!
+  const s = newMatch(landing.id),
+    host = addFighter(s, 'host'),
+    ai = new ArenaBots()
+  s.hostId = host.id
+  configureSquads(s, host, { t: 'team', team: 1 }, start)
+  for (const level of ['medium', 'medium', 'hard', 'medium'])
+    configureSquads(s, host, { t: 'addBot', team: 0, level }, start)
+  startMatch(s, host, start)
+
+  // Round 1: bot takes helm, drives to Pier 01, docks, and squad disembarks
+  let botDroveR1 = false
+  let now = start
+  for (let i = 0; i < Math.ceil((landing.approach + 6000) / tick); i++) {
+    now = start + i * tick
+    advanceMatch(s, now)
+    ai.step(s, now, [])
+    if (s.boat.driver && s.boat.manual) botDroveR1 = true
+  }
+  assert.equal(botDroveR1, true, 'raider bot took the helm in round 1')
+  assert.equal(s.boat.botDocked, true, 'raider bot completed docking in round 1')
+  assert.ok(s.players.filter((p) => p.bot).every((p) => !p.riding && !p.primaryLost && dryLand(p.x, p.z)))
+
+  // Force Round 2 -> bot captain steers EAST toward Pier 02!
+  s.phase = 'result'
+  s.until = now
+  advanceMatch(s, now)
+  assert.equal(s.round, 2)
+  let botDroveR2 = false
+  let maxBoatX = s.boat.x
+  for (let i = 1; i <= Math.ceil((landing.approach + 8000) / tick); i++) {
+    now += tick
+    advanceMatch(s, now)
+    ai.step(s, now, [])
+    if (s.boat.driver && s.boat.manual) botDroveR2 = true
+    if (s.boat.x > maxBoatX) maxBoatX = s.boat.x
+  }
+  assert.equal(botDroveR2, true, 'raider bot took the helm in round 2')
+  assert.ok(maxBoatX > 10, 'raider bot steered east to Pier 02 on round 2')
+  assert.equal(s.boat.botDocked, true, 'raider bot docked at Pier 02')
+  assert.ok(s.players.filter((p) => p.bot).every((p) => !p.riding && !p.primaryLost && dryLand(p.x, p.z)))
+
+  // Case 2: Human is a Raider aboard the boat with 3 Raider bots -> bots NEVER steal the helm!
+  const withHuman = newMatch(landing.id),
+    humanRaider = addFighter(withHuman, 'human-raider'),
+    ai2 = new ArenaBots()
+  withHuman.hostId = humanRaider.id
+  configureSquads(withHuman, humanRaider, { t: 'addBot', team: 0, level: 'hard' }, start)
+  configureSquads(withHuman, humanRaider, { t: 'addBot', team: 0, level: 'medium' }, start)
+  configureSquads(withHuman, humanRaider, { t: 'addBot', team: 1, level: 'medium' }, start)
+  startMatch(withHuman, humanRaider, start)
+  let t2 = start
+  for (let i = 1; i <= 120; i++) {
+    t2 += tick
+    advanceMatch(withHuman, t2)
+    ai2.step(withHuman, t2, [])
+    assert.equal(withHuman.boat.driver, null, 'bots leave the helm open when a human attacker is on the boat')
+  }
 })

@@ -603,11 +603,11 @@ export function buildLanding(scene) {
     splashes = harborSplashes(scene),
     boat = boatMesh(scene)
   boat.root.rotation.order = 'YXZ'
-  return (s, now, time) => {
+  return (s, now, time, overrideBoat = null) => {
     const t = s?.arrival != null ? seaTime(s, now) : time
-    const b = boatState(s, now),
+    const b = overrideBoat || boatState(s, now),
       z = b.z,
-      throttle = boatThrottle(s, now)
+      throttle = b.manual ? Math.min(1, Math.max(0, b.throttle || 0)) : boatThrottle(s, now)
     u.clock.value = t
     u.center.value = z
     u.boatX.value = b.x

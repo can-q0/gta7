@@ -628,18 +628,35 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     bar.classList.toggle('is-crit', pct <= 25 || boat.sinking)
   }
   const canDriveNow = !!(landing && canWalk(s) && me.hp && (me.driving || nearHelm(me, s, now)))
+  const showHelmHint = !!(
+    landing &&
+    canWalk(s) &&
+    me.hp &&
+    !me.team &&
+    me.riding &&
+    boat &&
+    !boat.sinking &&
+    !boat.driver &&
+    !canDriveNow
+  )
   const drivePrompt = byId('drive-prompt')
-  drivePrompt.hidden = !canDriveNow
+  drivePrompt.hidden = !(canDriveNow || showHelmHint)
   if (canDriveNow) {
     drivePrompt.textContent = me.driving
-      ? 'Driving boat · WASD steer & throttle · Press E to leave helm'
-      : 'Press E · Drive boat'
+      ? 'Driving boat · WASD steer & throttle · Press E or tap to leave'
+      : 'Drive the Boat · Press E or Tap'
     drivePrompt.classList.toggle('is-driving', !!me.driving)
+    drivePrompt.classList.remove('is-hint')
+  } else if (showHelmHint) {
+    drivePrompt.textContent = 'Go to rear helm to Drive the Boat'
+    drivePrompt.classList.remove('is-driving')
+    drivePrompt.classList.add('is-hint')
   }
   const touchDrive = byId('touch-drive')
   if (touchDrive) {
     touchDrive.hidden = !canDriveNow
     touchDrive.textContent = me.driving ? 'Leave' : 'Drive'
+    touchDrive.classList.toggle('is-driving', !!me.driving)
   }
   const seconds = Math.max(0, Math.ceil((s.until - now) / 1000))
   byId('ember-score').textContent = s.score[0]
@@ -697,28 +714,56 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   const announcement = byId('announcer')
   let title = '',
     sub = ''
-  if (me.hp && s.phase === 'countdown' && (!landing || me.team || me.riding)) {
-    title = landing
-      ? me.team
+  const earlyLive =
+    landing &&
+    s.phase === 'live' &&
+    me.hp &&
+    !me.team &&
+    me.riding &&
+    boat &&
+    !boat.sinking &&
+    !boat.driver &&
+    s.arrival != null &&
+    now - s.arrival < 3500
+  if (me.hp && landing && !me.team && me.riding && boat?.sinking && canWalk(s)) {
+    title = 'Boat sinking!'
+    sub = 'Jump clear · Swim to a yellow dock ladder'
+  } else if (
+    me.hp &&
+    (s.phase === 'countdown' || earlyLive) &&
+    (!landing || me.team || me.riding)
+  ) {
+    if (landing && !me.team) {
+      if (!me.driving) {
+        if (!boat?.driver) {
+          title = 'Drive the Boat'
+          sub = nearHelm(me, s, now)
+            ? 'Press E or tap Drive · Steer to any pier or shore'
+            : 'Head to the rear helm · Press E or tap Drive'
+        } else if (s.phase === 'countdown') {
+          title = 'Boat inbound'
+          sub = 'Teammate at the helm · Weapons live · Jump to disembark'
+        }
+      }
+    } else {
+      title = landing
         ? deployed(s, me, now)
           ? 'Defend the landing'
           : 'Deploy in ' +
             Math.ceil((s.arrival - harbor.approach + harbor.defenderDelay - now) / 1000)
-        : 'Boat inbound'
-      : 'Deploy in ' + Math.max(1, seconds)
-    sub = landing
-      ? me.team
+        : 'Deploy in ' + Math.max(1, seconds)
+      sub = landing
         ? me.z < -54
           ? 'Roof ladder behind Port Control'
           : 'Move into position'
-        : 'Weapons live · Jump to disembark'
-      : (s.mode === 'competitive'
-          ? 'Competitive Ranked'
-          : practice
-            ? 'Offline match'
-            : teams[me.team]) +
-        '  /  Round ' +
-        s.round
+        : (s.mode === 'competitive'
+            ? 'Competitive Ranked'
+            : practice
+              ? 'Offline match'
+              : teams[me.team]) +
+          '  /  Round ' +
+          s.round
+    }
   } else if (s.phase === 'result') {
     title = s.winner < 0 ? 'Round drawn' : teams[s.winner] + (landing ? ' win' : ' wins')
     sub = 'Next round in ' + seconds
