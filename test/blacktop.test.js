@@ -198,10 +198,10 @@ test('Blacktop scoring rules: blast without extraction awards 0 points; death be
   }
 })
 
-test('Blacktop 6-round match switches attackers and defenders after Round 4', () => {
+test('Blacktop first-to-5 match switches attackers and defenders after Round 4', () => {
   const { s, now: t0 } = setup(4, { mode: 'competitive' })
   let now = t0
-  // Simulate 4 rounds (2-2 tie so match continues into Rounds 5 & 6)
+  // Simulate 4 rounds (2-2 tie so match continues into Round 5+ after side swap)
   for (let r = 1; r <= 4; r++) {
     assert.equal(s.round, r)
     assert.equal(s.attackTeam, 0, `Team 0 attacks in round ${r}`)
@@ -238,21 +238,17 @@ test('Blacktop 6-round match switches attackers and defenders after Round 4', ()
     'Team 0 spawns on compound ground as Defenders after side swap'
   )
 
-  // Play Rounds 5 & 6 (one win each -> 3-3 draw finishes at Round 6!)
-  for (const r of [5, 6]) {
+  // Team 1 wins 3 straight rounds as Attackers (Rounds 5, 6, 7) -> reaches 5 points and wins!
+  for (const r of [5, 6, 7]) {
     assert.equal(s.round, r)
     assert.equal(s.attackTeam, 1)
-    if (r === 5) {
-      s.bomb.state = 'planted'
-      s.bomb.detonateAt = now
-      s.heli.extracted = true
-      s.heli.extractedCount = 1
-    } else {
-      for (const p of s.players) if (isAttacker(s, p)) p.hp = 0
-    }
+    s.bomb.state = 'planted'
+    s.bomb.detonateAt = now
+    s.heli.extracted = true
+    s.heli.extractedCount = 1
     now += tick
     advanceMatch(s, now)
-    if (r === 5) {
+    if (r < 7) {
       assert.equal(s.phase, 'result')
       now = s.until + tick
       advanceMatch(s, now)
@@ -260,8 +256,9 @@ test('Blacktop 6-round match switches attackers and defenders after Round 4', ()
       advanceMatch(s, now)
     }
   }
-  assert.equal(s.phase, 'finished', '6-round match concludes after round 6')
-  assert.deepEqual(s.score, [3, 3])
+  assert.equal(s.phase, 'finished', 'match concludes when a team reaches 5 points')
+  assert.equal(s.winner, 1)
+  assert.deepEqual(s.score, [2, 5])
 })
 
 test('Blacktop tactical bot squad flies in, lands, plants bomb, extracts by helicopter, and defender bots detach planted bombs', () => {

@@ -165,7 +165,7 @@ export class ArenaControls {
     return (
       this.locked &&
       this.game.match &&
-      (this.game.marketOpen || !canWalk(this.game.match)) &&
+      (this.game.marketOpen || !this.game.playing) &&
       !this.game.overlay
     )
   }

@@ -15,9 +15,8 @@ export const blacktop = {
   compound: 52, // Ground playable compound: x in [-52, 52], z in [-52, 52]
   extractRadius: 84, // Fly outside |x| >= 84 or |z| >= 84 after planting to extract
   teams: ['Raiders', 'Defenders'],
-  maxRounds: 6,
   swapAfter: 4, // Switch attackers and defenders after round 4
-  winScore: 4,
+  winScore: 5,
   roundSec: 110,
   // Single realistic central industrial objective (Reactor Substation Core) — no artificial painted rings.
   sites: [{ id: 'CORE', name: 'Reactor Core', x: 0, z: -6, radius: 6.5 }],

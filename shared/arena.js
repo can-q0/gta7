@@ -514,10 +514,10 @@ function beginRound(s, now) {
     s.attackTeam = 0
     s.sidesSwapped = false
   } else if (s.map === blacktop.id) {
-    const swapped = s.round > blacktop.swapAfter
+    const swapped = Math.floor((s.round - 1) / blacktop.swapAfter) % 2 === 1
     s.sidesSwapped = swapped
     s.attackTeam = swapped ? 1 : 0
-    s.until = now + (s.round === blacktop.swapAfter + 1 ? 4500 : 3500)
+    s.until = now + (s.round > 1 && (s.round - 1) % blacktop.swapAfter === 0 ? 4500 : 3500)
     s.boat = null
     s.heli = newHeli(s.round, now)
     s.bomb = newBomb()
@@ -563,9 +563,7 @@ function endRound(s, winner, now, reason = '') {
   s.winner = winner
   s.roundReason = reason
   if (winner >= 0) s.score[winner]++
-  const reachedWin = s.score.includes(winScore)
-  const reachedLimit = isHeliMap && s.round >= blacktop.maxRounds
-  if (reachedWin || reachedLimit) {
+  if (s.score.includes(winScore)) {
     s.phase = 'finished'
     s.winner = s.score[0] === s.score[1] ? -1 : Number(s.score[1] > s.score[0])
     s.until = 0

@@ -456,7 +456,7 @@ class ArenaGame {
       map.id === 'breakwater'
         ? 'Land by speedboat or defend the piers. First team to five rounds wins.'
         : map.id === 'blacktop'
-          ? 'Fly the helicopter in, land anywhere clear, plant C4 at the central Reactor Core, and extract by air before detonation. 6 rounds · Switch sides after Round 4.'
+          ? 'Fly the helicopter in, land anywhere clear, plant C4 at the central Reactor Core, and extract by air before detonation. First team to 5 wins · Switch sides after Round 4.'
           : 'One life per round. First team to five wins.'
     for (const button of this.root.querySelectorAll('[data-map]'))
       button.setAttribute('aria-pressed', String(button.dataset.map === map.id))

@@ -780,11 +780,9 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   byId('ember-score').textContent = s.score[0]
   byId('tide-score').textContent = s.score[1]
   byId('round').textContent =
-    (landing && s.phase === 'countdown'
-      ? 'DOCKING · '
-      : heliMap
-        ? `R${s.round}/${blacktop.maxRounds} · `
-        : 'ROUND ') + (heliMap ? (atk ? 'ATK' : 'DEF') : String(s.round).padStart(2, '0'))
+    (landing && s.phase === 'countdown' ? 'DOCKING · ' : 'ROUND ') +
+    String(s.round).padStart(2, '0') +
+    (heliMap ? (atk ? ' · ATK' : ' · DEF') : '')
   byId('mode-tag').textContent =
     s.mode === 'competitive' ? 'COMPETITIVE' : s.rivals ? 'RIVALS' : practice ? 'OFFLINE' : 'FRIENDLY'
   byId('time').textContent = canWalk(s)
@@ -872,7 +870,7 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     s.arrival != null &&
     now - s.arrival < 3500
   if (heliMap && s.phase === 'countdown' && me.hp) {
-    const swapBanner = s.round === blacktop.swapAfter + 1
+    const swapBanner = s.round > 1 && (s.round - 1) % blacktop.swapAfter === 0
     title = swapBanner
       ? 'SWITCHING SIDES!'
       : atk
@@ -1047,7 +1045,7 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
       : ' Raiders launch after 1 second — head to the rear helm to Drive the Boat to any dock. Weapons are stowed while swimming.'
   if (!finished && s.map === 'blacktop')
     byId('room-note').textContent +=
-      ' Blacktop: 6-round helicopter C4 extraction (sides switch after Round 4). Fly with WASD + Space (Up) / Shift, C, or Q (Down), land anywhere open, plant at the Reactor Core, and fly out before detonation.'
+      ' Blacktop: First to 5 wins (sides switch after Round 4). Fly with WASD + Space (Up) / Shift, C, or Q (Down), land anywhere open, plant at the Reactor Core, and fly out before detonation.'
 }
 
 export function drawReport(hits, shooter) {
