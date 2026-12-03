@@ -61,14 +61,13 @@ function wallFinish(kind) {
     }
   })
   tex.wrapS = tex.wrapT = T.RepeatWrapping
+  tex.anisotropy = 8
   if (masonry) tex.repeat.set(5, 1.4)
   return new T.MeshStandardMaterial({
     map: tex,
-    bumpMap: tex,
-    bumpScale: masonry ? 0.032 : 0.024,
-    roughness: masonry ? 0.91 : 0.54,
-    metalness: masonry ? 0.02 : 0.44,
-    envMapIntensity: masonry ? 0.62 : 0.95
+    roughness: masonry ? 0.92 : 0.68,
+    metalness: masonry ? 0.02 : 0.24,
+    envMapIntensity: masonry ? 0.58 : 0.72
   })
 }
 
@@ -205,7 +204,7 @@ export function turbineHall(p) {
   // Local +Z faces the lane. The raised clerestories break the roofline.
   const g = group(p, 30, 0, 0.8)
   g.rotation.y = -Math.PI / 2
-  box(g, 0, 3.76, 0, 39, 7.52, 12, solid('#9a765d'))
+  box(g, 0, 3.76, -0.05, 39, 7.52, 11.9, solid('#9a765d'))
   panel(g, 0, 3.78, 6.008, 39, 7.49, brick)
   box(g, 0, 0.62, 6.045, 39, 1.24, 0.16, solid('#95958b'))
   for (let i = 0; i < 7; i++) {

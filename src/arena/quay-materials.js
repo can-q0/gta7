@@ -145,11 +145,12 @@ export function weatheredPaint(material, localSpace = false) {
       roughnessFactor = mix(roughnessFactor, 0.20, wrTide * 0.75);
     `,
     normal: `
+      float wnFade = 1.0 - smoothstep(24.0, 72.0, length(cameraPosition - dockPoint));
       vec3 wnAxis = abs(normalize(dockNormal));
       vec2 wnTile = wnAxis.y > 0.64
         ? dockPoint.xz
         : vec2(wnAxis.x > wnAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
-      vec2 wnSlope = (texture2D(aggregate, wnTile * 0.72).gb * 2.0 - 1.0) * ${isMetal ? '0.085' : '0.16'};
+      vec2 wnSlope = (texture2D(aggregate, wnTile * 0.72).gb * 2.0 - 1.0) * ${isMetal ? '0.075' : '0.14'} * wnFade;
       vec3 wnWorld = wnAxis.y > 0.64
         ? vec3(wnSlope.x, 0.0, wnSlope.y)
         : (wnAxis.x > wnAxis.z ? vec3(0.0, wnSlope.y, wnSlope.x) : vec3(wnSlope.x, wnSlope.y, 0.0));

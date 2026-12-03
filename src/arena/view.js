@@ -362,7 +362,7 @@ export class ArenaView {
     this.frameIndex = 0
 
     this.environments = new Map()
-    this.eye = new T.PerspectiveCamera(69, 1, 0.06, 950)
+    this.eye = new T.PerspectiveCamera(69, 1, 0.18, 950)
     this.cameraTarget = new T.Vector3()
     this.eye.rotation.order = 'YXZ'
     this.handScene = new T.Scene()

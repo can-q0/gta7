@@ -47,12 +47,10 @@ function skin(paint, end) {
     c.fillRect(0, 0, w, h)
     const spacing = end ? 42 : 33
     for (let x = 9; x < w; x += spacing) {
-      c.fillStyle = '#0e1d2240'
+      c.fillStyle = '#0e1d2224'
       c.fillRect(x, 12, spacing * 0.32, h - 24)
-      c.fillStyle = '#10202435'
-      c.fillRect(x, 13, 3, h - 26)
-      c.fillStyle = '#fff3cb36'
-      c.fillRect(x + spacing * 0.32, 13, 3, h - 26)
+      c.fillStyle = '#fff3cb1c'
+      c.fillRect(x + spacing * 0.32, 13, 2, h - 26)
     }
     c.fillStyle = paint === 'bone' ? '#404f4d' : '#e8dfc6'
     c.textAlign = 'left'
@@ -110,13 +108,12 @@ function skin(paint, end) {
       c.fillRect(random() * w, random() * h, 3 + random() * 14, 1 + random() * 2.4)
     }
   })
+  map.anisotropy = 8
   const mat = new T.MeshStandardMaterial({
     map,
-    bumpMap: map,
-    bumpScale: 0.018,
-    roughness: 0.64,
-    metalness: 0.34,
-    envMapIntensity: 0.92
+    roughness: 0.78,
+    metalness: 0.12,
+    envMapIntensity: 0.65
   })
   skins.set(key, mat)
   return mat
@@ -176,12 +173,24 @@ export function container(parent, x, y, z, w, d, h, paint, distant = false) {
     p.rotation.y = Math.PI / 2
   }
   const body = solid(paints[paint])
-  box(p, 0, h / 2, 0, w, h, distant ? d : d - 0.085, body)
+  // Keep the inner structural core safely inset from outer textured panels and corrugated troughs
+  // with zero coplanar overlap so distant views never z-fight or shimmer.
+  box(p, 0, h / 2 - 0.04, 0, w - 0.1, h - 0.08, distant ? d - 0.1 : d - 0.16, body)
+  box(
+    p,
+    0,
+    distant ? h - 0.03 : h - 0.045,
+    0,
+    distant ? w - 0.02 : w - 0.12,
+    0.06,
+    distant ? d - 0.02 : d - 0.1,
+    body
+  )
   for (const face of [-1, 1]) {
     if (distant)
-      panel(p, 0, h / 2, face * (d / 2 + 0.008), w, h, skin(paint, false), face === 1 ? 0 : Math.PI)
+      panel(p, 0, h / 2, face * (d / 2), w, h, skin(paint, false), face === 1 ? 0 : Math.PI)
     else corrugatedFace(p, face, w, d, h, paint)
-    panel(p, face * (w / 2 + 0.008), h / 2, 0, d, h, skin(paint, true), (face * Math.PI) / 2)
+    panel(p, face * (w / 2), h / 2, 0, d, h, skin(paint, true), (face * Math.PI) / 2)
     if (distant) continue
     for (const yy of [0.07, h - 0.07]) box(p, 0, yy, (face * d) / 2, w + 0.04, 0.14, 0.09, body)
     for (const zz of [-0.35, -0.16, 0.16, 0.35]) {
@@ -241,13 +250,12 @@ export function coverPaint(crate) {
     c.fillStyle = baseDirt
     c.fillRect(0, h * 0.74, w, h * 0.26)
   })
+  map.anisotropy = 8
   return new T.MeshStandardMaterial({
     map,
-    bumpMap: map,
-    bumpScale: crate ? 0.024 : 0.018,
-    roughness: crate ? 0.86 : 0.9,
-    metalness: 0.03,
-    envMapIntensity: 0.68
+    roughness: crate ? 0.88 : 0.92,
+    metalness: 0.02,
+    envMapIntensity: 0.6
   })
 }
 export function crane(parent, x, z, scale, yaw) {
@@ -303,9 +311,9 @@ export function dockLighting(scene, extent = 39, gl = null, presetKey = 'drydock
   })
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.mapSize.set(2048, 2048)
-  sun.shadow.bias = -0.0003
-  sun.shadow.normalBias = 0.028
-  sun.shadow.radius = 2.2
+  sun.shadow.bias = -0.0004
+  sun.shadow.normalBias = 0.018
+  sun.shadow.radius = 2.0
   scene.add(sun)
   // Subtle opposite-azimuth sky bounce fill so shadow sides have rich cool-blue depth
   const skyFill = new T.DirectionalLight('#9bc2df', 0.52)
@@ -362,10 +370,10 @@ export function buildYard(scene, gl) {
     else if (b.paint === 'crate') {
       const frame = solid('#5a5446'),
         face = solid('#a48d67')
-      box(p, b.x, b.h / 2, b.z, b.w, b.h, b.d, face)
+      box(p, b.x, b.h / 2, b.z, b.w - 0.06, b.h, b.d - 0.06, face)
       for (const s of [-1, 1]) {
-        panel(p, b.x, b.h / 2, b.z + s * (b.d / 2 + 0.005), b.w, b.h, wood, s > 0 ? 0 : Math.PI)
-        panel(p, b.x + s * (b.w / 2 + 0.005), b.h / 2, b.z, b.d, b.h, wood, (s * Math.PI) / 2)
+        panel(p, b.x, b.h / 2, b.z + s * (b.d / 2), b.w, b.h, wood, s > 0 ? 0 : Math.PI)
+        panel(p, b.x + s * (b.w / 2), b.h / 2, b.z, b.d, b.h, wood, (s * Math.PI) / 2)
         box(p, b.x + s * b.w * 0.33, b.h / 2, b.z, 0.085, b.h + 0.05, b.d + 0.045, frame)
         for (const yy of [0.1, b.h - 0.1])
           box(p, b.x, yy, b.z + (s * b.d) / 2, b.w, 0.14, 0.07, frame)
@@ -380,11 +388,11 @@ export function buildYard(scene, gl) {
           4
         )
       }
-      panel(p, b.x + 0.18, b.h * 0.6, b.z + b.d / 2 + 0.008, 0.46, 0.34, solid('#dacfb0'))
+      panel(p, b.x + 0.18, b.h * 0.6, b.z + b.d / 2 + 0.028, 0.46, 0.34, solid('#dacfb0'))
     } else {
-      box(p, b.x, b.h / 2, b.z, b.w, b.h, b.d, concrete)
+      box(p, b.x, b.h / 2, b.z, b.w, b.h, b.d - 0.06, concrete)
       for (const s of [-1, 1])
-        panel(p, b.x, b.h / 2, b.z + s * (b.d / 2 + 0.008), b.w, b.h, stripe, s > 0 ? 0 : Math.PI)
+        panel(p, b.x, b.h / 2, b.z + s * (b.d / 2), b.w, b.h, stripe, s > 0 ? 0 : Math.PI)
     }
   }
   const tide = harborWater(scene, gl, harbor(p))
