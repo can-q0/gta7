@@ -198,8 +198,12 @@ function visibleContact(s, bot, current, now, settled) {
   const eye = [bot.x, bot.y + eyeHeight(bot), bot.z]
   for (const p of s.players) {
     if (p.team === bot.team || !p.hp || !deployed(s, p, now)) continue
+    // Armored helicopter cockpit shields pilots; bots don't snipe airborne riders before touchdown.
+    if (p.piloting) continue
+    if (p.inHeli && s.heli && s.heli.y > 3.5) continue
     const range = distance(bot, p),
       yaw = heading(bot, p)
+    if (s.map === blacktop.id && range > 56) continue
     if (Math.abs(angleDelta(bot.yaw, yaw)) > 0.95) continue
     // Try the torso first, then the head for a player peeking over low cover.
     const precise = settled && p.id === current && range < 28
@@ -641,7 +645,12 @@ export class ArenaBot {
       this.nextScan = now + 95 + (bot.slot % 4) * 8
     } else if (this.cachedContact) {
       const liveTarget = s.players.find(
-        (p) => p.id === this.cachedContact.id && p.hp > 0 && deployed(s, p, now)
+        (p) =>
+          p.id === this.cachedContact.id &&
+          p.hp > 0 &&
+          !p.piloting &&
+          !(p.inHeli && s.heli && s.heli.y > 3.5) &&
+          deployed(s, p, now)
       )
       if (liveTarget) {
         const range = distance(bot, liveTarget),

@@ -28,7 +28,7 @@ export const blacktop = {
   ]
 }
 
-export const HELI_MAX_HP = 520
+export const HELI_MAX_HP = 620
 export const HELI_MAX_Y = 20
 export const HELI_CRUISE_Y = 12
 export const HELI_PILOT_SEAT = { x: 0, y: 0.72, z: -1.45 }
@@ -44,43 +44,61 @@ export const BOMB_FUSE_MS = 35000
 
 const cover = (x, z, w, d, h, paint, landmark) => ({ x, z, w, d, h, paint, landmark })
 
-// Clean, realistic 104m x 104m industrial compound surrounding the central Reactor Core (0, -6).
-// Open paved aprons on South, East, and NW let helicopters touch down naturally anywhere clear.
+// Rich, densely covered 104m x 104m industrial airbase & substation compound.
+// Many distinct realistic structure types break long sightlines and shelter helicopter landing zones.
 blacktop.covers = [
-  // Central Reactor Core structural piers (framing the plantable substation core at 0, -6)
+  // Central Reactor Core structural transformer piers & close-in pinch barriers (0, -6)
   cover(-7.5, -6, 2.4, 8.2, 3.6, 'bone', 'substation'),
   cover(7.5, -6, 2.4, 8.2, 3.6, 'bone', 'substation'),
   cover(0, -13.5, 9.6, 2.6, 3.4, 'teal'),
   cover(-4.2, 1.8, 3.8, 1.5, 1.35, 'barrier'),
   cover(4.2, 1.8, 3.8, 1.5, 1.35, 'barrier'),
+  cover(-12.5, -6, 2.2, 3.4, 1.65, 'crate'),
+  cover(12.5, -6, 2.2, 3.4, 1.65, 'crate'),
 
-  // North Hangar & Control Block
-  cover(-18, -38, 13.0, 5.2, 5.4, 'bone', 'hangar'),
-  cover(14, -38, 12.0, 5.0, 5.2, 'teal', 'hangar'),
-  cover(-2, -32, 6.4, 3.0, 3.6, 'bone', 'command'),
-  cover(-14, -24, 4.4, 2.2, 1.6, 'crate'),
-  cover(14, -24, 4.8, 2.2, 1.6, 'crate'),
+  // North Hangars, Radar Comms Shelter & Command Office
+  cover(-18, -39, 13.0, 5.4, 5.4, 'bone', 'hangar'),
+  cover(15, -39, 12.6, 5.2, 5.2, 'teal', 'hangar'),
+  cover(-2, -31, 6.4, 3.2, 3.6, 'bone', 'command'),
+  cover(32, -36, 5.6, 4.4, 3.5, 'slate', 'radarShelter'),
+  cover(-14, -23, 4.6, 2.2, 1.65, 'crate'),
+  cover(14, -23, 4.8, 2.2, 1.65, 'crate'),
+  cover(-2, -21, 4.2, 1.5, 1.4, 'barrier'),
+  cover(24, -27, 3.0, 6.8, 2.8, 'olive', 'truck'),
 
-  // West Logistics Yard & Security Lane
-  cover(-32, -16, 3.4, 11.5, 3.4, 'teal'),
-  cover(-34, 6, 3.4, 11.0, 3.4, 'oxide'),
-  cover(-20, -14, 2.6, 6.2, 2.4, 'crate'),
-  cover(-21, 6, 6.8, 2.8, 3.2, 'bone'),
-  cover(-14, 18, 5.6, 2.4, 1.4, 'barrier'),
+  // West Industrial Fuel Farm & Logistics Yard (protects NW landing apron -34, -34)
+  cover(-36, -19, 8.4, 3.2, 3.3, 'cream', 'fuelTank'),
+  cover(-36, -12, 8.4, 3.2, 3.3, 'cream', 'fuelTank'),
+  cover(-22, -16, 3.2, 7.6, 3.2, 'teal'),
+  cover(-43, -4, 3.0, 9.2, 3.3, 'bone'),
+  cover(-32, 4, 3.2, 10.2, 3.4, 'oxide'),
+  cover(-20, 4, 6.6, 2.8, 3.2, 'bone'),
+  cover(-24, -4, 4.2, 1.6, 1.4, 'barrier'),
+  cover(-13, 8, 2.6, 4.2, 2.1, 'crate'),
+  cover(-42, 14, 3.2, 7.2, 2.8, 'olive', 'truck'),
+  cover(-28, 17, 7.2, 2.2, 3.0, 'concrete', 'blastWall'),
 
-  // East Logistics Yard & Fuel Apron
-  cover(22, -12, 3.2, 9.2, 3.3, 'oxide'),
-  cover(22, 12, 8.4, 3.2, 3.4, 'bone'),
-  cover(36, 16, 3.4, 10.5, 3.3, 'teal'),
-  cover(14, 24, 7.6, 3.0, 3.2, 'oxide'),
-  cover(26, 2, 4.0, 1.6, 1.4, 'barrier'),
+  // East Apron, Blast Deflectors, Trucks & Checkpoint (shelters East landing zone 36, -18)
+  cover(22, -12, 3.2, 8.6, 3.3, 'oxide'),
+  cover(26, -2, 7.0, 2.2, 3.0, 'concrete', 'blastWall'),
+  cover(43, -4, 3.8, 3.4, 2.9, 'bone', 'guardHouse'),
+  cover(22, 10, 8.4, 3.2, 3.4, 'bone'),
+  cover(35, 10, 3.2, 7.4, 2.8, 'olive', 'truck'),
+  cover(42, 22, 3.2, 9.4, 3.3, 'teal'),
+  cover(14, 21, 7.4, 3.0, 3.2, 'oxide'),
+  cover(14, 4, 2.4, 4.6, 1.65, 'crate'),
+  cover(28, 22, 5.2, 2.4, 2.1, 'crate'),
+  cover(34, 34, 8.2, 3.2, 3.3, 'cream', 'fuelTank'),
 
-  // South Courtyard Cover (leaving wide open paved apron around South & SE)
-  cover(0, 15, 7.4, 2.8, 3.2, 'teal'),
-  cover(-8, 28, 6.8, 2.8, 3.1, 'oxide'),
-  cover(28, 34, 8.0, 3.2, 3.2, 'bone'),
-  cover(-36, 24, 6.0, 2.8, 3.1, 'teal'),
-  cover(-42, -4, 3.0, 8.5, 3.2, 'bone')
+  // South Courtyard, Blast Deflectors, Trucks & Gatehouse (shelters South landing zone -24, 36)
+  cover(0, 12, 7.8, 2.8, 3.2, 'teal'),
+  cover(-10, 22, 7.4, 2.2, 3.0, 'concrete', 'blastWall'),
+  cover(4, 26, 6.8, 2.8, 2.8, 'olive', 'truck'),
+  cover(-6, 36, 6.8, 2.8, 3.2, 'oxide'),
+  cover(-38, 28, 6.4, 2.8, 3.2, 'teal'),
+  cover(18, 36, 7.2, 2.8, 3.2, 'bone'),
+  cover(-10, 44, 3.8, 3.4, 2.9, 'bone', 'guardHouse'),
+  cover(10, 44, 4.6, 1.6, 1.4, 'barrier')
 ]
 
 export function isAttacker(s, p) {

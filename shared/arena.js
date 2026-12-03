@@ -1039,6 +1039,8 @@ function trace(s, p, origin, dir, limit = Infinity) {
     impact = null
   for (const q of s.players) {
     if (!q.hp || q === p) continue
+    // Armored helicopter cockpit shields the pilot from external gunfire (shots hit helicopter hull instead).
+    if (q.piloting && !p.inHeli) continue
     const contact = fighterImpact(q, origin, dir, dist)
     if (contact) {
       dist = contact.distance
@@ -1098,8 +1100,16 @@ function shoot(s, p, cmd, now, events) {
   const vector = aim.end.map((n, i) => n - origin[i]),
     distance = Math.max(0.00001, Math.hypot(...vector))
   const shotDir = vector.map((n) => n / distance)
-  const { hit, impact, dist, end: traceEnd } = trace(s, p, origin, shotDir, distance + 0.002)
-  let end = traceEnd
+  const { hit: rawHit, impact: rawImpact, dist, end: traceEnd } = trace(
+    s,
+    p,
+    origin,
+    shotDir,
+    distance + 0.002
+  )
+  let hit = rawHit,
+    impact = rawImpact,
+    end = traceEnd
   let boatHit = false,
     boatDamage = 0,
     boatSunk = false,
@@ -1115,9 +1125,12 @@ function shoot(s, p, cmd, now, events) {
       end = origin.map((v, i) => v + shotDir[i] * bDist)
     }
   }
-  if (!hit && !p.inHeli && s.map === blacktop.id) {
+  if (!p.inHeli && s.map === blacktop.id) {
+    // Helicopter belly & fuselage armor intercepts shots before they can pierce through to cabin riders!
     const hDist = heliImpact(s, origin, shotDir, dist)
-    if (Number.isFinite(hDist)) {
+    if (Number.isFinite(hDist) && (!hit || hit.inHeli)) {
+      hit = null
+      impact = null
       heliHit = true
       heliDamage = damageAt(gear, hDist, false)
       heliDestroyed = damageHeli(s, heliDamage, now)
@@ -1132,7 +1145,10 @@ function shoot(s, p, cmd, now, events) {
   const allowFriendly = !!s.rules?.friendlyFire
   const target = hit && (hit.team !== p.team || allowFriendly) ? hit : null
   if (target && deployed(s, target, now)) {
-    const damage = damageAt(gear, impact.distance, impact.zone === 'head')
+    const rawDamage = damageAt(gear, impact.distance, impact.zone === 'head')
+    // Cabin passengers behind open-door armor framing take reduced glancing damage while airborne.
+    const armorScale = target.inHeli ? 0.55 : 1
+    const damage = Math.max(1, Math.round(rawDamage * armorScale))
     impact.damage = Math.min(target.hp, damage)
     target.hp -= impact.damage
     if (!target.hp) {

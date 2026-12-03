@@ -239,6 +239,113 @@ function jerseyBarrier(parent, b) {
   box(g, 0, b.h * 0.72, 0, b.w * 0.96, b.h * 0.56, b.d * 0.62, curb)
 }
 
+function fuelTankBlock(parent, b) {
+  const g = group(parent, b.x, 0, b.z)
+  const alongX = b.w >= b.d
+  const len = (alongX ? b.w : b.d) - 1.2
+  const diam = Math.min(2.35, (alongX ? b.d : b.w) * 0.78)
+  const rad = diam * 0.5
+  const tankY = 1.95
+  const tankMat = solid('#d8d3c2')
+  // Twin concrete saddle piers supporting the horizontal pressurized tank
+  for (const s of [-1, 1]) {
+    const off = s * len * 0.32
+    if (alongX) box(g, off, 0.78, 0, 0.68, 1.56, diam * 0.92, concrete)
+    else box(g, 0, 0.78, off, diam * 0.92, 1.56, 0.68, concrete)
+  }
+  const tank = cylinder(g, 0, tankY, 0, diam, len, tankMat, 1, 18)
+  if (alongX) tank.rotation.z = Math.PI / 2
+  else tank.rotation.x = Math.PI / 2
+  // Domed end caps & steel retaining bands flush with the cylinder shell
+  for (const s of [-1, 1]) {
+    const end = s * (len / 2)
+    if (alongX) {
+      ball(g, end, tankY, 0, rad * 0.95, diam * 0.99, diam * 0.99, tankMat)
+      cylinder(g, s * len * 0.24, tankY, 0, diam + 0.08, 0.14, rust, 1, 16).rotation.z = Math.PI / 2
+    } else {
+      ball(g, 0, tankY, end, diam * 0.99, diam * 0.99, rad * 0.95, tankMat)
+      cylinder(g, 0, tankY, s * len * 0.24, diam + 0.08, 0.14, rust, 1, 16).rotation.x = Math.PI / 2
+    }
+  }
+  // Top pressure relief valve & steel inspection catwalk strip
+  cylinder(g, 0, tankY + rad + 0.18, 0, 0.32, 0.36, steel, 1, 10)
+  box(g, 0, tankY + rad + 0.05, 0, alongX ? len * 0.45 : 0.45, 0.06, alongX ? 0.45 : len * 0.45, darkAlloy)
+}
+
+function truckBlock(parent, b) {
+  const g = group(parent, b.x, 0, b.z)
+  if (b.w > b.d) g.rotation.y = Math.PI / 2
+  const len = Math.max(b.w, b.d)
+  const wid = Math.min(b.w, b.d) * 0.84
+  const bodyOlive = solid('#4b584d')
+  const canopy = solid('#696b5c')
+  const glazing = dockGlass()
+  // Heavy chassis frame & bumpers
+  box(g, 0, 0.72, 0, wid * 0.92, 0.28, len * 0.92, darkAlloy)
+  box(g, 0, 0.65, -len * 0.47, wid * 0.98, 0.24, 0.22, steel)
+  // Armored forward cab
+  box(g, 0, 1.68, -len * 0.3, wid * 0.94, 1.56, len * 0.3, bodyOlive)
+  box(g, 0, 1.96, -len * 0.455, wid * 0.82, 0.58, 0.06, glazing)
+  box(g, 0, 1.15, -len * 0.455, wid * 0.76, 0.46, 0.08, carbon)
+  // Rear covered cargo bed with structural rib arches
+  box(g, 0, 1.24, len * 0.16, wid, 0.78, len * 0.6, bodyOlive)
+  box(g, 0, 2.08, len * 0.16, wid * 0.96, 0.96, len * 0.58, canopy)
+  for (let i = -2; i <= 2; i++)
+    box(g, 0, 2.12, len * 0.16 + i * (len * 0.12), wid * 0.99, 1.0, 0.09, slate)
+  // Six heavy rubber wheels (diameter 0.92m -> touching ground at y = 0) & steel hubs
+  for (const side of [-1, 1]) {
+    for (const wz of [-len * 0.32, len * 0.08, len * 0.34]) {
+      const wheel = cylinder(g, side * (wid * 0.48), 0.46, wz, 0.92, 0.32, carbon, 1, 14)
+      wheel.rotation.z = Math.PI / 2
+      const rim = cylinder(g, side * (wid * 0.51), 0.46, wz, 0.44, 0.34, steel, 1, 10)
+      rim.rotation.z = Math.PI / 2
+    }
+  }
+}
+
+function radarShelterBlock(parent, b) {
+  const g = group(parent, b.x, 0, b.z)
+  box(g, 0, b.h / 2, 0, b.w, b.h, b.d, slate)
+  box(g, 0, 0.3, 0, b.w + 0.24, 0.6, b.d + 0.24, concrete)
+  box(g, 0, b.h + 0.1, 0, b.w + 0.2, 0.2, b.d + 0.2, darkAlloy)
+  // Steel equipment door & AC louver grilles
+  box(g, 0, 1.35, b.d / 2 + 0.04, 1.25, 2.2, 0.08, steel)
+  box(g, -b.w * 0.28, 1.8, b.d / 2 + 0.04, 1.1, 0.7, 0.08, darkAlloy)
+  // Roof steel lattice mast & angled parabolic satellite dish
+  for (const sx of [-0.45, 0.45])
+    for (const sz of [-0.45, 0.45])
+      rod(g, [sx, b.h, sz], [sx * 0.4, b.h + 4.2, sz * 0.4], 0.05, steel, 6)
+  const dish = cylinder(g, 0, b.h + 4.45, 0.35, 2.25, 0.28, solid('#dad6c8'), 0.28, 18)
+  dish.rotation.x = 0.78
+  rod(g, [0, b.h + 4.45, 0.35], [0, b.h + 5.15, 1.15], 0.04, darkAlloy, 6)
+  ball(g, 0, b.h + 5.18, 1.18, 0.22, 0.22, 0.22, rust)
+}
+
+function blastWallBlock(parent, b) {
+  const g = group(parent, b.x, 0, b.z)
+  // Authentic airfield jet-blast deflector: concrete footing + sloped corrugated steel vanes + rear struts
+  box(g, 0, 0.42, 0, b.w, 0.84, b.d, concrete)
+  const face = box(g, 0, b.h * 0.56, 0.12, b.w * 0.96, b.h * 0.84, 0.28, solid('#6f7978'))
+  face.rotation.x = -0.34
+  for (let x = -b.w * 0.4; x <= b.w * 0.4; x += b.w * 0.2) {
+    rod(g, [x, 0.6, -b.d * 0.38], [x, b.h * 0.88, 0.32], 0.09, steel, 8)
+    box(g, x, b.h * 0.52, -b.d * 0.18, 0.16, b.h * 0.72, b.d * 0.46, darkAlloy)
+  }
+}
+
+function guardHouseBlock(parent, b) {
+  const g = group(parent, b.x, 0, b.z)
+  const glazing = dockGlass()
+  box(g, 0, 0.65, 0, b.w, 1.3, b.d, concrete)
+  box(g, 0, 1.82, 0, b.w * 0.92, 1.05, b.d * 0.92, glazing)
+  // Corner window mullions & wide overhanging flat canopy roof
+  for (const sx of [-1, 1])
+    for (const sz of [-1, 1])
+      box(g, sx * (b.w * 0.46), 1.82, sz * (b.d * 0.46), 0.16, 1.12, 0.16, darkAlloy)
+  box(g, 0, b.h - 0.18, 0, b.w + 0.95, 0.26, b.d + 0.95, slate)
+  box(g, 0, b.h - 0.04, 0, b.w + 1.02, 0.08, b.d + 1.02, amber)
+}
+
 export function buildBlacktop(scene) {
   dockLighting(scene, 105)
   scene.fog = new T.FogExp2('#c4cec9', 0.0029)
@@ -302,12 +409,17 @@ export function buildBlacktop(scene) {
   // Centerpiece realistic unmarked Bomb Objective: Reactor & Power Substation Core (0, -6)
   reactorCore(p)
 
-  // Architectural compound buildings, containers, crates & concrete Jersey barriers
+  // Architectural compound buildings, fuel silos, trucks, radar shelter, blast walls, guard booths & containers
   const crateSkin = coverPaint(true)
   for (const b of blacktop.covers) {
     if (b.landmark === 'command') dispatchCabin(p, b)
     else if (b.landmark === 'substation') substationPier(p, b)
     else if (b.landmark === 'hangar') hangarBlock(p, b)
+    else if (b.landmark === 'fuelTank') fuelTankBlock(p, b)
+    else if (b.landmark === 'truck') truckBlock(p, b)
+    else if (b.landmark === 'radarShelter') radarShelterBlock(p, b)
+    else if (b.landmark === 'blastWall') blastWallBlock(p, b)
+    else if (b.landmark === 'guardHouse') guardHouseBlock(p, b)
     else if (b.paint === 'barrier') jerseyBarrier(p, b)
     else if (['teal', 'oxide', 'bone'].includes(b.paint))
       container(p, b.x, 0, b.z, b.w, b.d, b.h, b.paint)

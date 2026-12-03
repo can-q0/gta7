@@ -6,6 +6,7 @@ import {
   applyInput,
   configureSquads,
   newMatch,
+  openFloor,
   startMatch,
   STEP
 } from '../shared/arena.js'
@@ -15,6 +16,7 @@ import {
   BOMB_FUSE_MS,
   BOMB_PLANT_MS,
   HELI_MAX_HP,
+  heliCanLandAt,
   isAttacker
 } from '../shared/blacktop.js'
 import { ArenaBots } from '../shared/arena-bots.js'
@@ -319,4 +321,125 @@ test('Blacktop tactical bot squad flies in, lands, plants bomb, extracts by heli
     assert.equal(s.bomb.state, 'defused', 'defender bot rushed to Site A and detached the bomb')
     assert.equal(s.winner, 1, 'defenders won +1 point by detaching the bomb')
   }
+})
+
+test('Blacktop compound has dense varied architectural covers while keeping spawns, core, and landing zones clear', () => {
+  assert.ok(blacktop.covers.length >= 40, `expected >= 40 tactical covers, got ${blacktop.covers.length}`)
+  const landmarks = new Set(blacktop.covers.map((c) => c.landmark).filter(Boolean))
+  for (const kind of [
+    'substation',
+    'hangar',
+    'command',
+    'fuelTank',
+    'truck',
+    'radarShelter',
+    'blastWall',
+    'guardHouse'
+  ]) {
+    assert.ok(landmarks.has(kind), `expected landmark structure type "${kind}"`)
+  }
+
+  // Every bot landing clearing must allow landing cleanly with zero cover overlap
+  for (const pad of blacktop.pads) {
+    assert.equal(
+      heliCanLandAt(pad.x, pad.z),
+      true,
+      `landing clearing ${pad.id} (${pad.x}, ${pad.z}) must be unobstructed`
+    )
+    assert.equal(openFloor(pad.x, pad.z, blacktop.id), true)
+  }
+
+  // Central Reactor Core plant spot and all 4 defender spawns must stand on open floor
+  const site = blacktop.sites[0]
+  assert.equal(openFloor(site.x, site.z, blacktop.id), true, 'Reactor Core plant spot is clear')
+  const { s } = setup(8)
+  const defenders = s.players.filter((p) => !isAttacker(s, p))
+  assert.equal(defenders.length, 4)
+  for (const d of defenders) {
+    assert.equal(
+      openFloor(d.x, d.z, blacktop.id),
+      true,
+      `defender spawn (${d.x}, ${d.z}) must not overlap cover`
+    )
+  }
+})
+
+test('Blacktop armored helicopter cockpit and fuselage shield pilots and airborne riders from ground sniping', () => {
+  const { s, now: t0 } = setup(4)
+  const attackers = s.players.filter((p) => isAttacker(s, p))
+  const defenders = s.players.filter((p) => !isAttacker(s, p))
+  const pilot = attackers.find((p) => p.piloting)
+  const rider = attackers.find((p) => !p.piloting)
+  const defender = defenders[0]
+  assert.ok(pilot && rider && defender)
+
+  // Hover helicopter above South open clearing within easy rifle range of the Defender
+  s.heli.x = -24
+  s.heli.y = 8
+  s.heli.z = 36
+  s.heli.yaw = 0
+  s.heli.landed = false
+  let now = t0 + tick
+  advanceMatch(s, now)
+  stepCmd(s, pilot, now, {})
+
+  // Position Defender on open tarmac aiming directly at the pilot's chest/head
+  defender.x = -24
+  defender.y = 0
+  defender.z = 26
+  const dx = pilot.x - defender.x
+  const dz = pilot.z - defender.z
+  const dy = pilot.y + 1.1 - (defender.y + 1.62)
+  const aimYaw = Math.atan2(-dx, -dz)
+  const aimPitch = Math.atan2(dy, Math.hypot(dx, dz))
+  const events = []
+  now += tick
+  stepCmd(s, defender, now, { yaw: aimYaw, pitch: aimPitch, focus: true, fire: true }, events)
+  const shot = events.find((e) => e.id === defender.id)
+  assert.ok(shot, 'defender fired a shot')
+  assert.equal(shot.heliHit, true, 'shot aimed at pilot hits armored helicopter hull instead')
+  assert.ok(s.heli.hp < HELI_MAX_HP, 'helicopter hull absorbs the shot damage')
+  assert.equal(pilot.hp, 100, 'pilot inside armored cockpit takes 0 damage from external gunfire')
+
+  // Aiming up through the belly at the cabin rider also hits helicopter armor first
+  const rdx = rider.x - defender.x
+  const rdz = rider.z - defender.z
+  const rdy = rider.y + 1.1 - (defender.y + 1.62)
+  const hpBefore = s.heli.hp
+  const rEvents = []
+  now += 500
+  stepCmd(
+    s,
+    defender,
+    now,
+    { yaw: Math.atan2(-rdx, -rdz), pitch: Math.atan2(rdy, Math.hypot(rdx, rdz)), focus: true, fire: true },
+    rEvents
+  )
+  assert.equal(rider.hp, 100, 'airborne cabin rider is shielded by helicopter belly armor')
+  assert.ok(s.heli.hp < hpBefore, 'fuselage takes the impact instead of sniping the passenger')
+
+  // Defender bots must NOT aimbot the pilot or airborne riders out of the sky on approach
+  const s2 = newMatch(blacktop.id)
+  const host = addFighter(s2, 'pilot')
+  const ai = new ArenaBots()
+  s2.hostId = host.id
+  configureSquads(s2, host, { t: 'addBot', team: 1, level: 'hard' }, start)
+  configureSquads(s2, host, { t: 'addBot', team: 1, level: 'hard' }, start)
+  startMatch(s2, host, start)
+  let t2 = s2.until
+  advanceMatch(s2, t2)
+  // Place hovering helicopter at y = 10 above South apron directly in front of hard defender bots
+  s2.heli.x = -24
+  s2.heli.y = 10
+  s2.heli.z = 36
+  for (const bot of s2.players.filter((p) => p.bot)) {
+    bot.x = -24
+    bot.z = 22
+  }
+  for (let i = 0; i < 60; i++) {
+    t2 += tick
+    advanceMatch(s2, t2)
+    ai.step(s2, t2, [])
+  }
+  assert.equal(host.hp, 100, 'hard defender bots do not snipe the airborne pilot out of the cockpit')
 })
