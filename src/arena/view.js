@@ -730,10 +730,10 @@ function planBackdrop(yard, w, h, hasPlayers) {
     for (const l of landing.ladders) c.fillRect(X(l.x) - 1.25, Z(l.z) - 1, 2.5, 2.5)
   }
   if (yard === blacktop) {
-    // Outer airspace + extraction zone ring + central compound tarmac + helipads + bomb sites
-    c.fillStyle = '#253136'
+    // Clean architectural plan: outer airspace, dashed exfil line, compound tarmac, central Reactor Core
+    c.fillStyle = '#253034'
     c.fillRect(X(minX), Z(minZ), (maxX - minX) * scale, (maxZ - minZ) * scale)
-    c.strokeStyle = '#ffb45788'
+    c.strokeStyle = '#d4b48366'
     c.setLineDash([4, 3])
     c.strokeRect(
       X(-blacktop.extractRadius),
@@ -742,28 +742,30 @@ function planBackdrop(yard, w, h, hasPlayers) {
       blacktop.extractRadius * 2 * scale
     )
     c.setLineDash([])
-    c.fillStyle = '#3d4d4d'
+    c.fillStyle = '#3b4849'
     c.fillRect(
       X(-blacktop.compound),
       Z(-blacktop.compound),
       blacktop.compound * 2 * scale,
       blacktop.compound * 2 * scale
     )
-    for (const pad of blacktop.pads) {
-      c.strokeStyle = '#e5b254'
-      c.lineWidth = 1.2
-      c.beginPath()
-      c.arc(X(pad.x), Z(pad.z), pad.radius * scale, 0, Math.PI * 2)
-      c.stroke()
-    }
+    // Subtle tactical target zone shading for the central Reactor Core (no bright gamey circles)
     for (const site of blacktop.sites) {
-      c.fillStyle = site.id === 'A' ? '#ff9f5a44' : '#72e3d444'
-      c.beginPath()
-      c.arc(X(site.x), Z(site.z), site.radius * scale, 0, Math.PI * 2)
-      c.fill()
-      c.fillStyle = site.id === 'A' ? '#ffbe7d' : '#9ff5ea'
-      c.font = 'bold 9px sans-serif'
-      c.fillText(site.id, X(site.x) - 3, Z(site.z) + 3)
+      c.fillStyle = '#d89b5a28'
+      c.fillRect(
+        X(site.x - site.radius),
+        Z(site.z - site.radius),
+        site.radius * 2 * scale,
+        site.radius * 2 * scale
+      )
+      c.strokeStyle = '#e2a96888'
+      c.lineWidth = 1
+      c.strokeRect(
+        X(site.x - site.radius),
+        Z(site.z - site.radius),
+        site.radius * 2 * scale,
+        site.radius * 2 * scale
+      )
     }
   }
   const step = yard === landing ? 6 : yard === blacktop ? 12 : 3

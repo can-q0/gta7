@@ -152,15 +152,13 @@ function patrol(s, bot) {
   const side = (lane + s.round) % 2 ? -1 : 1
   const front = bot.team ? 1 : -1
   if (s.map === blacktop.id) {
-    const sites = blacktop.sites
-    const sA = sites[0],
-      sB = sites[1]
+    const core = blacktop.sites[0]
     return isAttacker(s, bot)
-      ? [point(sA.x, sA.z), point(sB.x, sB.z), point(0, -10)]
+      ? [point(core.x, core.z), point(side * 14, -6), point(0, -20)]
       : [
-          point(lane % 2 === 0 ? sA.x + side * 4 : sB.x - side * 4, lane % 2 === 0 ? sA.z + 4 : sB.z - 4),
-          point(side * 12, -8),
-          point(lane % 2 === 0 ? sB.x : sA.x, lane % 2 === 0 ? sB.z : sA.z)
+          point(core.x + side * 8, core.z + (lane % 2 ? 7 : -7)),
+          point(side * 16, -8),
+          point(core.x, core.z - 4)
         ]
   }
   if (s.map !== landing.id)
@@ -475,12 +473,13 @@ export class ArenaBot {
         }
         this.blacktopGoal = point(bomb.x, bomb.z)
       } else {
-        // Rotate smartly between Site A, Site B, and watching the helicopter's LZ!
-        if (botIdx === 0) this.blacktopGoal = point(blacktop.sites[0].x, blacktop.sites[0].z)
-        else if (botIdx === 1) this.blacktopGoal = point(blacktop.sites[1].x, blacktop.sites[1].z)
+        // Guard the central Reactor Core from multiple angles and track incoming helicopter!
+        const core = blacktop.sites[0]
+        if (botIdx === 0) this.blacktopGoal = point(core.x - 9, core.z - 6)
+        else if (botIdx === 1) this.blacktopGoal = point(core.x + 9, core.z + 6)
         else if (onCompoundGround(heli.x, heli.z))
           this.blacktopGoal = point(clamp(heli.x, -46, 46), clamp(heli.z, -46, 46))
-        else this.blacktopGoal = null
+        else this.blacktopGoal = point(core.x, core.z - 10)
       }
     }
     return null

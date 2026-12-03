@@ -19,14 +19,13 @@ export const blacktop = {
   swapAfter: 4, // Switch attackers and defenders after round 4
   winScore: 4,
   roundSec: 110,
-  sites: [
-    { id: 'A', name: 'Site A · Reactor', x: -16, z: -16, radius: 4.5 },
-    { id: 'B', name: 'Site B · Vault', x: 18, z: 8, radius: 4.5 }
-  ],
+  // Single realistic central industrial objective (Reactor Substation Core) — no artificial painted rings.
+  sites: [{ id: 'CORE', name: 'Reactor Core', x: 0, z: -6, radius: 6.5 }],
+  // Internal open-tarmac clearings used only by bot pilots (no painted helipads; players can land anywhere open).
   pads: [
-    { id: 'H1', name: 'South Pad', x: -24, z: 36, radius: 7.5 },
-    { id: 'H2', name: 'East Pad', x: 36, z: -18, radius: 7.5 },
-    { id: 'H3', name: 'North-West Pad', x: -34, z: -34, radius: 7.5 }
+    { id: 'S', x: -24, z: 36, radius: 7.5 },
+    { id: 'E', x: 36, z: -18, radius: 7.5 },
+    { id: 'NW', x: -34, z: -34, radius: 7.5 }
   ]
 }
 
@@ -46,52 +45,43 @@ export const BOMB_FUSE_MS = 35000
 
 const cover = (x, z, w, d, h, paint, landmark) => ({ x, z, w, d, h, paint, landmark })
 
-// Spacious 104m x 104m compound with clear helicopter landing pads (H1, H2, H3),
-// two distinct bomb sites (A & B), and rich tactical lanes & pinch points.
+// Clean, realistic 104m x 104m industrial compound surrounding the central Reactor Core (0, -6).
+// Open paved aprons on South, East, and NW let helicopters touch down naturally anywhere clear.
 blacktop.covers = [
-  // Central command bunker separating Site A and Site B
-  cover(0, -4, 9.5, 4.2, 4.2, 'bone', 'command'),
-  cover(2, -16, 4.0, 9.0, 3.6, 'teal'),
-  cover(-8, 12, 8.2, 3.4, 3.4, 'oxide'),
+  // Central Reactor Core structural piers (framing the plantable substation core at 0, -6)
+  cover(-7.5, -6, 2.4, 8.2, 3.6, 'bone', 'substation'),
+  cover(7.5, -6, 2.4, 8.2, 3.6, 'bone', 'substation'),
+  cover(0, -13.5, 9.6, 2.6, 3.4, 'teal'),
+  cover(-4.2, 1.8, 3.8, 1.5, 1.35, 'barrier'),
+  cover(4.2, 1.8, 3.8, 1.5, 1.35, 'barrier'),
 
-  // Site A (Reactor, -16, -16) perimeter walls & pinch-point cover
-  cover(-24, -16, 2.8, 10.5, 3.3, 'teal'),
-  cover(-16, -25, 10.5, 2.8, 3.3, 'bone'),
-  cover(-9, -20, 2.2, 4.0, 1.5, 'barrier'),
-  cover(-20, -8, 4.8, 1.8, 1.4, 'barrier'),
-  cover(-13, -10, 2.1, 2.1, 1.6, 'crate'),
+  // North Hangar & Control Block
+  cover(-18, -38, 13.0, 5.2, 5.4, 'bone', 'hangar'),
+  cover(14, -38, 12.0, 5.0, 5.2, 'teal', 'hangar'),
+  cover(-2, -32, 6.4, 3.0, 3.6, 'bone', 'command'),
+  cover(-14, -24, 4.4, 2.2, 1.6, 'crate'),
+  cover(14, -24, 4.8, 2.2, 1.6, 'crate'),
 
-  // Site B (Vault, 18, 8) perimeter walls & pinch-point cover
-  cover(27, 8, 2.8, 11.0, 3.4, 'oxide'),
-  cover(18, 18, 10.2, 2.8, 3.4, 'bone'),
-  cover(10, 4, 2.4, 5.2, 2.6, 'crate'),
-  cover(19, -1, 5.0, 1.7, 1.4, 'barrier'),
-  cover(14, 13, 2.2, 2.2, 1.55, 'crate'),
+  // West Logistics Yard & Security Lane
+  cover(-32, -16, 3.4, 11.5, 3.4, 'teal'),
+  cover(-34, 6, 3.4, 11.0, 3.4, 'oxide'),
+  cover(-20, -14, 2.6, 6.2, 2.4, 'crate'),
+  cover(-21, 6, 6.8, 2.8, 3.2, 'bone'),
+  cover(-14, 18, 5.6, 2.4, 1.4, 'barrier'),
 
-  // South approach lane & cover between H1 (-24, 36) and compound core
-  cover(-12, 27, 6.8, 2.8, 3.1, 'teal'),
-  cover(-34, 22, 6.2, 2.8, 3.1, 'oxide'),
-  cover(-24, 19, 3.8, 1.6, 1.35, 'barrier'),
-  cover(6, 30, 8.4, 3.2, 3.3, 'bone'),
-  cover(26, 32, 7.6, 3.2, 3.2, 'teal'),
-  cover(38, 20, 3.2, 9.4, 3.3, 'oxide'),
+  // East Logistics Yard & Fuel Apron
+  cover(22, -12, 3.2, 9.2, 3.3, 'oxide'),
+  cover(22, 12, 8.4, 3.2, 3.4, 'bone'),
+  cover(36, 16, 3.4, 10.5, 3.3, 'teal'),
+  cover(14, 24, 7.6, 3.0, 3.2, 'oxide'),
+  cover(26, 2, 4.0, 1.6, 1.4, 'barrier'),
 
-  // East approach lane & cover between H2 (36, -18) and compound core
-  cover(22, -16, 6.8, 3.0, 3.2, 'teal'),
-  cover(20, -32, 8.5, 3.2, 3.4, 'bone'),
-  cover(35, -36, 7.4, 3.0, 3.1, 'oxide'),
-  cover(28, -8, 3.8, 1.6, 1.35, 'barrier'),
-  cover(42, 4, 2.8, 6.4, 2.4, 'crate'),
-
-  // North & West flanks (around H3 -34, -34 and defender spawn staging)
-  cover(-40, 2, 3.2, 11.0, 3.4, 'teal'),
-  cover(-40, -18, 3.2, 8.0, 3.1, 'oxide'),
-  cover(-20, -39, 9.2, 3.2, 3.5, 'bone'),
-  cover(2, -38, 8.8, 3.2, 3.4, 'teal'),
-  cover(-6, -29, 3.4, 2.2, 1.6, 'crate'),
-  cover(10, -26, 3.8, 1.6, 1.35, 'barrier'),
-  cover(-30, 6, 3.0, 4.4, 2.2, 'crate'),
-  cover(0, 20, 3.6, 1.8, 1.35, 'barrier')
+  // South Courtyard Cover (leaving wide open paved apron around South & SE)
+  cover(0, 15, 7.4, 2.8, 3.2, 'teal'),
+  cover(-8, 28, 6.8, 2.8, 3.1, 'oxide'),
+  cover(28, 34, 8.0, 3.2, 3.2, 'bone'),
+  cover(-36, 24, 6.0, 2.8, 3.1, 'teal'),
+  cover(-42, -4, 3.0, 8.5, 3.2, 'bone')
 ]
 
 export function isAttacker(s, p) {
@@ -288,12 +278,12 @@ export function blacktopSpawn(p, s, now) {
     .sort((a, b) => a.slot - b.slot)
   const idx = Math.max(0, teamMembers.findIndex((q) => q.id === p.id))
   if (!atk) {
-    // Defenders spawn across tactical defensive positions inside the compound.
+    // Defenders spawn across realistic defensive positions guarding the central Reactor Core.
     const spots = [
-      { x: -12, z: -22, yaw: 0.2 },
-      { x: 14, z: 4, yaw: -0.4 },
-      { x: 4, z: -28, yaw: Math.PI },
-      { x: -6, z: 2, yaw: Math.PI }
+      { x: -12, z: -18, yaw: 0.2 },
+      { x: 13, z: -18, yaw: -0.3 },
+      { x: 0, z: -24, yaw: Math.PI },
+      { x: 12, z: 4, yaw: Math.PI }
     ]
     const spot = spots[idx % spots.length]
     return {
@@ -455,18 +445,20 @@ export function stepHeli(s, now, pilotCmd = null, fixedDt = null, pilotRef = nul
   const fx = -Math.sin(heli.yaw),
     fz = -Math.cos(heli.yaw)
 
-  // Vertical collective thrust (hover gently if airborne without pilot so passengers stay safe)
+  // Vertical collective thrust: Space ascends, Shift/C/Q descends.
+  // Pressing W/S while landed automatically lifts gently off the skids so moving feels effortless!
   let targetVy = 0
   if (hasPilot) {
-    targetVy = climb * 8.2
+    if (climb !== 0) targetVy = climb * 9.0
+    else if (Math.abs(fwd) > 0.15 && heli.y < 1.6) targetVy = 4.2
   } else if (heli.y > 0.05) {
     // Auto-settle gently toward ground if pilot exits while hovering low
     targetVy = heli.y < 3.0 ? -2.2 : 0
   }
-  heli.vy += (targetVy - (heli.vy || 0)) * (1 - Math.exp(-dt * 6.5))
+  heli.vy += (targetVy - (heli.vy || 0)) * (1 - Math.exp(-dt * 7.2))
 
-  // Horizontal flight velocity (only translate horizontally once lifted off > 0.35m)
-  const airAuth = heli.y > 0.35 ? 1 : 0
+  // Horizontal flight velocity
+  const airAuth = heli.y > 0.18 || Math.abs(fwd) > 0.15 ? 1 : 0
   const speedCap = 24
   const targetVx = fx * fwd * speedCap * airAuth
   const targetVz = fz * fwd * speedCap * airAuth

@@ -261,12 +261,13 @@ export class ArenaControls {
     }
     if (
       this.game.overlay ||
-      !/^(Key[WASDFRCE]|Arrow(Up|Down|Left|Right)|Digit[12]|Space|ShiftLeft|ShiftRight)$/.test(
+      !/^(Key[WASDFRCEQ]|Arrow(Up|Down|Left|Right)|Digit[12]|Space|ShiftLeft|ShiftRight)$/.test(
         e.code
       )
     )
       return
-    if (e.target instanceof HTMLButtonElement && e.code === 'Space') return
+    if (e.target instanceof HTMLButtonElement && e.code === 'Space' && !this.game.player?.piloting)
+      return
     e.preventDefault()
     if (!down) {
       this.keys.delete(e.code)
@@ -301,7 +302,12 @@ export class ArenaControls {
       reload: this.reload,
       drive: this.drive,
       up: this.upHold || this.keys.has('Space'),
-      down: this.downHold || this.keys.has('KeyC') || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+      down:
+        this.downHold ||
+        this.keys.has('KeyC') ||
+        this.keys.has('KeyQ') ||
+        this.keys.has('ShiftLeft') ||
+        this.keys.has('ShiftRight'),
       interact: this.interactHold || this.keys.has('KeyE')
     }
     this.tap = this.jump = this.reload = this.drive = false

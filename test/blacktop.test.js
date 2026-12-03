@@ -102,7 +102,7 @@ test('Blacktop spawns attackers in helicopter from two alternating sides, lets t
     stepCmd(s, pilot, now, { interact: true })
   }
   assert.equal(s.bomb.state, 'planted')
-  assert.equal(s.bomb.siteId, 'A')
+  assert.equal(s.bomb.siteId, 'CORE')
 
   // Pilot runs back to helicopter, boards, climbs, and flies past extraction perimeter (|z| >= 84)
   pilot.x = s.heli.x + 1
@@ -178,9 +178,9 @@ test('Blacktop scoring rules: blast without extraction awards 0 points; death be
     const { s, now: t0 } = setup(2)
     const def = s.players.find((p) => !isAttacker(s, p))
     s.bomb.state = 'planted'
-    s.bomb.siteId = 'B'
-    s.bomb.x = blacktop.sites[1].x
-    s.bomb.z = blacktop.sites[1].z
+    s.bomb.siteId = 'CORE'
+    s.bomb.x = blacktop.sites[0].x
+    s.bomb.z = blacktop.sites[0].z
     s.bomb.plantedAt = t0
     s.bomb.detonateAt = t0 + BOMB_FUSE_MS
     def.x = s.bomb.x
@@ -309,7 +309,7 @@ test('Blacktop tactical bot squad flies in, lands, plants bomb, extracts by heli
     // Plant bomb at Site A and eliminate attacker so defenders rush to detach
     host.hp = 0
     s.bomb.state = 'planted'
-    s.bomb.siteId = 'A'
+    s.bomb.siteId = 'CORE'
     s.bomb.x = blacktop.sites[0].x
     s.bomb.z = blacktop.sites[0].z
     s.bomb.plantedAt = now

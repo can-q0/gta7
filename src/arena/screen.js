@@ -236,7 +236,7 @@ export function makeScreen() {
       <div class="ar-health"><small id="ar-identity"></small><div><span>+</span><b id="ar-hp">100</b><small>HP</small></div>
         <i><b id="ar-hp-bar"></b></i></div>
       <div class="ar-armory"><small id="ar-weapon"></small><div><i id="ar-gun-icon"></i><b id="ar-ammo"></b><span id="ar-reserve"></span></div><em id="ar-load-status"></em></div>
-      <div class="ar-bindings">${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('C', 'Crouch')}</div>
+      <div id="ar-bindings" class="ar-bindings">${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('C', 'Crouch')}</div>
 
       <div class="ar-touch"><div id="ar-stick" aria-label="Move"><i></i></div>
         <div class="ar-touch-actions">
@@ -246,8 +246,8 @@ export function makeScreen() {
           <button data-arena="reload" aria-label="Reload">Reload</button>
           <button data-arena="jump" aria-label="Jump">Jump</button>
           <button id="ar-touch-drive" data-arena="drive" aria-label="Drive or board vehicle" hidden>Drive</button>
-          <button id="ar-touch-up" aria-label="Helicopter ascend" hidden>Up</button>
-          <button id="ar-touch-down" aria-label="Helicopter descend" hidden>Down</button>
+          <button id="ar-touch-up" aria-label="Helicopter ascend" hidden>▲ Up</button>
+          <button id="ar-touch-down" aria-label="Helicopter descend" hidden>▼ Down</button>
           <button id="ar-touch-plant" aria-label="Plant or detach bomb" hidden>Plant</button>
           <button id="ar-fire" aria-label="Fire weapon">${icon('target')}</button>
         </div></div>
@@ -686,13 +686,13 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     } else if (bomb.state === 'planted') {
       const left = Math.max(0, (bomb.detonateAt - now) / 1000)
       const pct = Math.max(0, Math.min(100, (left / 35) * 100))
-      byId('bomb-label').textContent = `SITE ${bomb.siteId || 'A'} · BOMB ARMED`
+      byId('bomb-label').textContent = 'REACTOR CORE · C4 ARMED'
       byId('bomb-timer').textContent = left.toFixed(1) + 's'
       byId('bomb-sub').textContent = heli?.extracted
         ? 'SQUAD EXTRACTED · DEFENDERS MUST DETACH!'
         : atk
-          ? 'GET TO HELICOPTER & FLY PAST ORANGE BEACONS!'
-          : 'RUSH SITE & HOLD E TO DETACH BOMB!'
+          ? 'BOARD HELICOPTER & FLY OUTSIDE THE COMPOUND PERIMETER!'
+          : 'RUSH REACTOR CORE & HOLD E TO DETACH C4!'
       bar.style.width = `${pct}%`
       bar.className = left < 8 ? 'is-crit' : 'is-armed'
     }
@@ -735,17 +735,17 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
         drivePrompt.textContent = heli?.extracted
           ? 'EXTRACTED! Waiting for bomb detonation…'
           : bomb?.state === 'planted'
-            ? 'BOMB ARMED! Fly outside the orange beacons to EXTRACT!'
+            ? 'C4 ARMED! Space Up · WASD Fly past compound perimeter to EXTRACT!'
             : heli?.landed
-              ? 'Landed · Press E to exit · Space to lift off'
-              : 'Flying · WASD steer · Space Up · C/Shift Down · Land & press E to exit'
+              ? 'Landed · Press E to exit · Space Up / W to take off'
+              : 'W/S Fly · A/D Turn · SPACE Up · SHIFT/C/Q Down · Land anywhere & press E'
       } else if (me.inHeli) {
         drivePrompt.textContent =
-          heli?.y <= 2.6 ? 'Press E or Space · Drop onto compound' : 'Airborne in cabin · Clear to fire from doors'
+          heli?.y <= 2.6 ? 'Press E or Space · Drop onto compound' : 'In Helicopter · Clear to fire from open doors'
       } else if (siteHere) {
-        drivePrompt.textContent = `Hold E · Plant Bomb at ${siteHere.name}`
+        drivePrompt.textContent = `Hold E · Plant C4 at ${siteHere.name}`
       } else if (defuseHere) {
-        drivePrompt.textContent = 'Hold E · Detach Bomb'
+        drivePrompt.textContent = 'Hold E · Detach C4'
       } else if (canHeliToggle) {
         drivePrompt.textContent = heli?.pilot ? 'Press E · Board Helicopter' : 'Press E · Pilot Helicopter'
       }
@@ -843,6 +843,17 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
                 ? 'Reload'
                 : 'Switch weapon'
               : ''
+  const bindings = byId('bindings')
+  const bindMode = me.piloting ? 'heli' : me.driving ? 'boat' : 'foot'
+  if (bindings && bindings.dataset.mode !== bindMode) {
+    bindings.dataset.mode = bindMode
+    bindings.innerHTML =
+      bindMode === 'heli'
+        ? `${control('W / S', 'Fly')}${control('A / D', 'Turn')}${control('Space', 'Up')}${control('Shift / C / Q', 'Down')}${control('E', 'Exit')}`
+        : bindMode === 'boat'
+          ? `${control('W / S', 'Throttle')}${control('A / D', 'Steer')}${control('E / Space', 'Leave helm')}`
+          : `${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('C', 'Crouch')}`
+  }
   const ret = byId('reticle')
   for (const r of RETICLES) ret.classList.toggle('ar-ret-' + r.id, r.id === reticleId)
   ret.hidden = !me.hp || !canWalk(s) || !deployed(s, me, now) || !!me.driving || !!me.piloting || !!me.swimming
@@ -866,10 +877,10 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
       ? 'SWITCHING SIDES!'
       : atk
         ? 'Fly the Helicopter'
-        : 'Defend Sites A & B'
+        : 'Defend the Reactor Core'
     sub = atk
-      ? 'Land in compound · Plant at Site A or B · Extract in helicopter before blast'
-      : 'Stop the bomb plant or detach it before detonation'
+      ? 'WASD fly · Space Up · Shift/C/Q Down · Land anywhere, plant C4 & extract'
+      : 'Guard the central Substation Reactor Core or detach the C4'
   } else if (me.hp && landing && !me.team && me.riding && boat?.sinking && canWalk(s)) {
     title = 'Boat sinking!'
     sub = 'Jump clear · Swim to a yellow dock ladder'
@@ -1036,7 +1047,7 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
       : ' Raiders launch after 1 second — head to the rear helm to Drive the Boat to any dock. Weapons are stowed while swimming.'
   if (!finished && s.map === 'blacktop')
     byId('room-note').textContent +=
-      ' Blacktop: 6-round helicopter bomb extraction (sides switch after Round 4). Attackers must plant at Site A or B and extract ≥1 player in the helicopter before detonation.'
+      ' Blacktop: 6-round helicopter C4 extraction (sides switch after Round 4). Fly with WASD + Space (Up) / Shift, C, or Q (Down), land anywhere open, plant at the Reactor Core, and fly out before detonation.'
 }
 
 export function drawReport(hits, shooter) {
