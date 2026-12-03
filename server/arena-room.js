@@ -33,6 +33,7 @@ function validInput(c) {
     [c.forward, c.side].every((n) => Number.isFinite(n) && Math.abs(n) <= 1) &&
     [c.fire, c.reload, c.focus, c.jump].every((v) => typeof v === 'boolean') &&
     (c.crouch === undefined || typeof c.crouch === 'boolean') &&
+    (c.drive === undefined || typeof c.drive === 'boolean') &&
     (c.gun === 0 || c.gun === 1)
   )
 }
@@ -86,6 +87,7 @@ export class ArenaRoom extends DurableObject {
       this.match && humans.length
         ? {
             mode: this.match.mode || 'friendly',
+            map: this.match.map || 'drydock',
             phase: this.match.phase,
             players: this.match.players.length,
             humans: humans.length,
@@ -189,8 +191,14 @@ export class ArenaRoom extends DurableObject {
     return deadline ? this.ctx.storage.setAlarm(deadline) : this.ctx.storage.deleteAlarm()
   }
   scheduleBots() {
+    const boatMoving =
+      this.match.boat &&
+      (this.match.boat.sinking ||
+        (this.match.boat.manual && !this.match.boat.driver && Math.abs(this.match.boat.speed) > 0.05))
     const active =
-      this.peers.size && canWalk(this.match) && this.match.players.some((p) => p.bot && p.hp)
+      this.peers.size &&
+      canWalk(this.match) &&
+      (this.match.players.some((p) => p.bot && p.hp) || boatMoving)
     if (!active) {
       clearTimeout(this.botTimer)
       this.botTimer = null

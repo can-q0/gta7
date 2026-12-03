@@ -308,6 +308,7 @@ export class MatchHub extends DurableObject {
       this.rooms.set(code, {
         code,
         mode: info.mode || 'friendly',
+        map: info.map === 'breakwater' ? 'breakwater' : 'drydock',
         phase: info.phase || 'lobby',
         players: info.players,
         humans: Number.isFinite(info.humans) ? info.humans : info.players,
@@ -500,10 +501,12 @@ export class MatchHub extends DurableObject {
     for (const entry of compQueue) {
       const waitMs = Math.max(0, now - (entry.c.queuedAt || now))
       const windowRp = 350 + Math.floor(waitMs / 2000) * 180
+      const wantMap = entry.c.map === 'breakwater' ? 'breakwater' : 'drydock'
       const openComp = [...this.rooms.values()]
         .filter(
           (r) =>
             r.mode === 'competitive' &&
+            (r.map || 'drydock') === wantMap &&
             r.phase !== 'finished' &&
             (r.humans ?? r.players) < 8 &&
             Math.abs((r.avgRp ?? DEFAULT_RP) - entry.c.rp) <= windowRp
@@ -536,6 +539,7 @@ export class MatchHub extends DurableObject {
     for (let i = 0; i < remaining.length; i++) {
       if (used.has(i)) continue
       const anchor = remaining[i]
+      const anchorMap = anchor.c.map === 'breakwater' ? 'breakwater' : 'drydock'
       const group = [anchor]
       used.add(i)
       const anchorWait = Math.max(0, now - (anchor.c.queuedAt || now))
@@ -543,6 +547,8 @@ export class MatchHub extends DurableObject {
       for (let j = i + 1; j < remaining.length && group.length < 8; j++) {
         if (used.has(j)) continue
         const cand = remaining[j]
+        const candMap = cand.c.map === 'breakwater' ? 'breakwater' : 'drydock'
+        if (candMap !== anchorMap) continue
         const candWait = Math.max(0, now - (cand.c.queuedAt || now))
         const allowed = Math.max(windowRp, 350 + Math.floor(candWait / 2000) * 180)
         if (Math.abs(cand.c.rp - anchor.c.rp) <= allowed) {
@@ -559,6 +565,7 @@ export class MatchHub extends DurableObject {
       const avgRp = Math.round(group.reduce((sum, e) => sum + e.c.rp, 0) / group.length)
       const code = await this.createArenaRoom({
         mode: 'competitive',
+        map: anchorMap,
         compFill: true,
         autoStart: group.length >= 2,
         expectedCount: group.length,
@@ -569,6 +576,7 @@ export class MatchHub extends DurableObject {
         this.rooms.set(code, {
           code,
           mode: 'competitive',
+          map: anchorMap,
           phase: 'lobby',
           players: group.length,
           humans: group.length,
@@ -705,6 +713,7 @@ export class MatchHub extends DurableObject {
       }
       info.status = 'queue'
       info.mode = m.mode
+      info.map = m.map === 'breakwater' ? 'breakwater' : 'drydock'
       info.queuedAt = Date.now()
       ws.serializeAttachment(info)
       this.send(ws, { t: 'queued', mode: m.mode, queuedAt: info.queuedAt })

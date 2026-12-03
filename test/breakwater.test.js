@@ -15,7 +15,17 @@ import {
   selectPrimary,
   eyeHeight
 } from '../shared/arena.js'
-import { boatZ, landing, dryLand, aboard, boatLane, tower } from '../shared/breakwater.js'
+import {
+  BOAT_HELM,
+  BOAT_MAX_HP,
+  boatZ,
+  landing,
+  dryLand,
+  aboard,
+  boatLane,
+  nearHelm,
+  tower
+} from '../shared/breakwater.js'
 import { ArenaBot, ArenaBots } from '../shared/arena-bots.js'
 
 const start = 1200,
@@ -249,4 +259,81 @@ test('the defender starts late, climbs the rear tower, can hit the moving boat a
   }
   assert.equal(b.y, 0)
   assert.ok(b.hp < 100 && b.fallHit.damage > 0)
+})
+
+test('attackers can press Drive at the helm in a 4v4 match to steer anywhere in the harbor, and heavy gunfire sinks the boat', () => {
+  const s = round(8)
+  const attackers = s.players.filter((p) => p.team === 0)
+  const defenders = s.players.filter((p) => p.team === 1)
+  assert.equal(attackers.length, 4)
+  assert.equal(defenders.length, 4)
+  assert.equal(s.boat.hp, BOAT_MAX_HP)
+
+  const driver = attackers[0]
+  const passenger = attackers[1]
+  // Move driver to the stern helm and press Drive
+  driver.x = s.boat.x + BOAT_HELM.x
+  driver.z = s.boat.z + BOAT_HELM.z
+  driver.boatLx = BOAT_HELM.x
+  driver.boatLz = BOAT_HELM.z
+  assert.equal(nearHelm(driver, s, start), true)
+  input(s, driver, start + tick, { drive: true })
+  assert.equal(s.boat.driver, driver.id)
+  assert.equal(driver.driving, true)
+  assert.equal(s.boat.manual, true)
+
+  // Steer right and drive forward toward the eastern bay / Pier 02
+  const startX = s.boat.x
+  const startPassX = passenger.x
+  let now = start + tick
+  for (let i = 0; i < 65; i++) {
+    now += tick
+    advanceMatch(s, now)
+    input(s, driver, now, { forward: 1, side: 1 })
+  }
+  assert.ok(s.boat.steer > 0.5, 'steering turns the outboard motors right')
+  assert.ok(s.boat.yaw < -0.2, 'boat turns right under driver input')
+  assert.ok(s.boat.x > startX + 2, 'boat sails freely east across the harbor')
+  assert.ok(passenger.riding && passenger.x > startPassX + 2, 'teammates ride along with the moving boat')
+
+  // Pressing Drive again releases the helm
+  now += tick
+  input(s, driver, now, { drive: true })
+  assert.equal(s.boat.driver, null)
+  assert.equal(driver.driving, false)
+
+  // Heavy gunfire from a defender damages the boat hull until it sinks and dumps riders into the water
+  const shooter = defenders[0]
+  selectPrimary(s, shooter, 8) // Atlas heavy sniper (100 damage)
+  Object.assign(shooter, {
+    x: s.boat.x,
+    z: landing.shore - 1,
+    y: 0,
+    hp: 100
+  })
+  const dx = s.boat.x - shooter.x,
+    dz = s.boat.z - shooter.z,
+    dy = landing.deckY - 0.1 - (shooter.y + eyeHeight(shooter))
+  const aimYaw = -Math.atan2(dx, -dz)
+  const aimPitch = Math.atan2(dy, Math.hypot(dx, dz))
+  const shots = []
+  for (let i = 0; i < 6 && !s.boat.sinking; i++) {
+    now += 1600
+    shooter.nextShot = 0
+    shooter.trigger = false
+    shooter.mags[0] = 5
+    advanceMatch(s, now)
+    input(s, shooter, now, { yaw: aimYaw, pitch: aimPitch, fire: true, focus: true }, shots)
+  }
+  assert.ok(shots.some((e) => e.boatHit), 'shots record hull hits on the boat')
+  assert.equal(s.boat.hp, 0)
+  assert.equal(s.boat.sinking, true)
+
+  // Advance 2 seconds as the boat sinks beneath the waves -> riders dumped into water
+  for (let i = 0; i < 65; i++) {
+    now += tick
+    advanceMatch(s, now)
+  }
+  assert.ok(s.boat.sinkDepth >= 0.72)
+  assert.ok(attackers.every((p) => !p.riding && p.swimming && p.primaryLost))
 })

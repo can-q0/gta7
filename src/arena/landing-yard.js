@@ -6,6 +6,7 @@ import {
   landing,
   tower,
   boatZ,
+  boatState,
   boatThrottle,
   boatLane,
   seaTime,
@@ -28,7 +29,8 @@ const options = { brightness: 0.92 }
 
 function boatMesh(scene) {
   const vessel = group(scene),
-    shell = group(vessel)
+    shell = group(vessel),
+    motors = []
   // Width and sheer narrow into the bow while the floor stays level for riders.
   const stations = [
     [-4.42, 0.3, 0.31],
@@ -89,7 +91,9 @@ function boatMesh(scene) {
     }
     box(shell, side * 1.88, 0.2, 1.54, 0.38, 0.39, 2.04, teal)
     box(shell, side * 1.88, 0.43, 1.54, 0.39, 0.09, 2.06, cream)
-    const motor = group(shell, side * 0.91, 0, 4.5)
+    // Keep twin outboard motors unbaked on the vessel so they swivel smoothly with steering.
+    const motor = group(vessel, side * 0.91, 0, 4.5)
+    motors.push(motor)
     const profile = [
       [0.03, -0.14],
       [0.28, -0.11],
@@ -114,6 +118,8 @@ function boatMesh(scene) {
     box(motor, 0, -0.37, -0.07, 0.31, 0.61, 0.43, iron)
     ball(motor, 0, -0.73, 0.08, 0.25, 0.23, 0.62, steel)
     box(motor, 0, -0.62, 0.07, 0.62, 0.045, 0.59, iron)
+    for (let i = 0; i < 4; i++)
+      box(motor, 0, 0.18 + i * 0.055, 0.55, 0.26, 0.028, 0.03, steel)
     sign(
       motor,
       '200',
@@ -126,6 +132,7 @@ function boatMesh(scene) {
       (side * Math.PI) / 2,
       options
     )
+    bake(motor, true)
     for (let i = 0; i < 3; i++) {
       const z = -0.82 + i * 1.22
       rod(shell, [side * 2.25, 0.28, z], [side * 2.36, 0.18, z + 0.37], 0.021, cream, 8)
@@ -169,18 +176,30 @@ function boatMesh(scene) {
   // Stern helm leaves the middle of the deck open for the whole squad.
   box(shell, 1.65, 0.42, 3.2, 0.68, 0.86, 0.68, cream)
   box(shell, 1.65, 0.93, 3.03, 0.61, 0.24, 0.09, teal).rotation.x = -0.27
-  const wheel = new T.Mesh(new T.TorusGeometry(0.17, 0.028, 8, 18), iron)
-  wheel.position.set(1.65, 0.85, 3.46)
-  wheel.rotation.x = -0.41
-  shell.add(wheel)
+  // Animated steering wheel & driver hands mounted directly on vessel so they rotate with steering.
+  const wheelPivot = group(vessel, 1.65, 0.85, 3.46)
+  wheelPivot.rotation.x = -0.41
+  const wheelSpin = group(wheelPivot)
+  wheelSpin.add(new T.Mesh(new T.TorusGeometry(0.17, 0.028, 8, 18), iron))
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI * 2) / 3 + Math.PI / 2
+    rod(wheelSpin, [0, 0, 0], [Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0], 0.014, steel, 8)
+  }
+  ball(wheelSpin, 0, 0, 0, 0.075, 0.075, 0.055, steel)
+  const wheelHands = group(wheelSpin)
+  const glove = solid('#3d3a32'),
+    sleeve = solid('#9c5739')
+  for (const side of [-1, 1]) {
+    ball(wheelHands, side * 0.165, 0.015, 0.01, 0.085, 0.085, 0.095, glove)
+    rod(wheelHands, [side * 0.17, 0.01, 0.03], [side * 0.24, -0.11, 0.25], 0.046, sleeve, 8)
+  }
+  wheelHands.visible = false
   for (const side of [-1, 1]) box(shell, side * 1.58, 0.075, -2.5, 0.41, 0.13, 0.44, yellow)
   // Stern instrument arch, swept windscreen and twin vented motor cowls.
   for (const side of [-1, 1]) {
     rod(shell, [side * 1.91, 0.1, 3.9], [side * 1.73, 1.85, 3.64], 0.062, steel, 12)
     rod(shell, [side * 1.93, 0.1, 3.11], [side * 1.73, 1.85, 3.64], 0.047, steel, 12)
 
-    for (let i = 0; i < 4; i++)
-      box(shell, side * 0.91, 0.18, 5.05, 0.26, 0.028, 0.03, steel).position.y += i * 0.055
     for (let i = 0; i < 6; i++)
       box(shell, side * 2.19, 0.12, -1.38 + i * 0.74, 0.12, 0.25, 0.1, iron)
     sign(
@@ -270,7 +289,7 @@ function boatMesh(scene) {
   for (let i = 0; i < 2; i++)
     cylinder(shell, 1.48 + i * 0.26, 0.86, 3.56, 0.14, 0.04, iron, 1, 12).rotation.x = Math.PI / 2
   bake(shell, true)
-  return vessel
+  return { root: vessel, motors, wheel: wheelSpin, hands: wheelHands }
 }
 
 // Port control: a solid service shaft, glazed lookout and an open roof deck.
@@ -583,22 +602,31 @@ export function buildLanding(scene) {
   const u = harborSurface(scene),
     splashes = harborSplashes(scene),
     boat = boatMesh(scene)
+  boat.root.rotation.order = 'YXZ'
   return (s, now, time) => {
     const t = s?.arrival != null ? seaTime(s, now) : time
-    const z = boatZ(s, now),
+    const b = boatState(s, now),
+      z = b.z,
       throttle = boatThrottle(s, now)
     u.clock.value = t
     u.center.value = z
+    u.boatX.value = b.x
+    u.boatYaw.value = b.yaw || 0
     u.throttle.value = throttle
-    u.sailed.value = s?.arrival != null ? landing.launchZ - z : 0
-    u.sinceDock.value = s?.arrival != null ? (now - s.arrival) / 1000 : 100
-    const pose = boatPose(z, t, throttle)
-    boat.position.set(-8, landing.deckY + pose.heave, z)
-    boat.rotation.set(pose.pitch, 0, pose.roll)
+    u.sailed.value = b.manual ? 24 : s?.arrival != null ? landing.launchZ - z : 0
+    u.sinceDock.value = b.manual ? (throttle > 0.05 ? 0 : 4) : s?.arrival != null ? (now - s.arrival) / 1000 : 100
+    const pose = boatPose(b, t, throttle)
+    boat.root.position.set(b.x, landing.deckY + pose.heave, b.z)
+    boat.root.rotation.set(pose.pitch, b.yaw || 0, pose.roll, 'YXZ')
+    // Turn twin outboard motors & steering wheel according to the driver's steering.
+    const steer = b.steer || 0
+    for (const m of boat.motors) m.rotation.y = steer * 0.52
+    boat.wheel.rotation.z = -steer * 1.35
+    boat.hands.visible = !!(b.driver && !b.sinking)
     for (const [i, m] of markers.entries()) {
       markerMatrix.makeTranslation(
         m.x,
-        landing.water + 0.045 + surfaceOffset(m.x, m.z, t, z, u.sinceDock.value),
+        landing.water + 0.045 + surfaceOffset(m.x, m.z, t, z, u.sinceDock.value, b.x, b.yaw || 0),
         m.z
       )
       buoys.setMatrixAt(i, markerMatrix)

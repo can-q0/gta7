@@ -564,3 +564,15 @@
 .ar-empty-note { margin:0; color:#b9c3b8; font-size:13px; }
 @media (max-width: 920px) { .ar-pulse { display:none; } .ar-tier-ladder { grid-template-columns:repeat(3,1fr); } }
 @media (max-width: 650px) { .ar-side-browser { width:100%; } .ar-rank-pill small { display:none; } }
+
+/* Breakwater boat hull health bar & drive prompt */
+.ar-boat-hud { position:absolute; left:50%; bottom:54px; transform:translateX(-50%); width:min(240px,62vw); padding:6px 10px; background:#142124de; border:1px solid var(--line); }
+.ar-boat-hud > div { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:4px; }
+.ar-boat-hud small { font-size:9px; letter-spacing:.12em; color:#d9e0d3; }
+.ar-boat-hud b { font:800 15px/1 Condensed,sans-serif; color:var(--ivory); font-variant-numeric:tabular-nums; }
+.ar-boat-hud > i { display:block; height:5px; background:#0c1416; }
+.ar-boat-hud > i > b { display:block; height:100%; background:#75d9cd; transition:width .15s ease,background .15s ease; }
+.ar-boat-hud > i > b.is-warn { background:#ffb875; }
+.ar-boat-hud > i > b.is-crit { background:#f06055; }
+.ar-drive-prompt { position:absolute; left:50%; bottom:104px; transform:translateX(-50%); padding:7px 14px; background:#18272be8; border:1px solid var(--amber); color:var(--ivory); font:600 13px Barlow,sans-serif; letter-spacing:.03em; border-radius:2px; cursor:pointer; white-space:nowrap; }
+.ar-drive-prompt.is-driving { border-color:#75d9cd; background:#14282ce8; color:#dffaf6; }

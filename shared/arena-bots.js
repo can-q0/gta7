@@ -338,6 +338,19 @@ export class ArenaBot {
         )
         steer(cmd, bot, goal, 1)
         look ??= heading(bot, goal)
+      } else if (s.boat?.manual) {
+        // When a player drives the boat to another pier or quay, bots jump ashore once near dry land.
+        const targets = [
+          point(-8, landing.piers[0].tip - 1),
+          point(15, landing.piers[1].tip - 1),
+          point(Math.max(-38, Math.min(38, bot.x)), landing.shore - 1.2)
+        ]
+        const nearest = targets.reduce((a, b) => (distance(bot, a) < distance(bot, b) ? a : b))
+        if (distance(bot, nearest) < 6.5) {
+          steer(cmd, bot, nearest, 1)
+          cmd.jump = bot.riding && distance(bot, nearest) < 3.6
+          look ??= heading(bot, nearest)
+        }
       } else if (now >= s.arrival - 350) {
         const goal = point(-8, landing.piers[0].tip - 1)
         steer(cmd, bot, goal, 1)

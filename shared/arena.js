@@ -3,6 +3,11 @@ import {
   landing,
   tower,
   boatZ,
+  boatState,
+  boatLocal,
+  newBoat,
+  stepBoat,
+  damageBoat,
   carryRider,
   floatSwimmer,
   swimLean,
@@ -472,7 +477,12 @@ function beginRound(s, now) {
   s.round++
   s.roundStarted = now
   s.until = now + (s.map === landing.id ? landing.approach : 6500)
-  if (s.map === landing.id) s.arrival = s.until
+  if (s.map === landing.id) {
+    s.arrival = s.until
+    s.boat = newBoat(now)
+  } else {
+    s.boat = null
+  }
   s.winner = -1
   for (const p of s.players) spawn(p, s, now)
 }
@@ -512,6 +522,7 @@ function checkSurvivors(s, now) {
 }
 export function removeFighter(s, id, now) {
   const hadBots = s.players.some((p) => p.bot)
+  if (s.boat?.driver === id) s.boat.driver = null
   s.players = s.players.filter((p) => p.id !== id)
   const human = s.players.find((p) => !p.bot)
   if (s.hostId === id) s.hostId = human?.id ?? null
@@ -684,10 +695,13 @@ export function advanceCompetitiveFill(s, now) {
 }
 
 export function advanceMatch(s, now) {
+  if (s.map === landing.id && s.boat && (!s.boat.driver || s.boat.sinking || !s.boat.manual))
+    stepBoat(s, now)
+  const boat = s.map === landing.id ? boatState(s, now) : null
   for (const p of s.players) {
     if (s.map === landing.id && p.hp) {
       if (p.swimming) floatSwimmer(p, s, now)
-      else carryRider(p, boatZ(s, now))
+      else carryRider(p, boat)
     }
     if (p.reloadAt && now >= p.reloadAt) {
       const qty = Math.min(guns[equipped(p)].mag - p.mags[p.gun], p.reserves[p.gun])
@@ -849,6 +863,17 @@ function trace(s, p, origin, dir, limit = Infinity) {
   }
   return { hit, impact, dist, end: origin.map((v, i) => v + dir[i] * dist) }
 }
+function boatImpact(s, origin, dir, limit) {
+  if (s.map !== landing.id || !s.boat || s.boat.sinking) return Infinity
+  const b = s.boat
+  const c = Math.cos(b.yaw || 0),
+    sn = Math.sin(b.yaw || 0)
+  const localO = boatLocal(b, origin[0], origin[2])
+  const o = [localO.x, origin[1] - (landing.deckY - (b.sinkDepth || 0)), localO.z]
+  const d = [dir[0] * c - dir[2] * sn, dir[1], dir[0] * sn + dir[2] * c]
+  const dist = rayBox(o, d, [-2.22, -1.05, -4.42], [2.22, 0.52, 4.45])
+  return dist < limit ? dist : Infinity
+}
 function shoot(s, p, cmd, now, events) {
   const index = equipped(p),
     gear = guns[index],
@@ -876,13 +901,21 @@ function shoot(s, p, cmd, now, events) {
   const origin = eye.map((n, i) => n + unit[i] * clearance)
   const vector = aim.end.map((n, i) => n - origin[i]),
     distance = Math.max(0.00001, Math.hypot(...vector))
-  const { hit, impact, end } = trace(
-    s,
-    p,
-    origin,
-    vector.map((n) => n / distance),
-    distance + 0.002
-  )
+  const shotDir = vector.map((n) => n / distance)
+  const { hit, impact, dist, end: traceEnd } = trace(s, p, origin, shotDir, distance + 0.002)
+  let end = traceEnd
+  let boatHit = false,
+    boatDamage = 0,
+    boatSunk = false
+  if (!hit && (!p.riding || p.team === 1)) {
+    const bDist = boatImpact(s, origin, shotDir, dist)
+    if (Number.isFinite(bDist)) {
+      boatHit = true
+      boatDamage = damageAt(gear, bDist, false)
+      boatSunk = damageBoat(s, boatDamage, now)
+      end = origin.map((v, i) => v + shotDir[i] * bDist)
+    }
+  }
   p.heat = Math.min(1, heat + gear.bloom)
   p.shotAt = now
   p.shotWeapon = index
@@ -911,7 +944,8 @@ function shoot(s, p, cmd, now, events) {
     weapon: index,
     hit: impact?.damage ? target.id : null,
     impact: target ? impact : null,
-    out: !!target && !target.hp
+    out: !!target && !target.hp,
+    ...(boatHit ? { boatHit: true, boatDamage, boatHp: s.boat?.hp ?? 0, boatSunk } : {})
   })
   if (target && !target.hp) checkSurvivors(s, now)
 }
@@ -938,7 +972,7 @@ export function applyInput(s, p, cmd, now, events) {
     checkSurvivors(s, now)
     return
   }
-  if (!canWalk(s)) return
+  if (!canWalk(s) || p.driving) return
   const gear = guns[equipped(p)]
   if (
     (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&

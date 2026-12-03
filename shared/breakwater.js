@@ -25,6 +25,29 @@ export const landing = {
     { x: 26, z: 10 }
   ]
 }
+export const BOAT_MAX_HP = 360
+export const BOAT_HELM = { x: 1.65, z: 3.15 }
+export const BOAT_DRIVER_SEAT = { x: 1.55, z: 3.68 }
+
+export function newBoat(now = 0) {
+  return {
+    x: -8,
+    z: landing.launchZ,
+    yaw: 0,
+    speed: 0,
+    steer: 0,
+    throttle: 0,
+    hp: BOAT_MAX_HP,
+    maxHp: BOAT_MAX_HP,
+    driver: null,
+    manual: false,
+    sinking: false,
+    sinkAt: 0,
+    sinkDepth: 0,
+    lastAt: now
+  }
+}
+
 const cover = (x, z, w, d, h, paint, landmark) => ({ x, z, w, d, h, paint, landmark })
 export const tower = cover(-14, -60, 5.8, 4.2, 15, 'bone', 'watchtower')
 // Keep the same player-radius allowance for a roof edge and its supporting walls.
@@ -83,10 +106,13 @@ export function dryLand(x, z) {
 }
 const glideMs = 850
 export function boatThrottle(s, now) {
+  if (s?.boat?.sinking) return 0
+  if (s?.boat?.manual) return Math.min(1, Math.max(0, s.boat.throttle || 0))
   if (s?.arrival == null || now < s.arrival - landing.approach) return 0
   return Math.max(0, Math.min(1, (s.arrival + glideMs - now) / glideMs))
 }
 export function boatZ(s, now) {
+  if (s?.boat && (s.boat.manual || s.boat.sinking)) return s.boat.z
   if (s?.arrival == null) return 27
   if (now < s.arrival) {
     const progress = Math.max(0, 1 - (s.arrival - now) / landing.approach)
@@ -97,18 +123,118 @@ export function boatZ(s, now) {
   // The bow is within jumping distance at zero, then glides the final 65 cm.
   return 27 + 0.65 * boatThrottle(s, now) ** 2
 }
-export function aboard(x, z, center) {
-  const longitudinal = z - center
-  return (
-    longitudinal >= -4 &&
-    longitudinal <= 4 &&
-    Math.abs(x + 8) <= Math.min(2.12, 1.05 + (longitudinal + 4) * 0.82)
-  )
+export function boatState(s, now) {
+  if (s?.boat) {
+    if (!s.boat.manual && !s.boat.sinking) {
+      return {
+        ...s.boat,
+        x: -8,
+        z: boatZ(s, now),
+        yaw: 0,
+        throttle: boatThrottle(s, now)
+      }
+    }
+    return s.boat
+  }
+  return {
+    ...newBoat(now),
+    z: boatZ(s, now),
+    throttle: boatThrottle(s, now)
+  }
 }
-export function carryRider(p, center) {
+export function boatWorld(boat, lx, lz) {
+  const c = Math.cos(boat.yaw || 0),
+    sn = Math.sin(boat.yaw || 0)
+  return {
+    x: boat.x + lx * c + lz * sn,
+    z: boat.z - lx * sn + lz * c
+  }
+}
+export function boatLocal(boat, wx, wz) {
+  const c = Math.cos(boat.yaw || 0),
+    sn = Math.sin(boat.yaw || 0)
+  const dx = wx - boat.x,
+    dz = wz - boat.z
+  return {
+    x: dx * c - dz * sn,
+    z: dx * sn + dz * c
+  }
+}
+export function aboard(x, z, centerOrBoat) {
+  let lx, lz
+  if (centerOrBoat && typeof centerOrBoat === 'object') {
+    if (centerOrBoat.sinking && (centerOrBoat.sinkDepth || 0) >= 0.72) return false
+    const local = boatLocal(centerOrBoat, x, z)
+    lx = local.x
+    lz = local.z
+  } else {
+    lx = x + 8
+    lz = z - centerOrBoat
+  }
+  return lz >= -4 && lz <= 4 && Math.abs(lx) <= Math.min(2.12, 1.05 + (lz + 4) * 0.82)
+}
+export function nearHelm(p, s, now) {
+  if (!p || p.team !== 0 || !p.riding || !p.hp || s?.map !== landing.id) return false
+  const boat = boatState(s, now)
+  if (boat.sinking) return false
+  if (boat.driver && boat.driver !== p.id) return false
+  const local = boatLocal(boat, p.x, p.z)
+  return Math.hypot(local.x - BOAT_HELM.x, local.z - BOAT_HELM.z) <= 2.65
+}
+const hullCheckPoints = [
+  [0, -4.35],
+  [-1.55, -3.1],
+  [1.55, -3.1],
+  [-2.22, -0.5],
+  [2.22, -0.5],
+  [-2.22, 2.2],
+  [2.22, 2.2],
+  [-2.1, 4.25],
+  [2.1, 4.25],
+  [0, 4.4]
+]
+export function boatCanPlace(x, z, yaw) {
+  const probe = { x, z, yaw }
+  for (const [lx, lz] of hullCheckPoints) {
+    const w = boatWorld(probe, lx, lz)
+    if (
+      Math.abs(w.x) > landing.x - 0.8 ||
+      w.z > landing.z - 0.8 ||
+      w.z < landing.shore + 0.12 ||
+      dryLand(w.x, w.z)
+    )
+      return false
+  }
+  return true
+}
+function syncRiderToBoat(p, boat) {
+  if (p.boatLx == null || p.boatLz == null) {
+    const local = boatLocal(boat, p.x, p.z)
+    p.boatLx = local.x
+    p.boatLz = local.z
+  }
+  const w = boatWorld(boat, p.boatLx, p.boatLz)
+  p.x = w.x
+  p.z = w.z
+  p.boatZ = boat.z
+}
+export function carryRider(p, centerOrBoat) {
   if (!p.riding) return
+  if (centerOrBoat && typeof centerOrBoat === 'object') {
+    if (centerOrBoat.manual || centerOrBoat.sinking) {
+      syncRiderToBoat(p, centerOrBoat)
+      return
+    }
+    const center = centerOrBoat.z
+    const next = Math.min(p.boatZ ?? center, center)
+    p.z += next - (p.boatZ ?? center)
+    p.boatZ = next
+    p.boatLx = p.x - centerOrBoat.x
+    p.boatLz = p.z - next
+    return
+  }
   // A historical input in a batch must not carry its rider backwards.
-  const next = Math.min(p.boatZ, center)
+  const next = Math.min(p.boatZ, centerOrBoat)
   p.z += next - p.boatZ
   p.boatZ = next
 }
@@ -121,22 +247,208 @@ export function seaSpawn(p, s, now) {
       y: 0,
       yaw: Math.PI,
       riding: false,
+      driving: false,
       swimming: false
     }
   const center = boatZ(s, now)
+  const lx = (i % 2 ? 1 : -1) * 0.84
+  const lz = i < 2 ? -0.85 : 1.05
   return {
-    x: -8 + (i % 2 ? 1 : -1) * 0.84,
-    z: center + (i < 2 ? -0.85 : 1.05),
+    x: -8 + lx,
+    z: center + lz,
     y: landing.deckY,
     yaw: 0,
     riding: true,
+    driving: false,
     swimming: false,
-    boatZ: center
+    boatZ: center,
+    boatLx: lx,
+    boatLz: lz
   }
 }
+export function toggleDrive(s, p, now) {
+  if (!s || s.map !== landing.id || !s.boat || s.boat.sinking) return false
+  if (!p || p.team !== 0 || !p.hp) return false
+  const boat = s.boat
+  if (boat.driver === p.id) {
+    boat.driver = null
+    p.driving = false
+    boat.throttle = 0
+    // Step slightly inboard from the stern helm so the player can move/jump immediately.
+    p.boatLx = 0.72
+    p.boatLz = 2.65
+    syncRiderToBoat(p, boat)
+    return true
+  }
+  if (!boat.driver && nearHelm(p, s, now)) {
+    if (!boat.manual) {
+      // Transition cleanly from autopilot position to manual control.
+      boat.x = -8
+      boat.z = boatZ(s, now)
+      boat.yaw = 0
+      boat.speed = boatThrottle(s, now) * 6.2
+      boat.throttle = boatThrottle(s, now)
+      boat.manual = true
+      boat.lastAt = now
+      for (const q of s.players) {
+        if (q.riding) {
+          const local = boatLocal(boat, q.x, q.z)
+          q.boatLx = local.x
+          q.boatLz = local.z
+          q.boatZ = boat.z
+        }
+      }
+    }
+    boat.driver = p.id
+    p.driving = true
+    p.riding = true
+    p.crouch = false
+    p.boatLx = BOAT_DRIVER_SEAT.x
+    p.boatLz = BOAT_DRIVER_SEAT.z
+    p.y = landing.deckY
+    p.vy = 0
+    syncRiderToBoat(p, boat)
+    return true
+  }
+  return false
+}
+export function damageBoat(s, amount, now) {
+  if (!s?.boat || s.boat.sinking || amount <= 0) return false
+  s.boat.hp = Math.max(0, Math.round(s.boat.hp - amount))
+  if (s.boat.hp <= 0) {
+    s.boat.sinking = true
+    s.boat.sinkAt = now
+    s.boat.throttle = 0
+    if (s.boat.driver) {
+      const driver = s.players?.find((p) => p.id === s.boat.driver)
+      if (driver) driver.driving = false
+      s.boat.driver = null
+    }
+    return true
+  }
+  return false
+}
+function normalizeYaw(a) {
+  return Math.atan2(Math.sin(a), Math.cos(a))
+}
+export function stepBoat(s, now, driverCmd = null, fixedDt = null) {
+  if (!s || s.map !== landing.id || !s.boat) return
+  const boat = s.boat
+  const dt =
+    fixedDt != null
+      ? Math.max(0, Math.min(0.12, fixedDt))
+      : Math.max(0, Math.min(0.12, (now - (boat.lastAt ?? now)) / 1000))
+  // Validate current driver is alive & aboard
+  if (boat.driver) {
+    const drv = s.players?.find((p) => p.id === boat.driver)
+    if (!drv || !drv.hp || !drv.riding || boat.sinking) {
+      if (drv) drv.driving = false
+      boat.driver = null
+    }
+  }
+  if (boat.sinking) {
+    const sinkAge = Math.max(0, (now - (boat.sinkAt || now)) / 1000)
+    boat.sinkDepth = Math.min(2.85, sinkAge * 0.72)
+    if (dt > 0) {
+      boat.speed *= Math.exp(-2.6 * dt)
+      boat.steer *= Math.exp(-3 * dt)
+      boat.throttle = 0
+    }
+    boat.lastAt = now
+    if (boat.sinkDepth >= 0.72) {
+      for (const p of s.players || []) {
+        if (p.riding) {
+          p.riding = false
+          p.driving = false
+          p.swimming = true
+          p.y = landing.water - 0.15
+          p.vy = -1.2
+          p.swimVx = 0
+          p.swimVz = 0
+          p.waterEntry = { at: now, x: p.x, z: p.z }
+          p.floatAt = now
+          p.onLadder = false
+          losePrimary(p)
+        }
+      }
+    }
+    return
+  }
+  if (!boat.manual) {
+    const nextZ = boatZ(s, now)
+    boat.speed = dt > 0 ? (boat.z - nextZ) / dt : 0
+    boat.x = -8
+    boat.z = nextZ
+    boat.yaw = 0
+    boat.steer = 0
+    boat.throttle = boatThrottle(s, now)
+    boat.lastAt = now
+    return
+  }
+  if (!dt) return
+  const fwd = driverCmd ? Math.max(-1, Math.min(1, driverCmd.forward || 0)) : 0
+  const side = driverCmd ? Math.max(-1, Math.min(1, driverCmd.side || 0)) : 0
+  boat.steer += (side - boat.steer) * (1 - Math.exp(-dt * 8.5))
+  const targetThrottle = driverCmd ? Math.abs(fwd) : 0
+  boat.throttle += (targetThrottle - boat.throttle) * (1 - Math.exp(-dt * 7))
+  if (fwd > 0) boat.speed = Math.min(11.5, boat.speed + fwd * 8.2 * dt)
+  else if (fwd < 0) boat.speed = Math.max(-4.5, boat.speed + fwd * 7.2 * dt)
+  boat.speed *= Math.exp(-dt * (fwd ? 0.45 : 1.65))
+  if (!fwd && Math.abs(boat.speed) < 0.04) boat.speed = 0
+
+  const prevYaw = boat.yaw
+  const turnSign = boat.speed < -0.35 ? -0.75 : 1
+  const turnAuth = Math.min(1, 0.42 + Math.abs(boat.speed) / 7.2)
+  const candYaw = normalizeYaw(boat.yaw - boat.steer * 1.2 * turnAuth * turnSign * dt)
+  const fx = -Math.sin(candYaw),
+    fz = -Math.cos(candYaw)
+  const nextX = boat.x + fx * boat.speed * dt
+  const nextZ = boat.z + fz * boat.speed * dt
+  let collided = false
+  if (boatCanPlace(nextX, nextZ, candYaw)) {
+    boat.x = nextX
+    boat.z = nextZ
+    boat.yaw = candYaw
+  } else if (boatCanPlace(nextX, boat.z, candYaw)) {
+    boat.x = nextX
+    boat.yaw = candYaw
+    boat.speed *= 0.72
+    collided = true
+  } else if (boatCanPlace(boat.x, nextZ, candYaw)) {
+    boat.z = nextZ
+    boat.yaw = candYaw
+    boat.speed *= 0.72
+    collided = true
+  } else if (boatCanPlace(boat.x, boat.z, candYaw)) {
+    boat.yaw = candYaw
+    boat.speed *= 0.25
+    collided = true
+  } else {
+    collided = true
+    boat.speed *= -0.15
+  }
+  if (collided && Math.abs(boat.speed) > 4.2) {
+    damageBoat(s, Math.round((Math.abs(boat.speed) - 4.0) * 3.5), now)
+  }
+  const dyaw = normalizeYaw(boat.yaw - prevYaw)
+  for (const p of s.players || []) {
+    if (!p.riding) continue
+    if (p.id === boat.driver) {
+      p.boatLx = BOAT_DRIVER_SEAT.x
+      p.boatLz = BOAT_DRIVER_SEAT.z
+      p.y = landing.deckY
+      p.vy = 0
+    }
+    syncRiderToBoat(p, boat)
+    if (dyaw && p.id !== boat.driver) p.yaw = normalizeYaw(p.yaw + dyaw)
+  }
+  boat.lastAt = now
+}
+
 // Keep the approach between the two rows of fairway buoys clear, even when the boat is berthed.
 export const boatLane = { x: -8, halfWidth: 2.85, bow: 23, stern: landing.launchZ + 5 }
-function clearFairway(p) {
+function clearFairway(p, s) {
+  if (s?.boat && (s.boat.manual || s.boat.sinking)) return
   const lane = boatLane,
     offset = p.x - lane.x
   if (p.z < lane.bow || p.z >= lane.stern || Math.abs(offset) >= lane.halfWidth) return
@@ -164,31 +476,50 @@ export function swell(x, z, t) {
   )
 }
 // Keep afloat bodies on the same wake crests as the water mesh.
-export function surfaceOffset(x, z, t, center, sinceDock) {
-  const aft = z - center + 3.6,
+export function surfaceOffset(x, z, t, center, sinceDock, boatX = -8, boatYaw = 0) {
+  const c = Math.cos(boatYaw),
+    sn = Math.sin(boatYaw)
+  const dx = x - boatX,
+    dz = z - center
+  const lx = dx * c - dz * sn
+  const lz = dx * sn + dz * c
+  const aft = lz + 3.6,
     sailed = landing.launchZ - center
   const base = swell(x, z, t)
-  if (aft <= -1 || aft >= sailed + 10 || sinceDock > 28) return base
+  if (aft <= -1 || aft >= Math.max(24, sailed) + 10 || sinceDock > 28) return base
   const smooth = (v) => {
     v = Math.max(0, Math.min(1, v))
     return v * v * (3 - 2 * v)
   }
   const travel = Math.max(0, Math.min(26, aft)),
     after = Math.max(0, sinceDock)
-  const edge = Math.abs(x + 8) - (1.32 + 0.31 * travel + Math.min(after, 10) * 0.78)
+  const edge = Math.abs(lx) - (1.32 + 0.31 * travel + Math.min(after, 10) * 0.78)
   const envelope =
     smooth((aft + 1) / 2.6) *
-    (1 - smooth((aft - sailed - 4) / 6)) *
+    (1 - smooth((aft - Math.max(18, sailed) - 4) / 6)) *
     Math.exp(-0.065 * travel - 0.2 * after - 0.69 * Math.abs(edge))
   return base + 0.35 * envelope * Math.cos(edge * 3.5 + 0.24 * Math.sin(aft * 0.81 - t * 1.1))
 }
-export function boatPose(z, t, throttle) {
-  const bow = swell(-8, z - 3, t),
-    stern = swell(-8, z + 3, t)
+export function boatPose(zOrBoat, t, throttle) {
+  const isObj = zOrBoat && typeof zOrBoat === 'object'
+  const bx = isObj ? zOrBoat.x : -8
+  const bz = isObj ? zOrBoat.z : zOrBoat
+  const yaw = isObj ? zOrBoat.yaw || 0 : 0
+  const steer = isObj ? zOrBoat.steer || 0 : 0
+  const speed = isObj ? zOrBoat.speed || 0 : 0
+  const sinkDepth = isObj ? zOrBoat.sinkDepth || 0 : 0
+  const sinkProgress = Math.min(1, sinkDepth / 2.6)
+  const bowPt = boatWorld({ x: bx, z: bz, yaw }, 0, -3)
+  const sternPt = boatWorld({ x: bx, z: bz, yaw }, 0, 3)
+  const portPt = boatWorld({ x: bx, z: bz, yaw }, -2, 0)
+  const stbdPt = boatWorld({ x: bx, z: bz, yaw }, 2, 0)
+  const bow = swell(bowPt.x, bowPt.z, t),
+    stern = swell(sternPt.x, sternPt.z, t)
+  const bankRoll = -steer * Math.min(1, Math.abs(speed) / 8.5) * 0.14
   return {
-    heave: (bow + stern) * 0.5,
-    pitch: (bow - stern) / 6 + 0.024 * throttle,
-    roll: (swell(-6, z, t) - swell(-10, z, t)) / 4
+    heave: (bow + stern) * 0.5 - sinkDepth,
+    pitch: (bow - stern) / 6 + 0.024 * throttle + sinkProgress * 0.36,
+    roll: (swell(stbdPt.x, stbdPt.z, t) - swell(portPt.x, portPt.z, t)) / 4 + bankRoll + sinkProgress * 0.26
   }
 }
 function losePrimary(p) {
@@ -201,15 +532,17 @@ function losePrimary(p) {
 }
 // The shared clock also settles idle network swimmers between input packets.
 export function floatSwimmer(p, s, now) {
-  clearFairway(p)
+  clearFairway(p, s)
   if (!p.primaryLost) losePrimary(p)
   if (p.onLadder) return
   const dt = Math.max(0, (now - (p.floatAt ?? now - 1000 / 30)) / 1000)
   if (!dt) return
   const t = seaTime(s, now)
+  const boat = boatState(s, now)
+  const sinceDock = boat.manual ? 0 : (now - s.arrival) / 1000
   const target =
     landing.swimY +
-    surfaceOffset(p.x, p.z, t, boatZ(s, now), (now - s.arrival) / 1000) +
+    surfaceOffset(p.x, p.z, t, boat.z, sinceDock, boat.x, boat.yaw) +
     0.035 * Math.cos(t * 5.4)
   // Closed-form critically damped spring. Long packet gaps settle without overshoot.
   const offset = p.y - target,
@@ -220,9 +553,23 @@ export function floatSwimmer(p, s, now) {
   p.floatAt = now
 }
 export function moveLanding(p, s, cmd, now, dx, dz, dt, open) {
-  const center = boatZ(s, now)
-  carryRider(p, center)
-  const deck = p.riding ? p.boatZ : center
+  const boat = boatState(s, now)
+  // Handle Drive toggle ([E] or touch Drive button)
+  if (cmd.drive) {
+    toggleDrive(s, p, now)
+  }
+  // If this player is actively driving the boat, WASD drives & steers the boat!
+  if (p.driving && s.boat?.driver === p.id && !s.boat.sinking) {
+    if (cmd.jump) {
+      // Jumping leaves the helm cleanly
+      toggleDrive(s, p, now)
+    } else {
+      stepBoat(s, now, cmd, dt)
+      return
+    }
+  }
+  carryRider(p, boat)
+  const deckBoat = p.riding && !boat.manual ? { ...boat, z: p.boatZ } : boat
   const swimming = p.swimming
   const t = seaTime(s, now)
   if (swimming) {
@@ -259,7 +606,7 @@ export function moveLanding(p, s, cmd, now, dx, dz, dt, open) {
     open(x, z, landing.id, p.y) && (!dryLand(x, z) || (!swimming && p.y >= -0.23))
   if (canEnter(p.x + dx, p.z)) p.x += dx
   if (canEnter(p.x, p.z + dz)) p.z += dz
-  if (!p.riding && p.y < landing.deckY - 0.035) clearFairway(p)
+  if (!p.riding && p.y < landing.deckY - 0.035) clearFairway(p, s)
   const ladder = landing.ladders.find(
     (l) => Math.abs(p.x - l.x) < 0.91 && p.z >= l.z - 0.03 && p.z < l.z + 0.75
   )
@@ -283,7 +630,7 @@ export function moveLanding(p, s, cmd, now, dx, dz, dt, open) {
     return
   }
   const land = dryLand(p.x, p.z)
-  const onHull = !land && aboard(p.x, p.z, deck) && p.y >= landing.deckY - 0.035
+  const onHull = !land && aboard(p.x, p.z, deckBoat) && p.y >= landing.deckY - 0.035
   const onTower = onTowerDeck(p)
   const floor = onTower ? tower.h : land ? 0 : onHull ? landing.deckY : -Infinity
   if (cmd.jump && !p.crouch && p.y <= floor + 0.02) p.vy = 5.4
@@ -298,12 +645,18 @@ export function moveLanding(p, s, cmd, now, dx, dz, dt, open) {
     p.vy = 0
   }
   p.riding = onHull
-  if (onHull) p.boatZ = deck
-  if (!land && !onHull && p.y < landing.deckY - 0.035) clearFairway(p)
+  if (onHull) {
+    p.boatZ = deckBoat.z
+    const local = boatLocal(deckBoat, p.x, p.z)
+    p.boatLx = local.x
+    p.boatLz = local.z
+  }
+  if (!land && !onHull && p.y < landing.deckY - 0.035) clearFairway(p, s)
+  const sinceDock = boat.manual ? 0 : (now - s.arrival) / 1000
   if (
     !land &&
     !onHull &&
-    p.y <= landing.water + surfaceOffset(p.x, p.z, t, center, (now - s.arrival) / 1000)
+    p.y <= landing.water + surfaceOffset(p.x, p.z, t, boat.z, sinceDock, boat.x, boat.yaw)
   ) {
     p.swimming = true
     p.swimVx = (dx / dt) * 0.23

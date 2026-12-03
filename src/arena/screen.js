@@ -1,4 +1,4 @@
-import { landing as harbor } from '../../shared/breakwater.js'
+import { landing as harbor, boatState, nearHelm, BOAT_MAX_HP } from '../../shared/breakwater.js'
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
 import { capacity } from '../../shared/network.js'
@@ -120,7 +120,8 @@ export function makeScreen() {
               ${act('queue-competitive', 'Find competitive match', 'ar-primary', 'target')}
               ${act('rivals', 'Rivals · Unranked', 'ar-secondary', 'play')}
               <select id="ar-rival-size" class="ar-select-inline" aria-label="Rivals squad size">
-                <option value="2" selected>2v2 vs bots</option>
+                <option value="4" selected>4v4 vs bots</option>
+                <option value="2">2v2 vs bots</option>
                 <option value="1">1v1 vs bot</option>
               </select>
             </div>
@@ -211,6 +212,11 @@ export function makeScreen() {
       <div id="ar-hurt"></div><b id="ar-hit-feedback" hidden></b><i id="ar-damage-direction" hidden></i>
       <div id="ar-announcer" class="ar-announcer" role="status"><small></small><strong></strong></div>
       <div id="ar-swim-hint" hidden>Primary lost · Swim toward a yellow ladder to climb</div>
+      <div id="ar-boat-hud" class="ar-boat-hud" hidden>
+        <div><small>BOAT HULL</small><b id="ar-boat-hp">360</b></div>
+        <i><b id="ar-boat-hp-bar"></b></i>
+      </div>
+      <button id="ar-drive-prompt" type="button" data-arena="drive" class="ar-drive-prompt" hidden>Press E · Drive boat</button>
       <div id="ar-round-loadout"></div>
       <div id="ar-report-slot"></div>
       <div class="ar-health"><small id="ar-identity"></small><div><span>+</span><b id="ar-hp">100</b><small>HP</small></div>
@@ -225,6 +231,7 @@ export function makeScreen() {
           <button data-arena="swap" aria-label="Switch gun">Swap</button>
           <button data-arena="reload" aria-label="Reload">Reload</button>
           <button data-arena="jump" aria-label="Jump">Jump</button>
+          <button id="ar-touch-drive" data-arena="drive" aria-label="Drive boat" hidden>Drive</button>
           <button id="ar-fire" aria-label="Fire weapon">${icon('target')}</button>
         </div></div>
     </section>
@@ -235,7 +242,7 @@ export function makeScreen() {
         <div id="ar-score-list" class="ar-roster" hidden></div>
         <div id="ar-keys" class="ar-keys">
           ${control('WASD', 'Move')}${control('Mouse / arrows', 'Look')}${control('Click / F', 'Fire')}
-          ${control('Right click', 'Aim + click to fire')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('Tab', 'Scoreboard')}
+          ${control('Right click', 'Aim + click to fire')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('E', 'Drive boat')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('Tab', 'Scoreboard')}
         </div>
         <label id="ar-live-bots" class="ar-bot-level" hidden>Difficulty for all bots <select id="ar-live-level"><option value="" disabled>Mixed</option>${levelOptions}</select></label>
         <p id="ar-pause-note"></p>
@@ -608,6 +615,32 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     maxHp = s.rules?.maxHp || 100,
     rank = rankForRp(me.rp)
   byId('swim-hint').hidden = !(me.hp && me.swimming && canWalk(s))
+  const boat = landing ? boatState(s, now) : null
+  const boatHud = byId('boat-hud')
+  const showBoat = !!(landing && boat && me.hp && (me.riding || me.driving || (me.team === 0 && boat.sinking)))
+  boatHud.hidden = !showBoat
+  if (showBoat) {
+    const pct = Math.max(0, Math.min(100, Math.round(((boat.hp ?? BOAT_MAX_HP) / (boat.maxHp || BOAT_MAX_HP)) * 100)))
+    byId('boat-hp').textContent = boat.sinking ? 'SINKING' : `${boat.hp} HP`
+    const bar = byId('boat-hp-bar')
+    bar.style.width = pct + '%'
+    bar.classList.toggle('is-warn', pct <= 50 && pct > 25)
+    bar.classList.toggle('is-crit', pct <= 25 || boat.sinking)
+  }
+  const canDriveNow = !!(landing && canWalk(s) && me.hp && (me.driving || nearHelm(me, s, now)))
+  const drivePrompt = byId('drive-prompt')
+  drivePrompt.hidden = !canDriveNow
+  if (canDriveNow) {
+    drivePrompt.textContent = me.driving
+      ? 'Driving boat · WASD steer & throttle · Press E to leave helm'
+      : 'Press E · Drive boat'
+    drivePrompt.classList.toggle('is-driving', !!me.driving)
+  }
+  const touchDrive = byId('touch-drive')
+  if (touchDrive) {
+    touchDrive.hidden = !canDriveNow
+    touchDrive.textContent = me.driving ? 'Leave' : 'Drive'
+  }
   const seconds = Math.max(0, Math.ceil((s.until - now) / 1000))
   byId('ember-score').textContent = s.score[0]
   byId('tide-score').textContent = s.score[1]
@@ -625,17 +658,19 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     me.name +
     '  ·  ' +
     rank.shortLabel +
-    (me.swimming
-      ? '  /  Swimming'
-      : me.primaryLost
-        ? '  /  Sidearm only'
-        : me.crouch
-          ? '  /  Crouched'
-          : '')
+    (me.driving
+      ? '  /  Driving'
+      : me.swimming
+        ? '  /  Swimming'
+        : me.primaryLost
+          ? '  /  Sidearm only'
+          : me.crouch
+            ? '  /  Crouched'
+            : '')
   byId('hp').textContent = me.hp
   byId('hp-bar').style.width = Math.min(100, Math.round((me.hp / maxHp) * 100)) + '%'
   byId('hud').style.setProperty('--team', colors[me.team])
-  byId('weapon').textContent = guns[equipped(me)].name
+  byId('weapon').textContent = me.driving ? 'Helm controls' : guns[equipped(me)].name
   const glyph = byId('gun-icon')
   if (glyph.dataset.gun !== String(equipped(me))) {
     glyph.dataset.gun = String(equipped(me))
@@ -643,20 +678,22 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   }
   byId('ammo').textContent = me.mags[me.gun]
   byId('reserve').textContent = '/ ' + me.reserves[me.gun]
-  byId('load-status').textContent = me.reloadAt
-    ? 'Reloading…'
-    : guns[equipped(me)].family === 'Sniper' &&
-        me.shotWeapon === equipped(me) &&
-        now < me.shotAt + guns[equipped(me)].delay
-      ? 'Cycling bolt…'
-      : !me.mags[me.gun]
-        ? me.reserves[me.gun]
-          ? 'Reload'
-          : 'Switch weapon'
-        : ''
+  byId('load-status').textContent = me.driving
+    ? 'WASD to steer'
+    : me.reloadAt
+      ? 'Reloading…'
+      : guns[equipped(me)].family === 'Sniper' &&
+          me.shotWeapon === equipped(me) &&
+          now < me.shotAt + guns[equipped(me)].delay
+        ? 'Cycling bolt…'
+        : !me.mags[me.gun]
+          ? me.reserves[me.gun]
+            ? 'Reload'
+            : 'Switch weapon'
+          : ''
   const ret = byId('reticle')
   for (const r of RETICLES) ret.classList.toggle('ar-ret-' + r.id, r.id === reticleId)
-  ret.hidden = !me.hp || !canWalk(s) || !deployed(s, me, now)
+  ret.hidden = !me.hp || !canWalk(s) || !deployed(s, me, now) || !!me.driving
   const announcement = byId('announcer')
   let title = '',
     sub = ''

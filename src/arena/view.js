@@ -14,6 +14,8 @@ import {
 import {
   landing,
   boatZ,
+  boatState,
+  boatLocal,
   boatThrottle,
   tower,
   onTowerDeck,
@@ -297,18 +299,22 @@ export class ArenaView {
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now }) {
     this.updateEnvironment(match, now, time)
     const raid = this.map === landing.id
-    const center = raid ? boatZ(match, now) : 0
+    const boat = raid ? boatState(match, now) : null
+    const center = boat ? boat.z : 0
     const sea = seaTime(match, now),
-      hull = raid ? boatPose(center, sea, boatThrottle(match, now)) : null
-    const deckLift = (p) =>
-      p.riding && raid ? hull.heave + (p.x + 8) * hull.roll - (p.z - p.boatZ) * hull.pitch : 0
-    const displayedZ = (p) => p.z + (raid && p.riding ? center - p.boatZ : 0)
+      hull = raid ? boatPose(boat, sea, boatThrottle(match, now)) : null
+    const deckLift = (p) => {
+      if (!p.riding || !raid || !boat) return 0
+      const loc = boat.manual ? boatLocal(boat, p.x, p.z) : { x: p.x - boat.x, z: p.z - (p.boatZ ?? boat.z) }
+      return hull.heave + loc.x * hull.roll - loc.z * hull.pitch
+    }
+    const displayedZ = (p) => p.z + (raid && p.riding && !boat?.manual ? center - p.boatZ : 0)
     const overview = !match || ['lobby', 'finished'].includes(match.phase)
     const subject =
       !overview &&
       (me?.hp ? me : match.players.find((p) => p.id !== id && p.team === me?.team && p.hp))
     const vision = subject && subject.id === id,
-      inHand = vision && match.phase !== 'result'
+      inHand = vision && match.phase !== 'result' && !subject.driving
     const k = 1 - Math.exp(-dt * 18)
     for (const a of this.avatars.values()) a.root.visible = a.shade.visible = false
     for (const p of match?.players || []) {
@@ -325,7 +331,8 @@ export class ArenaView {
       // Smooth a rider in deck coordinates. Translating the boat under a still
       // teammate must neither drag their model behind the deck nor drive their gait.
       const riding = raid && p.riding
-      const targetZ = riding ? p.z - p.boatZ : p.z
+      const manualRide = riding && boat?.manual
+      const targetZ = riding && !manualRide ? p.z - p.boatZ : p.z
       const motion = a.motion
       const previousX = motion.x,
         previousZ = motion.z
@@ -334,37 +341,49 @@ export class ArenaView {
       motion.x += (p.x - motion.x) * blend
       motion.y += (p.y - motion.y) * blend
       motion.z += (targetZ - motion.z) * blend
-      pos.set(motion.x, motion.y + deckLift(p), motion.z + (riding ? center : 0))
-      const travel = reset ? 0 : Math.hypot(motion.x - previousX, motion.z - previousZ)
+      pos.set(motion.x, motion.y + deckLift(p), motion.z + (riding && !manualRide ? center : 0))
+      const travel = reset || p.driving ? 0 : Math.hypot(motion.x - previousX, motion.z - previousZ)
       a.riding = riding
       const climbing = p.towerLadder || p.onLadder
-      const speed = climbing || reset ? 0 : Math.min(7, travel / Math.max(0.001, dt))
+      const speed = climbing || reset || p.driving ? 0 : Math.min(7, travel / Math.max(0.001, dt))
       a.speed = reset ? 0 : a.speed + (speed - a.speed) * (1 - Math.exp(-dt * 9))
       a.owner = p.id
       a.round = match.round
-      a.root.rotation.y += angleDelta(a.root.rotation.y, p.yaw) * (snap ? 1 : k)
+      const targetYaw = p.driving && boat ? boat.yaw || 0 : p.yaw
+      a.root.rotation.y += angleDelta(a.root.rotation.y, targetYaw) * (snap ? 1 : k)
       a.stride = reset ? 0 : a.stride + travel * 5.6
       const stroke = sea * 5.4 + p.slot * 0.75
-      a.pivot.rotation.x = swimLean(p)
+      const steer = p.driving && boat ? boat.steer || 0 : 0
+      a.pivot.rotation.x = p.driving ? 0.08 : swimLean(p)
+      a.pivot.rotation.z = p.driving ? -steer * 0.09 : 0
       for (const [i, joint] of a.shoulders.entries()) {
-        joint.rotation.x = p.swimming ? (i === 0 ? -1.1 + 1.22 * Math.sin(stroke) : -0.18) : 0
-        joint.rotation.z = p.swimming && i === 0 ? -0.52 - 0.38 * Math.cos(stroke) : 0
+        if (p.driving) {
+          // Animated driving posture: both arms reach forward to grip & turn the helm wheel.
+          const sideSign = i === 0 ? -1 : 1
+          joint.rotation.x = -1.16 + sideSign * steer * 0.28
+          joint.rotation.z = sideSign * 0.16 - steer * 0.15
+        } else {
+          joint.rotation.x = p.swimming ? (i === 0 ? -1.1 + 1.22 * Math.sin(stroke) : -0.18) : 0
+          joint.rotation.z = p.swimming && i === 0 ? -0.52 - 0.38 * Math.cos(stroke) : 0
+        }
       }
       const bend = Math.acos(a.root.scale.y)
       a.legs.forEach(({ hip, thigh, shin, foot }, i) => {
         hip.scale.y = 1 / a.root.scale.y
-        hip.rotation.x = p.swimming
-          ? 0.37 * Math.sin(stroke * 1.5 + i * Math.PI)
-          : climbing
-            ? 0.25 * Math.sin(motion.y * 5 + i * Math.PI)
-            : Math.sin(a.stride + i * Math.PI) * Math.min(0.55, a.speed * 0.11)
+        hip.rotation.x = p.driving
+          ? 0.06
+          : p.swimming
+            ? 0.37 * Math.sin(stroke * 1.5 + i * Math.PI)
+            : climbing
+              ? 0.25 * Math.sin(motion.y * 5 + i * Math.PI)
+              : Math.sin(a.stride + i * Math.PI) * Math.min(0.55, a.speed * 0.11)
         thigh.rotation.x = foot.rotation.x = bend
         shin.rotation.x = -2 * bend
       })
       a.kick = snap ? 0 : a.kick * Math.exp(-dt * 20)
       const active = equipped(p)
       const prop = modelFor(a.props, a.figure, active)
-      a.props.forEach((mesh, i) => (mesh.visible = i === active))
+      a.props.forEach((mesh, i) => (mesh.visible = !p.driving && i === active))
       prop.rotation.x +=
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y
@@ -558,8 +577,16 @@ export function drawPlan(canvas, match, me, now) {
     c.fillStyle = '#baa888'
     for (const r of landRects.slice(1))
       c.fillRect(X(r.x - r.w / 2), Z(r.z - r.d / 2), r.w * scale, r.d * scale)
+    const b = boatState(match, now ?? match?.arrival ?? 0)
+    if (!b.sinking || b.sinkDepth < 2.2) {
+      c.save()
+      c.translate(X(b.x), Z(b.z))
+      c.rotate(-(b.yaw || 0))
+      c.fillStyle = b.sinking ? '#e06458' : '#f1c774'
+      c.fillRect(-2 * scale, -4 * scale, 4 * scale, 8 * scale)
+      c.restore()
+    }
     c.fillStyle = '#f1c774'
-    c.fillRect(X(-10), Z(boatZ(match, now ?? match.arrival ?? 0) - 4), 4 * scale, 8 * scale)
     for (const l of landing.ladders) c.fillRect(X(l.x) - 1.25, Z(l.z) - 1, 2.5, 2.5)
   }
   for (const b of covers) {

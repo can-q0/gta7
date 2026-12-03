@@ -194,7 +194,7 @@ export class ArenaControls {
     this.stickId = null
     this.crouchToggle = false
     this.forward = this.side = 0
-    this.fireDown = this.tap = this.reload = this.jump = this.focus = false
+    this.fireDown = this.tap = this.reload = this.jump = this.focus = this.drive = false
     const stick = byId('stick')
     if (stick) stick.firstElementChild.style.transform = ''
   }
@@ -237,7 +237,7 @@ export class ArenaControls {
     }
     if (
       this.game.overlay ||
-      !/^(Key[WASDFRC]|Arrow(Up|Down|Left|Right)|Digit[12]|Space)$/.test(e.code)
+      !/^(Key[WASDFRCE]|Arrow(Up|Down|Left|Right)|Digit[12]|Space)$/.test(e.code)
     )
       return
     if (e.target instanceof HTMLButtonElement && e.code === 'Space') return
@@ -251,6 +251,7 @@ export class ArenaControls {
     this.game.audio.unlock()
     if (e.code === 'KeyF') this.tap = true
     if (e.code === 'KeyR') this.reload = true
+    if (e.code === 'KeyE') this.drive = true
     if (e.code === 'Space') this.jump = true
     if (e.code.startsWith('Digit')) this.gun = Number(e.code.slice(-1)) - 1
   }
@@ -271,9 +272,10 @@ export class ArenaControls {
       crouch: this.crouchToggle || this.keys.has('KeyC'),
       jump: this.jump,
       fire: this.fireDown || this.tap || !!key('KeyF'),
-      reload: this.reload
+      reload: this.reload,
+      drive: this.drive
     }
-    this.tap = this.jump = this.reload = false
+    this.tap = this.jump = this.reload = this.drive = false
     return c
   }
 }

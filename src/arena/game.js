@@ -354,7 +354,7 @@ class ArenaGame {
       )
       return
     }
-    if (!this.sendHub({ t: 'queue', mode })) {
+    if (!this.sendHub({ t: 'queue', mode, map: this.selectedMap })) {
       this.connectHub()
       this.notice(
         mode === 'competitive'
@@ -513,6 +513,7 @@ class ArenaGame {
     if (key === 'swap') this.controls.gun = 1 - this.controls.gun
     if (key === 'reload') this.controls.reload = true
     if (key === 'jump') this.controls.jump = true
+    if (key === 'drive') this.controls.drive = true
     if (key === 'refresh') this.refreshRooms()
     if (key === 'aim') this.controls.focus = !this.controls.focus
     if (key === 'crouch') this.controls.crouchToggle = !this.controls.crouchToggle
@@ -595,7 +596,8 @@ class ArenaGame {
   startRivals() {
     if (this.busy) return
     this.cancelQueue()
-    const teamSize = Number(byId('rival-size')?.value) === 1 ? 1 : 2
+    const picked = Number(byId('rival-size')?.value)
+    const teamSize = [1, 2, 4].includes(picked) ? picked : 4
     const rivals = rankedRivalsFor(
       this.profile.rp,
       teamSize,
@@ -889,6 +891,15 @@ class ArenaGame {
       const local = e.id === this.id
       this.view.shot(e, local)
       this.audio.play(guns[e.weapon ?? e.gun].family, !local)
+      if (e.boatHit && local) {
+        this.hitUntil = performance.now() + (e.boatSunk ? 900 : 390)
+        byId('hit-feedback').textContent = e.boatSunk
+          ? 'Boat sinking!'
+          : `Boat hull  ·  -${e.boatDamage}  (${e.boatHp} HP)`
+        byId('hit-feedback').classList.toggle('head', !!e.boatSunk)
+        byId('hitmark').classList.toggle('head', !!e.boatSunk)
+        this.audio.play(e.boatSunk ? 'head' : 'hit')
+      }
       if (e.hit && local) {
         const head = e.impact?.zone === 'head'
         this.hitUntil = performance.now() + (e.out ? 620 : 390)
@@ -966,7 +977,7 @@ class ArenaGame {
       if (this.predicted && canWalk(s) && p.hp) walk(this.predicted, cmd, s, cmd.at)
       this.pending.push(cmd)
       this.batch.push(cmd)
-      if (this.batch.length >= 2) {
+      if (this.batch.length >= 2 || cmd.drive) {
         this.socket.send(JSON.stringify({ t: 'input', steps: this.batch }))
         this.batch = []
       }
