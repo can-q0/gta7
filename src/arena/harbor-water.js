@@ -95,7 +95,7 @@ export function harborSurface(scene) {
     })
   )
   water.rotation.x = -Math.PI / 2
-  water.position.set(0, landing.water, 30)
+  water.position.set(26, landing.water, 24)
   scene.add(water)
   return uniforms
 }

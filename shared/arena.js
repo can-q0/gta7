@@ -284,9 +284,15 @@ export const canWalk = (s) =>
 export function openFloor(x, z, id, y = 0) {
   const map = arenaMap(id)
   const r = 0.34
+  const minX = map.minX ?? -map.x,
+    maxX = map.maxX ?? map.x,
+    minZ = map.minZ ?? -map.z,
+    maxZ = map.maxZ ?? map.z
   return (
-    Math.abs(x) < map.x - r &&
-    Math.abs(z) < map.z - r &&
+    x > minX + r &&
+    x < maxX - r &&
+    z > minZ + r &&
+    z < maxZ - r &&
     !map.covers.some(
       (b) =>
         !(b === tower && y >= tower.h - 0.04) &&
@@ -823,19 +829,23 @@ export function wallDistance(origin, dir, id) {
     dx = dir[0],
     dy = dir[1],
     dz = dir[2]
-  let distance = map === landing ? 160 : 90
+  let distance = map === landing ? 260 : 90
   const boxes = mapBoxes(map)
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i]
     const hit = rayBoxScalar(ox, oy, oz, dx, dy, dz, b[0], b[1], b[2], b[3], b[4], b[5])
     if (hit < distance) distance = hit
   }
+  const minX = map.minX ?? -map.x,
+    maxX = map.maxX ?? map.x,
+    minZ = map.minZ ?? -map.z,
+    maxZ = map.maxZ ?? map.z
   if (Math.abs(dx) > 1e-8) {
-    const d = ((dx > 0 ? map.x : -map.x) - ox) / dx
+    const d = ((dx > 0 ? maxX : minX) - ox) / dx
     if (d < distance) distance = d
   }
   if (Math.abs(dz) > 1e-8) {
-    const d = ((dz > 0 ? map.z : -map.z) - oz) / dz
+    const d = ((dz > 0 ? maxZ : minZ) - oz) / dz
     if (d < distance) distance = d
   }
   if (map === landing) {

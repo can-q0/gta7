@@ -393,15 +393,15 @@ function lighthouse(p, x, z) {
 }
 
 export function buildLanding(scene) {
-  dockLighting(scene, 65)
-  scene.fog = new T.FogExp2('#b9c6c3', 0.0074)
+  dockLighting(scene, 75)
+  scene.fog = new T.FogExp2('#b9c6c3', 0.0054)
   const p = group(scene)
-  // A single connected quay and two projecting piers match the shared ground mask.
+  // A single connected corner quay open to the sea on both South and East sides.
   const quay = landRects[0]
-  box(p, 0, -2, quay.z, quay.w, 3.98, quay.d, stone)
+  box(p, quay.x, -2, quay.z, quay.w, 3.98, quay.d, stone)
   const floor = box(
     scene,
-    0,
+    quay.x,
     -0.018,
     quay.z,
     quay.w,
@@ -413,13 +413,61 @@ export function buildLanding(scene) {
   const timber = pierTimber(),
     crateSkin = coverPaint(true),
     concreteSkin = coverPaint(false)
-  for (let x = 2 - landing.x; x <= landing.x - 2; x += 3.2) {
+  // South quay fenders
+  for (let x = 2 + landing.minX; x <= landing.eastShore - 2; x += 3.2) {
     const atPier = landing.piers.some((d) => Math.abs(d.x - x) < d.width / 2 + 0.6)
     if (atPier) continue
     box(p, x, -0.22, 10.02, 3.08, 0.32, 0.18, steel)
     box(p, x, -0.82, 10.18, 0.44, 1.26, 0.38, iron)
     for (const y of [-0.4, -1.13])
       cylinder(p, x, y, 10.39, 0.092, 0.045, steel, 1, 8).rotation.x = Math.PI / 2
+  }
+  // East quay fenders (open East waterfront)
+  for (let z = landing.minZ + 2; z <= landing.shore - 2; z += 3.2) {
+    const atEastPier = landing.eastPiers.some((d) => Math.abs(d.z - z) < d.width / 2 + 0.6)
+    if (atEastPier) continue
+    box(p, landing.eastShore + 0.02, -0.22, z, 0.18, 0.32, 3.08, steel)
+    box(p, landing.eastShore + 0.18, -0.82, z, 0.38, 1.26, 0.44, iron)
+    for (const y of [-0.4, -1.13])
+      cylinder(p, landing.eastShore + 0.39, y, z, 0.092, 0.045, steel, 1, 8).rotation.z = Math.PI / 2
+  }
+  // East piers projecting into the East Bay (Pier 03)
+  for (const [idx, dock] of landing.eastPiers.entries()) {
+    const len = dock.tip - landing.eastShore,
+      x = landing.eastShore + len / 2
+    box(p, x, -0.23, dock.z, len, 0.44, dock.width, timber)
+    box(p, dock.tip + 0.015, -0.33, dock.z, 0.12, 0.48, dock.width, iron)
+    sign(
+      p,
+      '0' + (landing.piers.length + idx + 1),
+      dock.tip + 0.083,
+      -0.31,
+      dock.z - dock.width * 0.31,
+      0.76,
+      0.36,
+      '#fff0cc',
+      Math.PI / 2,
+      options
+    )
+    for (const side of [-1, 1]) {
+      for (let xx = landing.eastShore + 1.1; xx < dock.tip; xx += 1.1)
+        box(p, xx, 0.014, dock.z + side * (dock.width / 2 - 0.15), 0.74, 0.022, 0.13, yellow)
+      box(p, x, -0.32, dock.z + side * (dock.width / 2 - 0.12), len, 0.48, 0.24, iron)
+      for (let xx = landing.eastShore + 1; xx < dock.tip + 0.01; xx += 3.6) {
+        cylinder(
+          p,
+          xx,
+          -1.52,
+          dock.z + side * (dock.width / 2 - 0.27),
+          0.5,
+          3.1,
+          solid('#61584a'),
+          1,
+          14
+        )
+        box(p, xx, -0.42, dock.z + side * (dock.width / 2 - 0.2), 0.43, 0.83, 0.49, iron)
+      }
+    }
   }
   for (const dock of landing.piers) {
     const len = dock.tip - landing.shore,
@@ -482,6 +530,38 @@ export function buildLanding(scene) {
   scene.add(buoys)
   const markerMatrix = new T.Matrix4()
   for (const l of landing.ladders) {
+    if (l.face === 'east') {
+      for (const side of [-1, 1]) {
+        rod(
+          p,
+          [l.x + 0.15, -2.45, l.z + side * 0.48],
+          [l.x + 0.15, 0.48, l.z + side * 0.48],
+          0.067,
+          yellow,
+          10
+        )
+        rod(
+          p,
+          [l.x + 0.15, 0.48, l.z + side * 0.48],
+          [l.x - 0.22, 0.48, l.z + side * 0.48],
+          0.067,
+          yellow,
+          10
+        )
+        rod(
+          p,
+          [l.x - 0.22, 0.48, l.z + side * 0.48],
+          [l.x - 0.22, 0, l.z + side * 0.48],
+          0.067,
+          yellow,
+          10
+        )
+      }
+      for (let y = -2.15; y < 0.25; y += 0.32)
+        rod(p, [l.x + 0.16, y, l.z - 0.46], [l.x + 0.16, y, l.z + 0.46], 0.04, steel, 8)
+      box(p, l.x - 0.49, 0.011, l.z, 0.18, 0.018, 1.38, yellow)
+      continue
+    }
     for (const side of [-1, 1]) {
       rod(
         p,
@@ -543,25 +623,31 @@ export function buildLanding(scene) {
       }
     }
   }
+  // Closed West stone wall and yard lights (East side stays open to the sea)
+  box(p, landing.minX - 0.24, 1.2, quay.z, 0.48, 2.4, quay.d, stone)
   for (const side of [-1, 1]) {
-    box(p, side * (landing.x + 0.24), 1.2, quay.z, 0.48, 2.4, quay.d, stone)
     for (let z = -50; z < 9; z += 4) box(p, side * 26, 0.014, z, 0.13, 0.02, 1.8, yellow)
-    for (let z = -42; z < 9; z += 17) {
-      rod(p, [side * (landing.x + 0.5), 0, z], [side * (landing.x + 0.5), 9, z], 0.12, steel, 10)
-      box(p, side * (landing.x + 0.5), 9, z, 2.8, 0.34, 0.67, iron)
-      box(p, side * (landing.x + 0.5), 8.83, z, 2.55, 0.07, 0.57, neon('#ffe1b2', 1.3))
-    }
-    for (let z = 27; z < landing.z; z += 7) {
-      cylinder(p, side * landing.x, -1, z, 1.25, 1.1, rust, 0.63, 10)
-      cylinder(p, side * landing.x, -0.15, z, 0.16, 0.9, cream, 1, 8)
-    }
   }
-  box(p, 0, 1.8, -landing.z - 0.3, quay.w + 1, 3.6, 0.64, stone)
-  sign(p, 'BREAKWATER   /   NORTH GATE', 0, 2.3, -landing.z + 0.06, 10, 0.82, '#38474a', 0, options)
+  for (let z = -42; z < 9; z += 17) {
+    rod(p, [landing.minX - 0.5, 0, z], [landing.minX - 0.5, 9, z], 0.12, steel, 10)
+    box(p, landing.minX - 0.5, 9, z, 2.8, 0.34, 0.67, iron)
+    box(p, landing.minX - 0.5, 8.83, z, 2.55, 0.07, 0.57, neon('#ffe1b2', 1.3))
+  }
+  // Harbor boundary buoys marking the wide open South & East sea perimeter
+  const seaBuoy = (x, z) => {
+    cylinder(p, x, -1, z, 1.25, 1.1, rust, 0.63, 10)
+    cylinder(p, x, -0.15, z, 0.16, 0.9, cream, 1, 8)
+  }
+  for (let z = 27; z <= landing.maxZ; z += 10) seaBuoy(landing.minX, z)
+  for (let z = landing.minZ + 4; z <= landing.maxZ; z += 14) seaBuoy(landing.maxX, z)
+  for (let x = landing.minX + 10; x < landing.maxX; x += 14) seaBuoy(x, landing.maxZ)
+  for (let x = landing.eastShore + 6; x < landing.maxX; x += 12) seaBuoy(x, landing.minZ)
+  box(p, 0, 1.8, landing.minZ - 0.3, quay.w + 1, 3.6, 0.64, stone)
+  sign(p, 'BREAKWATER   /   NORTH GATE', 0, 2.3, landing.minZ + 0.06, 10, 0.82, '#38474a', 0, options)
   const hall = group(p, 22, 0, -24)
   turbineHall(hall)
   crane(p, -51, -7, 1.15, -0.24)
-  crane(p, 58, -53, 1.25, 0.34)
+  crane(p, -56, -52, 1.25, 0.34)
   box(p, -56, -1.39, 9, 18, 2.85, 75, stone)
   lighthouse(p, -54, 37)
   for (let i = 0; i < 9; i++)

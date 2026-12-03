@@ -521,8 +521,8 @@ export class ArenaView {
       this.ladderUntil = 0
       const pan = Math.sin(time * 0.055) * 2
       if (raid) {
-        this.eye.position.set(6 + pan * 0.45, 5.3, 38)
-        this.eye.lookAt(-14, -2.15, 27)
+        this.eye.position.set(24 + pan * 0.6, 10.5, 62)
+        this.eye.lookAt(6, -1.5, 16)
       } else {
         this.eye.position.set(16.8 + pan, 8.3, 22.8 - pan * 0.35)
         this.eye.lookAt(-6, 3.3, -4.8)
@@ -607,6 +607,26 @@ export class ArenaView {
   }
 }
 
+function planBounds(yard, w, h) {
+  const minX = yard.minX ?? -yard.x,
+    maxX = yard.maxX ?? yard.x,
+    minZ = yard.minZ ?? -yard.z,
+    maxZ = yard.maxZ ?? yard.z
+  const spanX = maxX - minX,
+    spanZ = maxZ - minZ
+  const cx = (minX + maxX) / 2,
+    cz = (minZ + maxZ) / 2
+  const scale = Math.min((w - 22) / spanX, (h - 14) / spanZ)
+  return {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    scale,
+    X: (x) => w / 2 + (x - cx) * scale,
+    Z: (z) => h / 2 + (z - cz) * scale
+  }
+}
 const planCache = new Map()
 function planBackdrop(yard, w, h, hasPlayers) {
   const key = `${yard.id}:${w}x${h}:${hasPlayers ? 1 : 0}`
@@ -616,32 +636,35 @@ function planBackdrop(yard, w, h, hasPlayers) {
   bg.width = w
   bg.height = h
   const c = bg.getContext('2d')
-  const scale = Math.min((w - 30) / (yard.x * 2), (h - 18) / (yard.z * 2))
-  const X = (x) => w / 2 + x * scale,
-    Z = (z) => h / 2 + z * scale
-  c.strokeStyle = '#adc0b81b'
-  c.lineWidth = 1
-  c.beginPath()
-  for (let x = -yard.x; x <= yard.x; x += 3) {
-    c.moveTo(X(x), Z(-yard.z))
-    c.lineTo(X(x), Z(yard.z))
-  }
-  for (let z = -yard.z; z <= yard.z; z += 3) {
-    c.moveTo(X(-yard.x), Z(z))
-    c.lineTo(X(yard.x), Z(z))
-  }
-  c.stroke()
-  c.strokeStyle = '#b6c4b999'
-  c.strokeRect(X(-yard.x), Z(-yard.z), yard.x * 2 * scale, yard.z * 2 * scale)
+  const { minX, maxX, minZ, maxZ, scale, X, Z } = planBounds(yard, w, h)
   if (yard === landing) {
+    // Ocean covers the entire Breakwater map; land rects sit inside on the NW corner (South & East open).
     c.fillStyle = '#3c7585'
-    c.fillRect(X(-yard.x), Z(landing.shore), 2 * yard.x * scale, (yard.z - landing.shore) * scale)
+    c.fillRect(X(minX), Z(minZ), (maxX - minX) * scale, (maxZ - minZ) * scale)
+    const quay = landRects[0]
+    c.fillStyle = '#3d4f50'
+    c.fillRect(X(quay.x - quay.w / 2), Z(quay.z - quay.d / 2), quay.w * scale, quay.d * scale)
     c.fillStyle = '#baa888'
     for (const r of landRects.slice(1))
       c.fillRect(X(r.x - r.w / 2), Z(r.z - r.d / 2), r.w * scale, r.d * scale)
     c.fillStyle = '#f1c774'
     for (const l of landing.ladders) c.fillRect(X(l.x) - 1.25, Z(l.z) - 1, 2.5, 2.5)
   }
+  const step = yard === landing ? 6 : 3
+  c.strokeStyle = '#adc0b81b'
+  c.lineWidth = 1
+  c.beginPath()
+  for (let x = Math.ceil(minX / step) * step; x <= maxX; x += step) {
+    c.moveTo(X(x), Z(minZ))
+    c.lineTo(X(x), Z(maxZ))
+  }
+  for (let z = Math.ceil(minZ / step) * step; z <= maxZ; z += step) {
+    c.moveTo(X(minX), Z(z))
+    c.lineTo(X(maxX), Z(z))
+  }
+  c.stroke()
+  c.strokeStyle = '#b6c4b999'
+  c.strokeRect(X(minX), Z(minZ), (maxX - minX) * scale, (maxZ - minZ) * scale)
   for (const b of yard.covers) {
     c.fillStyle =
       b.landmark === 'dispatch'
@@ -669,9 +692,7 @@ export function drawPlan(canvas, match, me, now) {
   const c = canvas.getContext('2d'),
     w = canvas.width,
     h = canvas.height
-  const scale = Math.min((w - 30) / (yard.x * 2), (h - 18) / (yard.z * 2))
-  const X = (x) => w / 2 + x * scale,
-    Z = (z) => h / 2 + z * scale
+  const { scale, X, Z } = planBounds(yard, w, h)
   c.clearRect(0, 0, w, h)
   c.drawImage(planBackdrop(yard, w, h, !!match?.players), 0, 0)
   if (yard === landing) {

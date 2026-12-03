@@ -37,10 +37,12 @@ function navData(map) {
   const yard = arenaMap(map),
     grid = [],
     byPosition = new Map(),
-    startX = -yard.x + 1,
-    startZ = -yard.z + 1
-  for (let x = startX; x < yard.x; x += 2)
-    for (let z = startZ; z < yard.z; z += 2)
+    startX = (yard.minX ?? -yard.x) + 1,
+    endX = yard.maxX ?? yard.x,
+    startZ = (yard.minZ ?? -yard.z) + 1,
+    endZ = yard.maxZ ?? yard.z
+  for (let x = startX; x < endX; x += 2)
+    for (let z = startZ; z < endZ; z += 2)
       if (navFloor(x, z, map)) {
         const n = { x, z, links: [] }
         grid.push(n)
@@ -151,7 +153,7 @@ function patrol(s, bot) {
   return bot.team
     ? [
         point(pier.x, pier.tip - 2),
-        point(landing.piers[1 - (lane % 2)].x, 9.6),
+        lane === 3 ? point(41, -24) : point(landing.piers[1 - (lane % 2)].x, 9.6),
         point(side * 18, -17)
       ]
     : [
@@ -217,9 +219,10 @@ function steer(cmd, from, to, speed) {
 }
 const botDockRoutes = [
   { waypoints: [point(-8, 27.4)], shore: point(-8, 21.8) },
-  { waypoints: [point(15, 29.5), point(15, 23.4)], shore: point(15, 17.8) },
-  { waypoints: [point(-22, 29), point(-22, 14.4)], shore: point(-22, 8.8) },
-  { waypoints: [point(26, 29), point(26, 14.4)], shore: point(26, 8.8) }
+  { waypoints: [point(15, 34), point(15, 23.4)], shore: point(15, 17.8) },
+  { waypoints: [point(68, 42), point(68, -24), point(60.4, -24)], shore: point(54.8, -24) },
+  { waypoints: [point(62, 24), point(47.4, -6)], shore: point(41.8, -6) },
+  { waypoints: [point(-22, 34), point(-22, 14.4)], shore: point(-22, 8.8) }
 ]
 function botDockRoute(round) {
   return botDockRoutes[Math.max(0, (round || 1) - 1) % botDockRoutes.length]
@@ -342,7 +345,9 @@ export class ArenaBot {
         const err = angleDelta(boat.yaw || 0, desiredYaw)
         const finalLeg = this.dockLeg === dockPlan.waypoints.length - 1
         const bow = boatWorld(boat, 0, -4.35)
-        const arrived = finalLeg && (dist < 1.9 || distance(bow, dockPlan.shore) < 2.2)
+        const arrived =
+          finalLeg &&
+          (dist < 2.2 || distance(bow, dockPlan.shore) < 2.4 || boatDockExit(boat).gap < 2.2)
         cmd.yaw = boat.yaw || 0
         cmd.pitch = 0
         if (arrived) {
@@ -522,10 +527,10 @@ export class ArenaBot {
         const ladder = landing.ladders.reduce((a, b) =>
           distance(bot, a) < distance(bot, b) ? a : b
         )
-        const goal = point(
-          ladder.x,
-          Math.abs(bot.x - ladder.x) < 0.6 ? ladder.z - 0.2 : ladder.z + 0.65
-        )
+        const goal =
+          ladder.face === 'east'
+            ? point(Math.abs(bot.z - ladder.z) < 0.6 ? ladder.x - 0.2 : ladder.x + 0.65, ladder.z)
+            : point(ladder.x, Math.abs(bot.x - ladder.x) < 0.6 ? ladder.z - 0.2 : ladder.z + 0.65)
         steer(cmd, bot, goal, 1)
         look ??= heading(bot, goal)
       } else if (s.boat?.manual) {

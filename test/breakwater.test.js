@@ -145,14 +145,16 @@ test('an early jump enters slow water and each marked ladder leads back to dry g
   assert.ok(a.z >= 23 && a.swimming)
   for (const l of landing.ladders) {
     Object.assign(a, {
-      x: l.x,
-      z: l.z + 0.8,
+      x: l.face === 'east' ? l.x + 0.8 : l.x,
+      z: l.face === 'east' ? l.z : l.z + 0.8,
+      yaw: 0,
       swimVx: 0,
       swimVz: 0,
       y: landing.swimY,
       swimming: true
     })
-    for (let i = 0; i < 80; i++) input(s, a, start + 4000 + i * tick, { forward: 1 })
+    for (let i = 0; i < 80; i++)
+      input(s, a, start + 4000 + i * tick, l.face === 'east' ? { side: -1 } : { forward: 1 })
     assert.ok(dryLand(a.x, a.z) && !a.swimming && a.y === 0, JSON.stringify(l))
   }
 })
@@ -533,7 +535,8 @@ test('raider bots drive the boat themselves when no human attacker is aboard, an
   assert.equal(s.round, 2)
   let botDroveR2 = false
   let maxBoatX = s.boat.x
-  for (let i = 1; i <= Math.ceil((landing.approach + 8000) / tick); i++) {
+  for (let i = 1; i <= Math.ceil((landing.approach + 9000) / tick); i++) {
+    host.hp = 999
     now += tick
     advanceMatch(s, now)
     ai.step(s, now, [])
@@ -543,6 +546,26 @@ test('raider bots drive the boat themselves when no human attacker is aboard, an
   assert.equal(botDroveR2, true, 'raider bot took the helm in round 2')
   assert.ok(maxBoatX > 10, 'raider bot steered east to Pier 02 on round 2')
   assert.equal(s.boat.botDocked, true, 'raider bot docked at Pier 02')
+  assert.ok(s.players.filter((p) => p.bot).every((p) => !p.riding && !p.primaryLost && dryLand(p.x, p.z)))
+
+  // Force Round 3 -> bot captain sweeps around the open East Bay to East Pier 03!
+  s.phase = 'result'
+  s.until = now
+  advanceMatch(s, now)
+  assert.equal(s.round, 3)
+  let maxEastX = s.boat.x
+  let minEastZ = s.boat.z
+  for (let i = 1; i <= Math.ceil((landing.approach + 16000) / tick); i++) {
+    host.hp = 999
+    now += tick
+    advanceMatch(s, now)
+    ai.step(s, now, [])
+    if (s.boat.x > maxEastX) maxEastX = s.boat.x
+    if (s.boat.z < minEastZ) minEastZ = s.boat.z
+  }
+  assert.ok(maxEastX > 56, 'boat sails into the expanded open East Bay')
+  assert.ok(minEastZ < -15, 'boat flanks north along the open East side up to East Pier 03')
+  assert.equal(s.boat.botDocked, true, 'raider bot docked at East Pier 03')
   assert.ok(s.players.filter((p) => p.bot).every((p) => !p.riding && !p.primaryLost && dryLand(p.x, p.z)))
 
   // Case 2: Human is a Raider aboard the boat with 3 Raider bots -> bots NEVER steal the helm!

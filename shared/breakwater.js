@@ -1,15 +1,23 @@
 // North is negative Z. Dock tops are at zero, with the landing deck just below.
+// Breakwater is open to the sea on 2 of its 4 sides: South (z > shore) and East (x > eastShore).
 export const landing = {
   id: 'breakwater',
   name: 'Breakwater',
-  x: 43,
-  z: 65,
+  x: 96,
+  z: 108,
+  minX: -43,
+  maxX: 96,
+  minZ: -65,
+  maxZ: 108,
+  landX: 43,
+  landZ: 65,
   shore: 10,
+  eastShore: 43,
   teams: ['Raiders', 'Defenders'],
   launchDelay: 1000,
-  approach: 9000,
+  approach: 12000,
   defenderDelay: 2500,
-  launchZ: 51,
+  launchZ: 88,
   water: -1.23,
   swimY: -2.45,
   deckY: -0.2,
@@ -17,13 +25,17 @@ export const landing = {
     { x: -8, width: 12, tip: 23 },
     { x: 15, width: 9, tip: 19 }
   ],
+  eastPiers: [{ z: -24, width: 10, tip: 56 }],
   ladders: [
-    { x: -11.4, z: 23 },
-    { x: -4.6, z: 23 },
-    { x: 15, z: 19 },
-    { x: -23, z: 10 },
-    { x: 3, z: 10 },
-    { x: 26, z: 10 }
+    { x: -11.4, z: 23, face: 'south' },
+    { x: -4.6, z: 23, face: 'south' },
+    { x: 15, z: 19, face: 'south' },
+    { x: -23, z: 10, face: 'south' },
+    { x: 3, z: 10, face: 'south' },
+    { x: 26, z: 10, face: 'south' },
+    { x: 43, z: -6, face: 'east' },
+    { x: 56, z: -24, face: 'east' },
+    { x: 43, z: -46, face: 'east' }
   ]
 }
 export const BOAT_MAX_HP = 360
@@ -71,7 +83,7 @@ landing.covers = [
   cover(35, -12, 6, 3.2, 3.15, 'oxide'),
   cover(-32, -29, 7, 3.2, 3.15, 'bone'),
   cover(32, -47, 3.1, 10, 3.1, 'teal'),
-  cover(6, -55, 8, 3.1, 3.15, 'oxide'),
+  cover(7.5, -55, 11, 3.1, 3.15, 'oxide'),
   cover(-18, -58, 6.2, 2.8, 2.2, 'crate'),
   cover(-17, 2, 8, 3, 3.1, 'teal'),
   cover(8, 4, 5.8, 2.7, 2.7, 'crate'),
@@ -94,17 +106,32 @@ landing.covers = [
   cover(-16, -32, 3, 1.8, 1.4, 'barrier')
 ]
 export const landRects = [
-  { x: 0, z: (landing.shore - landing.z) / 2, w: 2 * landing.x, d: landing.z + landing.shore },
+  {
+    x: (landing.minX + landing.eastShore) / 2,
+    z: (landing.shore + landing.minZ) / 2,
+    w: landing.eastShore - landing.minX,
+    d: landing.shore - landing.minZ
+  },
   ...landing.piers.map((p) => ({
     x: p.x,
     z: (p.tip + landing.shore) / 2,
     w: p.width,
     d: p.tip - landing.shore
+  })),
+  ...landing.eastPiers.map((p) => ({
+    x: (landing.eastShore + p.tip) / 2,
+    z: p.z,
+    w: p.tip - landing.eastShore,
+    d: p.width
   }))
 ]
 export function dryLand(x, z) {
   return (
-    z <= landing.shore || landing.piers.some((p) => Math.abs(x - p.x) <= p.width / 2 && z <= p.tip)
+    (x <= landing.eastShore && z <= landing.shore) ||
+    landing.piers.some((p) => Math.abs(x - p.x) <= p.width / 2 && z <= p.tip) ||
+    landing.eastPiers.some(
+      (p) => Math.abs(z - p.z) <= p.width / 2 && x >= landing.eastShore && x <= p.tip
+    )
   )
 }
 const glideMs = 850
@@ -212,9 +239,10 @@ export function boatCanPlace(x, z, yaw) {
   for (const [lx, lz] of hullCheckPoints) {
     const w = boatWorld(probe, lx, lz)
     if (
-      Math.abs(w.x) > landing.x - 0.8 ||
-      w.z > landing.z - 0.8 ||
-      w.z < landing.shore + 0.12 ||
+      w.x < landing.minX + 0.8 ||
+      w.x > landing.maxX - 0.8 ||
+      w.z < landing.minZ + 0.8 ||
+      w.z > landing.maxZ - 0.8 ||
       dryLand(w.x, w.z)
     )
       return false
@@ -449,8 +477,8 @@ export function stepBoat(s, now, driverCmd = null, fixedDt = null, driverRef = n
   const fwd = driverCmd ? Math.max(-1, Math.min(1, driverCmd.forward || 0)) : 0
   const targetThrottle = driverCmd ? Math.max(Math.abs(fwd), Math.abs(side) * 0.35) : 0
   boat.throttle += (targetThrottle - boat.throttle) * (1 - Math.exp(-dt * 8.5))
-  if (fwd > 0) boat.speed = Math.min(11.8, boat.speed + fwd * 10.2 * dt)
-  else if (fwd < 0) boat.speed = Math.max(-4.8, boat.speed + fwd * 8.0 * dt)
+  if (fwd > 0) boat.speed = Math.min(13.2, boat.speed + fwd * 11.4 * dt)
+  else if (fwd < 0) boat.speed = Math.max(-5.2, boat.speed + fwd * 8.4 * dt)
   boat.speed *= Math.exp(-dt * (fwd ? 0.38 : Math.abs(side) > 0.1 ? 0.95 : 1.55))
   if (!fwd && Math.abs(boat.speed) < 0.04) boat.speed = 0
 
@@ -683,16 +711,20 @@ export function moveLanding(p, s, cmd, now, dx, dz, dt, open) {
   if (canEnter(p.x + dx, p.z)) p.x += dx
   if (canEnter(p.x, p.z + dz)) p.z += dz
   if (!p.riding && p.y < landing.deckY - 0.035) clearFairway(p, s)
-  const ladder = landing.ladders.find(
-    (l) => Math.abs(p.x - l.x) < 0.91 && p.z >= l.z - 0.03 && p.z < l.z + 0.75
+  const ladder = landing.ladders.find((l) =>
+    l.face === 'east'
+      ? Math.abs(p.z - l.z) < 0.91 && p.x >= l.x - 0.03 && p.x < l.x + 0.75
+      : Math.abs(p.x - l.x) < 0.91 && p.z >= l.z - 0.03 && p.z < l.z + 0.75
   )
-  if (ladder && swimming && dz < -0.001 && p.y < -0.2) {
+  const climbingTowardDock = ladder && (ladder.face === 'east' ? dx < -0.001 : dz < -0.001)
+  if (ladder && swimming && climbingTowardDock && p.y < -0.2) {
     p.onLadder = true
     p.floatAt = now
     p.vy = 0
     p.y = Math.min(0, p.y + dt * 1.85)
     if (p.y >= -0.22) {
-      p.z = ladder.z - 0.16
+      if (ladder.face === 'east') p.x = ladder.x - 0.16
+      else p.z = ladder.z - 0.16
       p.y = 0
       p.onLadder = false
       p.swimming = false
