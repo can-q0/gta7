@@ -1,7 +1,7 @@
 import { harborSurface, harborSplashes } from './harbor-water.js'
 import * as T from 'three'
 import { bake, ball, box, cylinder, group, neon, rod, sign, solid } from '../geometry.js'
-import { pierTimber, turnoutAsphalt } from '../surface-materials.js'
+import { seeded } from '../random.js'
 import {
   landing,
   tower,
@@ -16,7 +16,8 @@ import {
 } from '../../shared/breakwater.js'
 import { container, coverPaint, crane, dockLighting } from './yard.js'
 import { dispatchCabin, turbineHall } from './dockworks.js'
-import { dockGlass, weatheredPaint } from './quay-materials.js'
+import { breakwaterPaving, dockGlass, marineTimber, weatheredPaint } from './quay-materials.js'
+import { createCoastalRidge, createSeabirds } from './atmosphere.js'
 
 const stone = solid('#a29d89'),
   iron = solid('#35474c'),
@@ -117,6 +118,7 @@ function boatMesh(scene) {
     ball(motor, 0, 0.54, 0.04, 0.7, 0.21, 0.87, solid('#43626a', 'metal'))
     box(motor, 0, -0.37, -0.07, 0.31, 0.61, 0.43, iron)
     ball(motor, 0, -0.73, 0.08, 0.25, 0.23, 0.62, steel)
+    cylinder(motor, 0, -0.73, 0.44, 0.16, 0.14, steel, 0.72, 12).rotation.x = Math.PI / 2
     box(motor, 0, -0.62, 0.07, 0.62, 0.045, 0.59, iron)
     for (let i = 0; i < 4; i++)
       box(motor, 0, 0.18 + i * 0.055, 0.55, 0.26, 0.028, 0.03, steel)
@@ -133,6 +135,11 @@ function boatMesh(scene) {
       options
     )
     bake(motor, true)
+    motor.traverse((o) => {
+      if (!o.isMesh) return
+      o.castShadow = o.receiveShadow = true
+      if (['matte', 'metal'].includes(o.material.userData.batch)) o.material = weatheredPaint(o.material, true)
+    })
     for (let i = 0; i < 3; i++) {
       const z = -0.82 + i * 1.22
       rod(shell, [side * 2.25, 0.28, z], [side * 2.36, 0.18, z + 0.37], 0.021, cream, 8)
@@ -176,22 +183,30 @@ function boatMesh(scene) {
   // Stern helm leaves the middle of the deck open for the whole squad.
   box(shell, 1.65, 0.42, 3.2, 0.68, 0.86, 0.68, cream)
   box(shell, 1.65, 0.93, 3.03, 0.61, 0.24, 0.09, teal).rotation.x = -0.27
+  // Illuminated marine chartplotter MFD, binnacle compass & throttle lever
+  box(shell, 1.61, 0.95, 3.12, 0.32, 0.18, 0.05, iron).rotation.x = -0.32
+  box(shell, 1.61, 0.955, 3.148, 0.26, 0.13, 0.015, neon('#58d4be', 1.1)).rotation.x = -0.32
+  ball(shell, 1.85, 0.94, 3.12, 0.11, 0.09, 0.11, iron)
+  rod(shell, [1.96, 0.84, 3.3], [1.96, 1.0, 3.18], 0.016, steel, 8)
+  ball(shell, 1.96, 1.01, 3.17, 0.055, 0.055, 0.055, rust)
   // Animated steering wheel & driver hands mounted directly on vessel so they rotate with steering.
   const wheelPivot = group(vessel, 1.65, 0.85, 3.46)
   wheelPivot.rotation.x = -0.41
   const wheelSpin = group(wheelPivot)
-  wheelSpin.add(new T.Mesh(new T.TorusGeometry(0.17, 0.028, 8, 18), iron))
+  const wheelRimMat = new T.MeshStandardMaterial({ color: '#283236', roughness: 0.48, metalness: 0.35 })
+  const wheelHubMat = new T.MeshStandardMaterial({ color: '#8f9b98', roughness: 0.28, metalness: 0.82 })
+  wheelSpin.add(new T.Mesh(new T.TorusGeometry(0.17, 0.028, 10, 24), wheelRimMat))
   for (let i = 0; i < 3; i++) {
     const a = (i * Math.PI * 2) / 3 + Math.PI / 2
-    rod(wheelSpin, [0, 0, 0], [Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0], 0.014, steel, 8)
+    rod(wheelSpin, [0, 0, 0], [Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0], 0.014, wheelHubMat, 8)
   }
-  ball(wheelSpin, 0, 0, 0, 0.075, 0.075, 0.055, steel)
+  ball(wheelSpin, 0, 0, 0, 0.075, 0.075, 0.055, wheelHubMat)
   const wheelHands = group(wheelSpin)
-  const glove = solid('#3d3a32'),
-    sleeve = solid('#9c5739')
+  const glove = new T.MeshStandardMaterial({ color: '#2b2d2a', roughness: 0.78, metalness: 0.05 }),
+    sleeve = new T.MeshStandardMaterial({ color: '#85583d', roughness: 0.86, metalness: 0.02 })
   for (const side of [-1, 1]) {
     ball(wheelHands, side * 0.165, 0.015, 0.01, 0.085, 0.085, 0.095, glove)
-    rod(wheelHands, [side * 0.17, 0.01, 0.03], [side * 0.24, -0.11, 0.25], 0.046, sleeve, 8)
+    rod(wheelHands, [side * 0.17, 0.01, 0.03], [side * 0.24, -0.11, 0.25], 0.046, sleeve, 10)
   }
   wheelHands.visible = false
   for (const side of [-1, 1]) box(shell, side * 1.58, 0.075, -2.5, 0.41, 0.13, 0.44, yellow)
@@ -284,11 +299,21 @@ function boatMesh(scene) {
   }
   box(shell, 0, 0.18, -3.87, 0.25, 0.16, 0.52, steel)
   cylinder(shell, 0, 0.29, -4.02, 0.16, 0.3, iron, 1, 16).rotation.z = Math.PI / 2
-  const glass = solid('#78999e', 'metal')
+  // Hardtop marine radar radome, twin VHF whip antennas & stern anchor beacon
+  cylinder(shell, 0, 2.13, 3.15, 0.64, 0.24, cream, 0.88, 18)
+  cylinder(shell, 0, 2.02, 3.15, 0.22, 0.14, iron, 1, 12)
+  rod(shell, [1.48, 1.98, 3.55], [1.56, 3.15, 3.72], 0.014, steel, 8)
+  cylinder(shell, 0, 2.34, 3.64, 0.09, 0.12, neon('#ffe8b8', 1.7), 1, 10)
+  const glass = dockGlass()
   box(shell, 1.65, 1.09, 2.94, 0.74, 0.39, 0.056, glass).rotation.x = -0.32
   for (let i = 0; i < 2; i++)
     cylinder(shell, 1.48 + i * 0.26, 0.86, 3.56, 0.14, 0.04, iron, 1, 12).rotation.x = Math.PI / 2
   bake(shell, true)
+  shell.traverse((o) => {
+    if (!o.isMesh) return
+    o.castShadow = o.receiveShadow = true
+    if (['matte', 'metal'].includes(o.material.userData.batch)) o.material = weatheredPaint(o.material, true)
+  })
   return { root: vessel, motors, wheel: wheelSpin, hands: wheelHands }
 }
 
@@ -350,8 +375,8 @@ function harborTower(parent) {
     height: 180
   })
   // Broad matte faces stay legible at oblique angles; the brackets sit behind the rails.
-  const rail = new T.MeshLambertMaterial({ color: '#e5ac47' })
-  const tread = new T.MeshLambertMaterial({ color: '#939d98' })
+  const rail = new T.MeshStandardMaterial({ color: '#e5ac47', roughness: 0.55, metalness: 0.22 })
+  const tread = new T.MeshStandardMaterial({ color: '#8f9a95', roughness: 0.48, metalness: 0.52 })
   const ladderZ = -d / 2 - 0.24
   for (const side of [-1, 1]) {
     const xx = side * 0.45
@@ -362,15 +387,19 @@ function harborTower(parent) {
   sign(g, 'ROOF ACCESS', 1.46, 1.72, -d / 2 - 0.04, 1.65, 0.32, '#ffe0a4', Math.PI, options)
   for (let y = 0.26; y < h + 0.32; y += 0.34) box(g, 0, y, ladderZ, 0.78, 0.085, 0.13, tread)
   cylinder(g, w * 0.39, h + 0.29, -d * 0.35, 0.2, 0.59, iron, 1, 12)
-  cylinder(g, w * 0.39, h + 0.68, -d * 0.35, 0.16, 0.2, neon('#ffa14a', 1.5), 1, 12)
+  cylinder(g, w * 0.39, h + 0.68, -d * 0.35, 0.16, 0.2, neon('#ffa14a', 1.85), 1, 12)
+  // Roof harbor radar pedestal
+  cylinder(g, -w * 0.34, h + 0.45, -d * 0.32, 0.42, 0.9, steel, 0.8, 12)
+  box(g, -w * 0.34, h + 0.95, -d * 0.32, 1.45, 0.16, 0.22, cream)
 }
 function lighthouse(p, x, z) {
   const l = group(p, x, 0, z)
-  cylinder(l, 0, 0.3, 0, 7.3, 1.2, stone, 0.9, 14)
+  cylinder(l, 0, 0.3, 0, 7.3, 1.2, stone, 0.9, 18)
   for (let i = 0; i < 4; i++)
     cylinder(l, 0, 2.5 + i * 3.6, 0, 4.35 - i * 0.42, 3.64, i === 2 ? rust : cream, 0.91, 24)
   cylinder(l, 0, 15.4, 0, 4.6, 0.35, iron, 1, 24)
-  cylinder(l, 0, 16.35, 0, 2.65, 1.68, solid('#7ba7a7'), 1, 12)
+  cylinder(l, 0, 16.35, 0, 2.65, 1.68, dockGlass(), 1, 16)
+  cylinder(l, 0, 16.35, 0, 1.25, 1.1, neon('#ffe6aa', 2.2), 1, 12)
   cylinder(l, 0, 17.68, 0, 3.56, 1.1, iron, 0.08, 16)
   for (let j = 0; j < 12; j++) {
     const a = (j * Math.PI) / 6,
@@ -392,9 +421,8 @@ function lighthouse(p, x, z) {
   }
 }
 
-export function buildLanding(scene) {
-  dockLighting(scene, 75)
-  scene.fog = new T.FogExp2('#b9c6c3', 0.0054)
+export function buildLanding(scene, gl) {
+  dockLighting(scene, 75, gl, 'breakwater')
   const p = group(scene)
   // A single connected corner quay open to the sea on both South and East sides.
   const quay = landRects[0]
@@ -407,10 +435,10 @@ export function buildLanding(scene) {
     quay.w,
     0.036,
     quay.d,
-    turnoutAsphalt(new T.Vector2(-3, -7))
+    breakwaterPaving(landing.covers, quay)
   )
   floor.receiveShadow = true
-  const timber = pierTimber(),
+  const timber = marineTimber(),
     crateSkin = coverPaint(true),
     concreteSkin = coverPaint(false)
   // South quay fenders
@@ -523,7 +551,12 @@ export function buildLanding(scene) {
   floatGeo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   const buoys = new T.InstancedMesh(
     floatGeo,
-    new T.MeshPhongMaterial({ vertexColors: true }),
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.28,
+      metalness: 0.14,
+      envMapIntensity: 1.15
+    }),
     markers.length
   )
   buoys.frustumCulled = false
@@ -649,7 +682,53 @@ export function buildLanding(scene) {
   crane(p, -51, -7, 1.15, -0.24)
   crane(p, -56, -52, 1.25, 0.34)
   box(p, -56, -1.39, 9, 18, 2.85, 75, stone)
+  // Weathered coastal rip-rap boulders reinforcing the breakwater jetty
+  const randRock = seeded(771)
+  const boulderMat = solid('#6b6c63')
+  for (let i = 0; i < 28; i++) {
+    const rz = -22 + i * 2.55 + (randRock() - 0.5) * 1.1
+    const rx = -46.8 + (randRock() - 0.5) * 2.4
+    const s = 1.1 + randRock() * 1.4
+    ball(p, rx, -1.15 + randRock() * 0.45, rz, s * 1.25, s * 0.78, s * 1.15, boulderMat)
+  }
   lighthouse(p, -54, 37)
+  // Sculpted distant coastal headlands & harbor islands framing the open bay
+  createCoastalRidge(scene, {
+    x: -168,
+    z: 18,
+    width: 310,
+    depth: 76,
+    height: 34,
+    yaw: Math.PI / 2,
+    seed: 511,
+    rockColor: '#5c6b69',
+    scrubColor: '#667568',
+    peakColor: '#828e88'
+  })
+  createCoastalRidge(scene, {
+    x: 24,
+    z: -168,
+    width: 340,
+    depth: 80,
+    height: 36,
+    yaw: 0,
+    seed: 823,
+    rockColor: '#62706f',
+    scrubColor: '#6c796e',
+    peakColor: '#87918b'
+  })
+  createCoastalRidge(scene, {
+    x: 215,
+    z: -55,
+    width: 240,
+    depth: 65,
+    height: 25,
+    yaw: -Math.PI / 2 + 0.18,
+    seed: 917,
+    rockColor: '#697878',
+    scrubColor: '#72807a',
+    peakColor: '#8c9894'
+  })
   for (let i = 0; i < 9; i++)
     for (let level = 0; level < 1 + (i % 3); level++)
       container(
@@ -687,9 +766,11 @@ export function buildLanding(scene) {
   })
   const u = harborSurface(scene),
     splashes = harborSplashes(scene),
-    boat = boatMesh(scene)
+    boat = boatMesh(scene),
+    updateBirds = createSeabirds(scene, { x: 8, y: 26, z: 22, radius: 46, count: 6 })
   boat.root.rotation.order = 'YXZ'
   return (s, now, time, overrideBoat = null) => {
+    updateBirds(time)
     const t = s?.arrival != null ? seaTime(s, now) : time
     const b = overrideBoat || boatState(s, now),
       z = b.z,

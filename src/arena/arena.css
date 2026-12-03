@@ -53,7 +53,7 @@
 .ar-field input { width: 100%; min-width: 0; border: 1px solid #c6c5af80; border-radius: 1px; padding: 9px; color: #fcf4e8; background: #152122ee; }
 .ar-field .ar-btn { min-height: 38px; }
 .ar-roster > div > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.ar-dialog { width: min(460px, calc(100vw - 28px)); padding: clamp(18px, 3vw, 34px); background: #182325f5; border: 1px solid #b9c7bd68; border-top: 3px solid var(--amber); box-shadow: 0 18px 64px #10161662; max-height: calc(100dvh - 24px); overflow: auto; }
+.ar-dialog { width: min(460px, calc(100vw - 28px)); padding: clamp(18px, 3vw, 34px); background: #141e20eb; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid #b9c7bd55; border-top: 3px solid var(--amber); box-shadow: 0 22px 68px #0a101280; max-height: calc(100dvh - 24px); overflow: auto; }
 .ar-room { position: absolute; left: var(--pad); bottom: 6vh; max-height: calc(100dvh - 90px); }
 #arena h2 { font-size: clamp(37px, 4vw, 54px); margin: 14px 0 17px; }
 .ar-room-invite { display: flex; align-items: center; justify-content: space-between; padding: 13px 0; border-block: 1px solid var(--line); gap: 10px; }
@@ -69,13 +69,13 @@
 #arena.playing .ar-scrim, #arena.playing .ar-head { display: none; }
 #ar-hud { position: absolute; inset: 0; pointer-events: none; font-variant-numeric: tabular-nums; }
 #ar-hud button, #ar-stick { pointer-events: auto; }
-.ar-game-shade { pointer-events: none; background: linear-gradient(0deg, #10171b91, transparent 18%, transparent 81%, #10171b65); }
-.ar-radar { position: absolute; top: 18px; left: 20px; width: clamp(118px, 12.3vw, 172px); background: #172629c9; border: 1px solid var(--line); }
+.ar-game-shade { pointer-events: none; background: linear-gradient(0deg, #0d141780, transparent 16%, transparent 84%, #0d141752); }
+.ar-radar { position: absolute; top: 18px; left: 20px; width: clamp(118px, 12.3vw, 172px); background: #121e21b8; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid #d2dad038; box-shadow: 0 8px 24px #080f1148; }
 .ar-radar div { padding: 6px 9px 4px; color: #eee8d7; font-size: 10px; letter-spacing: .12em; }
 .ar-led { display: inline-block; width: 5px; height: 5px; margin-right: 7px; vertical-align: 1px; background: var(--team); }
 .ar-radar canvas { display: block; width: 100%; }
 .ar-match-clock { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); align-items: stretch; gap: 3px; }
-.ar-time, .ar-team { background: #172023e8; text-align: center; }
+.ar-time, .ar-team { background: #121b1ec9; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); text-align: center; box-shadow: 0 6px 20px #080e1044; }
 .ar-time { min-width: 73px; padding: 4px 10px 6px; }
 #arena .ar-time small { font-size: 9px; color: #e0decf; }
 .ar-time > * { display: block; }
@@ -85,9 +85,9 @@
 .ar-team b { font: 800 27px/1 Condensed,sans-serif; }
 .ar-ember { color: #ffab68; } .ar-tide { color: #75d9cd; }
 .ar-game-tools { position: absolute; top: 18px; right: 20px; gap: 5px; }
-.ar-game-tools button { font-size: 13px; min-height: 31px; }
+.ar-game-tools button { font-size: 13px; min-height: 31px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .ar-feed { position: absolute; right: 20px; top: 59px; display: grid; justify-items: end; gap: 3px; }
-.ar-feed > div { padding: 5px 9px; background: #172023d9; font-size: 13px; }
+.ar-feed > div { padding: 5px 9px; background: #121c1fc4; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-right: 2px solid #d8ded238; font-size: 13px; }
 .ar-feed .icon { margin: 0 8px; }
 #ar-reticle, #ar-hitmark { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); }
 #ar-reticle { width: 17px; height: 17px; filter: drop-shadow(0 0 1px #161d19); background: radial-gradient(circle at center,#fff4d9 0 1px,transparent 1.45px); }
@@ -169,8 +169,11 @@
   width: min(37vw, 390px);
   flex-shrink: 0;
   padding: 18px;
-  background: #152123ed;
-  border: 1px solid #b7c1b64d;
+  background: #121d20de;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid #b7c1b646;
+  box-shadow: 0 16px 48px #080f1166;
 }
 #arena .ar-list-head h2 {
   margin: 0;
@@ -395,8 +398,37 @@
 #ar-loadout button:hover, #ar-loadout button.ar-hover { border-color:#c9c1a5; }
 #ar-menu-cursor { position:fixed; left:0; top:0; z-index:50; width:14px; height:20px; pointer-events:none; filter:drop-shadow(1px 1px 1px #101918); }
 #ar-menu-cursor::after { content:''; display:block; width:100%; height:100%; background:#fff5dd; clip-path:polygon(0 0,100% 64%,54% 66%,67% 92%,46% 100%,32% 72%,0 96%); }
-#ar-scope { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none; background:radial-gradient(circle closest-side,transparent 75%,#111a1c38 84%,#101719 88%); }
-#ar-scope i { width:84vmin; height:84vmin; border-radius:50%; background:linear-gradient(90deg,transparent calc(50% - .6px),#191d1e 50%,transparent calc(50% + .6px)),linear-gradient(0deg,transparent calc(50% - .6px),#191d1e 50%,transparent calc(50% + .6px)); }
+#ar-scope {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: radial-gradient(
+    circle closest-side,
+    transparent 68%,
+    #0e1b1e1c 76%,
+    #0a1316b8 82.5%,
+    #060a0c 85.5%
+  );
+}
+#ar-scope i {
+  position: relative;
+  width: 84vmin;
+  height: 84vmin;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 28px #070e1099,
+    inset 0 0 2px #7cb8be44;
+  background:
+    radial-gradient(circle at center, #ff4f3a 0 1.6px, transparent 2.3px),
+    linear-gradient(90deg, transparent calc(50% - 0.55px), #111517d9 50%, transparent calc(50% + 0.55px)),
+    linear-gradient(0deg, transparent calc(50% - 0.55px), #111517d9 50%, transparent calc(50% + 0.55px)),
+    linear-gradient(90deg, #0b0f11 0 18%, transparent 18% 82%, #0b0f11 82% 100%) center / 100% 3px no-repeat,
+    linear-gradient(0deg, #0b0f11 0 18%, transparent 18% 100%) center / 3px 100% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 14px, #121719cc 14px 15.2px, transparent 15.2px 28px) center / 52% 9px no-repeat,
+    repeating-linear-gradient(0deg, transparent 0 14px, #121719cc 14px 15.2px, transparent 15.2px 28px) center / 9px 52% no-repeat;
+}
 @media(max-height:540px) {
   #ar-hud.arming .ar-announcer { top:22%; }
   #ar-hud.arming .ar-announcer strong { font-size:26px; margin:2px 0; }
@@ -575,7 +607,7 @@
 @media (max-width: 650px) { .ar-side-browser { width:100%; } .ar-rank-pill small { display:none; } }
 
 /* Breakwater boat hull health bar & drive prompt */
-.ar-boat-hud { position:absolute; left:50%; bottom:54px; transform:translateX(-50%); width:min(240px,62vw); padding:6px 10px; background:#142124de; border:1px solid var(--line); }
+.ar-boat-hud { position:absolute; left:50%; bottom:54px; transform:translateX(-50%); width:min(240px,62vw); padding:6px 10px; background:#111d20cc; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); border:1px solid var(--line); }
 .ar-boat-hud > div { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:4px; }
 .ar-boat-hud small { font-size:9px; letter-spacing:.12em; color:#d9e0d3; }
 .ar-boat-hud b { font:800 15px/1 Condensed,sans-serif; color:var(--ivory); font-variant-numeric:tabular-nums; }
@@ -583,14 +615,14 @@
 .ar-boat-hud > i > b { display:block; height:100%; background:#75d9cd; transition:width .15s ease,background .15s ease; }
 .ar-boat-hud > i > b.is-warn { background:#ffb875; }
 .ar-boat-hud > i > b.is-crit { background:#f06055; }
-.ar-drive-prompt { position:absolute; left:50%; bottom:104px; transform:translateX(-50%); max-width:calc(100vw - 24px); padding:7px 14px; background:#18272be8; border:1px solid var(--amber); color:var(--ivory); font:600 13px Barlow,sans-serif; letter-spacing:.03em; border-radius:2px; cursor:pointer; text-align:center; touch-action:manipulation; }
+.ar-drive-prompt { position:absolute; left:50%; bottom:104px; transform:translateX(-50%); max-width:calc(100vw - 24px); padding:7px 14px; background:#142125d4; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); border:1px solid var(--amber); color:var(--ivory); font:600 13px Barlow,sans-serif; letter-spacing:.03em; border-radius:2px; cursor:pointer; text-align:center; touch-action:manipulation; }
 .ar-drive-prompt.is-driving { border-color:#75d9cd; background:#14282ce8; color:#dffaf6; }
 .ar-drive-prompt.is-hint { border-color:#ffb87588; background:#142124cc; color:#e6e2d2; pointer-events:none; }
 #ar-touch-drive { border-color:var(--amber); background:#2c2217e8; color:#ffe2b8; font-weight:700; }
 #ar-touch-drive.is-driving { border-color:#75d9cd; background:#132a2de8; color:#dffaf6; }
 #ar-touch-plant { border-color:#ff8469; background:#341c1ae8; color:#ffd7ce; font-weight:700; }
 #ar-touch-up, #ar-touch-down { border-color:#75d9cd; background:#14282ce8; color:#d7f7f2; font-weight:700; }
-.ar-bomb-hud { position:absolute; left:50%; top:92px; transform:translateX(-50%); width:min(310px,84vw); padding:7px 11px; background:#181a1fe8; border:1px solid #ff7a5c88; text-align:center; }
+.ar-bomb-hud { position:absolute; left:50%; top:92px; transform:translateX(-50%); width:min(310px,84vw); padding:7px 11px; background:#15181dd4; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); border:1px solid #ff7a5c88; text-align:center; }
 .ar-bomb-hud > div { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:4px; }
 .ar-bomb-hud small { font:700 10px/1 Barlow,sans-serif; letter-spacing:.1em; color:#ffd7b5; }
 .ar-bomb-hud b { font:800 18px/1 Condensed,sans-serif; color:#fff2dc; font-variant-numeric:tabular-nums; }

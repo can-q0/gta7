@@ -1,10 +1,10 @@
 import * as T from 'three'
-import { bake, ball, box, cylinder, group, neon, rod, sign, solid } from '../geometry.js'
-import { turnoutAsphalt } from '../surface-materials.js'
+import { bake, ball, blobTexture, box, cylinder, group, neon, rod, sign, solid } from '../geometry.js'
 import { blacktop } from '../../shared/blacktop.js'
 import { container, coverPaint, dockLighting } from './yard.js'
 import { dispatchCabin } from './dockworks.js'
-import { dockGlass, weatheredPaint } from './quay-materials.js'
+import { blacktopPaving, coastalTerrain, dockGlass, weatheredPaint } from './quay-materials.js'
+import { createCoastalRidge } from './atmosphere.js'
 
 const concrete = solid('#a7a397'),
   curb = solid('#bbb6a8'),
@@ -115,48 +115,89 @@ function heliMesh(scene) {
   box(body, 0, 2.32, 6.68, 0.23, 0.18, 0.93, amber).rotation.x = 0.26
   const lowerFin = box(body, 0, 1.18, 6.52, 0.14, 0.72, 0.52, darkAlloy)
   lowerFin.rotation.x = -0.22
+  // Aviation details: fast-rope deployment bars, tail whip antennas & cockpit pilot seatbacks
+  for (const side of [-1, 1]) {
+    rod(body, [side * 1.15, 1.98, 0.1], [side * 1.15, 1.98, 1.55], 0.032, steel, 8)
+    rod(body, [side * 0.95, 1.98, 0.2], [side * 1.15, 1.98, 0.2], 0.028, steel, 6)
+    rod(body, [side * 0.95, 1.98, 1.45], [side * 1.15, 1.98, 1.45], 0.028, steel, 6)
+    box(body, side * 0.42, 1.16, -1.42, 0.42, 0.68, 0.11, slate)
+  }
+  rod(body, [0, 1.85, 3.85], [0, 2.68, 4.15], 0.014, steel, 6)
+  rod(body, [0, 1.48, 4.65], [0, 0.92, 4.82], 0.014, steel, 6)
   bake(body, true)
+  body.traverse((o) => {
+    if (!o.isMesh) return
+    o.castShadow = o.receiveShadow = true
+    if (['matte', 'metal'].includes(o.material.userData.batch)) o.material = weatheredPaint(o.material, true)
+  })
 
   // Subtle flashing aviation anti-collision tail beacon
-  const beaconMat = neon('#eb4a3a', 1.3)
+  const beaconMat = neon('#ff4d3c', 2.2)
   const beacon = new T.Mesh(new T.SphereGeometry(0.085, 10, 8), beaconMat)
   beacon.position.set(0, 3.14, 6.9)
   root.add(beacon)
 
   // Animated 4-blade Main Rotor + realistic dark motion-blur disc
   const mainRotor = group(root, 0, 2.86, -0.05)
-  cylinder(mainRotor, 0, -0.1, 0, 0.12, 0.36, steel, 1, 12)
-  cylinder(mainRotor, 0, 0.08, 0, 0.32, 0.14, darkAlloy, 1, 12)
+  const rotorSteel = new T.MeshStandardMaterial({ color: '#8a9492', roughness: 0.34, metalness: 0.78 })
+  const rotorCarbon = new T.MeshStandardMaterial({ color: '#1b2024', roughness: 0.52, metalness: 0.22 })
+  const rotorTip = new T.MeshStandardMaterial({ color: '#d89f48', roughness: 0.45, metalness: 0.18 })
+  cylinder(mainRotor, 0, -0.1, 0, 0.14, 0.38, rotorSteel, 1, 14)
+  cylinder(mainRotor, 0, 0.08, 0, 0.36, 0.16, rotorCarbon, 1, 14)
   for (let i = 0; i < 4; i++) {
     const bladeWrap = group(mainRotor)
     bladeWrap.rotation.y = (i * Math.PI) / 2
-    const blade = box(bladeWrap, 2.75, 0.03, 0, 5.25, 0.045, 0.28, carbon)
+    const blade = box(bladeWrap, 2.75, 0.03, 0, 5.25, 0.045, 0.28, rotorCarbon)
     blade.rotation.x = 0.09
-    box(bladeWrap, 5.18, 0.035, 0, 0.32, 0.05, 0.285, amber).rotation.x = 0.09
+    blade.castShadow = true
+    box(bladeWrap, 5.18, 0.035, 0, 0.32, 0.05, 0.285, rotorTip).rotation.x = 0.09
   }
   const blurMat = new T.MeshBasicMaterial({
-    color: '#202629',
-    opacity: 0.14,
+    color: '#1b2124',
+    opacity: 0.15,
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide
   })
-  const rotorDisc = new T.Mesh(new T.RingGeometry(0.65, 5.38, 36), blurMat)
+  const rotorDisc = new T.Mesh(new T.RingGeometry(0.65, 5.38, 40), blurMat)
   rotorDisc.rotation.x = -Math.PI / 2
   rotorDisc.position.y = 0.05
   mainRotor.add(rotorDisc)
 
   // Animated 4-blade Tail Rotor
   const tailRotor = group(root, 0.26, 2.52, 6.82)
-  cylinder(tailRotor, 0, 0, 0, 0.12, 0.16, steel, 1, 10).rotation.z = Math.PI / 2
+  cylinder(tailRotor, 0, 0, 0, 0.12, 0.16, rotorSteel, 1, 12).rotation.z = Math.PI / 2
   for (let i = 0; i < 4; i++) {
     const tw = group(tailRotor)
     tw.rotation.x = (i * Math.PI) / 2
-    box(tw, 0.04, 0.48, 0, 0.03, 0.88, 0.12, carbon)
-    box(tw, 0.045, 0.85, 0, 0.035, 0.12, 0.122, amber)
+    box(tw, 0.04, 0.48, 0, 0.03, 0.88, 0.12, rotorCarbon)
+    box(tw, 0.045, 0.85, 0, 0.035, 0.12, 0.122, rotorTip)
   }
 
-  return { root, mainRotor, tailRotor, blurMat, beacon }
+  // Soft altitude-responsive ground contact shadow & swirling rotor-wash dust ring
+  const groundShadeMat = new T.MeshBasicMaterial({
+    map: blobTexture(),
+    color: '#0e1315',
+    opacity: 0.46,
+    transparent: true,
+    depthWrite: false
+  })
+  const groundShade = new T.Mesh(new T.PlaneGeometry(11.5, 13.5), groundShadeMat)
+  groundShade.rotation.x = -Math.PI / 2
+  scene.add(groundShade)
+
+  const washMat = new T.MeshBasicMaterial({
+    color: '#c9bfa8',
+    opacity: 0,
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide
+  })
+  const washRing = new T.Mesh(new T.RingGeometry(3.2, 6.6, 36), washMat)
+  washRing.rotation.x = -Math.PI / 2
+  scene.add(washRing)
+
+  return { root, mainRotor, tailRotor, blurMat, beacon, groundShade, groundShadeMat, washRing, washMat }
 }
 
 // Realistic industrial substation & reactor core (the unmarked central bomb objective).
@@ -267,9 +308,16 @@ function fuelTankBlock(parent, b) {
       cylinder(g, 0, tankY, s * len * 0.24, diam + 0.08, 0.14, rust, 1, 16).rotation.x = Math.PI / 2
     }
   }
-  // Top pressure relief valve & steel inspection catwalk strip
-  cylinder(g, 0, tankY + rad + 0.18, 0, 0.32, 0.36, steel, 1, 10)
+  // Top pressure relief valve, manifold riser pipe & steel inspection catwalk strip
+  cylinder(g, 0, tankY + rad + 0.18, 0, 0.32, 0.36, steel, 1, 12)
   box(g, 0, tankY + rad + 0.05, 0, alongX ? len * 0.45 : 0.45, 0.06, alongX ? 0.45 : len * 0.45, darkAlloy)
+  if (alongX) {
+    rod(g, [-len * 0.42, 0.15, rad + 0.14], [-len * 0.42, tankY + rad, rad + 0.14], 0.045, steel, 8)
+    rod(g, [-len * 0.36, 0.15, rad + 0.14], [-len * 0.36, tankY + rad, rad + 0.14], 0.045, steel, 8)
+  } else {
+    rod(g, [rad + 0.14, 0.15, -len * 0.42], [rad + 0.14, tankY + rad, -len * 0.42], 0.045, steel, 8)
+    rod(g, [rad + 0.14, 0.15, -len * 0.36], [rad + 0.14, tankY + rad, -len * 0.36], 0.045, steel, 8)
+  }
 }
 
 function truckBlock(parent, b) {
@@ -283,10 +331,16 @@ function truckBlock(parent, b) {
   // Heavy chassis frame & bumpers
   box(g, 0, 0.72, 0, wid * 0.92, 0.28, len * 0.92, darkAlloy)
   box(g, 0, 0.65, -len * 0.47, wid * 0.98, 0.24, 0.22, steel)
-  // Armored forward cab
+  // Armored forward cab, headlights, wing mirrors & vertical exhaust stack
   box(g, 0, 1.68, -len * 0.3, wid * 0.94, 1.56, len * 0.3, bodyOlive)
   box(g, 0, 1.96, -len * 0.455, wid * 0.82, 0.58, 0.06, glazing)
   box(g, 0, 1.15, -len * 0.455, wid * 0.76, 0.46, 0.08, carbon)
+  for (const side of [-1, 1]) {
+    box(g, side * wid * 0.36, 1.05, -len * 0.462, 0.22, 0.13, 0.04, neon('#fff0cc', 1.35))
+    box(g, side * wid * 0.54, 1.88, -len * 0.36, 0.08, 0.26, 0.06, darkAlloy)
+    rod(g, [side * wid * 0.47, 1.88, -len * 0.36], [side * wid * 0.54, 1.88, -len * 0.36], 0.018, steel, 6)
+  }
+  rod(g, [wid * 0.48, 0.95, -len * 0.14], [wid * 0.48, 2.72, -len * 0.14], 0.055, steel, 10)
   // Rear covered cargo bed with structural rib arches
   box(g, 0, 1.24, len * 0.16, wid, 0.78, len * 0.6, bodyOlive)
   box(g, 0, 2.08, len * 0.16, wid * 0.96, 0.96, len * 0.58, canopy)
@@ -295,9 +349,9 @@ function truckBlock(parent, b) {
   // Six heavy rubber wheels (diameter 0.92m -> touching ground at y = 0) & steel hubs
   for (const side of [-1, 1]) {
     for (const wz of [-len * 0.32, len * 0.08, len * 0.34]) {
-      const wheel = cylinder(g, side * (wid * 0.48), 0.46, wz, 0.92, 0.32, carbon, 1, 14)
+      const wheel = cylinder(g, side * (wid * 0.48), 0.46, wz, 0.92, 0.32, carbon, 1, 16)
       wheel.rotation.z = Math.PI / 2
-      const rim = cylinder(g, side * (wid * 0.51), 0.46, wz, 0.44, 0.34, steel, 1, 10)
+      const rim = cylinder(g, side * (wid * 0.51), 0.46, wz, 0.44, 0.34, steel, 1, 12)
       rim.rotation.z = Math.PI / 2
     }
   }
@@ -346,17 +400,16 @@ function guardHouseBlock(parent, b) {
   box(g, 0, b.h - 0.04, 0, b.w + 1.02, 0.08, b.d + 1.02, amber)
 }
 
-export function buildBlacktop(scene) {
-  dockLighting(scene, 105)
-  scene.fog = new T.FogExp2('#c4cec9', 0.0029)
+export function buildBlacktop(scene, gl) {
+  dockLighting(scene, 105, gl, 'blacktop')
   const p = group(scene)
 
   // Expansive realistic compacted desert/coastal gravel plateau surrounding the airbase
-  const terrain = box(scene, 0, -0.35, 0, 520, 0.6, 520, solid('#8d897b'))
+  const terrain = box(scene, 0, -0.35, 0, 560, 0.6, 560, coastalTerrain())
   terrain.receiveShadow = true
 
   // Subtle paved access roads approaching from South & East + distant runway strip
-  const tarmacMat = turnoutAsphalt(new T.Vector2(4, -5))
+  const tarmacMat = blacktopPaving(blacktop.covers, blacktop.compound)
   const size = blacktop.compound * 2
   const deck = box(scene, 0, -0.02, 0, size, 0.04, size, tarmacMat)
   deck.receiveShadow = true
@@ -365,7 +418,7 @@ export function buildBlacktop(scene) {
   southRoad.receiveShadow = true
   const eastRoad = box(scene, 86, -0.04, -8, 68, 0.04, 18, tarmacMat)
   eastRoad.receiveShadow = true
-  const runway = box(scene, -16, -0.04, -92, 170, 0.04, 24, solid('#4d5354'))
+  const runway = box(scene, -16, -0.04, -92, 170, 0.04, 24, tarmacMat)
   runway.receiveShadow = true
 
   // Concrete perimeter curbing around the 104m x 104m compound
@@ -430,17 +483,83 @@ export function buildBlacktop(scene) {
     }
   }
 
-  // Realistic distant airfield hangars, water tower & coastal ridge hills framing the horizon
-  const hillMat = solid('#7a796e'),
-    ridgeMat = solid('#6b706a')
-  box(p, -34, 6.5, -132, 42, 13, 22, solid('#6c7576'))
-  box(p, 24, 5.5, -134, 34, 11, 18, solid('#787f7c'))
-  box(p, -132, 5.5, -14, 20, 11, 46, solid('#6f7775'))
-  // Sweeping low coastal ridges far outside the 110m flight boundary
-  box(p, -175, 11, -95, 70, 22, 150, hillMat)
-  box(p, 185, 10, -110, 80, 20, 140, ridgeMat)
-  box(p, -10, 14, -195, 280, 28, 60, ridgeMat)
-  box(p, -180, 8, 95, 65, 16, 130, hillMat)
+  // Realistic distant airfield hangars, ATC control tower & sculpted 3D coastal mountain ridges
+  const distantGlaze = dockGlass()
+  for (const [hx, hz, hw, hh, hd, col] of [
+    [-34, -132, 42, 13, 22, '#697274'],
+    [24, -134, 34, 11, 18, '#767d7a'],
+    [-132, -14, 20, 11, 46, '#6d7573']
+  ]) {
+    box(p, hx, hh / 2, hz, hw, hh, hd, solid(col))
+    box(p, hx, hh + 0.25, hz, hw + 0.6, 0.5, hd + 0.6, darkAlloy)
+    box(p, hx, hh * 0.35, hz + hd / 2 + 0.08, hw * 0.52, hh * 0.65, 0.14, slate)
+    box(p, hx, hh - 1.4, hz + hd / 2 + 0.08, hw * 0.78, 1.1, 0.1, distantGlaze)
+  }
+  // Distant airfield ATC control tower silhouette north of the runway
+  box(p, 58, 9.5, -132, 6.2, 19, 6.2, concrete)
+  box(p, 58, 20.4, -132, 8.8, 3.2, 8.8, distantGlaze)
+  box(p, 58, 22.3, -132, 9.6, 0.6, 9.6, darkAlloy)
+  cylinder(p, 58, 24.4, -132, 2.2, 2.2, solid('#e0dcd0'), 1, 14)
+
+  // Galvanized security fence posts along the North & West perimeter walls
+  for (let x = -blacktop.compound; x <= blacktop.compound; x += 6.5) {
+    rod(p, [x, 1.8, -edge], [x, 2.95, -edge], 0.032, steel, 6)
+  }
+  for (let z = -blacktop.compound; z <= blacktop.compound; z += 6.5) {
+    rod(p, [-edge, 1.8, z], [-edge, 2.95, z], 0.032, steel, 6)
+  }
+  rod(p, [-blacktop.compound, 2.88, -edge], [blacktop.compound, 2.88, -edge], 0.022, steel, 6)
+  rod(p, [-edge, 2.88, -blacktop.compound], [-edge, 2.88, blacktop.compound], 0.022, steel, 6)
+
+  // Sculpted 3D coastal mountain ridges far outside the 110m flight boundary (replacing flat boxes)
+  createCoastalRidge(scene, {
+    x: -10,
+    z: -215,
+    width: 440,
+    depth: 95,
+    height: 44,
+    yaw: 0,
+    seed: 307,
+    rockColor: '#69685f',
+    scrubColor: '#727563',
+    peakColor: '#8d887b'
+  })
+  createCoastalRidge(scene, {
+    x: -205,
+    z: -35,
+    width: 360,
+    depth: 88,
+    height: 35,
+    yaw: Math.PI / 2,
+    seed: 419,
+    rockColor: '#6d6b61',
+    scrubColor: '#757664',
+    peakColor: '#8f897a'
+  })
+  createCoastalRidge(scene, {
+    x: 215,
+    z: -60,
+    width: 340,
+    depth: 85,
+    height: 32,
+    yaw: -Math.PI / 2,
+    seed: 541,
+    rockColor: '#656964',
+    scrubColor: '#6f7467',
+    peakColor: '#87887d'
+  })
+  createCoastalRidge(scene, {
+    x: -195,
+    z: 145,
+    width: 260,
+    depth: 78,
+    height: 24,
+    yaw: Math.PI / 2 + 0.25,
+    seed: 677,
+    rockColor: '#706e64',
+    scrubColor: '#797767',
+    peakColor: '#918c7d'
+  })
 
   bake(p, true)
   p.traverse((o) => {
@@ -451,27 +570,73 @@ export function buildBlacktop(scene) {
     }
   })
 
-  // Dynamic Helicopter, realistic physical C4 satchel charge (no fake sky-beam), and Blast Fireball
+  // Dynamic Helicopter, realistic physical C4 satchel charge (no fake sky-beam), and Multi-Layer Detonation VFX
   const heli = heliMesh(scene)
   const bombGroup = group(scene)
-  box(bombGroup, 0, 0.11, 0, 0.52, 0.22, 0.34, solid('#3a4236'))
-  box(bombGroup, 0, 0.23, 0, 0.34, 0.04, 0.2, carbon)
-  box(bombGroup, -0.1, 0.25, 0, 0.14, 0.025, 0.1, solid('#6f7d6e'))
-  const bombLedMat = neon('#ff3c2e', 1.7)
+  const c4Pack = new T.MeshStandardMaterial({ color: '#3b4437', roughness: 0.78, metalness: 0.08 })
+  const c4Case = new T.MeshStandardMaterial({ color: '#1b1f22', roughness: 0.45, metalness: 0.42 })
+  box(bombGroup, 0, 0.11, 0, 0.52, 0.22, 0.34, c4Pack)
+  box(bombGroup, 0, 0.23, 0, 0.34, 0.04, 0.2, c4Case)
+  box(bombGroup, -0.1, 0.25, 0, 0.14, 0.025, 0.1, neon('#7bd8a8', 1.1))
+  const bombLedMat = neon('#ff3b2e', 2.4)
   const bombLed = new T.Mesh(new T.SphereGeometry(0.055, 8, 6), bombLedMat)
   bombLed.position.set(0.11, 0.26, 0)
   bombGroup.add(bombLed)
   bombGroup.visible = false
 
-  const blastMat = new T.MeshBasicMaterial({
-    color: '#ff9640',
+  // Multi-layered realistic detonation VFX: HDR flash core + fireball lobes + rising smoke plume + shockwave ring
+  const blastRoot = group(scene)
+  blastRoot.visible = false
+  const sphereGeo = new T.SphereGeometry(1, 18, 14)
+  const coreMat = new T.MeshBasicMaterial({
+    color: new T.Color('#fff1c2').multiplyScalar(2.8),
     opacity: 0,
     transparent: true,
     depthWrite: false
   })
-  const blast = new T.Mesh(new T.SphereGeometry(1, 18, 14), blastMat)
-  blast.visible = false
-  scene.add(blast)
+  const fireMat = new T.MeshBasicMaterial({
+    color: new T.Color('#ff7b29').multiplyScalar(1.9),
+    opacity: 0,
+    transparent: true,
+    depthWrite: false
+  })
+  const smokeMat = new T.MeshStandardMaterial({
+    color: '#292725',
+    roughness: 0.96,
+    metalness: 0.0,
+    opacity: 0,
+    transparent: true,
+    depthWrite: false
+  })
+  const shockMat = new T.MeshBasicMaterial({
+    color: '#e6dcc8',
+    opacity: 0,
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide
+  })
+  const blastCore = new T.Mesh(sphereGeo, coreMat)
+  blastRoot.add(blastCore)
+  const fireLobes = []
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2
+    const lobe = new T.Mesh(sphereGeo, fireMat)
+    lobe.userData.dir = new T.Vector3(Math.cos(a) * 0.55, 0.25 + (i % 3) * 0.28, Math.sin(a) * 0.55)
+    blastRoot.add(lobe)
+    fireLobes.push(lobe)
+  }
+  const smokeLobes = []
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.4
+    const puff = new T.Mesh(sphereGeo, smokeMat)
+    puff.userData.dir = new T.Vector3(Math.cos(a) * 0.48, 0.65 + (i % 3) * 0.42, Math.sin(a) * 0.48)
+    blastRoot.add(puff)
+    smokeLobes.push(puff)
+  }
+  const shockRing = new T.Mesh(new T.RingGeometry(0.84, 1.0, 48), shockMat)
+  shockRing.rotation.x = -Math.PI / 2
+  shockRing.position.y = 0.14
+  blastRoot.add(shockRing)
 
   let rotorAngle = 0,
     lastTime = 0
@@ -482,17 +647,36 @@ export function buildBlacktop(scene) {
     const h = overrideHeli || s?.heli
     if (h) {
       heli.root.visible = true
+      const alt = Math.max(0, h.y || 0)
       const hoverBob = !h.landed && !h.destroyed ? Math.sin(time * 3.4) * 0.06 : 0
-      heli.root.position.set(h.x, (h.y || 0) + hoverBob, h.z)
+      heli.root.position.set(h.x, alt + hoverBob, h.z)
       heli.root.rotation.set(h.pitch || 0, h.yaw || 0, h.roll || 0, 'YXZ')
       const rpm = h.destroyed ? 0 : Math.max(0, Math.min(1, h.rpm ?? 1))
       rotorAngle += dt * (2.5 + rpm * 30)
       heli.mainRotor.rotation.y = rotorAngle
       heli.tailRotor.rotation.x = rotorAngle * 2.4
-      heli.blurMat.opacity = rpm > 0.45 ? 0.14 * rpm : 0
+      heli.blurMat.opacity = rpm > 0.45 ? 0.15 * rpm : 0
       heli.beacon.visible = !h.destroyed && Math.floor(time * 2.2) % 2 === 0
+
+      // Altitude-scaled soft ground contact shadow & low-hover rotor-wash dust ring
+      const shadeScale = 0.85 + Math.min(1.6, alt * 0.075)
+      heli.groundShade.visible = !h.destroyed
+      heli.groundShade.position.set(h.x, 0.02, h.z)
+      heli.groundShade.rotation.z = -(h.yaw || 0)
+      heli.groundShade.scale.setScalar(shadeScale)
+      heli.groundShadeMat.opacity = Math.max(0.06, 0.48 * Math.exp(-alt * 0.075))
+
+      const washFactor = !h.destroyed && rpm > 0.45 && alt < 13 ? (1 - alt / 13) * rpm : 0
+      heli.washRing.visible = washFactor > 0.02
+      if (heli.washRing.visible) {
+        const pulse = 1 + 0.12 * Math.sin(time * 9.5)
+        heli.washRing.position.set(h.x, 0.045, h.z)
+        heli.washRing.rotation.z = time * 1.4
+        heli.washRing.scale.setScalar((0.88 + (1 - washFactor) * 0.55) * pulse)
+        heli.washMat.opacity = washFactor * 0.14
+      }
     } else {
-      heli.root.visible = false
+      heli.root.visible = heli.groundShade.visible = heli.washRing.visible = false
     }
 
     const b = s?.bomb
@@ -507,28 +691,61 @@ export function buildBlacktop(scene) {
       bombGroup.visible = false
     }
 
+    let blastAge = -1,
+      blastDur = 2.6,
+      blastRadius = 15,
+      bx = 0,
+      by = 0,
+      bz = 0
     if (b && b.state === 'detonated') {
-      const age = Math.max(0, (now - (b.detonateAt || now)) / 1000)
-      if (age < 2.4) {
-        blast.visible = true
-        blast.position.set(b.x, 1.2 + age * 4, b.z)
-        blast.scale.setScalar(1.5 + age * 14)
-        blastMat.opacity = Math.max(0, 0.85 * (1 - age / 2.4))
-      } else {
-        blast.visible = false
-      }
+      blastAge = Math.max(0, (now - (b.detonateAt || now)) / 1000)
+      blastDur = 2.8
+      blastRadius = 15
+      bx = b.x
+      by = 0
+      bz = b.z
     } else if (h && h.destroyed) {
-      const age = Math.max(0, (now - (h.crashAt || now)) / 1000)
-      if (age < 1.8) {
-        blast.visible = true
-        blast.position.set(h.x, (h.y || 0) + 1.2, h.z)
-        blast.scale.setScalar(1.2 + age * 8.5)
-        blastMat.opacity = Math.max(0, 0.8 * (1 - age / 1.8))
-      } else {
-        blast.visible = false
+      blastAge = Math.max(0, (now - (h.crashAt || now)) / 1000)
+      blastDur = 2.1
+      blastRadius = 9.5
+      bx = h.x
+      by = Math.max(0, h.y || 0)
+      bz = h.z
+    }
+    if (blastAge >= 0 && blastAge < blastDur) {
+      blastRoot.visible = true
+      blastRoot.position.set(bx, by, bz)
+      const f = blastAge / blastDur
+      const grow = Math.pow(Math.min(1, f * 2.4), 0.58)
+      // White-hot flash core fades quickly
+      const coreFade = Math.max(0, 1 - f * 3.2)
+      blastCore.scale.setScalar(1.2 + grow * blastRadius * 0.42)
+      blastCore.position.y = 1.0 + blastAge * 2.4
+      coreMat.opacity = coreFade * 0.92
+      // Multi-lobe turbulent orange fireball
+      const fireFade = Math.max(0, 1 - f * 1.45)
+      fireMat.opacity = fireFade * 0.84
+      for (const lobe of fireLobes) {
+        const d = lobe.userData.dir
+        const r = blastRadius * (0.28 + grow * 0.44)
+        lobe.position.set(d.x * r, 0.8 + d.y * r + blastAge * 2.8, d.z * r)
+        lobe.scale.setScalar(1.1 + grow * blastRadius * 0.34)
       }
+      // Rising billowing dark smoke plume
+      const smokeFade = Math.sin(Math.min(1, f * 1.2) * Math.PI * 0.5) * (1 - f)
+      smokeMat.opacity = Math.max(0, smokeFade * 0.82)
+      for (const puff of smokeLobes) {
+        const d = puff.userData.dir
+        const r = blastRadius * (0.25 + f * 0.72)
+        puff.position.set(d.x * r, 1.4 + d.y * r + blastAge * 4.4, d.z * r)
+        puff.scale.setScalar(1.6 + f * blastRadius * 0.52)
+      }
+      // Expanding ground shockwave ring
+      const shockFade = Math.max(0, 1 - f * 2.1)
+      shockRing.scale.setScalar(1.5 + f * blastRadius * 2.4)
+      shockMat.opacity = shockFade * 0.48
     } else {
-      blast.visible = false
+      blastRoot.visible = false
     }
   }
 }

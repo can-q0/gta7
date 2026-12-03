@@ -3,117 +3,481 @@ import { canvasSurface } from '../art.js'
 import { tiles } from '../surface-materials.js'
 import { covers, yard } from '../../shared/arena.js'
 
-// The diffuse, slope and wear maps are shared with the city's scanned surfaces.
-function dockSurface(material, name, pigment) {
+// Shared PBR world-space surface compiler with normal bump & per-pixel roughness modulation.
+function dockPBR(material, name, { uniforms = {}, pigment = '', roughness = '', normal = '' } = {}) {
   material.name = name
   material.onBeforeCompile = (shader) => {
     shader.uniforms.aggregate = { value: tiles.asphalt }
+    for (const [k, v] of Object.entries(uniforms)) shader.uniforms[k] = v
     shader.vertexShader =
       'varying vec3 dockPoint; varying vec3 dockNormal;\n' +
       shader.vertexShader.replace(
         '#include <worldpos_vertex>',
-        '#include <worldpos_vertex>\ndockPoint=(modelMatrix*vec4(transformed,1.)).xyz; dockNormal=normalize(mat3(modelMatrix)*normal);'
+        `#include <worldpos_vertex>
+        dockPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        dockNormal = normalize(mat3(modelMatrix) * normal);`
       )
-    shader.fragmentShader =
+    const decls =
       'varying vec3 dockPoint; varying vec3 dockNormal; uniform sampler2D aggregate;\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        '#include <color_fragment>\n' + pigment
+      Object.keys(uniforms)
+        .map((k) => {
+          const val = uniforms[k].value
+          const type =
+            val?.isTexture
+              ? 'sampler2D'
+              : val?.isVector2
+                ? 'vec2'
+                : val?.isVector3
+                  ? 'vec3'
+                  : val?.isVector4
+                    ? 'vec4'
+                    : 'float'
+          return `uniform ${type} ${k};`
+        })
+        .join('\n') +
+      '\n'
+    let frag = decls + shader.fragmentShader
+    if (pigment) {
+      frag = frag.replace('#include <color_fragment>', '#include <color_fragment>\n' + pigment)
+    }
+    if (roughness) {
+      frag = frag.replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\n' + roughness
       )
+    }
+    if (normal) {
+      frag = frag.replace(
+        '#include <normal_fragment_maps>',
+        '#include <normal_fragment_maps>\n' + normal
+      )
+    }
+    shader.fragmentShader = frag
   }
   material.customProgramCacheKey = () => name
   return material
 }
 
-export function weatheredPaint(material) {
-  return dockSurface(
-    material.clone(),
-    'Marine paint',
+// Convert Arena architectural matte/metal materials to full PBR with tri-planar micro-normal relief,
+// salt/rain weathering, ground contact AO, and waterline wetness.
+// Pass localSpace = true for moving vehicles (boat, helicopter) so surface grain stays locked to the hull.
+export function weatheredPaint(material, localSpace = false) {
+  const isMetal = material.userData?.batch === 'metal'
+  const pbr = new T.MeshStandardMaterial({
+    color: material.color ? material.color.clone() : new T.Color('#ffffff'),
+    vertexColors: !!material.vertexColors,
+    map: material.map || null,
+    side: material.side,
+    transparent: !!material.transparent,
+    opacity: material.opacity ?? 1,
+    metalness: isMetal ? 0.66 : 0.06,
+    roughness: isMetal ? 0.36 : 0.8,
+    envMapIntensity: isMetal ? 1.15 : 0.72,
+    flatShading: false
+  })
+  pbr.userData.batch = material.userData?.batch
+  const key = (localSpace ? 'VehiclePBR' : 'MarinePBR') + (isMetal ? 'Metal' : 'Matte')
+  if (localSpace) {
+    pbr.name = key
+    pbr.onBeforeCompile = (shader) => {
+      shader.uniforms.aggregate = { value: tiles.asphalt }
+      shader.vertexShader =
+        'varying vec3 hullPoint; varying vec3 hullNormal;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          hullPoint = transformed;
+          hullNormal = normalize(normal);`
+        )
+      shader.fragmentShader =
+        'varying vec3 hullPoint; varying vec3 hullNormal; uniform sampler2D aggregate;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            vec3 vhAxis = abs(normalize(hullNormal));
+            vec2 vhTile = vhAxis.y > 0.64
+              ? hullPoint.xz
+              : vec2(vhAxis.x > vhAxis.z ? hullPoint.z : hullPoint.x, hullPoint.y);
+            float vhGrain = texture2D(aggregate, vhTile * 1.15).r - 0.5;
+            float vhWear = texture2D(aggregate, vhTile * 0.24 + vec2(0.13, 0.29)).r - 0.5;
+            diffuseColor.rgb *= clamp(1.0 + vhGrain * 0.36 + vhWear * 0.32, 0.72, 1.24);`
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+            vec3 vrAxis = abs(normalize(hullNormal));
+            vec2 vrTile = vrAxis.y > 0.64
+              ? hullPoint.xz
+              : vec2(vrAxis.x > vrAxis.z ? hullPoint.z : hullPoint.x, hullPoint.y);
+            float vrNoise = texture2D(aggregate, vrTile * 0.32).r;
+            roughnessFactor = clamp(roughnessFactor + (vrNoise - 0.5) * ${isMetal ? '0.22' : '0.18'}, 0.16, 0.92);`
+          )
+    }
+    pbr.customProgramCacheKey = () => key
+    return pbr
+  }
+  return dockPBR(pbr, key, {
+    pigment: `
+      vec3 wpAxis = abs(normalize(dockNormal));
+      vec2 wpTile = wpAxis.y > 0.64
+        ? dockPoint.xz
+        : vec2(wpAxis.x > wpAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
+      vec3 wpTex = texture2D(aggregate, wpTile * 0.72).rgb;
+      float wpGrain = wpTex.r - 0.5;
+      float wpSalt = texture2D(aggregate, wpTile * 0.11 + vec2(0.17, 0.31)).r - 0.5;
+      float wpStreak = texture2D(aggregate, wpTile * vec2(0.58, 0.068)).r - 0.5;
+      float wpBaseAO = 1.0 - smoothstep(-0.04, 0.68 + 1.6 * wpSalt, dockPoint.y);
+      float wpTide = (1.0 - smoothstep(-1.6, -0.05, dockPoint.y)) * step(-2.8, dockPoint.y);
+      diffuseColor.rgb *= clamp(1.0 + wpGrain * 0.74 + wpSalt * 0.62 + wpStreak * 0.44 - wpBaseAO * 0.28, 0.52, 1.32);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.095, 0.072, 0.048), 0.13 * wpBaseAO);
+      // Damp marine tide darkening & algae tint below quay waterline
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.46, 0.52, 0.44), wpTide * 0.68);
+    `,
+    roughness: `
+      vec3 wrAxis = abs(normalize(dockNormal));
+      vec2 wrTile = wrAxis.y > 0.64
+        ? dockPoint.xz
+        : vec2(wrAxis.x > wrAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
+      float wrNoise = texture2D(aggregate, wrTile * 0.18).r;
+      float wrTide = (1.0 - smoothstep(-1.5, 0.08, dockPoint.y)) * step(-2.8, dockPoint.y);
+      roughnessFactor = clamp(roughnessFactor + (wrNoise - 0.5) * ${isMetal ? '0.26' : '0.22'}, 0.14, 0.96);
+      roughnessFactor = mix(roughnessFactor, 0.20, wrTide * 0.75);
+    `,
+    normal: `
+      vec3 wnAxis = abs(normalize(dockNormal));
+      vec2 wnTile = wnAxis.y > 0.64
+        ? dockPoint.xz
+        : vec2(wnAxis.x > wnAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
+      vec2 wnSlope = (texture2D(aggregate, wnTile * 0.72).gb * 2.0 - 1.0) * ${isMetal ? '0.085' : '0.16'};
+      vec3 wnWorld = wnAxis.y > 0.64
+        ? vec3(wnSlope.x, 0.0, wnSlope.y)
+        : (wnAxis.x > wnAxis.z ? vec3(0.0, wnSlope.y, wnSlope.x) : vec3(wnSlope.x, wnSlope.y, 0.0));
+      normal = normalize(normal + mat3(viewMatrix) * wnWorld);
     `
-    vec3 axis=abs(normalize(dockNormal)); vec2 tile=axis.y>.64 ? dockPoint.xz : vec2(axis.x>axis.z?dockPoint.z:dockPoint.x,dockPoint.y);
-    float grain=texture2D(aggregate,tile*.73).r-.5;
-    float salt=texture2D(aggregate,tile*.105).r-.5;
-    float streak=texture2D(aggregate,tile*vec2(.56,.067)).r-.5;
-    float base=1.-smoothstep(-.04,.61+2.*salt,dockPoint.y);
-    diffuseColor.rgb*=clamp(1.+grain*.80+salt*.75+streak*.58-base*.26,.54,1.38);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.12,.084,.051),.10*base);
-  `
-  )
+  })
 }
 
 export function dockGlass() {
-  return dockSurface(
-    new T.MeshPhongMaterial({ color: '#758e8e', shininess: 76, specular: '#9dada7' }),
-    'Dock glazing',
-    `
-    vec3 ray=reflect(normalize(dockPoint-cameraPosition),normalize(dockNormal));
-    float horizon=smoothstep(-.1,.36,ray.y+.045*sin(ray.x*18.+ray.z*3.));
-    float blinds=.5+.5*sin(dockPoint.y*27.);
-    vec3 inside=mix(vec3(.035,.081,.084),vec3(.14,.185,.175),blinds*.44);
-    diffuseColor.rgb=mix(inside,vec3(.40,.52,.54),.16+.65*horizon);
-  `
+  return dockPBR(
+    new T.MeshStandardMaterial({
+      color: '#6b888c',
+      metalness: 0.16,
+      roughness: 0.065,
+      envMapIntensity: 1.65
+    }),
+    'DockGlazingPBR',
+    {
+      pigment: `
+        vec3 gView = normalize(cameraPosition - dockPoint);
+        vec3 gN = normalize(dockNormal);
+        float gFresnel = pow(1.0 - max(dot(gView, gN), 0.0), 3.2);
+        float gBlinds = 0.5 + 0.5 * sin(dockPoint.y * 28.0);
+        vec3 gInside = mix(vec3(0.022, 0.052, 0.058), vec3(0.095, 0.135, 0.132), gBlinds * 0.42);
+        vec3 gTint = vec3(0.24, 0.36, 0.39);
+        diffuseColor.rgb = mix(gInside, gTint, 0.18 + 0.62 * gFresnel);
+      `
+    }
   )
 }
 
-export function quayPaving() {
-  // Soft contact darkening follows the same footprint data used by the match.
-  const size = 512,
-    extent = 32
+function bakeContactAO(coverList, minX, maxX, minZ, maxZ, size = 512, extraDraw = null) {
+  const spanX = maxX - minX
+  const spanZ = maxZ - minZ
   const contact = canvasSurface(size, size, (c, w, h) => {
-    const unit = w / (extent * 2)
-    c.fillStyle = '#fff'
+    const ux = w / spanX
+    const uz = h / spanZ
+    c.fillStyle = '#ffffff'
     c.fillRect(0, 0, w, h)
-    c.shadowColor = '#394345'
-    c.shadowBlur = unit * 0.74
-    c.fillStyle = '#59605f'
-    for (const b of covers)
-      c.fillRect(
-        w / 2 + (b.x - b.w / 2) * unit,
-        h / 2 + (b.z - b.d / 2) * unit,
-        b.w * unit,
-        b.d * unit
-      )
-    for (const z of [-yard.z, yard.z])
-      c.fillRect(w / 2 - yard.x * unit, h / 2 + z * unit - 2, 2 * yard.x * unit, 4)
+    c.shadowColor = '#283133'
+    c.shadowBlur = Math.max(4, Math.min(ux, uz) * 0.85)
+    c.fillStyle = '#485052'
+    for (const b of coverList) {
+      c.fillRect((b.x - b.w / 2 - minX) * ux, (b.z - b.d / 2 - minZ) * uz, b.w * ux, b.d * uz)
+    }
+    if (extraDraw) extraDraw(c, w, h, ux, uz, minX, minZ)
   })
   contact.colorSpace = T.NoColorSpace
-  const m = dockSurface(
-    new T.MeshPhongMaterial({ color: '#9b9d94', shininess: 34, specular: '#393d3a' }),
-    'Quay slabs',
-    `
-    vec2 p=dockPoint.xz;
-    vec3 fine=texture2D(aggregate,p*.52).rgb;
-    float noise=texture2D(aggregate,p*.093).r-.5;
-    float relief=clamp(1.+(fine.r-.50)*2.7+dot(fine.gb-.5,vec2(-.78,.51)),.55,1.50);
-    vec2 slabs=p+vec2(.68,1.9);
-    vec2 grid=abs(fract(slabs/vec2(4.9,6.1)+.5)-.5)*vec2(4.9,6.1);
-    float expansion=1.-smoothstep(.009,.035,min(grid.x,grid.y)+noise*.03);
-    float apron=smoothstep(11.8,12.,abs(p.x))*.62+smoothstep(14.4,14.6,abs(p.y))*.64;
-    vec3 ground=mix(vec3(.116,.128,.133),vec3(.24,.23,.196),clamp(apron,0.,1.));
-    vec2 slabID=floor(slabs/vec2(4.9,6.1));
-    ground*=.96+.085*fract(sin(dot(slabID,vec2(71.3,35.7)))*1432.);
-    float track=abs(length((p-vec2(-5.,5.))*vec2(.9,1.12))-9.2);
-    float tire=(1.-smoothstep(.08,.26,abs(track-.68)))*smoothstep(-14.,-4.,p.x)*(1.-smoothstep(9.,14.,p.y));
-    ground*=relief*(1.+noise*.9)*(1.-expansion*.45)*(1.-tire*.32);
-    // Faded bay lines are part of the paving so they collect wear and shadows.
-    float lane=min(abs(abs(p.x)-15.5),abs(abs(p.y)-15.05));
-    float hatch=(1.-smoothstep(.07,.14,abs(fract((p.x+p.y)*.58)-.5)))*step(16.0,abs(p.y))*step(abs(p.y),16.8)*step(abs(p.x),11.3);
-    float paint=max(1.-smoothstep(.037,.078,lane),hatch);
-    ground=mix(ground,vec3(.56,.40,.164),paint*clamp((fine.r-.35)*4.+noise,.1,.90));
-    float poolDistance=min(length((p-vec2(-16.2,2.2))*vec2(1.6,.44)),length((p-vec2(12.6,-13.4))*vec2(.78,1.64)));
-    float pool=1.-smoothstep(1.53,1.63,poolDistance+noise*2.7+(fine.r-.5)*.25);
-    vec3 refl=reflect(normalize(dockPoint-cameraPosition),vec3(0.,1.,0.));
-    vec3 sky=mix(vec3(.21,.24,.22),vec3(.43,.50,.52),smoothstep(.02,.48,refl.y));
-    ground=mix(ground,ground*.37+sky*pow(1.-max(dot(normalize(cameraPosition-dockPoint),vec3(0.,1.,0.)),0.),2.)*.62,pool*.86);
-    float ao=texture2D(contactMap,vec2(.5+p.x/64.,.5-p.y/64.)).r;
-    diffuseColor.rgb=ground*mix(.65,1.,ao);
-  `
+  return contact
+}
+
+export function quayPaving() {
+  const contact = bakeContactAO(covers, -32, 32, -32, 32, 512, (c, w, h, ux, uz, minX, minZ) => {
+    for (const z of [-yard.z, yard.z]) {
+      c.fillRect((-yard.x - minX) * ux, (z - minZ) * uz - 2, 2 * yard.x * ux, 4)
+    }
+  })
+  return dockPBR(
+    new T.MeshStandardMaterial({
+      color: '#a8aaa0',
+      roughness: 0.86,
+      metalness: 0.04,
+      envMapIntensity: 0.98
+    }),
+    'QuaySlabsPBR',
+    {
+      uniforms: { contactMap: { value: contact } },
+      pigment: `
+        vec2 qp = dockPoint.xz;
+        vec3 qFine = texture2D(aggregate, qp * 0.54).rgb;
+        float qNoise = texture2D(aggregate, qp * 0.095).r - 0.5;
+        float qRelief = clamp(1.0 + (qFine.r - 0.50) * 2.4 + dot(qFine.gb - 0.5, vec2(-0.74, 0.48)), 0.55, 1.48);
+        vec2 qSlabs = qp + vec2(0.68, 1.9);
+        vec2 qGrid = abs(fract(qSlabs / vec2(4.9, 6.1) + 0.5) - 0.5) * vec2(4.9, 6.1);
+        float qExp = 1.0 - smoothstep(0.008, 0.036, min(qGrid.x, qGrid.y) + qNoise * 0.03);
+        float qApron = smoothstep(11.8, 12.1, abs(qp.x)) * 0.62 + smoothstep(14.4, 14.7, abs(qp.y)) * 0.64;
+        vec3 qGround = mix(vec3(0.112, 0.124, 0.129), vec3(0.235, 0.224, 0.190), clamp(qApron, 0.0, 1.0));
+        vec2 qSlabID = floor(qSlabs / vec2(4.9, 6.1));
+        qGround *= 0.95 + 0.095 * fract(sin(dot(qSlabID, vec2(71.3, 35.7))) * 1432.0);
+        float qTrack = abs(length((qp - vec2(-5.0, 5.0)) * vec2(0.9, 1.12)) - 9.2);
+        float qTire = (1.0 - smoothstep(0.08, 0.27, abs(qTrack - 0.68))) * smoothstep(-14.0, -4.0, qp.x) * (1.0 - smoothstep(9.0, 14.0, qp.y));
+        qGround *= qRelief * (1.0 + qNoise * 0.85) * (1.0 - qExp * 0.48) * (1.0 - qTire * 0.34);
+
+        // Weathered painted bay lines & safety hatching
+        float qLane = min(abs(abs(qp.x) - 15.5), abs(abs(qp.y) - 15.05));
+        float qHatch = (1.0 - smoothstep(0.07, 0.14, abs(fract((qp.x + qp.y) * 0.58) - 0.5)))
+          * step(16.0, abs(qp.y)) * step(abs(qp.y), 16.8) * step(abs(qp.x), 11.3);
+        float qPaint = max(1.0 - smoothstep(0.036, 0.076, qLane), qHatch);
+        qGround = mix(qGround, vec3(0.55, 0.39, 0.155), qPaint * clamp((qFine.r - 0.35) * 4.0 + qNoise, 0.12, 0.90));
+
+        // Rainwater puddles with darkened damp rings
+        float qPoolDist = min(
+          length((qp - vec2(-16.2, 2.2)) * vec2(1.55, 0.44)),
+          length((qp - vec2(12.6, -13.4)) * vec2(0.78, 1.60))
+        );
+        float qDamp = 1.0 - smoothstep(1.50, 2.15, qPoolDist + qNoise * 2.5);
+        float qPool = 1.0 - smoothstep(1.48, 1.60, qPoolDist + qNoise * 2.5 + (qFine.r - 0.5) * 0.22);
+        qGround *= mix(1.0, 0.56, qDamp * 0.72);
+        qGround = mix(qGround, qGround * 0.48 + vec3(0.02, 0.03, 0.035), qPool * 0.75);
+
+        float qAO = texture2D(contactMap, vec2(0.5 + qp.x / 64.0, 0.5 - qp.y / 64.0)).r;
+        diffuseColor.rgb = qGround * mix(0.58, 1.0, qAO);
+      `,
+      roughness: `
+        vec2 qrp = dockPoint.xz;
+        float qrNoise = texture2D(aggregate, qrp * 0.095).r - 0.5;
+        float qrFine = texture2D(aggregate, qrp * 0.54).r;
+        float qrDist = min(
+          length((qrp - vec2(-16.2, 2.2)) * vec2(1.55, 0.44)),
+          length((qrp - vec2(12.6, -13.4)) * vec2(0.78, 1.60))
+        );
+        float qrDamp = 1.0 - smoothstep(1.50, 2.15, qrDist + qrNoise * 2.5);
+        float qrPool = 1.0 - smoothstep(1.48, 1.60, qrDist + qrNoise * 2.5 + (qrFine - 0.5) * 0.22);
+        roughnessFactor = clamp(0.84 + (qrFine - 0.5) * 0.24 - qrDamp * 0.26, 0.35, 0.96);
+        roughnessFactor = mix(roughnessFactor, 0.045, qrPool * 0.96);
+      `,
+      normal: `
+        vec2 qnp = dockPoint.xz;
+        float qnNoise = texture2D(aggregate, qnp * 0.095).r - 0.5;
+        vec3 qnFine = texture2D(aggregate, qnp * 0.54).rgb;
+        float qnDist = min(
+          length((qnp - vec2(-16.2, 2.2)) * vec2(1.55, 0.44)),
+          length((qnp - vec2(12.6, -13.4)) * vec2(0.78, 1.60))
+        );
+        float qnPool = 1.0 - smoothstep(1.48, 1.60, qnDist + qnNoise * 2.5 + (qnFine.r - 0.5) * 0.22);
+        vec2 qSlope = (qnFine.gb * 2.0 - 1.0) * 0.24 * (1.0 - qnPool * 0.94);
+        normal = normalize(normal + mat3(viewMatrix) * vec3(qSlope.x, 0.0, qSlope.y));
+      `
+    }
   )
-  const compile = m.onBeforeCompile
-  m.onBeforeCompile = (shader) => {
-    compile(shader)
-    shader.uniforms.contactMap = { value: contact }
-    shader.fragmentShader = 'uniform sampler2D contactMap;\n' + shader.fragmentShader
-  }
-  return m
+}
+
+export function breakwaterPaving(coverList, quayRect) {
+  const minX = quayRect.x - quayRect.w / 2
+  const maxX = quayRect.x + quayRect.w / 2
+  const minZ = quayRect.z - quayRect.d / 2
+  const maxZ = quayRect.z + quayRect.d / 2
+  const contact = bakeContactAO(coverList, minX, maxX, minZ, maxZ, 512)
+  return dockPBR(
+    new T.MeshStandardMaterial({
+      color: '#9c9e95',
+      roughness: 0.85,
+      metalness: 0.04,
+      envMapIntensity: 0.92
+    }),
+    'BreakwaterQuayPBR',
+    {
+      uniforms: {
+        contactMap: { value: contact },
+        quayMin: { value: new T.Vector2(minX, minZ) },
+        quaySpan: { value: new T.Vector2(quayRect.w, quayRect.d) }
+      },
+      pigment: `
+        vec2 bp = dockPoint.xz;
+        vec3 bFine = texture2D(aggregate, bp * 0.48).rgb;
+        float bMacro = texture2D(aggregate, bp * 0.075 + vec2(0.11, 0.28)).r - 0.5;
+        float bRelief = clamp(1.0 + (bFine.r - 0.5) * 2.6 + dot(bFine.gb - 0.5, vec2(-0.70, 0.42)), 0.52, 1.50);
+        float bPatch = 0.5 + 0.5 * sin(bp.x * 0.19 + bp.y * 0.14 + 1.3 * sin(bp.y * 0.21));
+        vec3 bSurf = mix(vec3(0.088, 0.096, 0.102), vec3(0.132, 0.133, 0.128), bPatch * 0.72);
+
+        // Weathered concrete wharf apron along the south & east sea edges
+        float southEdge = smoothstep(6.2, 9.8, bp.y);
+        float eastEdge = smoothstep(33.0, 37.8, bp.x);
+        float seaEdge = clamp(max(southEdge, eastEdge), 0.0, 1.0);
+        bSurf = mix(bSurf, vec3(0.205, 0.200, 0.178), seaEdge * 0.65);
+
+        // Tar crack seams & sea-spray wet rim at the waterfront
+        float bJoint = 1.0 - smoothstep(0.015, 0.048, abs(fract(bp.x / 7.5 + 0.5) - 0.5) * 7.5);
+        float bSpray = clamp(max(smoothstep(8.6, 10.0, bp.y), smoothstep(36.4, 38.0, bp.x)), 0.0, 1.0);
+        bSurf *= bRelief * (1.0 + bMacro * 0.78) * (1.0 - bJoint * 0.26);
+        bSurf *= mix(1.0, 0.68, bSpray * (0.55 + 0.45 * bFine.r));
+
+        vec2 bUV = vec2((bp.x - quayMin.x) / quaySpan.x, 1.0 - (bp.y - quayMin.y) / quaySpan.y);
+        float bAO = texture2D(contactMap, clamp(bUV, 0.0, 1.0)).r;
+        diffuseColor.rgb = bSurf * mix(0.56, 1.0, bAO);
+      `,
+      roughness: `
+        vec2 brp = dockPoint.xz;
+        float brFine = texture2D(aggregate, brp * 0.48).r;
+        float brSpray = clamp(max(smoothstep(8.6, 10.0, brp.y), smoothstep(36.4, 38.0, brp.x)), 0.0, 1.0);
+        roughnessFactor = clamp(0.84 + (brFine - 0.5) * 0.26 - brSpray * 0.42, 0.22, 0.96);
+      `,
+      normal: `
+        vec2 bnp = dockPoint.xz;
+        vec2 bSlope = (texture2D(aggregate, bnp * 0.48).gb * 2.0 - 1.0) * 0.25;
+        normal = normalize(normal + mat3(viewMatrix) * vec3(bSlope.x, 0.0, bSlope.y));
+      `
+    }
+  )
+}
+
+export function blacktopPaving(coverList, compoundHalf = 52) {
+  const contact = bakeContactAO(
+    coverList,
+    -compoundHalf,
+    compoundHalf,
+    -compoundHalf,
+    compoundHalf,
+    512
+  )
+  return dockPBR(
+    new T.MeshStandardMaterial({
+      color: '#989a94',
+      roughness: 0.86,
+      metalness: 0.04,
+      envMapIntensity: 0.88
+    }),
+    'BlacktopTarmacPBR',
+    {
+      uniforms: {
+        contactMap: { value: contact },
+        halfSpan: { value: compoundHalf }
+      },
+      pigment: `
+        vec2 tp = dockPoint.xz;
+        vec3 tFine = texture2D(aggregate, tp * 0.46).rgb;
+        float tMacro = texture2D(aggregate, tp * 0.068 + vec2(0.19, 0.37)).r - 0.5;
+        float tRelief = clamp(1.0 + (tFine.r - 0.5) * 2.6 + dot(tFine.gb - 0.5, vec2(-0.68, 0.40)), 0.52, 1.48);
+
+        // Realistic airfield tarmac with subtle aggregate patches, expansion seams & dust drift near edges
+        float tPatch = 0.5 + 0.5 * sin(tp.x * 0.14 + tp.y * 0.11 + 1.4 * sin(tp.y * 0.17));
+        vec3 tSurf = mix(vec3(0.084, 0.090, 0.094), vec3(0.124, 0.123, 0.118), tPatch * 0.72);
+
+        // Expansion tar joints on a 9m airfield slab grid
+        vec2 tGrid = abs(fract(tp / 9.0 + 0.5) - 0.5) * 9.0;
+        float tSeam = 1.0 - smoothstep(0.014, 0.046, min(tGrid.x, tGrid.y) + tMacro * 0.04);
+
+        // Tire rubber & oil patina along main compound lanes and approach roads
+        float laneTrack = exp(-pow((abs(tp.x - 2.0) - 26.0) / 3.2, 2.0)) * 0.22
+          + exp(-pow((tp.y - 22.0) / 3.4, 2.0)) * 0.18;
+        // Subtle windblown desert grit near the perimeter
+        float dustEdge = smoothstep(38.0, 52.0, max(abs(tp.x), abs(tp.y)));
+        tSurf = mix(tSurf, vec3(0.22, 0.20, 0.165), dustEdge * (0.28 + 0.22 * tFine.r));
+
+        // Subtle oil/damp sheen patches
+        float oil = smoothstep(0.66, 0.82, texture2D(aggregate, tp * 0.045 + vec2(0.41, 0.13)).r);
+        tSurf *= tRelief * (1.0 + tMacro * 0.75) * (1.0 - tSeam * 0.42) * (1.0 - laneTrack) * (1.0 - oil * 0.24);
+
+        // Baked cover contact ambient occlusion inside compound bounds
+        float inBox = step(abs(tp.x), halfSpan) * step(abs(tp.y), halfSpan);
+        vec2 tUV = vec2(0.5 + tp.x / (halfSpan * 2.0), 0.5 - tp.y / (halfSpan * 2.0));
+        float tAO = mix(1.0, texture2D(contactMap, clamp(tUV, 0.0, 1.0)).r, inBox);
+        diffuseColor.rgb = tSurf * mix(0.54, 1.0, tAO);
+      `,
+      roughness: `
+        vec2 trp = dockPoint.xz;
+        float trFine = texture2D(aggregate, trp * 0.46).r;
+        float trOil = smoothstep(0.66, 0.82, texture2D(aggregate, trp * 0.045 + vec2(0.41, 0.13)).r);
+        roughnessFactor = clamp(0.86 + (trFine - 0.5) * 0.24 - trOil * 0.36, 0.28, 0.96);
+      `,
+      normal: `
+        vec2 tnp = dockPoint.xz;
+        vec2 tSlope = (texture2D(aggregate, tnp * 0.46).gb * 2.0 - 1.0) * 0.26;
+        normal = normalize(normal + mat3(viewMatrix) * vec3(tSlope.x, 0.0, tSlope.y));
+      `
+    }
+  )
+}
+
+export function coastalTerrain() {
+  return dockPBR(
+    new T.MeshStandardMaterial({
+      color: '#a89f8c',
+      roughness: 0.94,
+      metalness: 0.02,
+      envMapIntensity: 0.55
+    }),
+    'CoastalGravelTerrainPBR',
+    {
+      uniforms: { sandTile: { value: tiles.sand } },
+      pigment: `
+        vec2 cp = dockPoint.xz;
+        vec3 sFine = texture2D(sandTile, cp * 0.28).rgb;
+        vec3 gRock = texture2D(aggregate, cp * 0.14 + vec2(0.31, 0.17)).rgb;
+        float macro = texture2D(sandTile, cp * 0.022).r;
+        float scrub = smoothstep(0.46, 0.72, texture2D(aggregate, cp * 0.031 + vec2(0.7, 0.2)).r);
+        vec3 dryEarth = vec3(0.27, 0.245, 0.200);
+        vec3 gravel = vec3(0.215, 0.205, 0.182);
+        vec3 scrubCol = vec3(0.185, 0.195, 0.145);
+        vec3 col = mix(dryEarth, gravel, smoothstep(0.35, 0.68, macro));
+        col = mix(col, scrubCol, scrub * 0.52);
+        float relief = clamp(1.0 + (sFine.r - 0.5) * 1.45 + (gRock.r - 0.5) * 1.1, 0.58, 1.42);
+        // Subtle darker apron right around the airbase perimeter wall
+        float perimAO = 1.0 - smoothstep(52.0, 56.5, max(abs(cp.x), abs(cp.y)));
+        diffuseColor.rgb = col * relief * mix(1.0, 0.72, perimAO);
+      `,
+      normal: `
+        vec2 cnp = dockPoint.xz;
+        vec2 cSlope = (texture2D(sandTile, cnp * 0.28).gb * 2.0 - 1.0) * 0.24
+          + (texture2D(aggregate, cnp * 0.14).gb * 2.0 - 1.0) * 0.14;
+        normal = normalize(normal + mat3(viewMatrix) * vec3(cSlope.x, 0.0, cSlope.y));
+      `
+    }
+  )
+}
+
+export function marineTimber() {
+  return dockPBR(
+    new T.MeshStandardMaterial({
+      color: '#a88770',
+      roughness: 0.84,
+      metalness: 0.02,
+      envMapIntensity: 0.75
+    }),
+    'MarinePierTimberPBR',
+    {
+      uniforms: { plankTile: { value: tiles.wood } },
+      pigment: `
+        vec2 uv = dockPoint.xz * vec2(0.435, 0.345);
+        vec2 du = dFdx(uv), dv = dFdy(uv);
+        uv.y += floor(uv.x) * 0.391;
+        vec3 grain = textureGrad(plankTile, uv, du, dv).rgb;
+        float boards = clamp(1.0 + (grain.r - 0.5) * 3.8, 0.38, 1.65)
+          * clamp(1.0 + dot(grain.gb * 2.0 - 1.0, vec2(-0.72, 0.44)) * 0.58, 0.62, 1.44);
+        float bleach = texture2D(plankTile, dockPoint.xz * 0.081).r;
+        float grey = dot(diffuseColor.rgb, vec3(0.29, 0.57, 0.14));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey), 0.44) * boards * (0.78 + 0.24 * bleach);
+      `,
+      roughness: `
+        float wBleach = texture2D(plankTile, dockPoint.xz * 0.14).r;
+        roughnessFactor = clamp(0.76 + (wBleach - 0.5) * 0.28, 0.48, 0.94);
+      `,
+      normal: `
+        vec2 nuv = dockPoint.xz * vec2(0.435, 0.345);
+        nuv.y += floor(nuv.x) * 0.391;
+        vec2 wSlope = (texture2D(plankTile, nuv).gb * 2.0 - 1.0) * 0.28;
+        normal = normalize(normal + mat3(viewMatrix) * vec3(wSlope.x, 0.0, wSlope.y));
+      `
+    }
+  )
 }

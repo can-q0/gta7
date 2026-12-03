@@ -1,8 +1,16 @@
 import * as T from 'three'
-import { bake, box, group, panel, rod, sign, solid } from '../geometry.js'
+import { bake, box, group, neon, panel, rod, sign, solid } from '../geometry.js'
 import { canvasSurface } from '../art.js'
 import { seeded } from '../random.js'
 import { quayPaving, weatheredPaint } from './quay-materials.js'
+import {
+  SKY_PRESETS,
+  SUN_DIR,
+  arenaEnvMap,
+  createCoastalRidge,
+  createSeabirds,
+  createSkyDome
+} from './atmosphere.js'
 import {
   deploymentBay,
   dispatchCabin,
@@ -81,12 +89,35 @@ function skin(paint, end) {
       c.fillStyle = i % 3 ? '#352e2726' : '#ffe8b93b'
       c.fillRect(random() * w, random() * h, 0.5 + random() * 5, 0.6 + random() * 2)
     }
-    for (let i = 0; i < w / 8; i++) {
-      c.fillStyle = '#593c2a30'
-      c.fillRect(random() * w, 0, 0.8 + random() * 2, random() ** 3 * 100)
+    // Realistic rust streaks dripping from top rail & corner castings, plus lower road-spray grime
+    for (let i = 0; i < w / 6; i++) {
+      const rx = random() * w
+      const rlen = 14 + random() ** 2.4 * 140
+      const rg = c.createLinearGradient(0, 0, 0, rlen)
+      rg.addColorStop(0, '#5a2d1b58')
+      rg.addColorStop(1, '#5a2d1b00')
+      c.fillStyle = rg
+      c.fillRect(rx, 0, 1.2 + random() * 3.2, rlen)
+    }
+    const grime = c.createLinearGradient(0, h * 0.72, 0, h)
+    grime.addColorStop(0, '#1e1b1600')
+    grime.addColorStop(1, '#1a17126e')
+    c.fillStyle = grime
+    c.fillRect(0, h * 0.72, w, h * 0.28)
+    // Edge paint scuffs revealing primer & steel
+    for (let i = 0; i < (end ? 32 : 85); i++) {
+      c.fillStyle = i % 2 ? '#6f422b38' : '#b7b9b232'
+      c.fillRect(random() * w, random() * h, 3 + random() * 14, 1 + random() * 2.4)
     }
   })
-  const mat = new T.MeshLambertMaterial({ map })
+  const mat = new T.MeshStandardMaterial({
+    map,
+    bumpMap: map,
+    bumpScale: 0.018,
+    roughness: 0.64,
+    metalness: 0.34,
+    envMapIntensity: 0.92
+  })
   skins.set(key, mat)
   return mat
 }
@@ -204,8 +235,20 @@ export function coverPaint(crate) {
       c.fillStyle = i % 2 ? '#503e2d24' : '#f9ead130'
       c.fillRect(random() * w, random() * h, random() * (crate ? 48 : 4), 0.5 + random() * 2)
     }
+    const baseDirt = c.createLinearGradient(0, h * 0.74, 0, h)
+    baseDirt.addColorStop(0, '#221c1500')
+    baseDirt.addColorStop(1, '#221c155e')
+    c.fillStyle = baseDirt
+    c.fillRect(0, h * 0.74, w, h * 0.26)
   })
-  return new T.MeshLambertMaterial({ map })
+  return new T.MeshStandardMaterial({
+    map,
+    bumpMap: map,
+    bumpScale: crate ? 0.024 : 0.018,
+    roughness: crate ? 0.86 : 0.9,
+    metalness: 0.03,
+    envMapIntensity: 0.68
+  })
 }
 export function crane(parent, x, z, scale, yaw) {
   const c = group(parent, x, 0, z)
@@ -239,37 +282,16 @@ export function crane(parent, x, z, scale, yaw) {
   }
   box(c, 20.7, 8.9, 0, 4.4, 0.52, 2.8, warm)
 }
-function sky(scene) {
-  const mesh = new T.Mesh(
-    new T.SphereGeometry(185, 40, 24),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      vertexShader:
-        'varying vec3 vDir; void main(){vDir=position;vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=clip.xyww;}',
-      fragmentShader: `varying vec3 vDir;
-      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.545);}
-      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
-      void main(){vec3 d=normalize(vDir),s=normalize(vec3(-.65,.49,-.66));float h=max(d.y,0.);
-      vec3 col=mix(vec3(.85,.64,.43),vec3(.15,.34,.49),smoothstep(-.06,.74,h));
-      vec2 p=d.xz/(h+.23)*2.; float cloud=noise(p*2.)*.53+noise(p*4.)*.29+noise(p*9.)*.13+noise(p*21.)*.05;
-      col=mix(col,vec3(.89,.79,.65),smoothstep(.49,.74,cloud)*smoothstep(.015,.2,h)*.79);
-      float sun=max(dot(d,s),0.);col+=vec3(.64,.38,.12)*pow(sun,42.)+vec3(.85,.78,.51)*smoothstep(.9993,.9997,sun);
-      gl_FragColor=vec4(col,1.);
-      #include <colorspace_fragment>
-      }`
-    })
-  )
-  mesh.renderOrder = -10
-  scene.add(mesh)
-}
-
-export function dockLighting(scene, extent = 39) {
-  scene.fog = new T.FogExp2('#bcbeb5', 0.009)
-  sky(scene)
-  scene.add(new T.HemisphereLight('#dcebf5', '#9d9380', 1.5))
-  const sun = new T.DirectionalLight('#ffdbac', 2.16)
-  sun.position.set(-34, 26, -35).multiplyScalar(extent / 39)
+export function dockLighting(scene, extent = 39, gl = null, presetKey = 'drydock') {
+  const preset = SKY_PRESETS[presetKey] || SKY_PRESETS.drydock
+  scene.fog = new T.FogExp2(preset.fogHex, preset.fogDensity)
+  scene.add(createSkyDome(presetKey))
+  if (gl) {
+    scene.environment = arenaEnvMap(gl, presetKey)
+  }
+  scene.add(new T.HemisphereLight('#cce3f5', '#877d6b', 1.05))
+  const sun = new T.DirectionalLight('#ffdcb0', 2.85)
+  sun.position.copy(SUN_DIR).multiplyScalar(extent * 1.48)
   sun.castShadow = true
   Object.assign(sun.shadow.camera, {
     left: -extent,
@@ -277,16 +299,22 @@ export function dockLighting(scene, extent = 39) {
     top: extent + 4,
     bottom: -extent,
     near: 1,
-    far: (115 * extent) / 39
+    far: extent * 3.4
   })
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.mapSize.set(2048, 2048)
-  sun.shadow.bias = -0.00035
-  sun.shadow.normalBias = 0.025
+  sun.shadow.bias = -0.0003
+  sun.shadow.normalBias = 0.028
+  sun.shadow.radius = 2.2
   scene.add(sun)
+  // Subtle opposite-azimuth sky bounce fill so shadow sides have rich cool-blue depth
+  const skyFill = new T.DirectionalLight('#9bc2df', 0.52)
+  skyFill.position.set(-SUN_DIR.x * 40, 22, -SUN_DIR.z * 40)
+  scene.add(skyFill)
+  return { sun, skyFill }
 }
 export function buildYard(scene, gl) {
-  dockLighting(scene)
+  dockLighting(scene, 39, gl, 'drydock')
   const p = group(scene),
     random = seeded(617)
   const floor = box(scene, 37, -0.13, 0, 115.2, 0.25, 165, quayPaving())
@@ -374,39 +402,59 @@ export function buildYard(scene, gl) {
     for (const z of [-20, 17]) {
       rod(p, [side * (yard.x + 2), 0, z], [side * (yard.x + 2), 11, z], 0.13, steel)
       box(p, side * (yard.x + 2), 11, z, 2.35, 0.27, 0.64, steel)
-      box(p, side * (yard.x + 2), 10.84, z + 0.02, 2.15, 0.08, 0.6, solid('#e4d9b7'))
+      box(p, side * (yard.x + 2), 10.84, z + 0.02, 2.15, 0.08, 0.6, neon('#ffe8c4', 1.45))
     }
   }
   crane(p, 11, -34, 1.03, 0.17)
   crane(p, -37, -51, 1.3, -0.46)
   crane(p, 43, 31, 0.94, 2.75)
-  const ridge = new T.Shape()
-  ridge.moveTo(-92, -4)
-  for (let z = -92; z <= 92; z += 3)
-    ridge.lineTo(z, 2.6 + 2.8 * Math.sin(z * 0.059) + 1.85 * Math.cos(z * 0.125) + random() * 0.9)
-  ridge.lineTo(92, -4)
-  ridge.closePath()
-  const hills = new T.Mesh(
-    new T.ShapeGeometry(ridge),
-    new T.MeshLambertMaterial({ color: '#718681', side: T.DoubleSide })
-  )
-  hills.rotation.y = Math.PI / 2
-  hills.position.x = -88
-  scene.add(hills)
+  // Sculpted 3D coastal headland ridges across the harbor channel (replacing flat cutout)
+  createCoastalRidge(scene, {
+    x: -118,
+    z: -12,
+    width: 240,
+    depth: 58,
+    height: 19,
+    yaw: Math.PI / 2,
+    seed: 619,
+    rockColor: '#5c6b69',
+    scrubColor: '#66756b',
+    peakColor: '#7b8781'
+  })
+  createCoastalRidge(scene, {
+    x: -158,
+    z: -35,
+    width: 310,
+    depth: 74,
+    height: 31,
+    yaw: Math.PI / 2,
+    seed: 913,
+    rockColor: '#677776',
+    scrubColor: '#6d7b74',
+    peakColor: '#88948e'
+  })
+  const skylineTone = [solid('#758481'), solid('#687775'), solid('#828c85')]
   for (let i = 0; i < 36; i++) {
     const x = 27 + random() * 58,
       z = -67 + random() * 124,
-      h = 3 + random() ** 2 * 16
-    box(p, x, h / 2 - 0.3, z, 4 + random() * 7, h, 5.4, solid('#80908b'))
+      w = 4.5 + random() * 7.5,
+      h = 3.5 + random() ** 2 * 16.5,
+      d = 5.4 + random() * 4.5
+    box(p, x, h / 2 - 0.3, z, w, h, d, skylineTone[i % skylineTone.length])
+    box(p, x, h - 0.2, z, w + 0.25, 0.28, d + 0.25, dark)
+    if (h > 8) box(p, x - w * 0.18, h + 0.45, z, w * 0.34, 0.9, d * 0.36, rail)
   }
   bake(p, true)
   p.traverse((o) => {
     if (!o.isMesh) return
     o.castShadow = o.receiveShadow = true
-    // Boxes already carry face normals. Use them even at glancing camera angles.
     if (o.material.userData.batch === 'matte' || o.material.userData.batch === 'metal')
       o.material = weatheredPaint(o.material)
     if (o.material.isMeshPhongMaterial) o.material.flatShading = false
   })
-  return tide
+  const updateBirds = createSeabirds(scene, { x: -24, y: 23, z: -8, radius: 32, count: 5 })
+  return (s, now, time) => {
+    tide.value = time
+    updateBirds(time)
+  }
 }

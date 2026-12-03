@@ -3,6 +3,7 @@ import * as T from 'three'
 import { box, cylinder, group, neon, panel, rod, sign, solid } from '../geometry.js'
 import { canvasSurface } from '../art.js'
 import { dockGlass } from './quay-materials.js'
+import { SKY_PRESETS, SUN_DIR_GLSL } from './atmosphere.js'
 import { seeded } from '../random.js'
 
 const iron = solid('#39474a'),
@@ -61,7 +62,14 @@ function wallFinish(kind) {
   })
   tex.wrapS = tex.wrapT = T.RepeatWrapping
   if (masonry) tex.repeat.set(5, 1.4)
-  return new T.MeshLambertMaterial({ map: tex })
+  return new T.MeshStandardMaterial({
+    map: tex,
+    bumpMap: tex,
+    bumpScale: masonry ? 0.032 : 0.024,
+    roughness: masonry ? 0.91 : 0.54,
+    metalness: masonry ? 0.02 : 0.44,
+    envMapIntensity: masonry ? 0.62 : 0.95
+  })
 }
 
 function grille(p, x, y, z, w, h) {
@@ -425,8 +433,10 @@ function shipReflection(gl, ship) {
 
 export function harborWater(scene, gl, ship) {
   const t = { value: 0 }
+  const fogC = new T.Color(SKY_PRESETS.drydock.fogHex)
+  const fogVec = `vec3(${fogC.r.toFixed(4)}, ${fogC.g.toFixed(4)}, ${fogC.b.toFixed(4)})`
   const water = new T.Mesh(
-    new T.PlaneGeometry(116, 150),
+    new T.PlaneGeometry(140, 185),
     new T.ShaderMaterial({
       uniforms: {
         clock: t,
@@ -437,34 +447,74 @@ export function harborWater(scene, gl, ship) {
       vertexShader: `varying vec3 wp;void main(){vec4 p=modelMatrix*vec4(position,1.);wp=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
       fragmentShader: `varying vec3 wp;uniform float clock; uniform sampler2D shipMap; uniform vec3 shipOrigin; uniform float shipAngle;
     void main(){
-      vec2 p=wp.xz;
-      p+=vec2(sin(p.y*.27+clock*.14)*.58+sin(p.x*.11+p.y*.09),sin(p.x*.21-clock*.05)*.74);
+      vec2 p = wp.xz;
+      vec3 toCam = cameraPosition - wp;
+      float dist = length(toCam);
+      vec3 eye = toCam / max(dist, 0.0001);
+      float nearF = 1.0 - smoothstep(14.0, 88.0, dist);
 
-      float a=sin(p.x*2.4+p.y*.62+clock*.85+sin(p.y*.3))*.5+sin(p.y*3.2-p.x*.7-clock*.68)*.28;
-      float b=sin(p.x*8.+p.y*1.6+clock*1.27+1.8*a);
-      vec3 n=normalize(vec3(.10*a+.055*b,1.,.075*cos(p.y*2.-clock)));
-      vec3 eye=normalize(cameraPosition-wp);
-      float grazing=pow(1.-max(dot(n,eye),0.),2.);
-      vec3 col=mix(vec3(.032,.105,.125),vec3(.30,.40,.41),grazing*.78);
-      float glint=pow(max(dot(n,normalize(eye+normalize(vec3(-.67,.38,-.62)))),0.),65.);
-      col+=vec3(.51,.37,.22)*glint;
-      float shade=smoothstep(4.2,8.2,abs(p.x+37.+.12*(p.y+4.)))+smoothstep(15.,23.,abs(p.y+4.));
-      col*=mix(.65,1.,min(1.,shade));
-      vec3 beam=vec3(cos(shipAngle),0.,-sin(shipAngle)), keel=vec3(sin(shipAngle),0.,cos(shipAngle));
-      vec3 ray=reflect(-eye,normalize(vec3(n.x*.43,1.,n.z*.43)));
-      float along=dot(shipOrigin+beam*3.85-wp,beam)/min(-.001,dot(ray,beam));
-      vec3 local=wp+ray*along-shipOrigin;
-      vec2 uv=vec2(.5-dot(local,keel)/44.,.5+(local.y-4.8)/18.);
-      vec4 reflection=texture2D(shipMap,clamp(uv,0.,1.));
-      if(along>0. && dot(ray,beam)<0. && all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.))))
-        col=mix(col,reflection.rgb*.74,reflection.a*(.18+.61*grazing));
-      gl_FragColor=vec4(col,1.);
+      // Multi-octave wind-driven harbor chop and fine capillary shimmer
+      vec2 w1 = p + vec2(sin(p.y * 0.27 + clock * 0.22) * 0.55, sin(p.x * 0.23 - clock * 0.16) * 0.65);
+      float a = sin(w1.x * 2.3 + w1.y * 0.68 + clock * 0.95) * 0.48
+        + sin(w1.y * 3.1 - w1.x * 0.78 - clock * 0.74) * 0.30;
+      float b = sin(w1.x * 7.8 + w1.y * 2.1 + clock * 1.42 + 1.6 * a) * 0.5
+        + cos(w1.y * 9.4 - w1.x * 3.8 - clock * 1.65) * 0.5;
+      float cap = sin(dot(p, vec2(15.2, 8.7)) + clock * 2.6 + b) * 0.5
+        + cos(dot(p, vec2(-11.4, 16.3)) - clock * 2.2) * 0.5;
+      vec3 n = normalize(vec3(
+        0.095 * a + 0.048 * b + 0.022 * cap * nearF,
+        1.0,
+        0.072 * cos(w1.y * 2.1 - clock * 0.9) + 0.042 * b - 0.020 * cap * nearF
+      ));
+
+      // Physical Schlick Fresnel with realistic coastal sky reflection and deep harbor absorption
+      float ndv = max(dot(n, eye), 0.0);
+      float fresnel = 0.028 + 0.972 * pow(1.0 - ndv, 4.2);
+      vec3 sunDir = ${SUN_DIR_GLSL};
+      vec3 reflDir = reflect(-eye, n);
+      vec3 skyRefl = mix(vec3(0.56, 0.54, 0.48), vec3(0.16, 0.32, 0.44), smoothstep(0.0, 0.55, max(reflDir.y, 0.0)));
+      vec3 deepWater = vec3(0.015, 0.068, 0.082);
+      vec3 shallowScatter = vec3(0.042, 0.145, 0.140);
+      float sss = pow(max(dot(-eye, sunDir + n * 0.4), 0.0), 3.0) * 0.38;
+      vec3 col = mix(deepWater + shallowScatter * sss, skyRefl, clamp(fresnel * 1.05, 0.0, 0.94));
+
+      // Crisp HDR golden sun sparkle path on ripples
+      vec3 halfVec = normalize(eye + sunDir);
+      float ndh = max(dot(n, halfVec), 0.0);
+      col += vec3(1.85, 1.32, 0.72) * pow(ndh, 190.0) + vec3(0.45, 0.32, 0.18) * pow(ndh, 28.0) * 0.42;
+
+      // Hull shadow & moored Calder Star rippled reflection
+      float shade = smoothstep(4.0, 8.6, abs(p.x + 37.0 + 0.12 * (p.y + 4.0))) + smoothstep(15.0, 23.0, abs(p.y + 4.0));
+      col *= mix(0.55, 1.0, min(1.0, shade));
+      vec3 beam = vec3(cos(shipAngle), 0.0, -sin(shipAngle)), keel = vec3(sin(shipAngle), 0.0, cos(shipAngle));
+      vec3 ray = reflect(-eye, normalize(vec3(n.x * 0.46, 1.0, n.z * 0.46)));
+      float along = dot(shipOrigin + beam * 3.85 - wp, beam) / min(-0.001, dot(ray, beam));
+      vec3 local = wp + ray * along - shipOrigin;
+      vec2 uv = vec2(0.5 - dot(local, keel) / 44.0, 0.5 + (local.y - 4.8) / 18.0);
+      vec4 reflection = texture2D(shipMap, clamp(uv, 0.0, 1.0));
+      if (along > 0.0 && dot(ray, beam) < 0.0 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))))
+        col = mix(col, reflection.rgb * 0.72, reflection.a * (0.20 + 0.65 * fresnel));
+
+      // Gentle lapping shoreline foam & ambient shadow right along the east quay wall (x = -20.1)
+      float wallDist = max(0.0, -20.1 - p.x);
+      float wallAO = smoothstep(0.0, 2.8, wallDist);
+      col *= mix(0.66, 1.0, wallAO);
+      float lap = sin(p.y * 1.9 + clock * 1.8) * 0.25 + sin(p.y * 5.2 - clock * 2.4) * 0.15;
+      float foam = (1.0 - smoothstep(0.08, 0.75 + lap, wallDist)) * (0.55 + 0.45 * sin(p.y * 7.5 + clock * 2.1));
+      col = mix(col, vec3(0.76, 0.80, 0.77), clamp(foam * 0.62, 0.0, 0.72));
+
+      // Match Drydock atmospheric exponential fog
+      float fogAmt = 1.0 - exp(-pow(dist * ${SKY_PRESETS.drydock.fogDensity.toFixed(4)}, 2.0));
+      col = mix(col, ${fogVec}, clamp(fogAmt, 0.0, 0.96));
+
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
     })
   )
   water.rotation.x = -Math.PI / 2
-  water.position.set(-78, -1.75, 0)
+  water.position.set(-88, -1.75, 0)
   scene.add(water)
   return t
 }
@@ -483,7 +533,14 @@ export function quayFloor(p) {
   })
   grate.wrapS = grate.wrapT = T.RepeatWrapping
   grate.repeat.set(1, 22)
-  const mat = new T.MeshLambertMaterial({ map: grate })
+  const mat = new T.MeshStandardMaterial({
+    map: grate,
+    bumpMap: grate,
+    bumpScale: 0.03,
+    roughness: 0.5,
+    metalness: 0.58,
+    envMapIntensity: 1.0
+  })
   for (const x of [-17.54, 17.54]) {
     const strip = panel(p, x, 0.012, 0, 0.36, 47.5, mat)
     strip.rotation.x = -Math.PI / 2

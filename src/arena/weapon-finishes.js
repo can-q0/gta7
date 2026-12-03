@@ -105,22 +105,43 @@ function opticGlass() {
   const c = document.createElement('canvas')
   c.width = c.height = 128
   const ctx = c.getContext('2d')
-  const coating = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
-  coating.addColorStop(0, 'rgba(70,118,119,.035)')
-  coating.addColorStop(0.83, 'rgba(68,124,133,.08)')
-  coating.addColorStop(1, 'rgba(46,116,132,.38)')
+  const coating = ctx.createRadialGradient(54, 52, 4, 64, 64, 64)
+  coating.addColorStop(0, 'rgba(130,210,198,.045)')
+  coating.addColorStop(0.68, 'rgba(66,144,148,.10)')
+  coating.addColorStop(0.9, 'rgba(42,126,138,.32)')
+  coating.addColorStop(1, 'rgba(20,74,90,.54)')
   ctx.fillStyle = coating
+  ctx.fillRect(0, 0, 128, 128)
+  // Subtle diagonal lens sheen
+  const sheen = ctx.createLinearGradient(12, 12, 116, 116)
+  sheen.addColorStop(0, 'rgba(255,244,218,0)')
+  sheen.addColorStop(0.45, 'rgba(255,244,218,.11)')
+  sheen.addColorStop(0.55, 'rgba(140,224,220,.08)')
+  sheen.addColorStop(1, 'rgba(255,244,218,0)')
+  ctx.fillStyle = sheen
   ctx.fillRect(0, 0, 128, 128)
   const map = new T.CanvasTexture(c)
   map.colorSpace = T.SRGBColorSpace
   return new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false })
 }
 
+let sharedEnv = null
+export function setWeaponEnvMap(envMap) {
+  sharedEnv = envMap
+  if (!palette || !envMap) return
+  for (const mat of Object.values(palette)) {
+    if (mat?.isMeshStandardMaterial) {
+      mat.envMap = envMap
+      mat.needsUpdate = true
+    }
+  }
+}
+
 export function weaponFinishes() {
   if (palette) return palette
   let seed = 23981
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
-  const envMap = dockReflections()
+  const envMap = sharedEnv || dockReflections()
   const tiles = Object.fromEntries(
     ['metal', 'walnut', 'grip', 'fabric', 'polymer'].map((k) => [k, surfaceTile(k, random)])
   )
@@ -131,36 +152,42 @@ export function weaponFinishes() {
       metalness,
       roughness,
       envMap,
-      envMapIntensity: 0.86,
-      ...(map ? { map, bumpMap: map, bumpScale: grain === 'fabric' ? 0.00034 : 0.00019 } : {})
+      envMapIntensity: metalness > 0.5 ? 1.22 : 0.78,
+      ...(map
+        ? {
+            map,
+            bumpMap: map,
+            bumpScale: grain === 'fabric' ? 0.00055 : grain === 'grip' ? 0.00048 : 0.00028
+          }
+        : {})
     })
     mat.userData.tileSize = scale
     return mat
   }
   palette = {
     lens: opticGlass(),
-    redDot: new T.MeshBasicMaterial({ color: '#fa4c38' }),
-    sand: finish('#c29a6b', 0.38, 0.49, 'metal', 0.25),
-    olive: finish('#78845e', 0.36, 0.53, 'metal', 0.25),
-    chalk: finish('#c6c6b4', 0.09, 0.52, 'polymer', 0.17),
-    petrol: finish('#447377', 0.09, 0.46, 'polymer', 0.15),
-    amber: finish('#a76e31', 0.22, 0.32, 'metal', 0.14),
-    bronze: finish('#b99560', 0.67, 0.37, 'metal', 0.13),
-    nickel: finish('#bbc3ca', 0.76, 0.3, 'metal', 0.19),
-    cherry: finish('#f1b494', 0.06, 0.32, 'walnut', 0.31),
-    canvas: finish('#ab9a74', 0.01, 0.86, 'fabric', 0.095),
-    blue: finish('#555b5e', 0.83, 0.34, 'metal', 0.22),
-    satin: finish('#6f7578', 0.81, 0.29, 'metal', 0.22),
-    edge: finish('#8b8c87', 0.86, 0.33, 'metal', 0.22),
-    dark: finish('#2e3131', 0.63, 0.44, 'metal', 0.22),
-    wood: finish('#ffffff', 0.04, 0.39, 'walnut', 0.42),
-    rubber: finish('#383937', 0.035, 0.77, 'grip', 0.1),
-    grip: finish('#44443d', 0.045, 0.64, 'grip', 0.085),
-    glove: finish('#534f43', 0.012, 0.71, 'fabric', 0.1),
-    leather: finish('#3b3932', 0.025, 0.55, 'grip', 0.14),
-    sleeve: finish('#606052', 0.01, 0.83, 'fabric', 0.12),
-    white: finish('#e5dfc6', 0.08, 0.47),
-    recess: finish('#1c1e1f', 0.12, 0.81)
+    redDot: new T.MeshBasicMaterial({ color: new T.Color('#ff5540').multiplyScalar(1.85) }),
+    sand: finish('#c29a6b', 0.42, 0.45, 'metal', 0.25),
+    olive: finish('#78845e', 0.38, 0.49, 'metal', 0.25),
+    chalk: finish('#c6c6b4', 0.08, 0.5, 'polymer', 0.17),
+    petrol: finish('#447377', 0.08, 0.44, 'polymer', 0.15),
+    amber: finish('#a76e31', 0.28, 0.3, 'metal', 0.14),
+    bronze: finish('#b99560', 0.72, 0.32, 'metal', 0.13),
+    nickel: finish('#c4ccd2', 0.82, 0.24, 'metal', 0.19),
+    cherry: finish('#f1b494', 0.05, 0.3, 'walnut', 0.31),
+    canvas: finish('#ab9a74', 0.01, 0.88, 'fabric', 0.095),
+    blue: finish('#4d5458', 0.86, 0.3, 'metal', 0.22),
+    satin: finish('#6d7478', 0.84, 0.25, 'metal', 0.22),
+    edge: finish('#8f928e', 0.88, 0.28, 'metal', 0.22),
+    dark: finish('#2a2e30', 0.68, 0.4, 'metal', 0.22),
+    wood: finish('#ffffff', 0.04, 0.36, 'walnut', 0.42),
+    rubber: finish('#323432', 0.03, 0.8, 'grip', 0.1),
+    grip: finish('#3d3e38', 0.04, 0.66, 'grip', 0.085),
+    glove: finish('#4e4b40', 0.01, 0.76, 'fabric', 0.1),
+    leather: finish('#38352e', 0.03, 0.52, 'grip', 0.14),
+    sleeve: finish('#5b5c4e', 0.01, 0.86, 'fabric', 0.12),
+    white: finish('#e5dfc6', 0.06, 0.46),
+    recess: finish('#181a1c', 0.14, 0.82)
   }
   return palette
 }

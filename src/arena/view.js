@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { ball, bake, box, flare, group, neon, rod, solid } from '../geometry.js'
+import { ball, bake, blobTexture, box, cylinder, flare, group, neon, rod } from '../geometry.js'
 import { angleDelta } from '../random.js'
 import {
   arenaMap,
@@ -36,24 +36,79 @@ import { buildLanding } from './landing-yard.js'
 import { buildBlacktop } from './blacktop-yard.js'
 import { buildYard } from './yard.js'
 import { weapon, weaponPose } from './weapon-models.js'
-import { applyRankFinish } from './weapon-finishes.js'
+import { applyRankFinish, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
+import { SUN_DIR, arenaEnvMap } from './atmosphere.js'
 
 export const colors = ['#ffab68', '#75d9cd']
-const tracerShape = new T.CylinderGeometry(0.42, 1, 1, 6)
-const sparkShape = new T.OctahedronGeometry(0.042)
+const tracerShape = new T.CylinderGeometry(0.38, 1, 1, 6)
+const sparkShape = new T.OctahedronGeometry(0.036)
+const shellGeo = new T.CylinderGeometry(0.0044, 0.0048, 0.022, 8)
+const shellMat = new T.MeshStandardMaterial({
+  color: '#d8b45c',
+  metalness: 0.9,
+  roughness: 0.22,
+  envMapIntensity: 1.35
+})
 const up = new T.Vector3(0, 1, 0)
-const additive = (color, opacity = 1) =>
+const additive = (color, opacity = 1, power = 1) =>
   new T.MeshBasicMaterial({
-    color,
+    color: new T.Color(color).multiplyScalar(power),
     opacity,
     transparent: true,
     depthWrite: false,
     blending: T.AdditiveBlending
   })
-const tracerCore = additive('#fff4c9')
-const tracerGlow = [additive('#ffae61', 0.52), additive('#ffd091', 0.52)]
-const sparkMatHit = additive('#ffab78', 0.92)
-const sparkMatWall = additive('#ffe0a2', 0.92)
+const tracerCore = additive('#fff6d4', 1, 2.2)
+const tracerGlow = [additive('#ff9d47', 0.62, 1.55), additive('#ffc578', 0.62, 1.55)]
+const sparkMatHit = additive('#ff8d5c', 0.95, 1.9)
+const sparkMatWall = additive('#ffe09e', 0.95, 2.0)
+
+const POST_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+const BLOOM_FRAG = `
+varying vec2 vUv;
+uniform sampler2D image;
+uniform vec2 direction;
+uniform float extract;
+vec3 tap(vec2 uv) {
+  vec3 c = texture2D(image, uv).rgb;
+  float v = max(c.r, max(c.g, c.b));
+  if (!(v >= 0.0)) return vec3(0.0);
+  // Extract only genuine bright HDR highlights (sun glints, muzzle flash, tracers, beacons)
+  return mix(c, c * smoothstep(1.12, 2.35, v), extract);
+}
+void main() {
+  vec3 c = tap(vUv) * 0.227027;
+  c += (tap(vUv + direction * 1.384615) + tap(vUv - direction * 1.384615)) * 0.316216;
+  c += (tap(vUv + direction * 3.230769) + tap(vUv - direction * 3.230769)) * 0.070270;
+  gl_FragColor = vec4(c, 1.0);
+}
+`
+const COMPOSITE_FRAG = `
+varying vec2 vUv;
+uniform sampler2D image;
+uniform sampler2D glow;
+vec3 acesFilm(vec3 x) {
+  const float a = 2.51;
+  const float b = 0.03;
+  const float c = 2.43;
+  const float d = 0.59;
+  const float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+void main() {
+  vec3 c = texture2D(image, vUv).rgb + texture2D(glow, vUv).rgb * 0.24;
+  if (any(isnan(c))) c = vec3(0.02, 0.025, 0.03);
+  c = max(c, vec3(0.0)) * 1.02;
+  c = acesFilm(c);
+  // Subtle natural filmic micro-contrast & gentle optical lens vignette
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(luma), c, 1.05);
+  float edge = dot(vUv - 0.5, vUv - 0.5);
+  c *= 1.015 - 0.16 * edge;
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}
+`
 
 function modelFor(models, parent, index, hands = false) {
   if (!models[index]) {
@@ -81,51 +136,154 @@ function animateAction(model, player, kick, now) {
   }
 }
 
+const operatorPalettes = []
+function operatorMaterials(team) {
+  if (operatorPalettes[team]) return operatorPalettes[team]
+  const wf = weaponFinishes()
+  const fabricMap = wf.sleeve?.map || null
+  const gripMap = wf.grip?.map || null
+  const metalMap = wf.blue?.map || null
+  const std = (color, roughness, metalness, map = null, bumpScale = 0.002, env = 0.85) =>
+    new T.MeshStandardMaterial({
+      color,
+      roughness,
+      metalness,
+      envMapIntensity: env,
+      ...(map ? { map, bumpMap: map, bumpScale } : {})
+    })
+  const isTide = !!team
+  operatorPalettes[team] = {
+    uniform: std(isTide ? '#334e54' : '#85583d', 0.86, 0.02, fabricMap, 0.004, 0.65),
+    trouser: std(isTide ? '#2a3c42' : '#6c4d39', 0.88, 0.02, fabricMap, 0.004, 0.6),
+    rig: std(isTide ? '#253136' : '#3a352c', 0.78, 0.06, gripMap, 0.003, 0.72),
+    plate: std(isTide ? '#1f2a2f' : '#2e2b25', 0.68, 0.14, gripMap, 0.002, 0.8),
+    helmet: std(isTide ? '#28363b' : '#4a4134', 0.56, 0.12, gripMap, 0.0018, 0.9),
+    balaclava: std('#222628', 0.92, 0.0, fabricMap, 0.003, 0.5),
+    boot: std('#1e2223', 0.76, 0.08, gripMap, 0.003, 0.7),
+    metal: std('#3e474b', 0.36, 0.76, metalMap, 0.0015, 1.15),
+    patch: std(isTide ? '#57c9bc' : '#e89352', 0.62, 0.08, fabricMap, 0.002, 0.75),
+    goggles: new T.MeshStandardMaterial({
+      color: isTide ? '#24484d' : '#4a301e',
+      emissive: new T.Color(isTide ? '#1e5b59' : '#663414'),
+      emissiveIntensity: 0.45,
+      roughness: 0.08,
+      metalness: 0.35,
+      envMapIntensity: 1.85
+    })
+  }
+  return operatorPalettes[team]
+}
+
+const helmetDomeGeo = new T.SphereGeometry(0.148, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56)
+
 function avatar(scene, team) {
   const root = group(scene),
     pivot = group(root, 0, 1.55, 0),
     figure = group(pivot, 0, -1.55, 0),
     body = group(figure)
-  const fabric = solid(team ? '#355d62' : '#9c5739'),
-    armor = solid('#293e43'),
-    boot = solid('#273335')
-  const band = solid(colors[team]),
-    visor = neon(team ? '#65d1c1' : '#ffab61', 0.9)
-  box(body, 0, 1.1, 0, 0.49, 0.59, 0.3, fabric)
-  box(body, 0, 1.21, -0.085, 0.42, 0.37, 0.21, armor)
-  box(body, 0, 0.88, 0, 0.46, 0.09, 0.33, boot)
-  for (let i = -1; i <= 1; i++) box(body, i * 0.112, 1.02, -0.177, 0.082, 0.15, 0.065, armor)
-  ball(body, 0, 1.64, 0, 0.39, 0.42, 0.37, armor)
-  box(body, 0, 1.62, -0.164, 0.31, 0.09, 0.055, visor)
-  box(body, 0, 1.48, -0.103, 0.247, 0.1, 0.17, boot)
-  box(body, 0, 1.31, 0.184, 0.38, 0.29, 0.12, fabric)
+  const m = operatorMaterials(team)
+
+  // Combat shirt torso, neck collar & contoured SAPI ballistic plate carrier
+  box(body, 0, 1.13, 0.01, 0.44, 0.54, 0.25, m.uniform)
+  cylinder(body, 0, 1.44, 0, 0.16, 0.1, m.balaclava, 0.92, 12)
+  // Front & rear armored carrier panels + beveled shoulder straps
+  box(body, 0, 1.19, -0.095, 0.38, 0.36, 0.13, m.plate)
+  box(body, 0, 1.19, 0.115, 0.36, 0.34, 0.1, m.plate)
+  for (const s of [-1, 1]) {
+    box(body, s * 0.14, 1.39, 0.01, 0.085, 0.055, 0.28, m.rig)
+    box(body, s * 0.21, 1.11, 0, 0.06, 0.21, 0.22, m.rig)
+  }
+  // Chest MOLLE webbing & triple curved rifle magazine pouches + admin pouch
+  for (let i = -1; i <= 1; i++) {
+    box(body, i * 0.104, 1.03, -0.172, 0.082, 0.148, 0.058, m.rig)
+    box(body, i * 0.104, 1.09, -0.178, 0.064, 0.032, 0.052, m.metal)
+  }
+  box(body, 0, 1.29, -0.166, 0.22, 0.082, 0.035, m.rig)
+  box(body, 0, 1.29, -0.186, 0.14, 0.044, 0.014, m.patch)
+  // Battle belt, buckle, hip holster & dump pouch
+  box(body, 0, 0.88, 0.005, 0.45, 0.085, 0.3, m.rig)
+  box(body, 0, 0.88, -0.155, 0.075, 0.062, 0.025, m.metal)
+  box(body, 0.24, 0.85, -0.02, 0.065, 0.14, 0.11, m.plate)
+  box(body, -0.23, 0.84, 0.06, 0.06, 0.13, 0.12, m.rig)
+  // Compact tactical assault backpack + comms radio whip antenna
+  box(body, 0, 1.22, 0.215, 0.33, 0.36, 0.13, m.rig)
+  box(body, 0, 1.09, 0.275, 0.27, 0.15, 0.055, m.plate)
+  box(body, 0, 1.32, 0.282, 0.15, 0.042, 0.016, m.patch)
+  rod(body, [-0.15, 1.38, 0.21], [-0.18, 1.82, 0.25], 0.0065, m.metal, 6)
+
+  // Sculpted head with tactical balaclava, FAST high-cut ballistic helmet, rails, NVG mount, earpro & reflective goggles
+  ball(body, 0, 1.605, -0.005, 0.235, 0.285, 0.245, m.balaclava)
+  box(body, 0, 1.51, -0.07, 0.145, 0.085, 0.13, m.balaclava)
+  const shell = new T.Mesh(helmetDomeGeo, m.helmet)
+  shell.position.set(0, 1.615, 0.005)
+  shell.scale.set(1.04, 1.02, 1.12)
+  body.add(shell)
+  // Helmet brim, rear counterweight pouch, front NVG shroud & side ARC accessory rails
+  cylinder(body, 0, 1.622, 0.006, 0.305, 0.036, m.helmet, 1.02, 16)
+  box(body, 0, 1.665, -0.155, 0.068, 0.065, 0.032, m.metal)
+  box(body, 0, 1.635, 0.165, 0.125, 0.065, 0.042, m.rig)
+  box(body, 0, 1.755, 0.02, 0.065, 0.02, 0.095, m.patch)
+  for (const s of [-1, 1]) {
+    box(body, s * 0.148, 1.62, -0.015, 0.024, 0.034, 0.14, m.metal)
+    // Tactical comms earcup + mic boom on left
+    ball(body, s * 0.14, 1.585, 0.005, 0.052, 0.092, 0.082, m.plate)
+  }
+  rod(body, [-0.135, 1.56, -0.02], [-0.04, 1.515, -0.135], 0.007, m.metal, 6)
+  // Wrap-around ballistic goggles with dark frame & reflective polycarbonate visor
+  box(body, 0, 1.605, -0.122, 0.235, 0.086, 0.056, m.plate)
+  box(body, 0, 1.605, -0.146, 0.212, 0.064, 0.024, m.goggles)
+
+  // Articulated arms with team shoulder patches, molded elbow pads & tactical gloves
   const shoulders = []
   for (const s of [-1, 1]) {
-    const joint = group(figure, s * 0.27, 1.31, 0),
-      arm = group(joint, -s * 0.27, -1.31, 0)
+    const joint = group(figure, s * 0.265, 1.32, 0),
+      arm = group(joint, -s * 0.265, -1.32, 0)
     shoulders.push(joint)
-    ball(arm, s * 0.274, 1.32, 0, 0.2, 0.19, 0.21, band)
-    rod(arm, [s * 0.27, 1.31, 0], [s * 0.29, 1.12, -0.05], 0.093, fabric)
-    rod(arm, [s * 0.29, 1.12, -0.05], [0.11 * s, 1.23, s === 1 ? -0.19 : -0.36], 0.073, armor)
+    ball(arm, s * 0.265, 1.325, 0, 0.175, 0.175, 0.185, m.uniform)
+    box(arm, s * 0.342, 1.315, 0, 0.024, 0.095, 0.105, m.patch)
+    rod(arm, [s * 0.265, 1.31, 0], [s * 0.285, 1.11, -0.055], 0.082, m.uniform, 10)
+    ball(arm, s * 0.29, 1.11, -0.04, 0.115, 0.11, 0.12, m.plate)
+    rod(
+      arm,
+      [s * 0.285, 1.11, -0.055],
+      [0.105 * s, 1.225, s === 1 ? -0.19 : -0.355],
+      0.066,
+      m.uniform,
+      10
+    )
+    ball(arm, 0.105 * s, 1.225, s === 1 ? -0.19 : -0.355, 0.095, 0.088, 0.105, m.boot)
     bake(arm)
   }
+
+  // Articulated legs with cargo trouser pockets, polymer knee pads & lugged combat boots
   const legs = [-1, 1].map((s) => {
-    const hip = group(figure, s * 0.127, 0.87, 0)
+    const hip = group(figure, s * 0.125, 0.87, 0)
     const thigh = group(hip)
-    box(thigh, 0, -0.21, 0, 0.198, 0.46, 0.2, fabric)
+    cylinder(thigh, 0, -0.21, 0, 0.185, 0.44, m.trouser, 0.86, 12)
+    box(thigh, s * 0.088, -0.19, 0.005, 0.042, 0.16, 0.12, m.rig)
     const shin = group(thigh, 0, -0.42, 0)
-    box(shin, 0, -0.12, -0.02, 0.18, 0.27, 0.18, armor)
+    // Molded knee pad
+    ball(shin, 0, 0.01, -0.085, 0.125, 0.115, 0.065, m.plate)
+    cylinder(shin, 0, -0.16, -0.01, 0.155, 0.31, m.trouser, 0.82, 12)
     const foot = group(shin, 0, -0.36, 0)
-    box(foot, 0, 0, -0.04, 0.19, 0.18, 0.28, boot)
+    box(foot, 0, 0.02, -0.02, 0.135, 0.12, 0.22, m.boot)
+    box(foot, 0, -0.045, -0.04, 0.145, 0.055, 0.265, m.plate)
     return { hip, thigh, shin, foot }
   })
   bake(body)
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true
+      o.receiveShadow = true
+    }
+  })
   const props = []
   const shade = new T.Mesh(
-    new T.CircleGeometry(0.4, 20),
+    new T.PlaneGeometry(1.18, 1.18),
     new T.MeshBasicMaterial({
-      color: '#172428',
-      opacity: 0.38,
+      map: blobTexture(),
+      color: '#0e1619',
+      opacity: 0.44,
       transparent: true,
       depthWrite: false
     })
@@ -155,41 +313,105 @@ export class ArenaView {
       powerPreference: 'high-performance'
     }))
     gl.outputColorSpace = T.SRGBColorSpace
+    gl.toneMapping = T.ACESFilmicToneMapping
+    gl.toneMappingExposure = 1.02
     gl.shadowMap.enabled = true
     gl.shadowMap.type = T.PCFSoftShadowMap
     gl.shadowMap.autoUpdate = false
     gl.shadowMap.needsUpdate = true
     gl.autoClear = false
+
+    // HDR multisampled framebuffer + selective optical bloom + ACES Filmic composite
+    const maxSamples = gl.capabilities.maxSamples || 0
+    const rtOpts = {
+      type: gl.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
+      minFilter: T.LinearFilter,
+      magFilter: T.LinearFilter
+    }
+    this.frame = new T.WebGLRenderTarget(1, 1, { ...rtOpts, samples: Math.min(4, maxSamples) })
+    this.glowA = new T.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: false })
+    this.glowB = new T.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: false })
+    this.postScene = new T.Scene()
+    this.postEye = new T.Camera()
+    this.blurMat = new T.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      uniforms: {
+        image: { value: null },
+        direction: { value: new T.Vector2() },
+        extract: { value: 1 }
+      },
+      vertexShader: POST_VERT,
+      fragmentShader: BLOOM_FRAG
+    })
+    this.finishMat = new T.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      uniforms: {
+        image: { value: this.frame.texture },
+        glow: { value: this.glowB.texture }
+      },
+      vertexShader: POST_VERT,
+      fragmentShader: COMPOSITE_FRAG
+    })
+    this.postQuad = new T.Mesh(new T.PlaneGeometry(2, 2), this.blurMat)
+    this.postQuad.frustumCulled = false
+    this.postScene.add(this.postQuad)
+    this.frameIndex = 0
+
     this.environments = new Map()
-    this.setMap(initialMap)
-    this.eye = new T.PerspectiveCamera(69, 1, 0.06, 900)
+    this.eye = new T.PerspectiveCamera(69, 1, 0.06, 950)
     this.cameraTarget = new T.Vector3()
     this.eye.rotation.order = 'YXZ'
     this.handScene = new T.Scene()
     this.handEye = new T.PerspectiveCamera(54, 1, 0.018, 5)
     this.rig = group(this.handScene)
     this.weapons = []
-    this.handScene.add(new T.HemisphereLight('#e8f1ff', '#aca18c', 1.18))
-    const light = new T.DirectionalLight('#ffe2ba', 2.05)
-    light.position.set(-3, 4, 1)
+    this.handScene.add(new T.HemisphereLight('#d4e7f7', '#8f8470', 1.05))
+    const light = new T.DirectionalLight('#ffddb3', 2.45)
+    light.position.copy(SUN_DIR).multiplyScalar(6)
     this.handScene.add(light)
-    const rim = new T.DirectionalLight('#c5dcf1', 1.35)
-    rim.position.set(2, 2, -3)
+    const rim = new T.DirectionalLight('#9bc3e2', 1.15)
+    rim.position.set(2.5, 2.2, -3.2)
     this.handScene.add(rim)
+    // Dynamic warm muzzle-flash illumination across weapon receiver, barrel & gloves
+    this.muzzleLight = new T.PointLight('#ffaa4a', 0, 1.85, 1.7)
+    this.rig.add(this.muzzleLight)
+
     this.flash = group(this.rig)
-    const flashCore = new T.Mesh(new T.OctahedronGeometry(1), neon('#fff4c0', 1.65))
-    flashCore.scale.set(0.022, 0.025, 0.09)
+    const flashCore = new T.Mesh(new T.OctahedronGeometry(1), neon('#fff6d1', 2.6))
+    flashCore.scale.set(0.02, 0.022, 0.095)
     this.flash.add(flashCore)
-    for (let i = 0; i < 3; i++) {
-      const tip = new T.Mesh(flashCore.geometry, neon('#ffad55', 1.4))
-      const angle = (i * Math.PI * 2) / 3
-      tip.position.set(Math.cos(angle) * 0.022, Math.sin(angle) * 0.022, -0.015)
-      tip.scale.set(0.011, 0.012, 0.066)
-      tip.rotation.set(Math.sin(angle) * 0.58, -Math.cos(angle) * 0.58, 0)
+    for (let i = 0; i < 4; i++) {
+      const tip = new T.Mesh(flashCore.geometry, neon('#ffa447', 2.1))
+      const angle = (i * Math.PI) / 2 + 0.35
+      tip.position.set(Math.cos(angle) * 0.021, Math.sin(angle) * 0.021, -0.016)
+      tip.scale.set(0.01, 0.011, 0.068)
+      tip.rotation.set(Math.sin(angle) * 0.62, -Math.cos(angle) * 0.62, 0)
       this.flash.add(tip)
     }
-    flare(this.flash, 0, 0, 0, '#ffbc78', 0.21, 0.65)
+    flare(this.flash, 0, 0, -0.01, '#ffbc75', 0.24, 0.72)
     this.flash.visible = false
+
+    // Subtle rising gunsmoke wisp after firing
+    this.muzzleSmoke = new T.Sprite(
+      new T.SpriteMaterial({
+        map: blobTexture(),
+        color: '#d8d5cc',
+        opacity: 0,
+        transparent: true,
+        depthWrite: false
+      })
+    )
+    this.muzzleSmoke.visible = false
+    this.rig.add(this.muzzleSmoke)
+    this.smokeAge = 9
+
+    // Pooled ejecting brass shell casings in first-person
+    this.shells = []
+
     this.avatars = new Map()
     this.traces = []
     this.pendingShots = []
@@ -198,6 +420,7 @@ export class ArenaView {
     this.focus = 0
     this.bob = 0
     this.finishId = 'steel'
+    this.setMap(initialMap)
     this.resize()
   }
   setFinish(id) {
@@ -210,42 +433,71 @@ export class ArenaView {
     if (!this.environments.has(name)) {
       const scene = new T.Scene()
       let update
-      if (name === landing.id) update = buildLanding(scene)
-      else if (name === blacktop.id) update = buildBlacktop(scene)
-      else {
-        const tide = buildYard(scene, this.gl)
-        update = (s, now, time) => {
-          tide.value = time
-        }
-      }
+      if (name === landing.id) update = buildLanding(scene, this.gl)
+      else if (name === blacktop.id) update = buildBlacktop(scene, this.gl)
+      else update = buildYard(scene, this.gl)
       this.environments.set(name, { scene, update })
     }
     this.map = name
     const env = this.environments.get(name)
     this.scene = env.scene
     this.updateEnvironment = env.update
+    const envPreset = name === landing.id ? 'breakwater' : name === blacktop.id ? 'blacktop' : 'drydock'
+    const hdrEnv = arenaEnvMap(this.gl, envPreset)
+    if (hdrEnv) {
+      this.handScene.environment = hdrEnv
+      setWeaponEnvMap(hdrEnv)
+    }
     for (const a of this.avatars?.values() || []) this.scene.add(a.root, a.shade)
     for (const t of this.traces || []) {
       t.streak.removeFromParent()
       t.spark.removeFromParent()
+      t.puff?.removeFromParent()
     }
     if (this.traces) this.traces.length = this.pendingShots.length = 0
     this.gl.shadowMap.needsUpdate = true
   }
   resize() {
     const w = innerWidth,
-      h = innerHeight
-    this.gl.setPixelRatio(Math.min(devicePixelRatio || 1, 1.55, 1820 / w))
+      h = innerHeight,
+      ratio = Math.min(devicePixelRatio || 1, 1.75, 2100 / w)
+    this.gl.setPixelRatio(ratio)
     this.gl.setSize(w, h, false)
+    const rw = Math.max(1, Math.round(w * ratio)),
+      rh = Math.max(1, Math.round(h * ratio))
+    this.frame.setSize(rw, rh)
+    const bw = Math.max(1, Math.floor(rw / 4)),
+      bh = Math.max(1, Math.floor(rh / 4))
+    this.glowA.setSize(bw, bh)
+    this.glowB.setSize(bw, bh)
     this.eye.aspect = this.handEye.aspect = w / h
     this.eye.updateProjectionMatrix()
     this.handEye.updateProjectionMatrix()
+  }
+  ejectShell(modelIndex) {
+    if (this.shells.length >= 10) {
+      const old = this.shells.shift()
+      old.mesh.removeFromParent()
+    }
+    const mesh = new T.Mesh(shellGeo, shellMat)
+    const pose = weaponPose[modelIndex] || weaponPose[0]
+    mesh.position.set(0.032, pose.muzzle[1] + 0.01, pose.muzzle[2] * 0.28)
+    mesh.rotation.set(Math.PI / 2, 0.2, 0.3)
+    this.rig.add(mesh)
+    this.shells.push({
+      mesh,
+      vel: new T.Vector3(0.75 + Math.random() * 0.35, 0.65 + Math.random() * 0.28, 0.15 + Math.random() * 0.2),
+      spin: new T.Vector3(14 + Math.random() * 12, 9 + Math.random() * 10, 18 + Math.random() * 14),
+      age: 0
+    })
   }
   shot(e, local) {
     this.pendingShots.push({ e, local })
     if (local) {
       this.kick = 1
       this.flash.rotation.z = Math.random() * Math.PI * 2
+      this.smokeAge = 0
+      this.ejectShell(e.weapon ?? e.gun)
     }
   }
   emitTracer(e, local) {
@@ -286,28 +538,46 @@ export class ArenaView {
     if (this.traces.length >= 24) {
       const oldest = this.traces.shift()
       this.scene.remove(oldest.streak, oldest.spark)
+      if (oldest.puff) {
+        this.scene.remove(oldest.puff)
+        oldest.puff.material.dispose()
+      }
     }
     const spark = group(this.scene, ...e.end)
     const sparkMaterial = e.hit ? sparkMatHit : sparkMatWall
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const particle = new T.Mesh(sparkShape, sparkMaterial)
       particle.userData.velocity = new T.Vector3(
         Math.random() - 0.5,
-        Math.random() * 0.7,
+        0.25 + Math.random() * 0.85,
         Math.random() - 0.5
       )
-        .multiplyScalar(2.6)
-        .addScaledVector(delta, -0.9)
+        .multiplyScalar(3.4)
+        .addScaledVector(delta, -1.2)
       spark.add(particle)
     }
+    const puffMat = new T.SpriteMaterial({
+      map: blobTexture(),
+      color: e.hit ? '#b35c46' : '#c6bfb0',
+      opacity: e.hit ? 0.52 : 0.44,
+      transparent: true,
+      depthWrite: false
+    })
+    const puff = new T.Sprite(puffMat)
+    puff.position.set(...e.end).addScaledVector(delta, -0.08)
+    puff.scale.setScalar(0.14)
+    puff.visible = false
+    this.scene.add(puff)
     this.traces.push({
       streak,
       spark,
+      puff,
+      hit: !!e.hit,
       start,
       delta,
       distance,
       age: 0,
-      flight: Math.min(0.14, Math.max(0.065, distance / 330))
+      flight: Math.min(0.13, Math.max(0.055, distance / 360))
     })
   }
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn }) {
@@ -642,10 +912,42 @@ export class ArenaView {
         this.rig.position.y -= 0.045 * pull
       }
       animateAction(model, me, this.kick, now)
-      this.flash.visible = this.kick > 0.34
+      this.flash.visible = this.kick > 0.32
       this.flash.position.fromArray(muzzle)
-
-      this.flash.scale.setScalar(this.kick * (me.gun ? 0.82 : 1))
+      this.flash.scale.setScalar(this.kick * (me.gun ? 0.84 : 1.05))
+      this.muzzleLight.position.set(muzzle[0], muzzle[1] + 0.03, muzzle[2] + 0.08)
+      this.muzzleLight.intensity = this.kick > 0.16 ? 5.2 * this.kick * this.kick : 0
+      // Rising translucent gunsmoke puff from the barrel
+      this.smokeAge += dt
+      if (this.smokeAge < 0.42) {
+        const s = this.smokeAge / 0.42
+        this.muzzleSmoke.visible = true
+        this.muzzleSmoke.position.set(
+          muzzle[0] + s * 0.015,
+          muzzle[1] + 0.02 + s * 0.11,
+          muzzle[2] - s * 0.06
+        )
+        this.muzzleSmoke.scale.setScalar(0.06 + s * 0.24)
+        this.muzzleSmoke.material.opacity = 0.24 * (1 - s) * (1 - s)
+      } else {
+        this.muzzleSmoke.visible = false
+      }
+      // Update spinning ejected brass shell casings
+      for (let i = this.shells.length - 1; i >= 0; i--) {
+        const sh = this.shells[i]
+        sh.age += dt
+        sh.vel.y -= 5.8 * dt
+        sh.mesh.position.addScaledVector(sh.vel, dt)
+        sh.mesh.rotation.x += sh.spin.x * dt
+        sh.mesh.rotation.y += sh.spin.y * dt
+        sh.mesh.rotation.z += sh.spin.z * dt
+        if (sh.age > 0.48) {
+          sh.mesh.removeFromParent()
+          this.shells.splice(i, 1)
+        }
+      }
+    } else {
+      this.muzzleLight.intensity = 0
     }
     this.eye.updateMatrixWorld()
     // Resolve shots only after this frame's camera, recoil and muzzle pose agree.
@@ -660,29 +962,73 @@ export class ArenaView {
       fx.streak.position.copy(fx.start).addScaledVector(fx.delta, (front + tail) / 2)
       fx.streak.scale.y = Math.max(0.01, front - tail)
       fx.streak.visible = t < fx.flight
-      fx.spark.visible = t >= fx.flight
+      const impactAge = t - fx.flight
+      fx.spark.visible = impactAge >= 0 && impactAge < 0.2
       if (fx.spark.visible) {
-        fx.spark.scale.setScalar(Math.max(0.01, 1 - (t - fx.flight) / 0.15))
-        for (const p of fx.spark.children) p.position.addScaledVector(p.userData.velocity, dt)
+        fx.spark.scale.setScalar(Math.max(0.01, 1 - impactAge / 0.2))
+        for (const p of fx.spark.children) {
+          p.userData.velocity.y -= 9.5 * dt
+          p.position.addScaledVector(p.userData.velocity, dt)
+        }
+      }
+      if (fx.puff) {
+        fx.puff.visible = impactAge >= 0 && impactAge < 0.36
+        if (fx.puff.visible) {
+          const pf = impactAge / 0.36
+          fx.puff.position.y += dt * 0.45
+          fx.puff.scale.setScalar((fx.hit ? 0.2 : 0.24) + pf * (fx.hit ? 0.36 : 0.62))
+          fx.puff.material.opacity = (fx.hit ? 0.48 : 0.4) * (1 - pf) * (1 - pf)
+        }
       }
       fx.age += dt
-      if (t > fx.flight + 0.15) {
+      if (t > fx.flight + 0.36) {
         this.scene.remove(fx.streak, fx.spark)
+        if (fx.puff) {
+          this.scene.remove(fx.puff)
+          fx.puff.material.dispose()
+        }
         this.traces.splice(i, 1)
       }
     }
-    this.gl.clear()
-    this.gl.render(this.scene, this.eye)
+
+    // Live dynamic shadows during gameplay so moving helicopter, boat & operators cast crisp shadows
+    const frameIdx = this.frameIndex++
+    if (!overview || frameIdx % 6 === 0) {
+      if (frameIdx % 2 === 0) this.gl.shadowMap.needsUpdate = true
+    }
+
     this.scoped = !!(
       inHand &&
       (match.phase === 'live' || (raid && match.phase === 'countdown')) &&
       guns[equipped(me)].family === 'Sniper' &&
       this.focus > 0.93
     )
+
+    // Render world + viewmodel into linear HDR multisampled target, then apply selective bloom + ACES Filmic
+    this.gl.setRenderTarget(this.frame)
+    this.gl.clear()
+    this.gl.render(this.scene, this.eye)
     if (inHand && !this.scoped) {
       this.gl.clearDepth()
       this.gl.render(this.handScene, this.handEye)
     }
+
+    this.postQuad.material = this.blurMat
+    this.blurMat.uniforms.extract.value = 1
+    this.blurMat.uniforms.image.value = this.frame.texture
+    this.blurMat.uniforms.direction.value.set(1.45 / this.glowA.width, 0)
+    this.gl.setRenderTarget(this.glowA)
+    this.gl.render(this.postScene, this.postEye)
+
+    this.blurMat.uniforms.extract.value = 0
+    this.blurMat.uniforms.image.value = this.glowA.texture
+    this.blurMat.uniforms.direction.value.set(0, 1.45 / this.glowB.height)
+    this.gl.setRenderTarget(this.glowB)
+    this.gl.render(this.postScene, this.postEye)
+
+    this.postQuad.material = this.finishMat
+    this.gl.setRenderTarget(null)
+    this.gl.render(this.postScene, this.postEye)
   }
 }
 

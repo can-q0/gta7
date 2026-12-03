@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { landing, surfaceOffset } from '../../shared/breakwater.js'
+import { SKY_PRESETS, SUN_DIR_GLSL } from './atmosphere.js'
 
 // Displacement and shading sample the same waves. The wake travels out from the
 // sailing line and continues spreading for several seconds after docking.
@@ -35,6 +36,8 @@ export function harborSurface(scene) {
       { value: k === 'boatX' ? -8 : k === 'boatCos' ? 1 : 0 }
     ])
   )
+  const fogC = new T.Color(SKY_PRESETS.breakwater.fogHex)
+  const fogVec = `vec3(${fogC.r.toFixed(4)}, ${fogC.g.toFixed(4)}, ${fogC.b.toFixed(4)})`
   const geometry = new T.PlaneGeometry(1, 1, 112, 88)
   // Concentrate vertices around the harbor while keeping the distant horizon.
   const pos = geometry.attributes.position
@@ -62,34 +65,88 @@ export function harborSurface(scene) {
         surface +
         `
       varying vec3 wp;
-      void main(){vec2 p=wp.xz;
-        vec2 lb=toBoatLocal(p);
-        float sh=swellHeight(p), wake=wakeFromLocal(lb);
-        float h=sh+wake;
-        vec3 toCam=cameraPosition-wp;
-        float dist=length(toCam);
-        vec3 v=toCam/max(dist,0.0001);
-        float nearField=1.-smoothstep(10.,65.,dist);
-        vec2 drift=p+vec2(sin(.87*p.y+.29*p.x+clock*.36),sin(.96*p.x-.17*p.y-clock*.41))*.41;
-        vec2 ripple=vec2(sin(dot(drift,vec2(4.8,3.9))+clock*2.+h*7.),cos(dot(drift,vec2(-3.6,5.2))-clock*2.4));
-        float hx=swellHeight(p+vec2(.09,0.));
-        float hz=swellHeight(p+vec2(0.,.09));
-        if(abs(wake)>0.002){
-          hx+=wakeFromLocal(lb+vec2(.09*boatCos,.09*boatSin));
-          hz+=wakeFromLocal(lb+vec2(-.09*boatSin,.09*boatCos));
+      void main(){
+        vec2 p = wp.xz;
+        vec2 lb = toBoatLocal(p);
+        float sh = swellHeight(p), wake = wakeFromLocal(lb);
+        float h = sh + wake;
+        vec3 toCam = cameraPosition - wp;
+        float dist = length(toCam);
+        vec3 v = toCam / max(dist, 0.0001);
+        float nearField = 1.0 - smoothstep(14.0, 95.0, dist);
+        float midField = 1.0 - smoothstep(45.0, 260.0, dist);
+
+        // Multi-octave crossing wind chop and crisp capillary micro-ripples
+        vec2 drift = p + vec2(sin(0.87 * p.y + 0.29 * p.x + clock * 0.42), sin(0.96 * p.x - 0.17 * p.y - clock * 0.46)) * 0.44;
+        vec2 r1 = vec2(sin(dot(drift, vec2(4.4, 3.6)) + clock * 2.1 + h * 7.0), cos(dot(drift, vec2(-3.3, 4.9)) - clock * 2.4));
+        vec2 r2 = vec2(sin(dot(p, vec2(11.6, -7.8)) - clock * 3.1 + r1.x), cos(dot(p, vec2(8.4, 12.2)) + clock * 2.8 + r1.y));
+        vec2 r3 = vec2(sin(dot(p, vec2(-22.0, 17.5)) + clock * 4.2), cos(dot(p, vec2(19.5, 24.0)) - clock * 3.9));
+
+        float hx = swellHeight(p + vec2(0.09, 0.0));
+        float hz = swellHeight(p + vec2(0.0, 0.09));
+        if (abs(wake) > 0.002) {
+          hx += wakeFromLocal(lb + vec2(0.09 * boatCos, 0.09 * boatSin));
+          hz += wakeFromLocal(lb + vec2(-0.09 * boatSin, 0.09 * boatCos));
         }
-        vec3 n=normalize(vec3((h-hx)/.09,1.,(h-hz)/.09)+vec3(ripple.x,0.,ripple.y)*.072*nearField);
-        float fresnel=pow(1.-max(0.,dot(n,v)),2.5);
-        vec3 c=mix(vec3(.016,.109,.124),vec3(.41,.55,.57),fresnel);
-        c+=vec3(.8,.64,.36)*pow(max(dot(n,normalize(v+normalize(vec3(-.63,.48,-.64)))),0.),78.);
-        float aft=lb.y-3.5,beam=abs(lb.x);
-        float jet=step(0.,aft)*exp(-max(aft,0.)*.23)*exp(-pow(beam/(1.25+.09*max(0.,aft)),2.))*throttle;
-        float bubbles=.54+.28*sin(p.y*5.6+clock*4.7+sin(p.x*8.))+.18*ripple.x;
-        float foam=smoothstep(.09,.26,wake)*(.51+.31*bubbles)+jet*(.37+.48*bubbles);
-        c=mix(c,vec3(.74,.84,.79),clamp(foam,0.,.94));
-        c*=1.-.35*(1.-smoothstep(.8,1.43,length(lb*vec2(.43,.22))));
-        c=mix(c,vec3(.69,.65,.55),smoothstep(105.,780.,dist)*.92);
-        gl_FragColor=vec4(c,1.);
+        vec3 n = normalize(
+          vec3((h - hx) / 0.09, 1.0, (h - hz) / 0.09)
+          + vec3(r1.x, 0.0, r1.y) * 0.068 * midField
+          + vec3(r2.x, 0.0, r2.y) * 0.036 * nearField
+          + vec3(r3.x, 0.0, r3.y) * 0.018 * nearField
+        );
+
+        vec3 sunDir = ${SUN_DIR_GLSL};
+        float ndv = max(0.0, dot(n, v));
+        // Physical Schlick Fresnel (F0 = 0.025 for seawater)
+        float fresnel = 0.025 + 0.975 * pow(1.0 - ndv, 4.4);
+        vec3 reflDir = reflect(-v, n);
+        float reflH = max(reflDir.y, 0.0);
+        vec3 skyRefl = mix(vec3(0.68, 0.62, 0.52), vec3(0.14, 0.34, 0.50), smoothstep(0.0, 0.58, reflH));
+        // Subtle warm golden sunward horizon tint in reflection
+        float sunRefl = pow(max(dot(reflDir, sunDir), 0.0), 6.0);
+        skyRefl += vec3(0.55, 0.38, 0.18) * sunRefl * 0.42;
+
+        // Deep coastal ocean color + emerald-turquoise subsurface crest backlighting
+        vec3 deepSea = vec3(0.010, 0.058, 0.078);
+        vec3 sssTint = vec3(0.035, 0.22, 0.19);
+        float crest = smoothstep(-0.02, 0.14, h);
+        float backLit = pow(max(dot(-v, sunDir + n * 0.45), 0.0), 3.0) * (0.45 + 0.55 * crest);
+        vec3 waterBody = deepSea + sssTint * (0.28 * crest + 0.72 * backLit);
+
+        vec3 c = mix(waterBody, skyRefl, clamp(fresnel * 1.08, 0.0, 0.95));
+
+        // Dual-lobe HDR golden solar glitter across the ripples
+        vec3 halfV = normalize(v + sunDir);
+        float ndh = max(dot(n, halfV), 0.0);
+        c += vec3(2.35, 1.68, 0.90) * pow(ndh, 240.0) + vec3(0.55, 0.39, 0.21) * pow(ndh, 34.0) * 0.45;
+
+        // Frothy boat stern wake, twin-outboard jet wash & bow wave spray
+        float aft = lb.y - 3.5, beam = abs(lb.x);
+        float jet = step(0.0, aft) * exp(-max(aft, 0.0) * 0.21) * exp(-pow(beam / (1.3 + 0.10 * max(0.0, aft)), 2.0)) * throttle;
+        float bowSpray = exp(-pow((lb.y + 3.8) / 1.4, 2.0)) * exp(-pow((beam - 0.9) / 0.85, 2.0)) * throttle * 0.65;
+        float cell = 0.52 + 0.26 * sin(p.y * 5.8 + clock * 4.7 + sin(p.x * 7.8)) + 0.22 * r2.x;
+        float wakeFoam = smoothstep(0.08, 0.24, wake) * (0.50 + 0.36 * cell) + (jet + bowSpray) * (0.42 + 0.52 * cell);
+
+        // Realistic coastal shoreline surf foam lapping along South quay (z=10), East quay (x=38) & lighthouse jetty
+        float nearSouth = (1.0 - smoothstep(0.0, 1.65, abs(p.y - 10.05))) * step(-38.5, p.x) * step(p.x, 38.8);
+        float nearEast = (1.0 - smoothstep(0.0, 1.65, abs(p.x - 38.05))) * step(-68.0, p.y) * step(p.y, 10.8);
+        float nearJetty = (1.0 - smoothstep(0.0, 2.1, abs(p.x + 47.0))) * step(-28.0, p.y) * step(p.y, 46.5);
+        float shoreWave = 0.55 + 0.45 * sin(clock * 2.2 + (p.x + p.y) * 1.4 + r1.x * 1.5);
+        float shoreFoam = max(max(nearSouth, nearEast), nearJetty) * shoreWave * (0.52 + 0.48 * cell) * 0.72;
+
+        float totalFoam = clamp(wakeFoam + shoreFoam, 0.0, 0.94);
+        vec3 foamCol = vec3(0.84, 0.89, 0.86) * (0.85 + 0.22 * max(dot(n, sunDir), 0.0));
+        c = mix(c, foamCol, totalFoam);
+
+        // Ambient occlusion directly beneath the RHIB hull
+        c *= 1.0 - 0.42 * (1.0 - smoothstep(0.75, 1.48, length(lb * vec2(0.43, 0.22))));
+
+        // Seamless Breakwater coastal horizon fog
+        float fogAmt = 1.0 - exp(-pow(dist * ${SKY_PRESETS.breakwater.fogDensity.toFixed(4)}, 1.75));
+        c = mix(c, ${fogVec}, clamp(fogAmt, 0.0, 0.96));
+
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
     })
@@ -100,59 +157,81 @@ export function harborSurface(scene) {
   return uniforms
 }
 
-const drops = new T.IcosahedronGeometry(1, 0),
-  ring = new T.RingGeometry(0.9, 1, 52)
+const drops = new T.IcosahedronGeometry(1, 1),
+  ring = new T.RingGeometry(0.86, 1, 52)
 const pose = new T.Object3D()
 function splashMesh(scene) {
   const spray = new T.InstancedMesh(
     drops,
-    new T.MeshBasicMaterial({ color: 0xd8f9f4, transparent: true, depthWrite: false }),
-    38
+    new T.MeshStandardMaterial({
+      color: 0xeaf6f4,
+      roughness: 0.35,
+      metalness: 0.05,
+      transparent: true,
+      depthWrite: false
+    }),
+    42
   )
   spray.frustumCulled = false
   const ripple = new T.Mesh(
     ring,
     new T.MeshBasicMaterial({
-      color: 0xd1ece4,
+      color: 0xdff2ec,
       transparent: true,
       depthWrite: false,
       side: T.DoubleSide
     })
   )
-  ripple.rotation.x = -Math.PI / 2
-  scene.add(spray, ripple)
-  return { spray, ripple }
+  const rippleInner = new T.Mesh(
+    ring,
+    new T.MeshBasicMaterial({
+      color: 0xeef8f5,
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide
+    })
+  )
+  ripple.rotation.x = rippleInner.rotation.x = -Math.PI / 2
+  scene.add(spray, ripple, rippleInner)
+  return { spray, ripple, rippleInner }
 }
 // Snapshots carry the impact time and coordinates, so a remote camera sees
 // the splash where the player entered even after they start swimming away.
 export function harborSplashes(scene) {
   const pool = []
   return (match, now, t, center, sinceDock) => {
-    for (const f of pool) if (f) f.spray.visible = f.ripple.visible = false
+    for (const f of pool) if (f) f.spray.visible = f.ripple.visible = f.rippleInner.visible = false
     for (const p of match?.players || []) {
       const e = p.waterEntry
       if (!e) continue
       const age = (now - e.at) / 1000
-      if (age < 0 || age > 1.55) continue
-      const { spray, ripple } = (pool[p.slot] ||= splashMesh(scene))
+      if (age < 0 || age > 1.65) continue
+      const { spray, ripple, rippleInner } = (pool[p.slot] ||= splashMesh(scene))
       const waterline = landing.water + surfaceOffset(e.x, e.z, t, center, sinceDock)
       ripple.visible = true
       ripple.position.set(e.x, waterline + 0.055, e.z)
-      ripple.scale.setScalar(0.32 + age * 1.6)
-      ripple.material.opacity = 0.78 * (1 - age / 1.55) ** 1.5
-      spray.visible = age < 0.83
+      ripple.scale.setScalar(0.32 + age * 1.75)
+      ripple.material.opacity = 0.72 * (1 - age / 1.65) ** 1.5
+      rippleInner.visible = age > 0.14 && age < 1.35
+      if (rippleInner.visible) {
+        const ia = (age - 0.14) / 1.21
+        rippleInner.position.set(e.x, waterline + 0.06, e.z)
+        rippleInner.scale.setScalar(0.2 + ia * 1.65)
+        rippleInner.material.opacity = 0.54 * (1 - ia) ** 1.6
+      }
+      spray.visible = age < 0.88
       if (!spray.visible) continue
       spray.position.set(e.x, waterline, e.z)
-      spray.material.opacity = Math.min(1, (0.83 - age) * 3.6)
+      spray.material.opacity = Math.min(0.92, (0.88 - age) * 3.4)
       for (let i = 0; i < spray.count; i++) {
         const a = i * 2.4 + p.slot,
-          speed = 0.72 + (i % 9) * 0.21,
-          vertical = 1.5 + (i % 7) * 0.47
+          speed = 0.72 + (i % 9) * 0.22,
+          vertical = 1.6 + (i % 7) * 0.5
         const r = 0.16 + age * speed,
           y = vertical * age - 5.8 * age * age
         pose.position.set(r * Math.cos(a), y, r * Math.sin(a))
-        const size = y < -0.04 ? 0 : 0.032 + (i % 4) * 0.012
-        pose.scale.set(size, size * 1.7, size)
+        const size = y < -0.04 ? 0 : 0.032 + (i % 4) * 0.013
+        pose.scale.set(size, size * 1.75, size)
         pose.updateMatrix()
         spray.setMatrixAt(i, pose.matrix)
       }
