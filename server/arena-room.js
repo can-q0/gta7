@@ -6,13 +6,15 @@ import {
   configureSquads,
   advanceMatch,
   applyInput,
+  forceStart,
   newMatch,
   startMatch,
   selectPrimary,
   removeFighter
 } from '../shared/arena.js'
-
+import { rankForRp } from '../shared/ranking.js'
 import { ArenaBots } from '../shared/arena-bots.js'
+import { validPlayerKey } from './match-hub.js'
 
 const legacyModel = { 4: 2, 5: 0, 6: 3, 7: 3, 8: 3 }
 const tickMs = STEP * 1000
@@ -43,6 +45,12 @@ export class ArenaRoom extends DurableObject {
     this.match = exists
       ? JSON.parse(this.sql.exec('SELECT data FROM match WHERE id=1').one().data)
       : null
+    const metaExists = this.sql
+      .exec("SELECT name FROM sqlite_master WHERE name='meta'")
+      .toArray().length
+    this.meta = metaExists
+      ? JSON.parse(this.sql.exec('SELECT data FROM meta WHERE id=1').one().data)
+      : {}
     this.peers = new Map()
     this.bots = new ArenaBots()
     const now = Date.now()
@@ -59,6 +67,77 @@ export class ArenaRoom extends DurableObject {
       this.scheduleBots()
     }
     this.lastSave = this.lastFrame = 0
+    this.settling = false
+  }
+  hub() {
+    return this.env?.HUB ? this.env.HUB.getByName('global') : null
+  }
+  reportToHub() {
+    const hub = this.hub()
+    const code = this.meta?.code || this.match?.publicCode
+    if (!hub || !code) return
+    const humans = this.match ? this.match.players.filter((p) => !p.bot) : []
+    const info =
+      this.match && humans.length
+        ? {
+            mode: this.match.mode || 'friendly',
+            phase: this.match.phase,
+            players: this.match.players.length,
+            publicMatch: !!(this.meta?.publicMatch || this.match.publicCode),
+            roster: humans.map((p) => ({ key: p.key, name: p.name, rp: p.rp }))
+          }
+        : null
+    this.ctx.waitUntil(
+      hub.reportRoom(code, info).catch(() => {
+        /* ignore transient hub reporting error */
+      })
+    )
+  }
+  async settleIfNeeded(now) {
+    if (
+      !this.match ||
+      this.match.mode !== 'competitive' ||
+      this.match.phase !== 'finished' ||
+      this.match.settlement ||
+      this.settling
+    )
+      return false
+    const hub = this.hub()
+    if (!hub) return false
+    this.settling = true
+    try {
+      const settlements = await hub.recordCompetitiveMatch({
+        code: this.meta?.code || '',
+        score: this.match.score,
+        winner: this.match.winner,
+        players: this.match.players.map((p) => ({
+          id: p.id,
+          key: p.key,
+          name: p.name,
+          team: p.team,
+          rp: p.rp,
+          frags: p.frags,
+          deaths: p.deaths,
+          elimRpSum: p.elimRpSum || 0,
+          elimCount: p.elimCount || 0,
+          isBot: !!p.bot
+        }))
+      })
+      this.match.settlement = settlements
+      for (const p of this.match.players) {
+        const s = settlements?.[p.id]
+        if (s && Number.isFinite(s.afterRp)) {
+          p.rp = s.afterRp
+          const r = rankForRp(p.rp)
+          p.rank = r.label
+          p.tier = r.id
+        }
+      }
+      this.save(now)
+      return true
+    } finally {
+      this.settling = false
+    }
   }
   attach(id, ws, now) {
     this.peers.set(id, {
@@ -70,11 +149,20 @@ export class ArenaRoom extends DurableObject {
       count: 0
     })
   }
-  async create(publicCode = null, map) {
+  async create(publicCode = null, map, options = {}) {
     if (this.match) return false
     this.sql.exec('CREATE TABLE IF NOT EXISTS match(id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
-    this.match = newMatch(map)
+    this.sql.exec('CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
+    this.match = newMatch(map, options)
     this.match.publicCode = publicCode
+    this.meta = {
+      code: options?.code || publicCode || '',
+      autoStart: !!options?.autoStart,
+      expectedCount: Number(options?.expectedCount) || 0,
+      teamMap: options?.teamMap || {},
+      publicMatch: !!(options?.publicMatch || publicCode)
+    }
+    this.sql.exec('INSERT OR REPLACE INTO meta(id,data) VALUES(1,?)', JSON.stringify(this.meta))
     this.save(Date.now())
     await this.schedule()
     return true
@@ -103,7 +191,7 @@ export class ArenaRoom extends DurableObject {
     if (this.botTimer) return
     this.botTime ??= Date.now()
     this.botTimer = setTimeout(
-      () => {
+      async () => {
         this.botTimer = null
         const now = Date.now(),
           before = this.match.phase,
@@ -116,7 +204,9 @@ export class ArenaRoom extends DurableObject {
           this.bots.step(this.match, this.botTime, events)
         }
         if (before !== this.match.phase) {
+          if (this.match.phase === 'finished') await this.settleIfNeeded(now)
           this.save(now)
+          this.reportToHub()
           this.ctx.waitUntil(this.schedule())
         } else if (now - this.lastSave >= 2000 || events.some((e) => e.out)) this.save(now)
         this.frame(now, events)
@@ -130,41 +220,85 @@ export class ArenaRoom extends DurableObject {
     if (!this.peers.size) {
       // A previously scheduled idle alarm may wake an older room. Keep its invite usable.
       this.save(now)
+      this.reportToHub()
       await this.publishListing(now)
       return
     }
+    const before = this.match.phase
     advanceMatch(this.match, now)
+    if (before !== 'finished' && this.match.phase === 'finished') await this.settleIfNeeded(now)
     this.save(now)
     this.frame(now)
+    if (before !== this.match.phase) this.reportToHub()
     await this.schedule()
   }
-  fetch(request) {
+  async fetch(request) {
     const [client, ws] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(ws)
     const now = Date.now()
+    const url = new URL(request.url)
+    const pathCode = url.pathname.split('/')[3] || ''
+    if (pathCode && this.meta && !this.meta.code) {
+      this.meta.code = pathCode
+      if (this.match)
+        this.sql.exec('INSERT OR REPLACE INTO meta(id,data) VALUES(1,?)', JSON.stringify(this.meta))
+    }
     if (this.match) advanceMatch(this.match, now)
-    if (this.match?.map === 'breakwater' && new URL(request.url).searchParams.get('maps') !== '4') {
+    if (this.match?.map === 'breakwater' && url.searchParams.get('maps') !== '4') {
       ws.close(4004, 'Refresh the game to join Breakwater.')
       return new Response(null, { status: 101, webSocket: client })
     }
+    const key = url.searchParams.get('key') || ''
+    const rawName = url.searchParams.get('name') || ''
+    let fighterMeta = {}
+    let requestedName = rawName
+    let requestedTeam
+    if (this.match && validPlayerKey(key)) {
+      const hub = this.hub()
+      if (hub) {
+        try {
+          const profile = await hub.getProfile(key, rawName)
+          if (profile) {
+            requestedName = rawName || profile.name
+            requestedTeam = this.meta?.teamMap?.[profile.key]
+            fighterMeta = {
+              key: profile.key,
+              rp: profile.rp,
+              finish: profile.loadout.finish,
+              title: profile.loadout.title
+            }
+          }
+        } catch {
+          fighterMeta = { key }
+        }
+      } else {
+        fighterMeta = { key }
+      }
+    }
     const p =
       this.match &&
-      addFighter(
-        this.match,
-        crypto.randomUUID(),
-        now,
-        new URL(request.url).searchParams.get('name')
-      )
+      addFighter(this.match, crypto.randomUUID(), now, requestedName, requestedTeam, fighterMeta)
     if (!p) ws.close(this.match ? 4003 : 4004, this.match ? 'Room is full.' : 'Room not found.')
     else {
       ws.serializeAttachment({
         id: p.id,
-        arsenal: new URL(request.url).searchParams.get('arsenal') === '2'
+        arsenal: url.searchParams.get('arsenal') === '2'
       })
       this.attach(p.id, ws, now)
+      if (
+        this.meta?.autoStart &&
+        this.match.phase === 'lobby' &&
+        this.match.players.length >= Math.max(2, this.meta.expectedCount || 2) &&
+        this.match.players.some((q) => q.team === 0) &&
+        this.match.players.some((q) => q.team === 1)
+      ) {
+        forceStart(this.match, now)
+        this.meta.autoStart = false
+      }
       this.save(now)
       ws.send(JSON.stringify({ t: 'welcome', id: p.id }))
       this.frame(now)
+      this.reportToHub()
       this.ctx.waitUntil(this.schedule())
     }
     return new Response(null, { status: 101, webSocket: client })
@@ -214,12 +348,13 @@ export class ArenaRoom extends DurableObject {
     }
     this.lastFrame = now
   }
-  webSocketMessage(ws, raw) {
+  async webSocketMessage(ws, raw) {
     const id = ws.deserializeAttachment()?.id,
       peer = this.peers.get(id)
     if (!peer || !this.match || peer.ws !== ws) return
     const now = Date.now(),
       p = this.match.players.find((q) => q.id === id)
+    if (!p) return
     if (now - peer.rateAt >= 1000) {
       peer.rateAt = now
       peer.count = 0
@@ -278,12 +413,18 @@ export class ArenaRoom extends DurableObject {
     } else return
     this.bots.listen(this.match, events, now)
     const transition = before !== this.match.phase
+    if (transition && this.match.phase === 'finished') {
+      await this.settleIfNeeded(now)
+    }
     if (transition || events.some((e) => e.out) || now - this.lastSave > 2000) this.save(now)
     else if (!this.pendingSave) {
       // Flush the last batch even if every player stops sending input before hibernation.
       this.pendingSave = setTimeout(() => this.save(Date.now()), 2000 - (now - this.lastSave))
     }
-    if (transition) this.ctx.waitUntil(this.schedule())
+    if (transition) {
+      this.reportToHub()
+      this.ctx.waitUntil(this.schedule())
+    }
     if (transition || events.length || now - this.lastFrame >= 60) this.frame(now, events)
   }
   webSocketClose(ws, code) {
@@ -294,6 +435,7 @@ export class ArenaRoom extends DurableObject {
       removeFighter(this.match, id, now)
       this.save(now)
       this.frame(now)
+      this.reportToHub()
       this.ctx.waitUntil(this.schedule())
     }
     ws.close(code === 1000 ? 1000 : 1001)

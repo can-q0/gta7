@@ -1,0 +1,141 @@
+import {
+  DEFAULT_RP,
+  calculateMatchRating,
+  newlyUnlockedRewards,
+  rankForRp,
+  sanitizeCallsign,
+  sanitizeLoadout,
+  unlockedRewards
+} from '../../shared/ranking.js'
+import { crewNames } from '../../shared/network.js'
+
+const PROFILE_STORAGE = 'nightshift.arena.profile.v1'
+
+function makeKey() {
+  try {
+    return crypto.randomUUID().replaceAll('-', '')
+  } catch {
+    return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+  }
+}
+
+function defaultName(key) {
+  let h = 0
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0
+  return crewNames[h % crewNames.length]
+}
+
+export function hydrateLocalProfile(raw = {}) {
+  const key =
+    typeof raw.key === 'string' && /^[a-f0-9]{16,64}$/i.test(raw.key) ? raw.key : makeKey()
+  const rp = Math.max(0, Math.round(Number.isFinite(raw.rp) ? raw.rp : DEFAULT_RP))
+  const peakRp = Math.max(rp, Math.round(Number.isFinite(raw.peakRp) ? raw.peakRp : rp))
+  const wins = Math.max(0, Math.round(Number(raw.wins) || 0))
+  const losses = Math.max(0, Math.round(Number(raw.losses) || 0))
+  const draws = Math.max(0, Math.round(Number(raw.draws) || 0))
+  const frags = Math.max(0, Math.round(Number(raw.frags) || 0))
+  const deaths = Math.max(0, Math.round(Number(raw.deaths) || 0))
+  const matches = Math.max(wins + losses + draws, Math.round(Number(raw.matches) || 0))
+  const loadout = sanitizeLoadout(raw.loadout || raw, peakRp)
+  const history = Array.isArray(raw.history) ? raw.history.slice(0, 10) : []
+  return {
+    key,
+    name: sanitizeCallsign(raw.name, defaultName(key)),
+    rp,
+    peakRp,
+    rank: rankForRp(rp),
+    peakRank: rankForRp(peakRp),
+    wins,
+    losses,
+    draws,
+    frags,
+    deaths,
+    matches,
+    kd: Number((frags / Math.max(1, deaths)).toFixed(2)),
+    loadout,
+    unlocked: unlockedRewards(peakRp),
+    history
+  }
+}
+
+export function loadLocalProfile() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROFILE_STORAGE) || '{}')
+    const profile = hydrateLocalProfile(saved)
+    saveLocalProfile(profile)
+    return profile
+  } catch {
+    return hydrateLocalProfile({})
+  }
+}
+
+export function saveLocalProfile(profile) {
+  try {
+    localStorage.setItem(
+      PROFILE_STORAGE,
+      JSON.stringify({
+        key: profile.key,
+        name: profile.name,
+        rp: profile.rp,
+        peakRp: profile.peakRp,
+        wins: profile.wins,
+        losses: profile.losses,
+        draws: profile.draws,
+        frags: profile.frags,
+        deaths: profile.deaths,
+        matches: profile.matches,
+        loadout: profile.loadout,
+        history: (profile.history || []).slice(0, 10)
+      })
+    )
+  } catch {
+    /* private mode */
+  }
+}
+
+export function mergeServerProfile(localProfile, serverProfile, serverHistory = null) {
+  if (!serverProfile) return localProfile
+  const merged = hydrateLocalProfile({
+    ...localProfile,
+    ...serverProfile,
+    history: Array.isArray(serverHistory) ? serverHistory : localProfile.history
+  })
+  saveLocalProfile(merged)
+  return merged
+}
+
+export function settleLocalProfile(profile, ratingArgs) {
+  const result = calculateMatchRating({ ...ratingArgs, playerRp: profile.rp })
+  const prevPeak = profile.peakRp
+  const nextPeak = Math.max(prevPeak, result.afterRp)
+  const newUnlocks = newlyUnlockedRewards(prevPeak, nextPeak)
+  const entry = {
+    mode: 'competitive-rivals',
+    won: result.won ? 1 : result.draw ? 2 : 0,
+    score: `${result.myScore}–${result.oppScore}`,
+    frags: result.frags,
+    deaths: result.deaths,
+    oppRp: result.opponentAvgRp,
+    rpBefore: result.beforeRp,
+    rpAfter: result.afterRp,
+    delta: result.delta,
+    at: Date.now()
+  }
+  const updated = hydrateLocalProfile({
+    ...profile,
+    rp: result.afterRp,
+    peakRp: nextPeak,
+    wins: profile.wins + (result.won ? 1 : 0),
+    losses: profile.losses + (!result.won && !result.draw ? 1 : 0),
+    draws: profile.draws + (result.draw ? 1 : 0),
+    frags: profile.frags + result.frags,
+    deaths: profile.deaths + result.deaths,
+    matches: profile.matches + 1,
+    history: [entry, ...(profile.history || [])].slice(0, 10)
+  })
+  saveLocalProfile(updated)
+  return {
+    settlement: { ...result, peakRp: nextPeak, newUnlocks, profile: updated },
+    profile: updated
+  }
+}

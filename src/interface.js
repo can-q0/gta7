@@ -9,6 +9,7 @@ import { tracks } from './sound.js'
 import { points, legalMoves } from './cards.js'
 import { drawMap, compass, albumArt } from './maps.js'
 import { cityMinutes } from './sunlight.js'
+import { loadLocalProfile } from './arena/profile.js'
 
 const $ = (s) => document.getElementById(s)
 export const dollars = (n) => '$' + n.toLocaleString('en-US')
@@ -67,6 +68,12 @@ export class Interface {
     document.querySelectorAll('i[data-icon]').forEach((i) => {
       i.innerHTML = icon(i.dataset.icon)
     })
+    const arenaBtn = document.querySelector('.arena-entry span')
+    if (arenaBtn) {
+      const rank = loadLocalProfile().rank
+      arenaBtn.textContent = 'Arena · ' + rank.shortLabel
+      arenaBtn.parentElement.title = `Port Calder PvP Arena · ${rank.label} (${rank.rp} RP)`
+    }
     this.compass = document.createElement('canvas')
     this.compass.width = 324
     this.compass.height = 56
@@ -346,7 +353,13 @@ export class Interface {
         title('NIGHTSHIFT', g.net.code ? 'Game menu' : 'Game paused') +
         '<div class="stack">' +
         choice('close', 'play', 'Resume', 'Return to the city') +
-        choice('arena', 'target', 'PvP Arena', 'Play Drydock or Breakwater at Port Calder') +
+        choice(
+          'arena',
+          'target',
+          'PvP Arena',
+          'Ranked & friendly matches on Drydock or Breakwater',
+          loadLocalProfile().rank.label
+        ) +
         choice('map', 'map', 'City map', 'Find a venue or set a waypoint') +
         choice(
           'crew',

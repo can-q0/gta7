@@ -1,0 +1,698 @@
+import { DurableObject } from 'cloudflare:workers'
+import {
+  DEFAULT_RP,
+  calculateMatchRating,
+  newlyUnlockedRewards,
+  rankForRp,
+  rankedRivalsFor,
+  sanitizeCallsign,
+  sanitizeLoadout,
+  unlockedRewards
+} from '../shared/ranking.js'
+import { crewNames } from '../shared/network.js'
+
+const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const roomCode = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => alphabet[n % 32]).join('')
+
+export const validPlayerKey = (key) => typeof key === 'string' && /^[a-f0-9]{16,64}$/i.test(key)
+
+function defaultNameFor(key) {
+  let h = 0
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0
+  return crewNames[h % crewNames.length]
+}
+
+function hydrateProfile(row) {
+  const rank = rankForRp(row.rp)
+  const peakRank = rankForRp(row.peak_rp)
+  const loadout = sanitizeLoadout(
+    { finish: row.finish, reticle: row.reticle, title: row.title },
+    row.peak_rp
+  )
+  const kd = row.frags / Math.max(1, row.deaths)
+  return {
+    key: row.key,
+    name: row.name,
+    rp: row.rp,
+    peakRp: row.peak_rp,
+    rank,
+    peakRank,
+    wins: row.wins,
+    losses: row.losses,
+    draws: row.draws,
+    frags: row.frags,
+    deaths: row.deaths,
+    matches: row.matches,
+    kd: Number(kd.toFixed(2)),
+    loadout,
+    unlocked: unlockedRewards(row.peak_rp)
+  }
+}
+
+export class MatchHub extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env)
+    this.sql = ctx.storage.sql
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS profiles (
+        key TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        rp INTEGER NOT NULL,
+        peak_rp INTEGER NOT NULL,
+        wins INTEGER NOT NULL DEFAULT 0,
+        losses INTEGER NOT NULL DEFAULT 0,
+        draws INTEGER NOT NULL DEFAULT 0,
+        frags INTEGER NOT NULL DEFAULT 0,
+        deaths INTEGER NOT NULL DEFAULT 0,
+        matches INTEGER NOT NULL DEFAULT 0,
+        finish TEXT NOT NULL DEFAULT 'steel',
+        reticle TEXT NOT NULL DEFAULT 'cross',
+        title TEXT NOT NULL DEFAULT 'contender',
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        player_key TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        won INTEGER NOT NULL,
+        score TEXT NOT NULL,
+        frags INTEGER NOT NULL,
+        deaths INTEGER NOT NULL,
+        opp_rp INTEGER NOT NULL,
+        rp_before INTEGER NOT NULL,
+        rp_after INTEGER NOT NULL,
+        delta INTEGER NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS solo_tickets (
+        ticket TEXT PRIMARY KEY,
+        player_key TEXT NOT NULL,
+        rivals TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    `)
+    this.clients = new Map()
+    this.rooms = new Map()
+    for (const ws of ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment()
+      if (att && ws.readyState === 1) {
+        this.clients.set(ws, {
+          key: att.key || '',
+          name: att.name || 'Guest',
+          rp: att.rp ?? DEFAULT_RP,
+          status: att.status || 'online',
+          mode: att.mode || null,
+          queuedAt: att.queuedAt || 0,
+          roomCode: att.roomCode || ''
+        })
+      }
+    }
+  }
+
+  ensureProfile(key, preferredName = '') {
+    if (!validPlayerKey(key)) return null
+    const existing = this.sql
+      .exec('SELECT * FROM profiles WHERE key = ?', key)
+      .toArray()[0]
+    if (existing) return hydrateProfile(existing)
+    const now = Date.now()
+    const name = sanitizeCallsign(preferredName, defaultNameFor(key))
+    this.sql.exec(
+      `INSERT INTO profiles(key, name, rp, peak_rp, wins, losses, draws, frags, deaths, matches, finish, reticle, title, updated_at)
+       VALUES(?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 'steel', 'cross', 'contender', ?)`,
+      key,
+      name,
+      DEFAULT_RP,
+      DEFAULT_RP,
+      now
+    )
+    return hydrateProfile(this.sql.exec('SELECT * FROM profiles WHERE key = ?', key).one())
+  }
+
+  getProfile(key, preferredName = '') {
+    return this.ensureProfile(key, preferredName)
+  }
+
+  getHistory(key, limit = 8) {
+    if (!validPlayerKey(key)) return []
+    return this.sql
+      .exec(
+        'SELECT mode, won, score, frags, deaths, opp_rp AS oppRp, rp_before AS rpBefore, rp_after AS rpAfter, delta, at FROM history WHERE player_key = ? ORDER BY id DESC LIMIT ?',
+        key,
+        limit
+      )
+      .toArray()
+  }
+
+  updateProfile(key, patch = {}) {
+    const current = this.ensureProfile(key)
+    if (!current) return null
+    const name = patch.name ? sanitizeCallsign(patch.name, current.name) : current.name
+    const loadout = sanitizeLoadout(
+      {
+        finish: patch.finish ?? current.loadout.finish,
+        reticle: patch.reticle ?? current.loadout.reticle,
+        title: patch.title ?? current.loadout.title
+      },
+      current.peakRp
+    )
+    const now = Date.now()
+    this.sql.exec(
+      'UPDATE profiles SET name = ?, finish = ?, reticle = ?, title = ?, updated_at = ? WHERE key = ?',
+      name,
+      loadout.finish,
+      loadout.reticle,
+      loadout.title,
+      now,
+      key
+    )
+    for (const [ws, info] of this.clients) {
+      if (info.key === key) {
+        info.name = name
+        ws.serializeAttachment(info)
+      }
+    }
+    const updated = this.ensureProfile(key)
+    this.broadcastPresence()
+    return updated
+  }
+
+  leaderboard(limit = 12) {
+    return this.sql
+      .exec(
+        'SELECT key, name, rp, peak_rp, wins, losses, draws, frags, deaths, matches, title FROM profiles ORDER BY rp DESC, wins DESC, updated_at DESC LIMIT ?',
+        limit
+      )
+      .toArray()
+      .map((r, i) => ({
+        pos: i + 1,
+        key: r.key.slice(0, 8),
+        name: r.name,
+        rp: r.rp,
+        rank: rankForRp(r.rp),
+        wins: r.wins,
+        losses: r.losses,
+        matches: r.matches,
+        kd: Number((r.frags / Math.max(1, r.deaths)).toFixed(2)),
+        title: r.title
+      }))
+  }
+
+  pruneRooms(now = Date.now()) {
+    for (const [code, r] of this.rooms) {
+      if (!r.players || now - r.updatedAt > 20 * 60 * 1000) this.rooms.delete(code)
+    }
+  }
+
+  presenceSummary() {
+    this.pruneRooms()
+    const seen = new Map()
+    let compQueue = 0
+    let friendlyQueue = 0
+    for (const [ws, c] of this.clients) {
+      if (ws.readyState !== 1) continue
+      if (c.status === 'queue') {
+        if (c.mode === 'competitive') compQueue++
+        else if (c.mode === 'friendly') friendlyQueue++
+      }
+      const id = c.key || 'anon-' + seen.size
+      const prev = seen.get(id)
+      // Prefer in-match > queue > online if the same player has multiple tabs
+      const weight = (s) => (s === 'in-match' ? 3 : s === 'queue' ? 2 : 1)
+      if (!prev || weight(c.status) > weight(prev.status)) {
+        seen.set(id, {
+          name: c.name,
+          rp: c.rp,
+          rank: rankForRp(c.rp),
+          status: c.status,
+          mode: c.mode
+        })
+      }
+    }
+    let roomPlayers = 0
+    let activeMatches = 0
+    let openFriendlyRooms = 0
+    for (const r of this.rooms.values()) {
+      roomPlayers += r.players
+      if (r.phase === 'live' || r.phase === 'countdown' || r.phase === 'result') activeMatches++
+      if (r.mode === 'friendly' && r.publicMatch && r.phase === 'lobby' && r.players < 8)
+        openFriendlyRooms++
+      // Ensure players in rooms without a hub socket are still counted
+      for (const p of r.roster || []) {
+        const id = p.key || 'room-' + r.code + '-' + p.name
+        if (!seen.has(id)) {
+          seen.set(id, {
+            name: p.name,
+            rp: p.rp ?? DEFAULT_RP,
+            rank: rankForRp(p.rp ?? DEFAULT_RP),
+            status: 'in-match',
+            mode: r.mode
+          })
+        } else {
+          seen.get(id).status = 'in-match'
+          seen.get(id).mode = r.mode
+        }
+      }
+    }
+    const onlineList = [...seen.values()].slice(0, 24)
+    const activeUsers = seen.size
+    const activePlayers = Math.max(
+      roomPlayers,
+      onlineList.filter((u) => u.status === 'in-match' || u.status === 'queue').length
+    )
+    return {
+      activeUsers,
+      activePlayers,
+      inQueue: { competitive: compQueue, friendly: friendlyQueue },
+      activeMatches,
+      openFriendlyRooms,
+      onlineList,
+      leaderboard: this.leaderboard(12)
+    }
+  }
+
+  getStatus(key = '') {
+    const summary = this.presenceSummary()
+    const profile = validPlayerKey(key) ? this.ensureProfile(key) : null
+    const history = validPlayerKey(key) ? this.getHistory(key, 8) : []
+    return { ...summary, profile, history }
+  }
+
+  send(ws, msg) {
+    try {
+      if (ws.readyState === 1) ws.send(JSON.stringify(msg))
+    } catch {
+      /* ignore broken socket */
+    }
+  }
+
+  broadcastPresence() {
+    const summary = this.presenceSummary()
+    const payload = JSON.stringify({ t: 'presence', ...summary })
+    for (const ws of this.clients.keys()) {
+      if (ws.readyState === 1) {
+        try {
+          ws.send(payload)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  reportRoom(code, info) {
+    if (!info || !info.players) {
+      this.rooms.delete(code)
+    } else {
+      this.rooms.set(code, {
+        code,
+        mode: info.mode || 'friendly',
+        phase: info.phase || 'lobby',
+        players: info.players,
+        publicMatch: !!info.publicMatch,
+        roster: Array.isArray(info.roster) ? info.roster.slice(0, 8) : [],
+        updatedAt: Date.now()
+      })
+    }
+    this.broadcastPresence()
+    return true
+  }
+
+  applyPlayerSettlement(key, fallbackName, ratingArgs, mode = 'competitive') {
+    const profile = this.ensureProfile(key, fallbackName)
+    if (!profile) return null
+    const result = calculateMatchRating({
+      ...ratingArgs,
+      playerRp: profile.rp
+    })
+    const prevPeak = profile.peakRp
+    const nextPeak = Math.max(prevPeak, result.afterRp)
+    const newUnlocks = newlyUnlockedRewards(prevPeak, nextPeak)
+    const now = Date.now()
+    this.sql.exec(
+      `UPDATE profiles
+       SET rp = ?, peak_rp = ?,
+           wins = wins + ?, losses = losses + ?, draws = draws + ?,
+           frags = frags + ?, deaths = deaths + ?, matches = matches + 1,
+           updated_at = ?
+       WHERE key = ?`,
+      result.afterRp,
+      nextPeak,
+      result.won ? 1 : 0,
+      !result.won && !result.draw ? 1 : 0,
+      result.draw ? 1 : 0,
+      result.frags,
+      result.deaths,
+      now,
+      key
+    )
+    this.sql.exec(
+      `INSERT INTO history(player_key, mode, won, score, frags, deaths, opp_rp, rp_before, rp_after, delta, at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      key,
+      mode,
+      result.won ? 1 : result.draw ? 2 : 0,
+      `${result.myScore}–${result.oppScore}`,
+      result.frags,
+      result.deaths,
+      result.opponentAvgRp,
+      result.beforeRp,
+      result.afterRp,
+      result.delta,
+      now
+    )
+    for (const [ws, info] of this.clients) {
+      if (info.key === key) {
+        info.rp = result.afterRp
+        ws.serializeAttachment(info)
+      }
+    }
+    const updatedProfile = this.ensureProfile(key)
+    return {
+      ...result,
+      peakRp: nextPeak,
+      newUnlocks,
+      profile: updatedProfile
+    }
+  }
+
+  recordCompetitiveMatch({ score = [0, 0], winner = -1, players = [] }) {
+    const teamRps = [[], []]
+    for (const p of players) {
+      let rp = Number.isFinite(p.rp) ? p.rp : DEFAULT_RP
+      if (validPlayerKey(p.key) && !p.isBot) {
+        const prof = this.ensureProfile(p.key, p.name)
+        if (prof) rp = prof.rp
+      }
+      if (p.team === 0 || p.team === 1) teamRps[p.team].push(rp)
+    }
+    const avg = (arr) => (arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : DEFAULT_RP)
+    const teamAvg = [avg(teamRps[0]), avg(teamRps[1])]
+    const settlements = {}
+    for (const p of players) {
+      if (p.isBot) continue
+      const oppAvg = teamAvg[1 - p.team]
+      const elimAvg = p.elimCount > 0 ? Math.round(p.elimRpSum / p.elimCount) : oppAvg
+      const ratingArgs = {
+        opponentAvgRp: oppAvg,
+        elimAvgRp: elimAvg,
+        frags: p.frags || 0,
+        deaths: p.deaths || 0,
+        won: winner === p.team,
+        draw: winner < 0,
+        myScore: score[p.team] || 0,
+        oppScore: score[1 - p.team] || 0
+      }
+      if (validPlayerKey(p.key)) {
+        settlements[p.id] = this.applyPlayerSettlement(p.key, p.name, ratingArgs, 'competitive')
+      } else {
+        settlements[p.id] = {
+          ...calculateMatchRating({ ...ratingArgs, playerRp: p.rp ?? DEFAULT_RP }),
+          newUnlocks: []
+        }
+      }
+    }
+    this.broadcastPresence()
+    return settlements
+  }
+
+  createSoloTicket(key, teamSize = 2) {
+    if (!validPlayerKey(key)) return null
+    const profile = this.ensureProfile(key)
+    const size = teamSize === 1 ? 1 : 2
+    const rivals = rankedRivalsFor(profile.rp, size, profile.name)
+    const ticket = crypto.randomUUID().replaceAll('-', '')
+    const now = Date.now()
+    // Prune stale tickets older than 2 hours
+    this.sql.exec('DELETE FROM solo_tickets WHERE created_at < ?', now - 2 * 60 * 60 * 1000)
+    this.sql.exec(
+      'INSERT INTO solo_tickets(ticket, player_key, rivals, created_at) VALUES(?, ?, ?, ?)',
+      ticket,
+      key,
+      JSON.stringify(rivals),
+      now
+    )
+    return { ticket, rivals, profile }
+  }
+
+  completeSoloTicket(key, payload = {}) {
+    if (!validPlayerKey(key) || typeof payload.ticket !== 'string') return null
+    const row = this.sql
+      .exec('SELECT * FROM solo_tickets WHERE ticket = ? AND player_key = ?', payload.ticket, key)
+      .toArray()[0]
+    if (!row) return null
+    this.sql.exec('DELETE FROM solo_tickets WHERE ticket = ?', payload.ticket)
+    const rivals = JSON.parse(row.rivals)
+    const enemies = rivals.filter((r) => r.team === 1)
+    const oppAvg = enemies.length
+      ? Math.round(enemies.reduce((a, r) => a + r.rp, 0) / enemies.length)
+      : DEFAULT_RP
+    const frags = Math.max(0, Math.min(40, Math.round(Number(payload.frags) || 0)))
+    const deaths = Math.max(0, Math.min(20, Math.round(Number(payload.deaths) || 0)))
+    const myScore = Math.max(0, Math.min(5, Math.round(Number(payload.myScore) || 0)))
+    const oppScore = Math.max(0, Math.min(5, Math.round(Number(payload.oppScore) || 0)))
+    const won = myScore >= 5 && myScore > oppScore
+    const draw = myScore === oppScore
+    const elimAvg = Number.isFinite(payload.elimAvgRp)
+      ? Math.max(0, Math.min(4000, Math.round(payload.elimAvgRp)))
+      : oppAvg
+    const settlement = this.applyPlayerSettlement(
+      key,
+      '',
+      { opponentAvgRp: oppAvg, elimAvgRp: elimAvg, frags, deaths, won, draw, myScore, oppScore },
+      'competitive-rivals'
+    )
+    this.broadcastPresence()
+    return {
+      settlement,
+      profile: settlement.profile,
+      history: this.getHistory(key, 8)
+    }
+  }
+
+  async createArenaRoom(options) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const code = roomCode()
+      const publicCode = options.publicMatch ? code : null
+      const map = options.map || 'drydock'
+      if (await this.env.ARENAS.getByName(code).create(publicCode, map, { ...options, code }))
+        return code
+    }
+    return null
+  }
+
+  async tryMatchmake() {
+    const now = Date.now()
+    // 1. Competitive ranked matchmaking (pair closest RP within expanding window)
+    const compQueue = []
+    for (const [ws, c] of this.clients) {
+      if (ws.readyState === 1 && c.status === 'queue' && c.mode === 'competitive') {
+        compQueue.push({ ws, c })
+      }
+    }
+    compQueue.sort((a, b) => a.c.rp - b.c.rp)
+    const used = new Set()
+    for (let i = 0; i < compQueue.length; i++) {
+      if (used.has(i)) continue
+      const anchor = compQueue[i]
+      const group = [anchor]
+      const anchorWait = Math.max(0, now - (anchor.c.queuedAt || now))
+      const windowRp = 350 + Math.floor(anchorWait / 2000) * 180
+      for (let j = i + 1; j < compQueue.length && group.length < 8; j++) {
+        if (used.has(j)) continue
+        const cand = compQueue[j]
+        const candWait = Math.max(0, now - (cand.c.queuedAt || now))
+        const allowed = Math.max(windowRp, 350 + Math.floor(candWait / 2000) * 180)
+        if (Math.abs(cand.c.rp - anchor.c.rp) <= allowed) {
+          group.push(cand)
+          used.add(j)
+        }
+      }
+      if (group.length >= 2) {
+        // Ensure even team count (2, 4, 6, or 8) for fair competitive matches
+        if (group.length % 2 === 1) {
+          const popped = group.pop()
+          const poppedIdx = compQueue.indexOf(popped)
+          used.delete(poppedIdx)
+        }
+        used.add(i)
+        // Snake-draft by RP so both teams have balanced average ranks
+        const byRp = [...group].sort((a, b) => b.c.rp - a.c.rp)
+        const teamMap = {}
+        const snake = [0, 1, 1, 0, 0, 1, 1, 0]
+        byRp.forEach((entry, idx) => {
+          if (entry.c.key) teamMap[entry.c.key] = snake[idx]
+        })
+        const code = await this.createArenaRoom({
+          mode: 'competitive',
+          autoStart: true,
+          expectedCount: group.length,
+          teamMap
+        })
+        if (code) {
+          const rosterPreview = byRp.map((e, idx) => ({
+            name: e.c.name,
+            rp: e.c.rp,
+            rank: rankForRp(e.c.rp),
+            team: snake[idx]
+          }))
+          for (const entry of group) {
+            entry.c.status = 'in-match'
+            entry.c.roomCode = code
+            entry.ws.serializeAttachment(entry.c)
+            this.send(entry.ws, {
+              t: 'matched',
+              code,
+              mode: 'competitive',
+              players: rosterPreview
+            })
+          }
+        }
+      }
+    }
+
+    // 2. Friendly random matchmaking (fill open public friendly room, or pair 2+ waiting players)
+    this.pruneRooms(now)
+    const friendlyQueue = []
+    for (const [ws, c] of this.clients) {
+      if (ws.readyState === 1 && c.status === 'queue' && c.mode === 'friendly') {
+        friendlyQueue.push({ ws, c })
+      }
+    }
+    if (friendlyQueue.length) {
+      const openRoom = [...this.rooms.values()].find(
+        (r) => r.mode === 'friendly' && r.publicMatch && r.phase === 'lobby' && r.players < 8
+      )
+      if (openRoom) {
+        const take = friendlyQueue.splice(0, 8 - openRoom.players)
+        for (const entry of take) {
+          entry.c.status = 'in-match'
+          entry.c.roomCode = openRoom.code
+          entry.ws.serializeAttachment(entry.c)
+          this.send(entry.ws, { t: 'matched', code: openRoom.code, mode: 'friendly' })
+        }
+      } else if (friendlyQueue.length >= 2) {
+        const group = friendlyQueue.splice(0, 8)
+        const code = await this.createArenaRoom({
+          mode: 'friendly',
+          publicMatch: true
+        })
+        if (code) {
+          for (const entry of group) {
+            entry.c.status = 'in-match'
+            entry.c.roomCode = code
+            entry.ws.serializeAttachment(entry.c)
+            this.send(entry.ws, { t: 'matched', code, mode: 'friendly' })
+          }
+        }
+      }
+    }
+
+    // Schedule next widening tick if anyone remains queued
+    const stillQueued = [...this.clients.values()].some((c) => c.status === 'queue')
+    if (stillQueued) await this.ctx.storage.setAlarm(Date.now() + 2000)
+    this.broadcastPresence()
+  }
+
+  async alarm() {
+    await this.tryMatchmake()
+  }
+
+  fetch(req) {
+    const url = new URL(req.url)
+    const [client, ws] = Object.values(new WebSocketPair())
+    this.ctx.acceptWebSocket(ws)
+    const key = url.searchParams.get('key') || ''
+    const rawName = url.searchParams.get('name') || ''
+    const profile = validPlayerKey(key) ? this.ensureProfile(key, rawName) : null
+    const info = {
+      key: profile?.key || '',
+      name: profile?.name || sanitizeCallsign(rawName, 'Guest'),
+      rp: profile?.rp ?? DEFAULT_RP,
+      status: 'online',
+      mode: null,
+      queuedAt: 0,
+      roomCode: ''
+    }
+    ws.serializeAttachment(info)
+    this.clients.set(ws, info)
+    const summary = this.presenceSummary()
+    this.send(ws, {
+      t: 'presence',
+      ...summary,
+      profile,
+      history: profile ? this.getHistory(profile.key, 8) : []
+    })
+    this.broadcastPresence()
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  async webSocketMessage(ws, raw) {
+    const info = this.clients.get(ws)
+    if (!info || typeof raw !== 'string' || raw.length > 1200) return
+    let m
+    try {
+      m = JSON.parse(raw)
+    } catch {
+      return
+    }
+    if (m.t === 'hello' && validPlayerKey(m.key)) {
+      const profile = this.ensureProfile(m.key, m.name)
+      info.key = profile.key
+      info.name = profile.name
+      info.rp = profile.rp
+      ws.serializeAttachment(info)
+      this.send(ws, {
+        t: 'presence',
+        ...this.presenceSummary(),
+        profile,
+        history: this.getHistory(profile.key, 8)
+      })
+      this.broadcastPresence()
+    } else if (m.t === 'queue' && (m.mode === 'competitive' || m.mode === 'friendly')) {
+      if (validPlayerKey(info.key)) {
+        const profile = this.ensureProfile(info.key)
+        if (profile) {
+          info.rp = profile.rp
+          info.name = profile.name
+        }
+      }
+      info.status = 'queue'
+      info.mode = m.mode
+      info.queuedAt = Date.now()
+      ws.serializeAttachment(info)
+      this.send(ws, { t: 'queued', mode: m.mode, queuedAt: info.queuedAt })
+      await this.tryMatchmake()
+    } else if (m.t === 'cancel') {
+      info.status = 'online'
+      info.mode = null
+      info.queuedAt = 0
+      ws.serializeAttachment(info)
+      this.send(ws, { t: 'cancelled' })
+      this.broadcastPresence()
+    } else if (m.t === 'status' && ['online', 'in-match'].includes(m.status)) {
+      info.status = m.status
+      info.mode = m.mode || null
+      info.roomCode = typeof m.roomCode === 'string' ? m.roomCode : ''
+      ws.serializeAttachment(info)
+      this.broadcastPresence()
+    } else if (m.t === 'ping') {
+      this.send(ws, { t: 'pong', now: Date.now() })
+    }
+  }
+
+  webSocketClose(ws, code) {
+    this.clients.delete(ws)
+    this.broadcastPresence()
+    try {
+      ws.close(code === 1000 ? 1000 : 1001)
+    } catch {
+      /* already closed */
+    }
+  }
+
+  webSocketError(ws) {
+    this.webSocketClose(ws, 1001)
+  }
+}

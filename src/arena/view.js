@@ -25,6 +25,7 @@ import {
 import { buildLanding } from './landing-yard.js'
 import { buildYard } from './yard.js'
 import { weapon, weaponPose } from './weapon-models.js'
+import { applyRankFinish } from './weapon-finishes.js'
 
 export const colors = ['#ffab68', '#75d9cd']
 const tracerShape = new T.CylinderGeometry(0.42, 1, 1, 6)
@@ -183,7 +184,12 @@ export class ArenaView {
     this.flinch = 0
     this.focus = 0
     this.bob = 0
+    this.finishId = 'steel'
     this.resize()
+  }
+  setFinish(id) {
+    this.finishId = id || 'steel'
+    applyRankFinish(this.finishId)
   }
   setMap(id) {
     const name = arenaMap(id).id
@@ -458,7 +464,9 @@ export class ArenaView {
         carryYaw * weight + dip * 0.35,
         -0.04 * weight - dip * 0.59
       )
+      const wasMissing = !this.weapons[equipped(me)]
       const model = modelFor(this.weapons, this.rig, equipped(me), true)
+      if (wasMissing) applyRankFinish(this.finishId)
       this.weapons.forEach((w, i) => (w.visible = equipped(me) === i))
       const support = model.userData.support
       if (support) {

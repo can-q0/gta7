@@ -11,13 +11,29 @@ import {
   arenaMap,
   canWalk,
   deployed,
-  nextRoundPurchase
+  nextRoundPurchase,
+  WIN_SCORE
 } from '../../shared/arena.js'
+import {
+  FINISHES,
+  RANK_TIERS,
+  RETICLES,
+  TITLES,
+  rankCrestSvg,
+  rankForRp,
+  titleById
+} from '../../shared/ranking.js'
 
 export const byId = (id) => document.getElementById('ar-' + id)
 const act = (action, label, cls = '', glyph = '') =>
   `<button type="button" data-arena="${action}" class="ar-btn ${cls}">${glyph ? icon(glyph) : ''}${label}</button>`
 const control = (key, name) => `<span><kbd>${key}</kbd>${name}</span>`
+const esc = (s) =>
+  String(s ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
 const levelName = (level) => level[0].toUpperCase() + level.slice(1)
 const levelOptions = botLevels
   .map(
@@ -26,6 +42,36 @@ const levelOptions = botLevels
   )
   .join('')
 const rules = 'One life per round. First team to five wins.'
+
+function rulesControlHtml(prefix, r) {
+  return `
+    <label>Rounds
+      <select data-rule="${prefix}:winScore">
+        ${[3, 5, 7].map((v) => `<option value="${v}"${r.winScore === v ? ' selected' : ''}>First to ${v}</option>`).join('')}
+      </select>
+    </label>
+    <label>Timer
+      <select data-rule="${prefix}:roundSec">
+        ${[45, 75, 120].map((v) => `<option value="${v}"${r.roundSec === v ? ' selected' : ''}>${v}s</option>`).join('')}
+      </select>
+    </label>
+    <label>Weapons
+      <select data-rule="${prefix}:weapons">
+        <option value="all"${r.weapons === 'all' ? ' selected' : ''}>All weapons</option>
+        <option value="carbine"${r.weapons === 'carbine' ? ' selected' : ''}>Primary only</option>
+        <option value="sidearm"${r.weapons === 'sidearm' ? ' selected' : ''}>Sidearm only</option>
+      </select>
+    </label>
+    <label>Health
+      <select data-rule="${prefix}:maxHp">
+        ${[50, 100, 150].map((v) => `<option value="${v}"${r.maxHp === v ? ' selected' : ''}>${v} HP</option>`).join('')}
+      </select>
+    </label>
+    <label class="ar-check">
+      <input type="checkbox" data-rule="${prefix}:friendlyFire"${r.friendlyFire ? ' checked' : ''}>
+      <span>Friendly fire</span>
+    </label>`
+}
 
 export function makeScreen() {
   const root = document.createElement('main')
@@ -37,30 +83,90 @@ export function makeScreen() {
     <header class="ar-head">
       <div class="ar-brand">${icon('logo')}<b>NIGHTSHIFT</b><i></i><span>ARENA</span></div>
       <div class="ar-tools">
+        <div id="ar-pulse" class="ar-pulse" title="Live active users and players in Port Calder Arena">
+          <span class="ar-dot"></span><b id="ar-pulse-text">1 online</b>
+        </div>
+        <button id="ar-rank-pill" type="button" data-arena="rewards" class="ar-rank-pill" aria-label="Open rank and rewards"></button>
         <button id="ar-audio" data-arena="sound" aria-label="Mute sound"></button>
         ${act('city', 'Back to city', 'ar-city', 'door')}
       </div>
     </header>
     <section id="ar-home" class="ar-home">
       <div class="ar-brief">
-        <div class="ar-eyebrow">${icon('pin')} Port Calder <i></i> Team elimination</div>
+        <div class="ar-eyebrow">${icon('pin')} Port Calder <i></i> Ranked &amp; Group Elimination</div>
         <h1 id="ar-map-title">DRYDOCK</h1>
         <div class="ar-map-choices" role="group" aria-label="Choose arena map">
           <button type="button" data-map="drydock" aria-pressed="true">Drydock</button>
           <button type="button" data-map="breakwater" aria-pressed="false">Breakwater</button>
         </div>
+        <div class="ar-mode-tabs" role="tablist" aria-label="Arena game modes">
+          <button id="ar-tab-comp" type="button" role="tab" aria-selected="true" data-arena="mode-competitive" class="ar-mode-tab is-active">
+            <strong>Competitive</strong>
+            <small>Ranked · Elo + K/D</small>
+          </button>
+          <button id="ar-tab-friendly" type="button" role="tab" aria-selected="false" data-arena="mode-friendly" class="ar-mode-tab">
+            <strong>Friendly</strong>
+            <small>Group rules · Unranked</small>
+          </button>
+        </div>
         <p id="ar-map-rules">${rules}</p>
         <label class="ar-name-field" for="ar-name">Player name <input id="ar-name" maxlength="20" placeholder="Choose a callsign" autocomplete="nickname"></label>
-        <div class="ar-actions">
-          ${act('create', 'Create online room', 'ar-primary', 'target')}
-          ${act('offline', 'Create offline room', 'ar-secondary', 'play')}
+
+        <div id="ar-panel-comp" class="ar-mode-panel">
+          <div id="ar-comp-idle">
+            <div class="ar-actions">
+              ${act('queue-competitive', 'Find competitive match', 'ar-primary', 'target')}
+              ${act('solo-ranked', 'Ranked vs rivals', 'ar-secondary', 'play')}
+              <select id="ar-rival-size" class="ar-select-inline" aria-label="Ranked rival squad size">
+                <option value="2" selected>2v2 Rivals</option>
+                <option value="1">1v1 Duel</option>
+              </select>
+            </div>
+          </div>
+          <div id="ar-queue-box" class="ar-queue-box" hidden>
+            <div class="ar-queue-head">
+              <span class="ar-dot is-searching"></span>
+              <strong id="ar-queue-title">Finding competitive match…</strong>
+              <span id="ar-queue-timer" class="ar-queue-timer">0:00</span>
+            </div>
+            <div id="ar-queue-meta" class="ar-queue-meta"></div>
+            <div class="ar-actions">
+              <button id="ar-queue-fill" type="button" data-arena="solo-ranked" class="ar-btn ar-primary">${icon('play')}Start vs ranked rivals</button>
+              ${act('cancel-queue', 'Cancel search', 'ar-secondary')}
+            </div>
+          </div>
         </div>
-        <label class="ar-listed"><input id="ar-listed" type="checkbox" checked> List my room in Open rooms</label>
+
+        <div id="ar-panel-friendly" class="ar-mode-panel" hidden>
+          <div id="ar-home-rules" class="ar-rules-grid"></div>
+          <div class="ar-actions">
+            ${act('queue-friendly', 'Random friendly match', 'ar-primary', 'target')}
+            ${act('create', 'Create online room', 'ar-secondary', 'play')}
+            ${act('offline', 'Create offline room', 'ar-secondary')}
+          </div>
+          <label class="ar-listed"><input id="ar-listed" type="checkbox" checked> List my room in Open rooms</label>
+        </div>
+
         <div id="ar-notice" role="status" aria-live="polite"></div>
       </div>
-      <aside class="ar-browser">
-        <div class="ar-list-head"><h2>Open rooms</h2><button type="button" data-arena="refresh" aria-label="Refresh rooms">Refresh</button></div>
-        <div id="ar-rooms" aria-label="Available rooms"></div>
+      <aside class="ar-browser ar-side-browser">
+        <section id="ar-rank-card" class="ar-rank-card" aria-label="Your competitive rank"></section>
+        <div class="ar-live-stats">
+          <div><b id="ar-stat-users">1</b><small>Active users</small></div>
+          <div><b id="ar-stat-players">0</b><small>Active players</small></div>
+          <div><b id="ar-stat-queue">0</b><small>In queue</small></div>
+        </div>
+        <div class="ar-subtabs">
+          <button type="button" data-arena="hub-rooms" class="is-active">Rooms</button>
+          <button type="button" data-arena="hub-online">Online</button>
+          <button type="button" data-arena="hub-ranks">Top ranks</button>
+        </div>
+        <div id="ar-hub-rooms" class="ar-hub-pane">
+          <div class="ar-list-head"><h2>Open rooms</h2><button type="button" data-arena="refresh" aria-label="Refresh rooms">Refresh</button></div>
+          <div id="ar-rooms" aria-label="Available rooms"></div>
+        </div>
+        <div id="ar-hub-online" class="ar-hub-pane" hidden></div>
+        <div id="ar-hub-ranks" class="ar-hub-pane" hidden></div>
         <form id="ar-join-form">
           <label for="ar-code">Room code or invite link</label>
           <div class="ar-field"><input id="ar-code" placeholder="Enter room code" maxlength="220" autocapitalize="characters" spellcheck="false" autocomplete="off" required>
@@ -73,28 +179,34 @@ export function makeScreen() {
       </aside>
     </section>
     <section id="ar-room" class="ar-dialog ar-room" hidden aria-label="Arena room">
-      <small class="ar-eyebrow"><span data-map-name>Drydock</span> <i></i> Private room</small>
+      <small id="ar-room-eyebrow" class="ar-eyebrow"><span data-map-name>Drydock</span> <i></i> <span>Private room</span></small>
       <h2 id="ar-room-title">Match lobby</h2>
       <div id="ar-room-invite" class="ar-room-invite">
         <div><small>ROOM CODE</small><b id="ar-room-code"></b></div>${act('copy', 'Copy invite', 'ar-secondary')}
       </div>
       <input id="ar-share-url" aria-label="Invite link" readonly hidden>
+      <div id="ar-settlement" class="ar-settlement" hidden></div>
+      <div id="ar-room-rules" class="ar-room-rules" hidden></div>
       <label id="ar-bot-setup" class="ar-bot-level">Difficulty for new bots <select id="ar-bot-level">${levelOptions}</select></label>
       <div id="ar-roster" class="ar-roster"></div>
       ${act('market', 'Market · B', 'ar-secondary')}
       <div id="ar-lobby-loadout"></div>
       <p id="ar-room-note" role="status"></p>
-      <div class="ar-actions">${act('start', 'Start match', 'ar-primary', 'play')}${act('leave', 'Leave room', 'ar-secondary')}</div>
+      <div class="ar-actions">
+        ${act('start', 'Start match', 'ar-primary', 'play')}
+        <button id="ar-next-ranked" type="button" data-arena="next-ranked" class="ar-btn ar-primary" hidden>${icon('target')}Find next match</button>
+        ${act('leave', 'Leave room', 'ar-secondary')}
+      </div>
     </section>
     <section id="ar-hud" hidden aria-label="Match HUD">
       <div class="ar-game-shade"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
       <div class="ar-radar"><div><span class="ar-led"></span><span data-map-name>Drydock</span></div><canvas id="ar-radar" width="175" height="160" aria-label="Teammate radar"></canvas></div>
       <div class="ar-match-clock"><div class="ar-team ar-ember"><small id="ar-ember-name">EMBER</small><b id="ar-ember-score">0</b></div>
-        <div class="ar-time"><small id="ar-round">ROUND 01</small><b id="ar-time">01:15</b></div>
+        <div class="ar-time"><small id="ar-round">ROUND 01</small><b id="ar-time">01:15</b><em id="ar-mode-tag">FRIENDLY</em></div>
         <div class="ar-team ar-tide"><b id="ar-tide-score">0</b><small id="ar-tide-name">TIDE</small></div></div>
       <div class="ar-game-tools">${act('market', 'Market · B')}${act('board', 'Score', '', 'levels')}${act('menu', 'Menu', '', 'pause')}</div>
       <div id="ar-feed" class="ar-feed" aria-live="polite"></div>
-      <div id="ar-reticle"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
+      <div id="ar-reticle" class="ar-ret-cross"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
       <div id="ar-hurt"></div><b id="ar-hit-feedback" hidden></b><i id="ar-damage-direction" hidden></i>
       <div id="ar-announcer" class="ar-announcer" role="status"><small></small><strong></strong></div>
       <div id="ar-swim-hint" hidden>Primary lost · Swim toward a yellow ladder to climb</div>
@@ -127,6 +239,34 @@ export function makeScreen() {
         <label id="ar-live-bots" class="ar-bot-level" hidden>Difficulty for all bots <select id="ar-live-level"><option value="" disabled>Mixed</option>${levelOptions}</select></label>
         <p id="ar-pause-note"></p>
         <div class="ar-actions">${act('resume', 'Resume', 'ar-primary', 'play')}${act('market', 'Market · B', 'ar-secondary')}${act('leave', 'Leave match', 'ar-secondary')}</div>
+      </section>
+    </div>
+    <div id="ar-rewards-modal" class="ar-overlay" hidden>
+      <section class="ar-dialog ar-rewards-dialog" role="dialog" aria-modal="true" aria-labelledby="ar-rewards-title">
+        <div class="ar-rewards-top">
+          <div>
+            <div class="ar-eyebrow">Competitive career <i></i> Rank rewards</div>
+            <h2 id="ar-rewards-title">Rank &amp; Loadout</h2>
+          </div>
+          <button type="button" data-arena="close-rewards" class="ar-icon-btn" aria-label="Close rewards">${icon('close')}</button>
+        </div>
+        <div id="ar-tier-ladder" class="ar-tier-ladder"></div>
+        <div class="ar-reward-group">
+          <h3>Weapon finishes <small>(visible in 3D)</small></h3>
+          <div id="ar-finish-grid" class="ar-reward-grid"></div>
+        </div>
+        <div class="ar-reward-group">
+          <h3>Reticle styles</h3>
+          <div id="ar-reticle-grid" class="ar-reward-grid"></div>
+        </div>
+        <div class="ar-reward-group">
+          <h3>Callsign titles</h3>
+          <div id="ar-title-grid" class="ar-reward-grid"></div>
+        </div>
+        <div class="ar-reward-group">
+          <h3>Recent ranked matches</h3>
+          <div id="ar-history-list" class="ar-history-list"></div>
+        </div>
       </section>
     </div>`
   const report = document.createElement('aside')
@@ -197,7 +337,221 @@ function squadButton(label, action, value, accessibleName) {
   button.setAttribute('aria-label', accessibleName)
   return button
 }
+export function renderHomeRules(r) {
+  byId('home-rules').innerHTML = rulesControlHtml('home', r)
+}
+
+export function renderProfileCard(profile) {
+  const r = profile.rank
+  const title = titleById(profile.loadout.title)
+  const pill = byId('rank-pill')
+  pill.innerHTML = `${rankCrestSvg(r.id, 18)}<span style="color:${r.color}">${esc(r.label)}</span><small>${r.rp} RP</small>`
+
+  const nextText = r.nextRp
+    ? `${r.nextRp - r.rp} RP to next division`
+    : 'Top competitive tier reached'
+  const totalUnlocked =
+    profile.unlocked.finishes.length +
+    profile.unlocked.reticles.length +
+    profile.unlocked.titles.length
+  const totalRewards = FINISHES.length + RETICLES.length + TITLES.length
+
+  byId('rank-card').innerHTML = `
+    <div class="ar-rank-head">
+      ${rankCrestSvg(r.id, 38)}
+      <div class="ar-rank-meta">
+        <div class="ar-rank-name-row">
+          <strong style="color:${r.color}">${esc(r.label)}</strong>
+          <span>${r.rp} RP</span>
+        </div>
+        <div class="ar-rank-callsign">${esc(profile.name)} <em>· ${esc(title.name)}</em></div>
+      </div>
+    </div>
+    <div class="ar-rp-bar"><i style="width:${Math.round(r.progress * 100)}%;background:${r.color}"></i></div>
+    <div class="ar-rp-caption"><span>${nextText}</span><span>Peak: ${esc(profile.peakRank.label)}</span></div>
+    <div class="ar-rank-stats">
+      <div><b>${profile.wins}–${profile.losses}</b><small>W–L</small></div>
+      <div><b>${profile.kd.toFixed(2)}</b><small>K/D</small></div>
+      <div><b>${totalUnlocked}/${totalRewards}</b><small>Unlocks</small></div>
+    </div>
+    <button type="button" data-arena="rewards" class="ar-btn ar-secondary ar-full-btn">
+      ${icon('star')}Rewards &amp; loadout
+    </button>`
+}
+
+export function renderHubPresence(presence, localProfile) {
+  const users = Math.max(1, presence?.activeUsers ?? 1)
+  const players = presence?.activePlayers ?? 0
+  const queued =
+    (presence?.inQueue?.competitive ?? 0) + (presence?.inQueue?.friendly ?? 0)
+  byId('pulse-text').textContent =
+    `${users} online · ${players} playing` + (queued ? ` · ${queued} queued` : '')
+  byId('stat-users').textContent = String(users)
+  byId('stat-players').textContent = String(players)
+  byId('stat-queue').textContent = String(queued)
+
+  const onlineList = presence?.onlineList?.length
+    ? presence.onlineList
+    : [
+        {
+          name: localProfile.name,
+          rp: localProfile.rp,
+          rank: localProfile.rank,
+          status: 'online'
+        }
+      ]
+  const statusLabel = (u) =>
+    u.status === 'in-match'
+      ? u.mode === 'competitive'
+        ? 'In Ranked'
+        : 'In Match'
+      : u.status === 'queue'
+        ? u.mode === 'competitive'
+          ? 'Ranked Queue'
+          : 'Friendly Queue'
+        : 'Online'
+  byId('hub-online').innerHTML = onlineList
+    .slice(0, 8)
+    .map(
+      (u) => `
+      <div class="ar-list-row">
+        <span class="ar-list-who">${rankCrestSvg(u.rank?.id || 'bronze', 16)}<b>${esc(u.name)}</b><em>${u.rp} RP</em></span>
+        <span class="ar-status-tag is-${u.status}">${statusLabel(u)}</span>
+      </div>`
+    )
+    .join('')
+
+  const board = presence?.leaderboard?.length
+    ? presence.leaderboard
+    : [
+        {
+          pos: 1,
+          name: localProfile.name,
+          rp: localProfile.rp,
+          rank: localProfile.rank,
+          wins: localProfile.wins,
+          losses: localProfile.losses,
+          kd: localProfile.kd
+        }
+      ]
+  byId('hub-ranks').innerHTML = board
+    .slice(0, 8)
+    .map(
+      (row) => `
+      <div class="ar-list-row">
+        <span class="ar-list-who"><i class="ar-pos">#${row.pos}</i>${rankCrestSvg(row.rank.id, 16)}<b>${esc(row.name)}</b></span>
+        <span class="ar-lb-val"><b style="color:${row.rank.color}">${row.rp} RP</b><em>${row.kd.toFixed(2)} KD</em></span>
+      </div>`
+    )
+    .join('')
+}
+
+export function renderRewardsModal(profile) {
+  const peak = profile.peakRp
+  byId('tier-ladder').innerHTML = RANK_TIERS.map((t) => {
+    const reached = peak >= t.minRp
+    const current = profile.rank.id === t.id
+    return `<div class="ar-tier-chip${reached ? ' is-reached' : ''}${current ? ' is-current' : ''}" style="--tier:${t.color}">
+      ${rankCrestSvg(t.id, 20)}
+      <b>${t.name}</b>
+      <small>${t.minRp}+ RP</small>
+    </div>`
+  }).join('')
+
+  byId('finish-grid').innerHTML = FINISHES.map((f) => {
+    const unlocked = peak >= f.minRp
+    const equippedItem = profile.loadout.finish === f.id
+    const tier = RANK_TIERS.find((t) => t.id === f.tier)
+    return `<button type="button" class="ar-reward-item${unlocked ? '' : ' is-locked'}${equippedItem ? ' is-equipped' : ''}" data-equip="finish:${f.id}" ${unlocked ? '' : 'disabled'}>
+      <span class="ar-swatch" style="background:linear-gradient(135deg, ${f.swatch[0]} 50%, ${f.swatch[1]} 50%)"></span>
+      <span><b>${esc(f.name)}</b><small>${unlocked ? (equippedItem ? 'Equipped' : 'Unlocked') : `Reach ${tier.name} (${f.minRp} RP)`}</small></span>
+    </button>`
+  }).join('')
+
+  byId('reticle-grid').innerHTML = RETICLES.map((r) => {
+    const unlocked = peak >= r.minRp
+    const equippedItem = profile.loadout.reticle === r.id
+    const tier = RANK_TIERS.find((t) => t.id === r.tier)
+    return `<button type="button" class="ar-reward-item${unlocked ? '' : ' is-locked'}${equippedItem ? ' is-equipped' : ''}" data-equip="reticle:${r.id}" ${unlocked ? '' : 'disabled'}>
+      <span class="ar-ret-preview ar-ret-${r.id}"><i></i><b></b></span>
+      <span><b>${esc(r.name)}</b><small>${unlocked ? (equippedItem ? 'Equipped' : 'Unlocked') : `Reach ${tier.name} (${r.minRp} RP)`}</small></span>
+    </button>`
+  }).join('')
+
+  byId('title-grid').innerHTML = TITLES.map((t) => {
+    const unlocked = peak >= t.minRp
+    const equippedItem = profile.loadout.title === t.id
+    const tier = RANK_TIERS.find((tierObj) => tierObj.id === t.tier)
+    return `<button type="button" class="ar-reward-item${unlocked ? '' : ' is-locked'}${equippedItem ? ' is-equipped' : ''}" data-equip="title:${t.id}" ${unlocked ? '' : 'disabled'}>
+      ${rankCrestSvg(t.tier, 18)}
+      <span><b>${esc(t.name)}</b><small>${unlocked ? (equippedItem ? 'Equipped' : 'Unlocked') : `Reach ${tier.name} (${t.minRp} RP)`}</small></span>
+    </button>`
+  }).join('')
+
+  const history = profile.history || []
+  byId('history-list').innerHTML = history.length
+    ? history
+        .slice(0, 6)
+        .map((h) => {
+          const sign = h.delta >= 0 ? '+' : ''
+          const cls = h.delta >= 0 ? 'is-pos' : 'is-neg'
+          const outcome = h.won === 1 ? 'WIN' : h.won === 2 ? 'DRAW' : 'LOSS'
+          const oppRank = rankForRp(h.oppRp)
+          return `<div class="ar-history-row">
+            <span class="ar-hist-outcome is-${outcome.toLowerCase()}">${outcome}</span>
+            <span><b>${esc(h.score)}</b> · ${h.frags}K/${h.deaths}D vs <em style="color:${oppRank.color}">${esc(oppRank.shortLabel)}</em></span>
+            <strong class="${cls}">${sign}${h.delta} RP</strong>
+          </div>`
+        })
+        .join('')
+    : '<p class="ar-empty-note">Complete a Competitive match to earn Rank Points and unlock weapon finishes, reticles, and titles.</p>'
+}
+
+function renderSettlementCard(settlement) {
+  const el = byId('settlement')
+  if (!settlement) {
+    el.hidden = true
+    return
+  }
+  el.hidden = false
+  const sign = (n) => (n > 0 ? '+' + n : String(n))
+  const oppRank = rankForRp(settlement.opponentAvgRp)
+  const totalCls = settlement.delta >= 0 ? 'is-pos' : 'is-neg'
+  const banner = settlement.promoted
+    ? `<span class="ar-promo-tag is-up">RANK UP · ${esc(settlement.afterRank.label)}</span>`
+    : settlement.demoted
+      ? `<span class="ar-promo-tag is-down">DEMOTED · ${esc(settlement.afterRank.label)}</span>`
+      : ''
+  const unlocksHtml = settlement.newUnlocks?.length
+    ? `<div class="ar-unlock-banner">
+        <strong>Unlocked rewards!</strong>
+        ${settlement.newUnlocks.map((u) => `<span>${esc(u.label)}: <b>${esc(u.name)}</b></span>`).join('')}
+      </div>`
+    : ''
+
+  el.innerHTML = `
+    <div class="ar-settle-head">
+      <div class="ar-settle-rank">
+        ${rankCrestSvg(settlement.afterRank.id, 34)}
+        <div>
+          <strong style="color:${settlement.afterRank.color}">${esc(settlement.afterRank.label)}</strong>
+          <small>${settlement.beforeRp} → ${settlement.afterRp} RP</small>
+        </div>
+      </div>
+      <div class="ar-settle-delta ${totalCls}">${sign(settlement.delta)} RP</div>
+    </div>
+    ${banner}
+    <div class="ar-settle-rows">
+      <div><span>Match outcome (vs ${esc(oppRank.label)} · ${settlement.opponentAvgRp} RP)</span><b>${sign(settlement.breakdown.baseDelta)} RP</b></div>
+      <div><span>K/D performance (${settlement.frags} K / ${settlement.deaths} D · ${settlement.kd.toFixed(2)} KD)</span><b>${sign(settlement.breakdown.kdDelta)} RP</b></div>
+      <div><span>Opponent rank factor</span><b>${sign(settlement.breakdown.opponentDelta)} RP</b></div>
+      <div><span>Round score margin (${settlement.myScore}–${settlement.oppScore})</span><b>${sign(settlement.breakdown.roundDelta)} RP</b></div>
+    </div>
+    ${unlocksHtml}`
+}
+
 export function renderRoster(el, s, id, stats = false, setup = false) {
+  const allowSetup = setup && s.mode !== 'competitive'
   el.replaceChildren(
     ...arenaMap(s.map).teams.map((name, team) => {
       const col = document.createElement('div'),
@@ -213,22 +567,27 @@ export function renderRoster(el, s, id, stats = false, setup = false) {
         col.append(empty)
       }
       for (const p of fighters) {
-        const row = document.createElement('div'),
-          who = document.createElement('b'),
-          status = document.createElement('span')
-        who.textContent = p.name + (p.id === id ? ' (you)' : '')
-        if (p.bot) {
-          const badge = document.createElement('small')
-          badge.textContent = levelName(p.bot) + ' bot'
-          who.append(badge)
-        }
-        status.textContent = stats ? p.frags + ' K / ' + p.deaths + ' D' : 'Ready'
+        const row = document.createElement('div')
+        const rank = rankForRp(p.rp)
+        const title = titleById(p.title)
+        const kd = (p.frags / Math.max(1, p.deaths)).toFixed(2)
+        const who = document.createElement('div')
+        who.className = 'ar-roster-who'
+        const metaBits = [
+          `<span style="color:${rank.color}">${esc(rank.shortLabel)} · ${p.rp ?? 1000} RP</span>`
+        ]
+        if (p.bot) metaBits.push(esc(levelName(p.bot) + ' bot'))
+        else if (p.title && p.title !== 'contender') metaBits.push(esc(title.name))
+        who.innerHTML = `${rankCrestSvg(rank.id, 15)}<span><b>${esc(p.name)}${p.id === id ? ' (you)' : ''}</b><small>${metaBits.join(' · ')}</small></span>`
+        const status = document.createElement('span')
+        status.className = 'ar-roster-stat'
+        status.textContent = stats ? `${p.frags}K / ${p.deaths}D (${kd})` : 'Ready'
         row.append(who, status)
-        if (setup && p.bot && s.hostId === id)
+        if (allowSetup && p.bot && s.hostId === id)
           row.append(squadButton('×', 'removeBot', p.id, 'Remove ' + p.name))
         col.append(row)
       }
-      if (setup && fighters.length < capacity / 2) {
+      if (allowSetup && fighters.length < capacity / 2) {
         const controls = document.createElement('footer')
         if (s.hostId === id)
           controls.append(squadButton('+ Bot', 'addBot', team, 'Add bot to ' + name))
@@ -241,9 +600,11 @@ export function renderRoster(el, s, id, stats = false, setup = false) {
   )
 }
 
-export function hud(s, me, now, spectating, practice) {
+export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   const teams = arenaMap(s.map).teams,
-    landing = s.map === 'breakwater'
+    landing = s.map === 'breakwater',
+    maxHp = s.rules?.maxHp || 100,
+    rank = rankForRp(me.rp)
   byId('swim-hint').hidden = !(me.hp && me.swimming && canWalk(s))
   const seconds = Math.max(0, Math.ceil((s.until - now) / 1000))
   byId('ember-score').textContent = s.score[0]
@@ -251,6 +612,8 @@ export function hud(s, me, now, spectating, practice) {
   byId('round').textContent =
     (landing && s.phase === 'countdown' ? 'DOCKING · ' : 'ROUND ') +
     String(s.round).padStart(2, '0')
+  byId('mode-tag').textContent =
+    s.mode === 'competitive' ? 'COMPETITIVE' : practice ? 'OFFLINE' : 'FRIENDLY'
   byId('time').textContent = canWalk(s)
     ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
     : '—'
@@ -258,6 +621,8 @@ export function hud(s, me, now, spectating, practice) {
     teams[me.team] +
     '  /  ' +
     me.name +
+    '  ·  ' +
+    rank.shortLabel +
     (me.swimming
       ? '  /  Swimming'
       : me.primaryLost
@@ -266,7 +631,7 @@ export function hud(s, me, now, spectating, practice) {
           ? '  /  Crouched'
           : '')
   byId('hp').textContent = me.hp
-  byId('hp-bar').style.width = me.hp + '%'
+  byId('hp-bar').style.width = Math.min(100, Math.round((me.hp / maxHp) * 100)) + '%'
   byId('hud').style.setProperty('--team', colors[me.team])
   byId('weapon').textContent = guns[equipped(me)].name
   const glyph = byId('gun-icon')
@@ -287,7 +652,9 @@ export function hud(s, me, now, spectating, practice) {
           ? 'Reload'
           : 'Switch weapon'
         : ''
-  byId('reticle').hidden = !me.hp || !canWalk(s) || !deployed(s, me, now)
+  const ret = byId('reticle')
+  for (const r of RETICLES) ret.classList.toggle('ar-ret-' + r.id, r.id === reticleId)
+  ret.hidden = !me.hp || !canWalk(s) || !deployed(s, me, now)
   const announcement = byId('announcer')
   let title = '',
     sub = ''
@@ -306,7 +673,13 @@ export function hud(s, me, now, spectating, practice) {
           ? 'Roof ladder behind Port Control'
           : 'Move into position'
         : 'Weapons live · Jump to disembark'
-      : (practice ? 'Offline match' : teams[me.team]) + '  /  Round ' + s.round
+      : (s.mode === 'competitive'
+          ? 'Competitive Ranked'
+          : practice
+            ? 'Offline match'
+            : teams[me.team]) +
+        '  /  Round ' +
+        s.round
   } else if (s.phase === 'result') {
     title = s.winner < 0 ? 'Round drawn' : teams[s.winner] + (landing ? ' win' : ' wins')
     sub = 'Next round in ' + seconds
@@ -320,38 +693,79 @@ export function hud(s, me, now, spectating, practice) {
   drawPlan(byId('radar'), s, me, now)
 }
 
-export function roomHud(s, me, practice, code) {
+export function roomHud(s, me, practice, code, localSettlement = null) {
   const teams = arenaMap(s.map).teams
   const finished = s.phase === 'finished'
+  const competitive = s.mode === 'competitive'
+  const winScore = s.rules?.winScore || WIN_SCORE
   byId('room-title').textContent = finished
-    ? teams[s.winner] +
-      (s.map === 'breakwater' ? ' win ' : ' wins ') +
-      s.score[s.winner] +
-      '–' +
-      s.score[1 - s.winner]
-    : 'Match lobby'
-  byId('room').querySelector('small.ar-eyebrow').lastChild.textContent = practice
-    ? ' Offline room'
-    : s.publicCode
-      ? ' Open room'
-      : ' Private room'
-  byId('room-invite').hidden = practice
+    ? s.winner >= 0
+      ? teams[s.winner] +
+        (s.map === 'breakwater' ? ' win ' : ' wins ') +
+        s.score[s.winner] +
+        '–' +
+        s.score[1 - s.winner]
+      : 'Match drawn'
+    : competitive
+      ? 'Competitive match'
+      : 'Friendly lobby'
+  byId('room-eyebrow').lastElementChild.textContent = competitive
+    ? practice
+      ? 'Competitive · Ranked Rivals'
+      : 'Competitive · Ranked'
+    : practice
+      ? 'Offline · Group Rules'
+      : s.publicCode
+        ? 'Friendly · Open room'
+        : 'Friendly · Private room'
+  byId('room-invite').hidden = practice || competitive
   byId('room-code').textContent = code || ''
-  byId('bot-setup').hidden = s.hostId !== me.id
-  renderRoster(byId('roster'), s, me.id, finished, true)
+
+  const settlement = competitive && finished ? localSettlement || s.settlement?.[me.id] || null : null
+  renderSettlementCard(settlement)
+
   const host = s.hostId === me.id
+  const rulesBox = byId('room-rules')
+  if (!competitive && !finished && host) {
+    rulesBox.hidden = false
+    rulesBox.innerHTML =
+      '<div class="ar-rules-title">Group rules (unranked)</div><div class="ar-rules-grid">' +
+      rulesControlHtml('room', s.rules || { winScore: 5, roundSec: 75, weapons: 'all', maxHp: 100, friendlyFire: false }) +
+      '</div>'
+  } else if (!competitive && s.rules) {
+    rulesBox.hidden = false
+    rulesBox.innerHTML = `<div class="ar-rules-summary">Group rules: First to ${winScore} · ${s.rules.roundSec}s · ${s.rules.weapons} · ${s.rules.maxHp} HP${s.rules.friendlyFire ? ' · Friendly fire ON' : ''}</div>`
+  } else {
+    rulesBox.hidden = true
+  }
+
+  byId('bot-setup').hidden = competitive || !host
+  renderRoster(byId('roster'), s, me.id, finished, !competitive)
   const hasOpponent = s.players.some((p) => p.team !== me.team)
   const start = byId('room').querySelector('[data-arena="start"]')
-  start.hidden = !host
-  start.disabled = !hasOpponent
-  start.textContent = finished ? 'Start rematch' : 'Start match'
-  byId('room-note').textContent = !host
-    ? 'Ready. Waiting for the host to start.'
-    : !hasOpponent
-      ? practice
-        ? 'Add an opponent to start.'
-        : 'Add an opponent or invite a friend to the other team.'
-      : 'Everyone is ready.'
+  const nextRanked = byId('next-ranked')
+  if (competitive && finished) {
+    start.hidden = !practice
+    start.disabled = false
+    start.textContent = 'Play rivals again'
+    nextRanked.hidden = false
+  } else {
+    start.hidden = competitive || !host
+    start.disabled = !hasOpponent
+    start.textContent = finished ? 'Start rematch' : 'Start match'
+    nextRanked.hidden = true
+  }
+  byId('room-note').textContent = finished && competitive
+    ? 'Ranked match settled. Queue again to keep climbing.'
+    : !host
+      ? competitive
+        ? 'Waiting for matched players…'
+        : 'Ready. Waiting for the host to start.'
+      : !hasOpponent
+        ? practice
+          ? 'Add an opponent to start.'
+          : 'Add an opponent or invite a friend to the other team.'
+        : 'Everyone is ready.'
   if (!finished && s.map === 'breakwater')
     byId('room-note').textContent += me.team
       ? ' Defenders deploy 1.5 seconds after launch. Climb the yellow ladder on the back of the harbor tower or head for the docks.'

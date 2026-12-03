@@ -12,6 +12,7 @@ import {
 } from './breakwater.js'
 import { clamp } from '../src/random.js'
 import { crewNames } from './network.js'
+import { DEFAULT_RP, rankForRp, sanitizeRules } from './ranking.js'
 
 export const STEP = 1 / 30
 export const WIN_SCORE = 5
@@ -279,14 +280,19 @@ export function openFloor(x, z, id, y = 0) {
     )
   )
 }
-export function newMatch(id) {
+export function newMatch(id, options = {}) {
+  const mode = options?.mode === 'competitive' ? 'competitive' : 'friendly'
+  const rules = sanitizeRules(options?.rules, mode === 'competitive')
   return {
     map: arenaMap(id).id,
+    mode,
+    rules,
     phase: 'lobby',
     round: 0,
     score: [0, 0],
     until: 0,
     winner: -1,
+    settlement: null,
     players: []
   }
 }
@@ -299,6 +305,8 @@ function spawn(p, s, now) {
   p.nextPrimary = null
   const side = p.team ? -1 : 1
   const x = spawnLanes[Math.floor(p.slot / teams.length)]
+  const maxHp = s.rules?.maxHp || 100
+  const startGun = s.rules?.weapons === 'sidearm' ? 1 : 0
   Object.assign(p, {
     x,
     y: 0,
@@ -307,8 +315,8 @@ function spawn(p, s, now) {
     pitch: -0.009,
     crouch: false,
     vy: 0,
-    hp: 100,
-    gun: 0,
+    hp: maxHp,
+    gun: startGun,
     mags: [guns[p.primary ?? 0].mag, guns[1].mag],
     reserves: [guns[p.primary ?? 0].reserve, guns[1].reserve],
     heat: 0,
@@ -342,13 +350,18 @@ export function addFighter(
   id,
   now = s.arrival == null ? 0 : s.arrival - landing.approach,
   requestedName,
-  requestedTeam
+  requestedTeam,
+  meta = {}
 ) {
   const counts = [0, 0]
   for (const p of s.players) counts[p.team]++
-  const team = requestedTeam ?? (counts[0] <= counts[1] ? 0 : 1)
+  let team = requestedTeam ?? (counts[0] <= counts[1] ? 0 : 1)
   if (team !== 0 && team !== 1) return null
-  const slot = freeTeamSlot(s.players, team)
+  let slot = freeTeamSlot(s.players, team)
+  if (slot < 0 && requestedTeam == null) {
+    team = 1 - team
+    slot = freeTeamSlot(s.players, team)
+  }
   if (slot < 0 || s.players.some((p) => p.id === id)) return null
   const base =
     typeof requestedName === 'string'
@@ -371,7 +384,26 @@ export function addFighter(
     display = base + ' ' + i
   const name =
     display || [crewNames[slot], ...crewNames].find((n) => !s.players.some((p) => p.name === n))
-  const p = { id, slot, team, name, ready: true, frags: 0, deaths: 0, ack: 0 }
+  const rp = Math.max(0, Math.round(Number.isFinite(meta?.rp) ? meta.rp : DEFAULT_RP))
+  const rank = rankForRp(rp)
+  const p = {
+    id,
+    key: typeof meta?.key === 'string' ? meta.key : '',
+    slot,
+    team,
+    name,
+    rp,
+    rank: rank.label,
+    tier: rank.id,
+    finish: typeof meta?.finish === 'string' ? meta.finish : 'steel',
+    title: typeof meta?.title === 'string' ? meta.title : 'contender',
+    ready: true,
+    frags: 0,
+    deaths: 0,
+    elimRpSum: 0,
+    elimCount: 0,
+    ack: 0
+  }
   spawn(p, s, now)
   if (s.phase !== 'countdown' || s.map === landing.id) p.hp = 0
   s.hostId ??= id
@@ -380,8 +412,18 @@ export function addFighter(
 }
 export const botLevels = ['easy', 'medium', 'hard']
 const botNames = ['Rook', 'Finch', 'Pike', 'Sable', 'Wren', 'Mako', 'Ash', 'Kite']
+export function setRules(s, actor, patch) {
+  if (s.mode === 'competitive' || !['lobby', 'finished'].includes(s.phase)) return false
+  if (actor && s.hostId && s.hostId !== actor.id) return false
+  s.rules = sanitizeRules({ ...(s.rules || {}), ...(patch || {}) }, false)
+  return true
+}
 export function configureSquads(s, actor, change, now) {
   if (!actor || !change) return false
+  if (s.mode === 'competitive') return false
+  if (change.t === 'rules' && change.rules && typeof change.rules === 'object') {
+    return setRules(s, actor, change.rules)
+  }
   if (change.t === 'botLevel') {
     if (s.hostId !== actor.id || !botLevels.includes(change.level)) return false
     for (const p of s.players) if (p.bot) p.bot = change.level
@@ -420,25 +462,32 @@ function beginRound(s, now) {
   s.winner = -1
   for (const p of s.players) spawn(p, s, now)
 }
-export function startMatch(s, host, now) {
+export function forceStart(s, now) {
   if (
     !['lobby', 'finished'].includes(s.phase) ||
-    !host ||
-    host.id !== s.hostId ||
-    host.bot ||
     !s.players.some((p) => p.team === 0) ||
     !s.players.some((p) => p.team === 1)
   )
-    return
+    return false
   s.score = [0, 0]
   s.round = 0
-  for (const p of s.players) p.frags = p.deaths = 0
+  s.settlement = null
+  for (const p of s.players) {
+    p.frags = p.deaths = 0
+    p.elimRpSum = p.elimCount = 0
+  }
   beginRound(s, now)
+  return true
+}
+export function startMatch(s, host, now) {
+  if (!host || host.id !== s.hostId || host.bot) return
+  forceStart(s, now)
 }
 function endRound(s, winner, now) {
+  const winScore = s.rules?.winScore || WIN_SCORE
   s.winner = winner
   if (winner >= 0) s.score[winner]++
-  s.phase = s.score.includes(WIN_SCORE) ? 'finished' : 'result'
+  s.phase = s.score.includes(winScore) ? 'finished' : 'result'
   s.until = s.phase === 'finished' ? 0 : now + 3400
 }
 function checkSurvivors(s, now) {
@@ -453,8 +502,11 @@ export function removeFighter(s, id, now) {
   const human = s.players.find((p) => !p.bot)
   if (s.hostId === id) s.hostId = human?.id ?? null
   if (!human || !s.players.some((p) => p.team === 0) || !s.players.some((p) => p.team === 1)) {
-    Object.assign(s, { ...newMatch(s.map), arrival: null, players: s.players })
-    for (const p of s.players) Object.assign(p, { ready: true, hp: 0, frags: 0, deaths: 0 })
+    const mode = s.mode,
+      rules = s.rules
+    Object.assign(s, { ...newMatch(s.map, { mode, rules }), arrival: null, players: s.players })
+    for (const p of s.players)
+      Object.assign(p, { ready: true, hp: 0, frags: 0, deaths: 0, elimRpSum: 0, elimCount: 0 })
     if (hadBots) return
     // Split the remaining teammates so they can ready up again.
     for (const other of s.players.slice(Math.ceil(s.players.length / 2))) {
@@ -481,7 +533,7 @@ export function advanceMatch(s, now) {
   if (!s.until || now < s.until) return
   if (s.phase === 'countdown') {
     s.phase = 'live'
-    s.until = now + ROUND_MS
+    s.until = now + (s.rules?.roundSec ? s.rules.roundSec * 1000 : ROUND_MS)
     checkSurvivors(s, now)
   } else if (s.phase === 'result') beginRound(s, now)
   else if (s.phase === 'live') {
@@ -669,14 +721,19 @@ function shoot(s, p, cmd, now, events) {
   p.shotWeapon = index
   p.mags[p.gun]--
   p.nextShot = now + gear.delay
-  const enemy = hit && hit.team !== p.team ? hit : null
-  if (enemy && deployed(s, enemy, now)) {
+  const allowFriendly = !!s.rules?.friendlyFire
+  const target = hit && (hit.team !== p.team || allowFriendly) ? hit : null
+  if (target && deployed(s, target, now)) {
     const damage = damageAt(gear, impact.distance, impact.zone === 'head')
-    impact.damage = Math.min(enemy.hp, damage)
-    enemy.hp -= impact.damage
-    if (!enemy.hp) {
-      enemy.deaths++
-      p.frags++
+    impact.damage = Math.min(target.hp, damage)
+    target.hp -= impact.damage
+    if (!target.hp) {
+      target.deaths++
+      if (target.team !== p.team) {
+        p.frags++
+        p.elimRpSum = (p.elimRpSum || 0) + (target.rp ?? DEFAULT_RP)
+        p.elimCount = (p.elimCount || 0) + 1
+      }
     }
   }
   events.push({
@@ -685,19 +742,25 @@ function shoot(s, p, cmd, now, events) {
     origin,
     end,
     weapon: index,
-    hit: impact?.damage ? enemy.id : null,
-    impact: enemy ? impact : null,
-    out: !!enemy && !enemy.hp
+    hit: impact?.damage ? target.id : null,
+    impact: target ? impact : null,
+    out: !!target && !target.hp
   })
-  if (enemy && !enemy.hp) checkSurvivors(s, now)
+  if (target && !target.hp) checkSurvivors(s, now)
 }
 export function applyInput(s, p, cmd, now, events) {
   if (cmd.round !== s.round || !p.hp || !['live', 'countdown'].includes(s.phase)) return
   if (!deployed(s, p, now)) return
   p.yaw = cmd.yaw
   p.pitch = cmd.pitch
-  if ((cmd.gun === 1 || (cmd.gun === 0 && !p.primaryLost)) && cmd.gun !== p.gun) {
-    p.gun = cmd.gun
+  const wantGun =
+    s.rules?.weapons === 'sidearm'
+      ? 1
+      : s.rules?.weapons === 'carbine'
+        ? 0
+        : cmd.gun
+  if ((wantGun === 1 || (wantGun === 0 && !p.primaryLost)) && wantGun !== p.gun) {
+    p.gun = wantGun
     p.reloadAt = 0
     p.nextShot = Math.max(p.nextShot, now + 180)
     p.trigger = false

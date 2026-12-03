@@ -164,3 +164,20 @@ export function weaponFinishes() {
   }
   return palette
 }
+
+const RANK_FINISH_SWATCHES = {
+  steel: { blue: '#555b5e', satin: '#6f7578', edge: '#8b8c87', amber: '#a76e31', bronze: '#b99560', redDot: '#fa4c38' },
+  silver: { blue: '#97a7b0', satin: '#bccbd2', edge: '#dce8ee', amber: '#cfdbe0', bronze: '#e4eef2', redDot: '#74e8ff' },
+  gold: { blue: '#99742c', satin: '#c89e45', edge: '#f5d276', amber: '#ffd978', bronze: '#ffe28f', redDot: '#ffdf6b' },
+  platinum: { blue: '#458e8b', satin: '#6ac4bf', edge: '#a8f2ea', amber: '#7ee6dc', bronze: '#bdfaf3', redDot: '#68fff0' },
+  diamond: { blue: '#3b67b5', satin: '#5c8ee0', edge: '#a2c9ff', amber: '#7db4ff', bronze: '#bddaff', redDot: '#8cc4ff' },
+  apex: { blue: '#33242b', satin: '#4c2b3a', edge: '#ff7096', amber: '#ff6f94', bronze: '#ff9bb5', redDot: '#ff5d88' }
+}
+
+export function applyRankFinish(finishId) {
+  if (!palette) return
+  const theme = RANK_FINISH_SWATCHES[finishId] || RANK_FINISH_SWATCHES.steel
+  for (const [key, hex] of Object.entries(theme)) {
+    if (palette[key]) palette[key].color.set(hex)
+  }
+}

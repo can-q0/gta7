@@ -4,6 +4,7 @@ import { RoomUpdates } from './room-updates.js'
 import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
 export { ArenaDirectory } from './arena-directory.js'
 export { ArenaRoom } from './arena-room.js'
+export { MatchHub } from './match-hub.js'
 
 const quietLifetime = 7 * 86400000
 // Older browser builds allocate exactly four avatar meshes.
@@ -21,15 +22,28 @@ function allowedOrigin(req) {
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
   )
 }
+function corsHeaders(req) {
+  return {
+    'Cache-Control': 'no-store',
+    Vary: 'Origin',
+    'Access-Control-Allow-Origin': req.headers.get('Origin') || new URL(req.url).origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type'
+  }
+}
 function json(req, value, status = 200) {
-  return Response.json(value, {
-    status,
-    headers: {
-      'Cache-Control': 'no-store',
-      Vary: 'Origin',
-      'Access-Control-Allow-Origin': req.headers.get('Origin') || new URL(req.url).origin
-    }
-  })
+  return Response.json(value, { status, headers: corsHeaders(req) })
+}
+async function readJson(req) {
+  try {
+    const text = await req.text()
+    if (!text) return {}
+    if (text.length > 4096) return null
+    const data = JSON.parse(text)
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : null
+  } catch {
+    return null
+  }
 }
 export default {
   async fetch(req, env) {
@@ -37,21 +51,66 @@ export default {
     const path = url.pathname
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req)
     if (!allowedOrigin(req)) return new Response('Origin unavailable', { status: 403 })
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(req) })
     const collection = path.split('/')[2]
+    if (collection === 'hub' && env.HUB) {
+      const hub = env.HUB.getByName('global')
+      if (
+        path === '/api/hub/socket' &&
+        req.method === 'GET' &&
+        req.headers.get('Upgrade')?.toLowerCase() === 'websocket'
+      )
+        return hub.fetch(req)
+      if (path === '/api/hub/status' && req.method === 'GET') {
+        const key = url.searchParams.get('key') || ''
+        return json(req, await hub.getStatus(key))
+      }
+      if (path === '/api/hub/profile' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body?.key) return json(req, { error: 'Invalid profile request.' }, 400)
+        const profile = await hub.updateProfile(body.key, body)
+        if (!profile) return json(req, { error: 'Invalid player key.' }, 400)
+        return json(req, { profile })
+      }
+      if (path === '/api/hub/solo-ranked' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body?.key) return json(req, { error: 'Invalid player key.' }, 400)
+        const data = await hub.createSoloTicket(body.key, body.teamSize)
+        if (!data) return json(req, { error: 'Could not start ranked rivals match.' }, 400)
+        return json(req, data, 201)
+      }
+      if (path === '/api/hub/solo-ranked/complete' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body?.key || !body?.ticket) return json(req, { error: 'Invalid match ticket.' }, 400)
+        const data = await hub.completeSoloTicket(body.key, body)
+        if (!data) return json(req, { error: 'Match ticket expired or already settled.' }, 400)
+        return json(req, data)
+      }
+      return json(req, { error: 'Unknown hub endpoint.' }, 404)
+    }
     const rooms = collection === 'arenas' ? env.ARENAS : env.ROOMS
     if (path === '/api/arenas' && req.method === 'GET') {
       return json(req, { rooms: await env.ARENA_DIRECTORY.getByName('drydock').list() })
     }
     if (['/api/rooms', '/api/arenas'].includes(path) && req.method === 'POST') {
+      const body = collection === 'arenas' ? await readJson(req) : {}
+      if (body === null) return json(req, { error: 'Invalid room options.' }, 400)
       for (let attempt = 0; attempt < 3; attempt++) {
         const code = roomCode()
         const room = rooms.getByName(code)
-        const created = collection === 'arenas'
-          ? await room.create(
-              url.searchParams.get('listed') === '1' ? code : null,
-              url.searchParams.get('map')
-            )
-          : await room.create()
+        const created =
+          collection === 'arenas'
+            ? await room.create(
+                url.searchParams.get('listed') === '1' ? code : null,
+                url.searchParams.get('map') || body.map,
+                {
+                  code,
+                  mode: body.mode === 'competitive' ? 'competitive' : 'friendly',
+                  rules: body.rules,
+                  publicMatch: !!(body.publicMatch || url.searchParams.get('listed') === '1')
+                }
+              )
+            : await room.create()
         if (created) return json(req, { code }, 201)
       }
       return json(req, { error: 'Try creating the room again.' }, 503)
