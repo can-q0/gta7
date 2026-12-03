@@ -10,7 +10,7 @@
 #ar-world, .ar-scrim, .ar-game-shade, #ar-hurt { position: absolute; inset: 0; width: 100%; height: 100%; }
 #ar-world { outline: 0; touch-action: none; display: block; }
 .ar-scrim { pointer-events: none; background: linear-gradient(0deg, #0e191bef 0%, #14202491 32%, transparent 78%), linear-gradient(90deg, #13202065, transparent 75%), linear-gradient(180deg, #1520248c, transparent 22%); }
-.ar-head { position: absolute; top: max(16px, env(safe-area-inset-top)); left: var(--pad); right: var(--pad); padding: 0 0 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+.ar-head { position: absolute; z-index: 12; top: max(16px, env(safe-area-inset-top)); left: var(--pad); right: var(--pad); padding: 0 0 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
 .ar-brand, .ar-tools, .ar-actions, .ar-eyebrow, .ar-btn, .ar-match-clock, .ar-team, .ar-game-tools, .ar-bindings { display: flex; align-items: center; }
 .ar-brand { gap: 11px; }
 .ar-brand > .icon { width: 34px; height: 27px; color: var(--amber); }

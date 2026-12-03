@@ -173,22 +173,22 @@ export class TensionScore {
     // Build dark cinematic master bus: dynamic lowpass + dotted echo bus + glue compressor
     this.filter = ctx.createBiquadFilter()
     this.filter.type = 'lowpass'
-    this.filter.frequency.value = 950
-    this.filter.Q.value = 0.85
+    this.filter.frequency.value = 3200
+    this.filter.Q.value = 0.75
 
     this.delay = ctx.createDelay(1.2)
     this.delay.delayTime.value = 0.37
     this.delayTone = ctx.createBiquadFilter()
     this.delayTone.type = 'lowpass'
-    this.delayTone.frequency.value = 1750
+    this.delayTone.frequency.value = 2600
     this.delayFeedback = ctx.createGain()
-    this.delayFeedback.gain.value = 0.34
+    this.delayFeedback.gain.value = 0.36
     this.delayWet = ctx.createGain()
-    this.delayWet.gain.value = 0.28
+    this.delayWet.gain.value = 0.32
 
     this.comp = ctx.createDynamicsCompressor()
-    this.comp.threshold.value = -16
-    this.comp.ratio.value = 3.5
+    this.comp.threshold.value = -14
+    this.comp.ratio.value = 3.2
 
     this.master = ctx.createGain()
     this.master.gain.value = 0
@@ -205,8 +205,15 @@ export class TensionScore {
     for (let i = 0; i < buf.length; i++) buf[i] = Math.random() * 2 - 1
 
     this.startDrone()
-    this.nextAt = ctx.currentTime + 0.06
-    this.timer = setInterval(() => this.schedule(), 36)
+    this.nextAt = ctx.currentTime + 0.04
+    this.timer = setInterval(() => this.schedule(), 35)
+    ctx.addEventListener?.('statechange', () => {
+      if (ctx.state === 'running') {
+        this.nextAt = ctx.currentTime + 0.03
+        this.applyLevel()
+        this.schedule()
+      }
+    })
     this.applyLevel()
   }
 
@@ -271,8 +278,13 @@ export class TensionScore {
     try {
       localStorage.setItem('nightshift.arena.music', this.enabled ? '1' : '0')
     } catch {}
-    if (!this.enabled) this.cancelSpeech()
+    if (!this.enabled) {
+      this.cancelSpeech()
+    } else if (this.ctx) {
+      this.nextAt = this.ctx.currentTime + 0.03
+    }
     this.applyLevel()
+    if (this.active && this.ctx?.state === 'running') this.schedule()
     return this.enabled
   }
 
@@ -319,35 +331,35 @@ export class TensionScore {
     }
     const targetGain =
       this.mode === 'critical'
-        ? 0.26
+        ? 0.56
         : this.mode === 'combat'
-          ? 0.21
+          ? 0.48
           : this.mode === 'approach'
-            ? 0.19
+            ? 0.46
             : this.mode === 'result'
-              ? 0.15
-              : 0.13
+              ? 0.36
+              : 0.34
     const cutoff =
       this.mode === 'critical'
-        ? 4400 + this.urgency * 3600
+        ? 9000 + this.urgency * 4500
         : this.mode === 'combat'
-          ? 2800
+          ? 7600
           : this.mode === 'approach'
-            ? 1750
-            : 860
-    this.master.gain.setTargetAtTime(targetGain, t, 0.16)
-    this.filter.frequency.setTargetAtTime(cutoff, t, 0.22)
+            ? 5600
+            : 2600
+    this.master.gain.setTargetAtTime(targetGain, t, 0.1)
+    this.filter.frequency.setTargetAtTime(cutoff, t, 0.16)
     if (this.drone) {
-      const droneVol = this.mode === 'lobby' ? 0.2 : this.mode === 'critical' ? 0.24 : 0.15
-      this.drone.gain.setTargetAtTime(droneVol, t, 0.2)
+      const droneVol = this.mode === 'lobby' ? 0.26 : this.mode === 'critical' ? 0.32 : 0.22
+      this.drone.gain.setTargetAtTime(droneVol, t, 0.16)
     }
     if (this.riser) {
       const u = this.mode === 'critical' ? this.urgency : 0
       const base = this.track.root * 4 * (1 + u * 0.62)
-      this.riser.rOsc.frequency.setTargetAtTime(base, t, 0.28)
-      this.riser.rOsc2.frequency.setTargetAtTime(base * 1.009, t, 0.28)
-      this.riser.rBand.frequency.setTargetAtTime(900 + u * 2200, t, 0.25)
-      this.riser.rGain.gain.setTargetAtTime(u > 0.15 ? 0.014 + u * 0.036 : 0.0001, t, 0.3)
+      this.riser.rOsc.frequency.setTargetAtTime(base, t, 0.22)
+      this.riser.rOsc2.frequency.setTargetAtTime(base * 1.009, t, 0.22)
+      this.riser.rBand.frequency.setTargetAtTime(1100 + u * 2600, t, 0.2)
+      this.riser.rGain.gain.setTargetAtTime(u > 0.15 ? 0.05 + u * 0.095 : 0.0001, t, 0.25)
     }
   }
 
@@ -400,9 +412,9 @@ export class TensionScore {
     o1.detune.value = -5
     lp.type = 'lowpass'
     lp.Q.value = accent ? 3.8 : 2.1
-    const peak = accent ? 1150 : 620
+    const peak = accent ? 1750 : 980
     lp.frequency.setValueAtTime(peak, t)
-    lp.frequency.exponentialRampToValueAtTime(Math.max(95, hz * 1.5), t + dur)
+    lp.frequency.exponentialRampToValueAtTime(Math.max(120, hz * 1.8), t + dur)
     env.gain.setValueAtTime(0.0001, t)
     env.gain.exponentialRampToValueAtTime(vol, t + 0.008)
     env.gain.exponentialRampToValueAtTime(0.0001, t + dur)
@@ -415,19 +427,19 @@ export class TensionScore {
     o2.stop(t + dur + 0.02)
   }
 
-  warDrum(t, vol = 0.42) {
+  warDrum(t, vol = 0.68) {
     const c = this.ctx
     const osc = c.createOscillator(),
       env = c.createGain()
     osc.type = 'sine'
-    osc.frequency.setValueAtTime(118, t)
-    osc.frequency.exponentialRampToValueAtTime(34, t + 0.22)
+    osc.frequency.setValueAtTime(148, t)
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.24)
     env.gain.setValueAtTime(0.0001, t)
     env.gain.exponentialRampToValueAtTime(vol, t + 0.004)
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.28)
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.3)
     osc.connect(env).connect(this.filter)
     osc.start(t)
-    osc.stop(t + 0.3)
+    osc.stop(t + 0.32)
 
     // Layered low-mid drum skin impact
     const n = c.createBufferSource(),
@@ -435,13 +447,13 @@ export class TensionScore {
       ne = c.createGain()
     n.buffer = this.noise
     lp.type = 'lowpass'
-    lp.frequency.setValueAtTime(520, t)
-    lp.frequency.exponentialRampToValueAtTime(110, t + 0.14)
-    ne.gain.setValueAtTime(vol * 0.38, t)
-    ne.gain.exponentialRampToValueAtTime(0.0001, t + 0.14)
+    lp.frequency.setValueAtTime(760, t)
+    lp.frequency.exponentialRampToValueAtTime(140, t + 0.15)
+    ne.gain.setValueAtTime(vol * 0.45, t)
+    ne.gain.exponentialRampToValueAtTime(0.0001, t + 0.15)
     n.connect(lp).connect(ne).connect(this.filter)
     n.start(t)
-    n.stop(t + 0.15)
+    n.stop(t + 0.16)
   }
 
   tickClock(t, accent = false, vol = 0.12) {
@@ -502,22 +514,22 @@ export class TensionScore {
   }
 
   // Formant-filtered eerie vocal choir chord (gives human cinematic tension everywhere!)
-  choirChord(t, dur, notes, vowel = 'ah', vol = 0.062) {
+  choirChord(t, dur, notes, vowel = 'ah', vol = 0.2) {
     const c = this.ctx
     const formants = VOWEL_FORMANTS[vowel] || VOWEL_FORMANTS.ah
     const sum = c.createGain(),
       env = c.createGain()
     env.gain.setValueAtTime(0.0001, t)
-    env.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.55, dur * 0.38))
+    env.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.45, dur * 0.34))
     env.gain.exponentialRampToValueAtTime(0.0001, t + dur)
     env.connect(this.filter)
     for (let i = 0; i < formants.length; i++) {
       const bp = c.createBiquadFilter()
       bp.type = 'bandpass'
       bp.frequency.value = formants[i]
-      bp.Q.value = i === 0 ? 4.2 : i === 1 ? 5.8 : 7.0
+      bp.Q.value = i === 0 ? 2.8 : i === 1 ? 3.8 : 4.8
       const g = c.createGain()
-      g.gain.value = i === 0 ? 1 : i === 1 ? 0.65 : 0.32
+      g.gain.value = i === 0 ? 1 : i === 1 ? 0.75 : 0.42
       sum.connect(bp).connect(g).connect(env)
     }
     for (const hz of notes) {
@@ -594,8 +606,8 @@ export class TensionScore {
       const utt = new SpeechSynthesisUtterance(line)
       utt.lang = 'en-US'
       utt.rate = 0.9
-      utt.pitch = 0.72
-      utt.volume = 0.25
+      utt.pitch = 0.74
+      utt.volume = 0.42
       const voices = synth.getVoices?.() || []
       const pick =
         voices.find((v) => /en[-_](US|GB)/i.test(v.lang) && /(daniel|alex|samantha|google us|david)/i.test(v.name)) ||
@@ -637,16 +649,20 @@ export class TensionScore {
       const bassNote = semi(tr.root, tr.bass[bar % tr.bass.length])
 
       if (this.mode === 'lobby' || this.mode === 'result') {
-        // Brooding stealth pulse & sparse atmospheric pings
-        if (s === 0 && bar % 2 === 0) this.warDrum(t, 0.22)
-        if (s === 0 || s === 8) this.tickClock(t, s === 0, 0.055)
-        if (s === 6 && bar % 2 === 1) {
-          const ping = semi(tr.root * 4, tr.arp[bar % tr.arp.length])
-          this.arpStab(t, div * 2.5, ping, 0.045)
+        // Clear brooding stealth pulse, ticking suspense, dark bass & eerie choir
+        if (s === 0 || (bar % 2 === 1 && s === 10)) this.warDrum(t, 0.48)
+        if (s % 4 === 0 || s === 14) this.tickClock(t, s === 0, 0.19)
+        if ([0, 4, 8, 12].includes(s)) {
+          this.bassPulse(t, div * 1.9, bassNote, 0.28, s === 0)
         }
-        if (s === 0 && bar % 4 === 0) {
-          const chord = tr.chords[(bar / 4) % tr.chords.length].map((n) => semi(tr.root * 2, n))
-          this.choirChord(t, div * 28, chord, tr.choirVowels[(bar / 4) % 4], 0.038)
+        if (s === 2 || s === 10) {
+          const ping = semi(tr.root * 4, tr.arp[(Math.floor(this.step / 4) + bar) % tr.arp.length])
+          this.arpStab(t, div * 2.6, ping, 0.14)
+        }
+        if (s === 0 && bar % 2 === 0) {
+          const ci = Math.floor(bar / 2) % tr.chords.length
+          const chord = tr.chords[ci].map((n) => semi(tr.root * 2, n))
+          this.choirChord(t, div * 26, chord, tr.choirVowels[ci], 0.17)
         }
       } else {
         // Active tactical tension (approach, combat, critical)
@@ -655,7 +671,7 @@ export class TensionScore {
 
         // 1. Zimmer-style pocket-watch / tactical ticking 16th ostinato
         if (critical || s % 2 === 0 || s === 11 || s === 15) {
-          this.tickClock(t, s % 4 === 0, critical ? 0.135 : 0.095)
+          this.tickClock(t, s % 4 === 0, critical ? 0.34 : 0.26)
         }
 
         // 2. Driving 16th-note analog Phrygian synth bass
@@ -663,44 +679,44 @@ export class TensionScore {
           ? [0, 2, 3, 4, 6, 8, 10, 11, 12, 14, 15]
           : combat
             ? [0, 2, 4, 6, 8, 10, 12, 14]
-            : [0, 4, 6, 8, 12, 14]
+            : [0, 2, 4, 6, 8, 10, 12, 14]
         if (bassPattern.includes(s)) {
           const stepOffset = s === 6 || s === 14 ? 1 : s === 11 ? -2 : 0
           this.bassPulse(
             t,
             div * (critical ? 1.15 : 1.45),
             semi(bassNote, stepOffset),
-            critical ? 0.25 : 0.2,
+            critical ? 0.44 : 0.36,
             s === 0 || s === 6 || s === 12
           )
         }
 
         // 3. War drums / heartbeat kick & dark metallic snare
-        if (s === 0 || (combat && s === 10) || (critical && (s === 3 || s === 8 || s === 14))) {
-          this.warDrum(t, s === 0 ? 0.44 : critical ? 0.34 : 0.28)
+        if (s === 0 || s === 10 || (critical && (s === 3 || s === 8 || s === 14))) {
+          this.warDrum(t, s === 0 ? 0.74 : critical ? 0.58 : 0.5)
         }
-        if (combat && (s === 4 || s === 12)) {
-          this.snareHit(t, critical ? 0.21 : 0.15)
+        if ((combat || s === 12) && (s === 4 || s === 12)) {
+          this.snareHit(t, critical ? 0.38 : 0.28)
         }
 
         // 4. Cinematic brass braaam swells on phrase downbeats
         if (s === 0 && bar % (critical ? 2 : 4) === 0) {
-          this.brass(t, div * (critical ? 14 : 20), bassNote, critical ? 0.15 : 0.115)
+          this.brass(t, div * (critical ? 14 : 20), bassNote, critical ? 0.32 : 0.25)
         }
 
         // 5. Eerie dark formant choir pad holding minor-second tension chords
         if (s === 0 && bar % 2 === 0) {
           const ci = Math.floor(bar / 2) % tr.chords.length
           const notes = tr.chords[ci].map((n) => semi(tr.root * 2, n))
-          this.choirChord(t, div * 26, notes, tr.choirVowels[ci], critical ? 0.072 : 0.052)
+          this.choirChord(t, div * 26, notes, tr.choirVowels[ci], critical ? 0.24 : 0.19)
         }
 
-        // 6. Urgent Phrygian synth arpeggio stabs in combat & critical clutch
-        if ((critical && s % 2 === 0) || (combat && (s === 2 || s === 7 || s === 10 || s === 14))) {
+        // 6. Iconic Phrygian suspense melody / arpeggio motif cutting through the mix
+        if ((critical && s % 2 === 0) || s === 0 || s === 2 || s === 6 || s === 10 || s === 14) {
           const idx = (Math.floor(this.step / 2) + bar) % tr.arp.length
-          const oct = critical && s % 4 === 2 ? 4 : 2
+          const oct = critical && s % 4 === 2 ? 4 : 4
           const hz = semi(tr.root * oct, tr.arp[idx])
-          this.arpStab(t, div * 1.4, hz, critical ? 0.088 : 0.058)
+          this.arpStab(t, div * 1.8, hz, critical ? 0.22 : 0.16)
         }
       }
 

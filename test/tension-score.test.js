@@ -5,6 +5,7 @@ import {
   TENSION_TRACKS,
   TensionScore
 } from '../src/arena/tension-score.js'
+import { ArenaAudio } from '../src/arena/audio.js'
 
 test('TENSION_TRACKS defines three distinct dark tension scores with vocal cues and critical tempo lift', () => {
   assert.equal(TENSION_TRACKS.length, 3)
@@ -129,4 +130,26 @@ test('TensionScore cycles tracks, toggles music, and respects mute safely withou
   assert.equal(score.active, false)
   score.setMuted(false)
   assert.equal(score.active, true)
+})
+
+test('ArenaAudio can always turn music back on from muted or off state, and Next track wakes music', () => {
+  const audio = new ArenaAudio()
+  assert.equal(audio.musicEnabled, true)
+
+  // Mute master sound -> music shows off; clicking Music must unmute and turn music ON
+  audio.toggle()
+  assert.equal(audio.muted, true)
+  assert.equal(audio.musicEnabled, false)
+  audio.toggleMusic()
+  assert.equal(audio.muted, false, 'turning music on also unmutes master sound')
+  assert.equal(audio.musicEnabled, true, 'music is now active')
+
+  // Turn music off -> clicking Next track turns music back ON and advances to the next track
+  const before = audio.trackTitle
+  audio.toggleMusic()
+  assert.equal(audio.musicEnabled, false)
+  assert.equal(audio.muted, false, 'turning music off keeps gun/SFX audio unmuted')
+  audio.nextTrack()
+  assert.equal(audio.musicEnabled, true, 'Next track automatically enables music')
+  assert.notEqual(audio.trackTitle, before)
 })

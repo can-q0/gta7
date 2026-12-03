@@ -51,13 +51,32 @@ export class ArenaAudio {
     this.unlock()
   }
   toggleMusic() {
-    const on = this.score.toggleEnabled()
-    if (on && !this.muted) this.unlock()
-    return on
+    if (!this.musicEnabled) {
+      if (this.muted) {
+        this.muted = false
+        try {
+          localStorage.setItem('nightshift.drydock.mute', '0')
+        } catch {}
+        this.score.setMuted(false)
+      }
+      this.score.setEnabled(true)
+      this.unlock()
+      return true
+    }
+    this.score.setEnabled(false)
+    return false
   }
   nextTrack() {
+    if (this.muted) {
+      this.muted = false
+      try {
+        localStorage.setItem('nightshift.drydock.mute', '0')
+      } catch {}
+      this.score.setMuted(false)
+    }
+    this.score.setEnabled(true)
     const tr = this.score.next()
-    if (this.score.enabled && !this.muted) this.unlock()
+    this.unlock()
     return tr
   }
   updateMusic(state) {
@@ -122,10 +141,10 @@ export class ArenaAudio {
         gain = c.createGain()
       motor.type = 'sawtooth'
       filter.type = 'lowpass'
-      filter.frequency.value = 140
+      filter.frequency.value = 115
       lfo.type = 'sine'
       lfo.frequency.value = 14
-      lfoGain.gain.value = 0.018
+      lfoGain.gain.value = 0.008
       gain.gain.value = 0
       lfo.connect(lfoGain).connect(gain.gain)
       motor.connect(filter).connect(gain).connect(c.destination)
@@ -143,7 +162,7 @@ export class ArenaAudio {
     const t = c.currentTime
     this.rotor.motor.frequency.setTargetAtTime(28 + rpm * 24, t, 0.08)
     this.rotor.lfo.frequency.setTargetAtTime(8 + rpm * 10, t, 0.08)
-    this.rotor.gain.gain.setTargetAtTime((aboard ? 0.048 : 0.022) * rpm, t, 0.1)
+    this.rotor.gain.gain.setTargetAtTime((aboard ? 0.024 : 0.012) * rpm, t, 0.1)
   }
   play(kind, remote = false) {
     const c = this.ctx
