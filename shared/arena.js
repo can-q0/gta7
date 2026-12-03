@@ -764,47 +764,89 @@ export function lookVector(yaw, pitch) {
   const h = Math.cos(pitch)
   return [-Math.sin(yaw) * h, Math.sin(pitch), -Math.cos(yaw) * h]
 }
-// Distance along the ray to a solid box, including parallel rays on its faces.
-function rayBox(o, d, low, high) {
+// Scalar AABB slab test (zero array allocations in hot raycast loops).
+function rayBoxScalar(ox, oy, oz, dx, dy, dz, lx, ly, lz, hx, hy, hz) {
   let min = 0,
     max = Infinity
-  for (let i = 0; i < 3; i++) {
-    if (Math.abs(d[i]) < 1e-8) {
-      if (o[i] < low[i] || o[i] > high[i]) return Infinity
-    } else {
-      const a = (low[i] - o[i]) / d[i],
-        b = (high[i] - o[i]) / d[i]
-      min = Math.max(min, Math.min(a, b))
-      max = Math.min(max, Math.max(a, b))
-      if (max < min) return Infinity
-    }
+  if (Math.abs(dx) < 1e-8) {
+    if (ox < lx || ox > hx) return Infinity
+  } else {
+    const inv = 1 / dx,
+      a = (lx - ox) * inv,
+      b = (hx - ox) * inv
+    min = Math.max(min, a < b ? a : b)
+    max = Math.min(max, a > b ? a : b)
+    if (max < min) return Infinity
+  }
+  if (Math.abs(dy) < 1e-8) {
+    if (oy < ly || oy > hy) return Infinity
+  } else {
+    const inv = 1 / dy,
+      a = (ly - oy) * inv,
+      b = (hy - oy) * inv
+    min = Math.max(min, a < b ? a : b)
+    max = Math.min(max, a > b ? a : b)
+    if (max < min) return Infinity
+  }
+  if (Math.abs(dz) < 1e-8) {
+    if (oz < lz || oz > hz) return Infinity
+  } else {
+    const inv = 1 / dz,
+      a = (lz - oz) * inv,
+      b = (hz - oz) * inv
+    min = Math.max(min, a < b ? a : b)
+    max = Math.min(max, a > b ? a : b)
+    if (max < min) return Infinity
   }
   return min
 }
-export function wallDistance(origin, dir, id) {
-  const map = arenaMap(id)
-  let distance = map === landing ? 160 : 90
-  for (const b of map.covers)
-    distance = Math.min(
-      distance,
-      rayBox(origin, dir, [b.x - b.w / 2, 0, b.z - b.d / 2], [b.x + b.w / 2, b.h, b.z + b.d / 2])
-    )
-  for (const [i, extent] of [
-    [0, map.x],
-    [2, map.z]
-  ]) {
-    if (Math.abs(dir[i]) > 1e-8)
-      distance = Math.min(distance, (Math.sign(dir[i]) * extent - origin[i]) / dir[i])
-  }
+function rayBox(o, d, low, high) {
+  return rayBoxScalar(o[0], o[1], o[2], d[0], d[1], d[2], low[0], low[1], low[2], high[0], high[1], high[2])
+}
+const mapBoxCache = new Map()
+function mapBoxes(map) {
+  let boxes = mapBoxCache.get(map.id)
+  if (boxes) return boxes
+  boxes = map.covers.map((b) => [b.x - b.w / 2, 0, b.z - b.d / 2, b.x + b.w / 2, b.h, b.z + b.d / 2])
   if (map === landing) {
     for (const b of landRects)
-      distance = Math.min(
-        distance,
-        rayBox(origin, dir, [b.x - b.w / 2, -4, b.z - b.d / 2], [b.x + b.w / 2, 0, b.z + b.d / 2])
-      )
-    if (dir[1] < 0 && origin[1] > landing.water)
-      distance = Math.min(distance, (landing.water - origin[1]) / dir[1])
-  } else if (dir[1] < 0) distance = Math.min(distance, -origin[1] / dir[1])
+      boxes.push([b.x - b.w / 2, -4, b.z - b.d / 2, b.x + b.w / 2, 0, b.z + b.d / 2])
+  }
+  mapBoxCache.set(map.id, boxes)
+  return boxes
+}
+export function wallDistance(origin, dir, id) {
+  const map = arenaMap(id)
+  const ox = origin[0],
+    oy = origin[1],
+    oz = origin[2],
+    dx = dir[0],
+    dy = dir[1],
+    dz = dir[2]
+  let distance = map === landing ? 160 : 90
+  const boxes = mapBoxes(map)
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i]
+    const hit = rayBoxScalar(ox, oy, oz, dx, dy, dz, b[0], b[1], b[2], b[3], b[4], b[5])
+    if (hit < distance) distance = hit
+  }
+  if (Math.abs(dx) > 1e-8) {
+    const d = ((dx > 0 ? map.x : -map.x) - ox) / dx
+    if (d < distance) distance = d
+  }
+  if (Math.abs(dz) > 1e-8) {
+    const d = ((dz > 0 ? map.z : -map.z) - oz) / dz
+    if (d < distance) distance = d
+  }
+  if (map === landing) {
+    if (dy < 0 && oy > landing.water) {
+      const d = (landing.water - oy) / dy
+      if (d < distance) distance = d
+    }
+  } else if (dy < 0) {
+    const d = -oy / dy
+    if (d < distance) distance = d
+  }
   return distance
 }
 // Compact hit volumes in the avatar's own frame. Distances stay in world units

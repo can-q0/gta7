@@ -608,10 +608,12 @@ export function buildLanding(scene) {
     const b = overrideBoat || boatState(s, now),
       z = b.z,
       throttle = b.manual ? Math.min(1, Math.max(0, b.throttle || 0)) : boatThrottle(s, now)
+    const yaw = b.yaw || 0
     u.clock.value = t
     u.center.value = z
     u.boatX.value = b.x
-    u.boatYaw.value = b.yaw || 0
+    u.boatCos.value = Math.cos(yaw)
+    u.boatSin.value = Math.sin(yaw)
     u.throttle.value = throttle
     u.sailed.value = b.manual ? 24 : s?.arrival != null ? landing.launchZ - z : 0
     u.sinceDock.value = b.manual ? (throttle > 0.05 ? 0 : 4) : s?.arrival != null ? (now - s.arrival) / 1000 : 100

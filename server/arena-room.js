@@ -368,23 +368,30 @@ export class ArenaRoom extends DurableObject {
   frame(now, events = []) {
     this.scheduleBots()
     if (this.match.publicCode) this.ctx.waitUntil(this.publishListing(now))
-    const payload = { t: 'arena', now, match: this.match, events }
     const competitive = this.match.mode === 'competitive'
-    // In competitive matches, bots are indistinguishable from live players in outgoing frames.
-    const stripBot = competitive
-      ? (key, value) => (key === 'bot' || key === 'compWaves' ? undefined : value)
-      : undefined
-    const message = JSON.stringify(payload, stripBot)
+    // In competitive matches, strip bot flags with a shallow clone so V8 uses native fast JSON.stringify.
+    const matchOut = competitive
+      ? {
+          ...this.match,
+          compWaves: undefined,
+          players: this.match.players.map((p) => {
+            if (p.bot === undefined) return p
+            const { bot: _b, ...rest } = p
+            return rest
+          })
+        }
+      : this.match
+    const payload = { t: 'arena', now, match: matchOut, events }
+    const message = JSON.stringify(payload)
     let legacy
     for (const { ws, arsenal } of this.peers.values()) {
       if (ws.readyState !== 1) continue
       if (arsenal) ws.send(message)
       else {
         // Older tabs only have models for the original four weapon IDs.
-        legacy ??= JSON.stringify(payload, (key, value) => {
-          if (competitive && (key === 'bot' || key === 'compWaves')) return undefined
-          return key === 'primary' || key === 'weapon' ? (legacyModel[value] ?? value) : value
-        })
+        legacy ??= JSON.stringify(payload, (key, value) =>
+          key === 'primary' || key === 'weapon' ? (legacyModel[value] ?? value) : value
+        )
         ws.send(legacy)
       }
     }
@@ -401,7 +408,7 @@ export class ArenaRoom extends DurableObject {
       peer.rateAt = now
       peer.count = 0
     }
-    if (typeof raw !== 'string' || raw.length > 1800 || ++peer.count > 50) {
+    if (typeof raw !== 'string' || raw.length > 1800 || ++peer.count > 90) {
       ws.close(1008, 'Invalid input.')
       return
     }
@@ -463,10 +470,10 @@ export class ArenaRoom extends DurableObject {
     if (transition && this.match.phase === 'finished') {
       await this.settleIfNeeded(now)
     }
-    if (transition || rosterChanged || events.some((e) => e.out) || now - this.lastSave > 2000) this.save(now)
+    if (transition || rosterChanged || events.some((e) => e.out) || now - this.lastSave > 4000) this.save(now)
     else if (!this.pendingSave) {
       // Flush the last batch even if every player stops sending input before hibernation.
-      this.pendingSave = setTimeout(() => this.save(Date.now()), 2000 - (now - this.lastSave))
+      this.pendingSave = setTimeout(() => this.save(Date.now()), Math.max(500, 4000 - (now - this.lastSave)))
     }
     if (transition || rosterChanged) {
       this.reportToHub()

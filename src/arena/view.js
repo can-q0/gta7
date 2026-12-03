@@ -45,6 +45,8 @@ const additive = (color, opacity = 1) =>
   })
 const tracerCore = additive('#fff4c9')
 const tracerGlow = [additive('#ffae61', 0.52), additive('#ffd091', 0.52)]
+const sparkMatHit = additive('#ffab78', 0.92)
+const sparkMatWall = additive('#ffe0a2', 0.92)
 
 function modelFor(models, parent, index, hands = false) {
   if (!models[index]) {
@@ -218,7 +220,6 @@ export class ArenaView {
     for (const t of this.traces || []) {
       t.streak.removeFromParent()
       t.spark.removeFromParent()
-      t.sparkMaterial.dispose()
     }
     if (this.traces) this.traces.length = this.pendingShots.length = 0
     this.gl.shadowMap.needsUpdate = true
@@ -274,8 +275,12 @@ export class ArenaView {
       beam.scale.set(radius, 1, radius)
       streak.add(beam)
     }
+    if (this.traces.length >= 24) {
+      const oldest = this.traces.shift()
+      this.scene.remove(oldest.streak, oldest.spark)
+    }
     const spark = group(this.scene, ...e.end)
-    const sparkMaterial = additive(e.hit ? '#ffab78' : '#ffe0a2')
+    const sparkMaterial = e.hit ? sparkMatHit : sparkMatWall
     for (let i = 0; i < 4; i++) {
       const particle = new T.Mesh(sparkShape, sparkMaterial)
       particle.userData.velocity = new T.Vector3(
@@ -290,7 +295,6 @@ export class ArenaView {
     this.traces.push({
       streak,
       spark,
-      sparkMaterial,
       start,
       delta,
       distance,
@@ -298,10 +302,11 @@ export class ArenaView {
       flight: Math.min(0.14, Math.max(0.065, distance / 330))
     })
   }
-  draw({ match, id, me, yaw, pitch, time, dt, move, focus, now }) {
+  draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn }) {
     const raid = this.map === landing.id
     const rawBoat = raid ? boatState(match, now) : null
     let boat = rawBoat
+    let boatRenderDyaw = 0
     if (raid && rawBoat) {
       const resetBoat =
         !this.renderBoat ||
@@ -310,11 +315,13 @@ export class ArenaView {
       if (resetBoat || (!rawBoat.manual && !rawBoat.sinking)) {
         this.renderBoat = { ...rawBoat }
       } else {
+        const prevRenderYaw = this.renderBoat.yaw || 0
         const bk = 1 - Math.exp(-dt * 26)
         this.renderBoat.x += (rawBoat.x - this.renderBoat.x) * bk
         this.renderBoat.z += (rawBoat.z - this.renderBoat.z) * bk
-        const nextYaw = this.renderBoat.yaw + angleDelta(this.renderBoat.yaw, rawBoat.yaw || 0) * bk
+        const nextYaw = prevRenderYaw + angleDelta(prevRenderYaw, rawBoat.yaw || 0) * bk
         this.renderBoat.yaw = Math.atan2(Math.sin(nextYaw), Math.cos(nextYaw))
+        boatRenderDyaw = angleDelta(prevRenderYaw, this.renderBoat.yaw)
         this.renderBoat.steer += ((rawBoat.steer || 0) - (this.renderBoat.steer || 0)) * bk
         this.renderBoat.throttle += ((rawBoat.throttle || 0) - (this.renderBoat.throttle || 0)) * bk
         this.renderBoat.sinkDepth += ((rawBoat.sinkDepth || 0) - (this.renderBoat.sinkDepth || 0)) * bk
@@ -455,9 +462,15 @@ export class ArenaView {
     this.flinch *= Math.exp(-dt * 13)
     this.kick *= Math.exp(-dt * 20)
     this.focus += (Number(!!(inHand && focus)) - this.focus) * k
-    this.eye.fov = subject ? 73 - this.focus * (73 - guns[equipped(subject)].aimFov) : 53
-    this.eye.updateProjectionMatrix()
+    const nextFov = subject ? 73 - this.focus * (73 - guns[equipped(subject)].aimFov) : 53
+    if (Math.abs(nextFov - this.eye.fov) > 1e-4) {
+      this.eye.fov = nextFov
+      this.eye.updateProjectionMatrix()
+    }
     if (subject) {
+      if (vision && subject.driving && Math.abs(boatRenderDyaw) > 1e-6 && onBoatTurn) {
+        yaw = onBoatTurn(boatRenderDyaw)
+      }
       const climbing = !!(subject.towerLadder || subject.onLadder)
       const walking = move && inHand && !subject.swimming && !climbing
       this.bob += walking ? dt * 10.5 : 0
@@ -570,13 +583,12 @@ export class ArenaView {
       fx.streak.visible = t < fx.flight
       fx.spark.visible = t >= fx.flight
       if (fx.spark.visible) {
-        fx.sparkMaterial.opacity = Math.max(0, 1 - (t - fx.flight) / 0.15)
+        fx.spark.scale.setScalar(Math.max(0.01, 1 - (t - fx.flight) / 0.15))
         for (const p of fx.spark.children) p.position.addScaledVector(p.userData.velocity, dt)
       }
       fx.age += dt
       if (t > fx.flight + 0.15) {
         this.scene.remove(fx.streak, fx.spark)
-        fx.sparkMaterial.dispose()
         this.traces.splice(i, 1)
       }
     }
@@ -595,30 +607,30 @@ export class ArenaView {
   }
 }
 
-export function drawPlan(canvas, match, me, now) {
-  const yard = arenaMap(match?.map),
-    covers = yard.covers
-  const c = canvas.getContext('2d'),
-    w = canvas.width,
-    h = canvas.height
+const planCache = new Map()
+function planBackdrop(yard, w, h, hasPlayers) {
+  const key = `${yard.id}:${w}x${h}:${hasPlayers ? 1 : 0}`
+  let bg = planCache.get(key)
+  if (bg) return bg
+  bg = document.createElement('canvas')
+  bg.width = w
+  bg.height = h
+  const c = bg.getContext('2d')
   const scale = Math.min((w - 30) / (yard.x * 2), (h - 18) / (yard.z * 2))
   const X = (x) => w / 2 + x * scale,
     Z = (z) => h / 2 + z * scale
-  c.clearRect(0, 0, w, h)
   c.strokeStyle = '#adc0b81b'
   c.lineWidth = 1
+  c.beginPath()
   for (let x = -yard.x; x <= yard.x; x += 3) {
-    c.beginPath()
     c.moveTo(X(x), Z(-yard.z))
     c.lineTo(X(x), Z(yard.z))
-    c.stroke()
   }
   for (let z = -yard.z; z <= yard.z; z += 3) {
-    c.beginPath()
     c.moveTo(X(-yard.x), Z(z))
     c.lineTo(X(yard.x), Z(z))
-    c.stroke()
   }
+  c.stroke()
   c.strokeStyle = '#b6c4b999'
   c.strokeRect(X(-yard.x), Z(-yard.z), yard.x * 2 * scale, yard.z * 2 * scale)
   if (yard === landing) {
@@ -627,19 +639,10 @@ export function drawPlan(canvas, match, me, now) {
     c.fillStyle = '#baa888'
     for (const r of landRects.slice(1))
       c.fillRect(X(r.x - r.w / 2), Z(r.z - r.d / 2), r.w * scale, r.d * scale)
-    const b = boatState(match, now ?? match?.arrival ?? 0)
-    if (!b.sinking || b.sinkDepth < 2.2) {
-      c.save()
-      c.translate(X(b.x), Z(b.z))
-      c.rotate(-(b.yaw || 0))
-      c.fillStyle = b.sinking ? '#e06458' : '#f1c774'
-      c.fillRect(-2 * scale, -4 * scale, 4 * scale, 8 * scale)
-      c.restore()
-    }
     c.fillStyle = '#f1c774'
     for (const l of landing.ladders) c.fillRect(X(l.x) - 1.25, Z(l.z) - 1, 2.5, 2.5)
   }
-  for (const b of covers) {
+  for (const b of yard.covers) {
     c.fillStyle =
       b.landmark === 'dispatch'
         ? '#dbc9a4'
@@ -655,7 +658,32 @@ export function drawPlan(canvas, match, me, now) {
   if (yard === landing) {
     c.fillStyle = '#f4c77e'
     c.font = 'bold 9px sans-serif'
-    c.fillText(match?.players ? 'T' : 'Tower', X(tower.x) + 3, Z(tower.z) + 3)
+    c.fillText(hasPlayers ? 'T' : 'Tower', X(tower.x) + 3, Z(tower.z) + 3)
+  }
+  planCache.set(key, bg)
+  return bg
+}
+
+export function drawPlan(canvas, match, me, now) {
+  const yard = arenaMap(match?.map)
+  const c = canvas.getContext('2d'),
+    w = canvas.width,
+    h = canvas.height
+  const scale = Math.min((w - 30) / (yard.x * 2), (h - 18) / (yard.z * 2))
+  const X = (x) => w / 2 + x * scale,
+    Z = (z) => h / 2 + z * scale
+  c.clearRect(0, 0, w, h)
+  c.drawImage(planBackdrop(yard, w, h, !!match?.players), 0, 0)
+  if (yard === landing) {
+    const b = boatState(match, now ?? match?.arrival ?? 0)
+    if (!b.sinking || b.sinkDepth < 2.2) {
+      c.save()
+      c.translate(X(b.x), Z(b.z))
+      c.rotate(-(b.yaw || 0))
+      c.fillStyle = b.sinking ? '#e06458' : '#f1c774'
+      c.fillRect(-2 * scale, -4 * scale, 4 * scale, 8 * scale)
+      c.restore()
+    }
   }
   const markers = match?.players
     ? match.players.filter((p) => p.hp && p.team === me?.team)

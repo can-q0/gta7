@@ -5,9 +5,12 @@ import {
   configureSquads,
   arenaMap,
   canWalk,
+  deployed,
+  eyeHeight,
   advanceMatch,
   applyInput,
   forceStart,
+  lookVector,
   newMatch,
   selectPrimary,
   heatAt,
@@ -15,7 +18,8 @@ import {
   equipped,
   guns,
   startMatch,
-  walk
+  walk,
+  wallDistance
 } from '../../shared/arena.js'
 import {
   DEFAULT_RULES,
@@ -112,6 +116,11 @@ class ArenaGame {
     this.seq = this.time = this.accumulator = this.localTime = 0
     this.offset = null
     this.predictedBoat = null
+    this.localShotCredits = 0
+    this.localShotUntil = 0
+    this.localNextShot = 0
+    this.localTrigger = false
+    this.lastReticleGap = -1
     this.pending = []
     this.batch = []
     this.epoch = 0
@@ -552,6 +561,10 @@ class ArenaGame {
     this.marketOpen = false
     this.match = this.predicted = this.predictedBoat = null
     this.offset = null
+    this.localShotCredits = 0
+    this.localShotUntil = 0
+    this.localNextShot = 0
+    this.localTrigger = false
     this.code = this.id = ''
     this.practice = false
     this.soloTicket = null
@@ -746,7 +759,15 @@ class ArenaGame {
         this.profile = mergeServerProfile(this.profile, settled.profile)
         this.refreshProfileUi()
       }
-      this.sync(phase, round)
+      if (
+        !this.playing ||
+        phase !== this.match.phase ||
+        round !== this.match.round ||
+        this.overlay === 'board' ||
+        this.overlay === 'tab'
+      ) {
+        this.sync(phase, round)
+      }
       this.predicted = { ...p }
       this.predictedBoat = this.match.boat ? { ...this.match.boat } : null
       this.pending = this.pending.filter((cmd) => cmd.seq > p.ack && cmd.round === this.match.round)
@@ -823,6 +844,9 @@ class ArenaGame {
       this.controls.gun = me.gun
       this.batch = []
       this.pending = []
+      this.localShotCredits = 0
+      this.localNextShot = 0
+      this.localTrigger = false
       byId('feed').replaceChildren()
       this.hitUntil = this.hurtUntil = 0
       this.receivedHits = []
@@ -899,10 +923,18 @@ class ArenaGame {
     if (capture) this.controls.capture()
   }
   effects(events) {
+    if (performance.now() > this.localShotUntil) this.localShotCredits = 0
     for (const e of events || []) {
       const local = e.id === this.id
-      this.view.shot(e, local)
-      this.audio.play(guns[e.weapon ?? e.gun].family, !local)
+      let predictedAlready = false
+      if (local && !this.practice && this.localShotCredits > 0) {
+        this.localShotCredits--
+        predictedAlready = true
+      }
+      if (!predictedAlready) {
+        this.view.shot(e, local)
+        this.audio.play(guns[e.weapon ?? e.gun].family, !local)
+      }
       if (e.boatHit && local) {
         this.hitUntil = performance.now() + (e.boatSunk ? 900 : 390)
         byId('hit-feedback').textContent = e.boatSunk
@@ -973,22 +1005,9 @@ class ArenaGame {
       const prev = s.phase,
         round = s.round,
         events = []
-      const prevBoatYaw = s.boat?.yaw || 0
       this.localTime += STEP * 1000
       advanceMatch(s, this.now)
       applyInput(s, p, cmd, this.now, events)
-      if (p.driving && s.boat) {
-        const dyaw = Math.atan2(
-          Math.sin(s.boat.yaw - prevBoatYaw),
-          Math.cos(s.boat.yaw - prevBoatYaw)
-        )
-        if (dyaw) {
-          this.controls.yaw = Math.atan2(
-            Math.sin(this.controls.yaw + dyaw),
-            Math.cos(this.controls.yaw + dyaw)
-          )
-        }
-      }
       this.bots.listen(s, events, this.now)
       this.bots.step(s, this.now, events)
       this.effects(events)
@@ -999,27 +1018,61 @@ class ArenaGame {
         return
       }
       cmd.at = this.now
+      let firedNow = false
       if (this.predicted && canWalk(s) && p.hp) {
         if (s.boat && !this.predictedBoat) this.predictedBoat = { ...s.boat }
-        const prevBoatYaw = this.predictedBoat?.yaw || 0
         const predMatch = this.predictedBoat ? { ...s, boat: this.predictedBoat } : s
         walk(this.predicted, cmd, predMatch, cmd.at)
-        if (this.predicted.driving && this.predictedBoat) {
-          const dyaw = Math.atan2(
-            Math.sin(this.predictedBoat.yaw - prevBoatYaw),
-            Math.cos(this.predictedBoat.yaw - prevBoatYaw)
-          )
-          if (dyaw) {
-            this.controls.yaw = Math.atan2(
-              Math.sin(this.controls.yaw + dyaw),
-              Math.cos(this.controls.yaw + dyaw)
-            )
-          }
+        const pr = this.predicted
+        const wantGun =
+          s.rules?.weapons === 'sidearm'
+            ? 1
+            : s.rules?.weapons === 'carbine'
+              ? 0
+              : cmd.gun
+        if ((wantGun === 1 || (wantGun === 0 && !pr.primaryLost)) && wantGun !== pr.gun) {
+          pr.gun = wantGun
+          pr.reloadAt = 0
+          pr.nextShot = Math.max(pr.nextShot || 0, cmd.at + 180)
+          this.localNextShot = Math.max(this.localNextShot, pr.nextShot)
+          this.localTrigger = false
         }
+        const index = equipped(pr),
+          gear = guns[index]
+        if (
+          !pr.driving &&
+          !pr.swimming &&
+          deployed(s, pr, cmd.at) &&
+          cmd.fire &&
+          (gear.automatic || !this.localTrigger) &&
+          !pr.reloadAt &&
+          pr.mags[pr.gun] > 0 &&
+          cmd.at >= Math.max(pr.nextShot || 0, this.localNextShot)
+        ) {
+          firedNow = true
+          const dir = lookVector(cmd.yaw, cmd.pitch)
+          const eye = [pr.x, pr.y + eyeHeight(pr), pr.z]
+          const dist = wallDistance(eye, dir, s.map)
+          const end = [eye[0] + dir[0] * dist, eye[1] + dir[1] * dist, eye[2] + dir[2] * dist]
+          this.view.shot(
+            { id: this.id, gun: pr.gun, weapon: index, origin: eye, end, hit: null },
+            true
+          )
+          this.audio.play(gear.family, false)
+          pr.mags[pr.gun] = Math.max(0, pr.mags[pr.gun] - 1)
+          pr.shotAt = cmd.at
+          pr.shotWeapon = index
+          pr.nextShot = cmd.at + gear.delay
+          pr.heat = Math.min(1, heatAt(pr, cmd.at) + gear.bloom)
+          this.localNextShot = pr.nextShot
+          this.localShotCredits++
+          this.localShotUntil = performance.now() + 1200
+        }
+        this.localTrigger = !!cmd.fire
       }
       this.pending.push(cmd)
       this.batch.push(cmd)
-      if (this.batch.length >= 2 || cmd.drive) {
+      if (this.batch.length >= 2 || cmd.drive || firedNow) {
         this.socket.send(JSON.stringify({ t: 'input', steps: this.batch }))
         this.batch = []
       }
@@ -1080,9 +1133,15 @@ class ArenaGame {
       const gear = guns[equipped(me)],
         heat = heatAt(me, now)
       const spread = spreadAt(gear, heat, this.controls.focus, me.crouch)
-      const radius =
+      const radius = Math.min(
+        90,
         (Math.tan(spread) * innerHeight) / (2 * Math.tan((this.view.eye.fov * Math.PI) / 360))
-      byId('reticle').style.setProperty('--gap', Math.min(90, radius) + 'px')
+      )
+      const rounded = Math.round(radius * 2) / 2
+      if (rounded !== this.lastReticleGap) {
+        this.lastReticleGap = rounded
+        byId('reticle').style.setProperty('--gap', rounded + 'px')
+      }
       byId('reticle').classList.toggle('bloom', heat > 0.02)
     }
     byId('hitmark').hidden = t >= this.hitUntil
@@ -1102,7 +1161,14 @@ class ArenaGame {
       dt,
       move: this.moving && !this.overlay,
       focus: this.controls.focus,
-      now
+      now,
+      onBoatTurn: (dyaw) => {
+        this.controls.yaw = Math.atan2(
+          Math.sin(this.controls.yaw + dyaw),
+          Math.cos(this.controls.yaw + dyaw)
+        )
+        return this.controls.yaw
+      }
     })
     byId('scope').hidden = !this.view.scoped
   }

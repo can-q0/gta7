@@ -32,13 +32,15 @@ function clearPath(a, b, map) {
   return true
 }
 const grids = new Map()
-function nodes(map) {
+function navData(map) {
   if (grids.has(map)) return grids.get(map)
   const yard = arenaMap(map),
     grid = [],
-    byPosition = new Map()
-  for (let x = -yard.x + 1; x < yard.x; x += 2)
-    for (let z = -yard.z + 1; z < yard.z; z += 2)
+    byPosition = new Map(),
+    startX = -yard.x + 1,
+    startZ = -yard.z + 1
+  for (let x = startX; x < yard.x; x += 2)
+    for (let z = startZ; z < yard.z; z += 2)
       if (navFloor(x, z, map)) {
         const n = { x, z, links: [] }
         grid.push(n)
@@ -50,14 +52,30 @@ function nodes(map) {
         const other = byPosition.get(n.x + dx + ',' + (n.z + dz))
         if (other && other !== n && clearPath(n, other, map)) n.links.push(other)
       }
-  grids.set(map, grid)
-  return grid
+  const data = { grid, byPosition, startX, startZ }
+  grids.set(map, data)
+  return data
+}
+function localGridNodes(p, radius, map) {
+  const { byPosition, startX, startZ } = navData(map)
+  const gx = startX + Math.round((p.x - startX) / 2) * 2
+  const gz = startZ + Math.round((p.z - startZ) / 2) * 2
+  const span = Math.ceil(radius / 2) * 2
+  const out = []
+  for (let dx = -span; dx <= span; dx += 2)
+    for (let dz = -span; dz <= span; dz += 2) {
+      const n = byPosition.get(gx + dx + ',' + (gz + dz))
+      if (n) out.push(n)
+    }
+  return out
 }
 function route(start, goal, map) {
+  const { grid } = navData(map)
   if (!navFloor(goal.x, goal.z, map)) {
     let nearest = null,
       best = Infinity
-    for (const n of nodes(map)) {
+    const pool = localGridNodes(goal, 10, map)
+    for (const n of pool.length ? pool : grid) {
       const d = (n.x - goal.x) ** 2 + (n.z - goal.z) ** 2
       if (d < best) {
         best = d
@@ -68,14 +86,18 @@ function route(start, goal, map) {
     goal = nearest
   }
   if (clearPath(start, goal, map)) return [goal]
-  const nearest = (p) =>
-    nodes(map).reduce(
-      (best, n) => {
-        const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2
-        return d <= 36 && d < best.d && clearPath(p, n, map) ? { n, d } : best
-      },
-      { n: null, d: Infinity }
-    ).n
+  const nearest = (p) => {
+    let best = null,
+      bestD = Infinity
+    for (const n of localGridNodes(p, 6, map)) {
+      const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2
+      if (d <= 36 && d < bestD && clearPath(p, n, map)) {
+        bestD = d
+        best = n
+      }
+    }
+    return best
+  }
   const a = nearest(start),
     b = nearest(goal)
   if (!a || !b) return []
@@ -178,7 +200,7 @@ function visibleContact(s, bot, current, now, settled) {
 function nearbyCover(bot, threat, map) {
   let best = null,
     nearest = 64
-  for (const n of nodes(map)) {
+  for (const n of localGridNodes(bot, 8, map)) {
     const d = (bot.x - n.x) ** 2 + (bot.z - n.z) ** 2
     if (d < 1 || d >= nearest || !clearPath(bot, n, map)) continue
     if (!clearSight([threat.x, threat.y, threat.z], n.x, 1.4, n.z, map)) {
@@ -277,6 +299,8 @@ export class ArenaBot {
       this.dockLeg = 0
       this.target = this.seen = this.sound = this.destination = this.cover = null
       this.nextCover = 0
+      this.nextScan = 0
+      this.cachedContact = null
       this.ally = null
     }
     const level = bot.bot || 'medium',
@@ -382,13 +406,39 @@ export class ArenaBot {
       const moved = this.ally?.id === partner.id
       this.ally = { id: partner.id, x: partner.x, z: partner.z, at: moved ? now : -Infinity }
     }
-    const contact = visibleContact(
-      s,
-      bot,
-      this.target,
-      now,
-      level === 'hard' && now - this.acquired >= 480
-    )
+    // Stagger full LOS visibility scans across bots (~10Hz) while tracking an active target's live coordinates at 30Hz.
+    let contact = null
+    if (now >= (this.nextScan || 0)) {
+      contact = visibleContact(
+        s,
+        bot,
+        this.target,
+        now,
+        level === 'hard' && now - this.acquired >= 480
+      )
+      this.cachedContact = contact
+      this.nextScan = now + 95 + (bot.slot % 4) * 8
+    } else if (this.cachedContact) {
+      const liveTarget = s.players.find(
+        (p) => p.id === this.cachedContact.id && p.hp > 0 && deployed(s, p, now)
+      )
+      if (liveTarget) {
+        const range = distance(bot, liveTarget),
+          yaw = heading(bot, liveTarget)
+        const height =
+          level === 'hard' && now - this.acquired >= 480 && range < 28 ? 1.04 : 0.79
+        const y = liveTarget.y + eyeHeight(liveTarget) * height
+        const eye = [bot.x, bot.y + eyeHeight(bot), bot.z]
+        if (
+          Math.abs(angleDelta(bot.yaw, yaw)) <= 0.95 &&
+          Math.abs(Math.atan2(y - eye[1], range) - bot.pitch) <= 0.63 &&
+          clearSight(eye, liveTarget.x, y, liveTarget.z, s.map)
+        ) {
+          contact = { id: liveTarget.id, x: liveTarget.x, y, z: liveTarget.z, range, yaw }
+        }
+      }
+      if (!contact) this.cachedContact = null
+    }
     const phase = now / 1000 + bot.slot * 1.91
     let look,
       pitch = 0,

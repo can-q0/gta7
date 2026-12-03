@@ -426,7 +426,7 @@ export function stepBoat(s, now, driverCmd = null, fixedDt = null, driverRef = n
   }
   if (!dt) return 0
   const side = driverCmd ? Math.max(-1, Math.min(1, driverCmd.side || 0)) : 0
-  boat.steer += (side - boat.steer) * (1 - Math.exp(-dt * 8.5))
+  boat.steer += (side - boat.steer) * (1 - Math.exp(-dt * 11.5))
   // Hold the hull stationary during the opening 1-second launch window even if a driver is at the helm.
   if (boatHeld(s, now)) {
     boat.speed = 0
@@ -447,18 +447,18 @@ export function stepBoat(s, now, driverCmd = null, fixedDt = null, driverRef = n
     return 0
   }
   const fwd = driverCmd ? Math.max(-1, Math.min(1, driverCmd.forward || 0)) : 0
-  const targetThrottle = driverCmd ? Math.abs(fwd) : 0
-  boat.throttle += (targetThrottle - boat.throttle) * (1 - Math.exp(-dt * 7))
-  if (fwd > 0) boat.speed = Math.min(11.5, boat.speed + fwd * 8.2 * dt)
-  else if (fwd < 0) boat.speed = Math.max(-4.5, boat.speed + fwd * 7.2 * dt)
-  boat.speed *= Math.exp(-dt * (fwd ? 0.45 : 1.65))
+  const targetThrottle = driverCmd ? Math.max(Math.abs(fwd), Math.abs(side) * 0.35) : 0
+  boat.throttle += (targetThrottle - boat.throttle) * (1 - Math.exp(-dt * 8.5))
+  if (fwd > 0) boat.speed = Math.min(11.8, boat.speed + fwd * 10.2 * dt)
+  else if (fwd < 0) boat.speed = Math.max(-4.8, boat.speed + fwd * 8.0 * dt)
+  boat.speed *= Math.exp(-dt * (fwd ? 0.38 : Math.abs(side) > 0.1 ? 0.95 : 1.55))
   if (!fwd && Math.abs(boat.speed) < 0.04) boat.speed = 0
 
   const prevYaw = boat.yaw
   const prevSpeed = boat.speed
   const turnSign = boat.speed < -0.35 ? -0.75 : 1
-  const turnAuth = Math.min(1, 0.42 + Math.abs(boat.speed) / 7.2)
-  const candYaw = normalizeYaw(boat.yaw - boat.steer * 1.2 * turnAuth * turnSign * dt)
+  const turnAuth = Math.min(1, 0.58 + Math.abs(boat.speed) / 6.0)
+  const candYaw = normalizeYaw(boat.yaw - boat.steer * 1.42 * turnAuth * turnSign * dt)
   const fx = -Math.sin(candYaw),
     fz = -Math.cos(candYaw)
   const nextX = boat.x + fx * boat.speed * dt
@@ -471,12 +471,12 @@ export function stepBoat(s, now, driverCmd = null, fixedDt = null, driverRef = n
   } else if (boatCanPlace(nextX, boat.z, candYaw)) {
     boat.x = nextX
     boat.yaw = candYaw
-    boat.speed *= 0.78
+    boat.speed *= 0.9
     collided = true
   } else if (boatCanPlace(boat.x, nextZ, candYaw)) {
     boat.z = nextZ
     boat.yaw = candYaw
-    boat.speed *= 0.78
+    boat.speed *= 0.9
     collided = true
   } else if (boatCanPlace(nextX, nextZ, boat.yaw)) {
     boat.x = nextX
@@ -484,15 +484,15 @@ export function stepBoat(s, now, driverCmd = null, fixedDt = null, driverRef = n
     collided = true
   } else if (boatCanPlace(nextX, boat.z, boat.yaw)) {
     boat.x = nextX
-    boat.speed *= 0.78
+    boat.speed *= 0.9
     collided = true
   } else if (boatCanPlace(boat.x, nextZ, boat.yaw)) {
     boat.z = nextZ
-    boat.speed *= 0.78
+    boat.speed *= 0.9
     collided = true
   } else if (boatCanPlace(boat.x, boat.z, candYaw)) {
     boat.yaw = candYaw
-    boat.speed *= 0.25
+    boat.speed *= 0.35
     collided = true
   } else {
     collided = true

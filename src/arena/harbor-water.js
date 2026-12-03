@@ -4,36 +4,38 @@ import { landing, surfaceOffset } from '../../shared/breakwater.js'
 // Displacement and shading sample the same waves. The wake travels out from the
 // sailing line and continues spreading for several seconds after docking.
 const surface = `
-uniform float clock, center, throttle, sinceDock, sailed, boatX, boatYaw;
+uniform float clock, center, throttle, sinceDock, sailed, boatX, boatCos, boatSin;
 float swellHeight(vec2 p){
   return .070*sin(.72*p.x+.54*p.y-1.55*clock+.68*sin(.23*p.y+.13*p.x))+.043*sin(.19*p.x-.84*p.y+1.13*clock+.56*cos(.29*p.x-.14*p.y));
 }
 vec2 toBoatLocal(vec2 p){
   vec2 d=p-vec2(boatX,center);
-  float c=cos(boatYaw), s=sin(boatYaw);
-  return vec2(d.x*c-d.y*s, d.x*s+d.y*c);
+  return vec2(d.x*boatCos-d.y*boatSin, d.x*boatSin+d.y*boatCos);
 }
-float wakeHeight(vec2 p){
-  vec2 l=toBoatLocal(p);
-  float aft=l.y+3.6, side=abs(l.x);
+float wakeFromLocal(vec2 l){
+  float aft=l.y+3.6;
+  float distCap=max(22.,sailed);
+  if(aft<-1.||aft>distCap+10.||sinceDock>28.) return 0.;
+  float side=abs(l.x);
   float travel=clamp(aft,0.,26.);
   float after=max(0.,sinceDock);
   float edge=side-(1.32+.31*travel+min(after,10.)*.78);
-  float distCap=max(22.,sailed);
+  if(abs(edge)>7.) return 0.;
   float envelope=smoothstep(-1.,1.6,aft)*(1.-smoothstep(distCap+4.,distCap+10.,aft))
     *exp(-.065*travel-.20*after)*exp(-abs(edge)*.69);
   return .35*envelope*cos(edge*3.5+.24*sin(aft*.81-clock*1.1));
 }
+float wakeHeight(vec2 p){return wakeFromLocal(toBoatLocal(p));}
 float heightAt(vec2 p){return swellHeight(p)+wakeHeight(p);}
 `
 export function harborSurface(scene) {
   const uniforms = Object.fromEntries(
-    ['clock', 'center', 'throttle', 'sinceDock', 'sailed', 'boatX', 'boatYaw'].map((k) => [
+    ['clock', 'center', 'throttle', 'sinceDock', 'sailed', 'boatX', 'boatCos', 'boatSin'].map((k) => [
       k,
-      { value: k === 'boatX' ? -8 : 0 }
+      { value: k === 'boatX' ? -8 : k === 'boatCos' ? 1 : 0 }
     ])
   )
-  const geometry = new T.PlaneGeometry(1, 1, 186, 144)
+  const geometry = new T.PlaneGeometry(1, 1, 112, 88)
   // Concentrate vertices around the harbor while keeping the distant horizon.
   const pos = geometry.attributes.position
   for (let i = 0; i < pos.count; i++) {
@@ -61,23 +63,32 @@ export function harborSurface(scene) {
         `
       varying vec3 wp;
       void main(){vec2 p=wp.xz;
-        float h=heightAt(p), wake=wakeHeight(p);
-        vec3 v=normalize(cameraPosition-wp);
-        float nearField=1.-smoothstep(10.,65.,length(cameraPosition-wp));
+        vec2 lb=toBoatLocal(p);
+        float sh=swellHeight(p), wake=wakeFromLocal(lb);
+        float h=sh+wake;
+        vec3 toCam=cameraPosition-wp;
+        float dist=length(toCam);
+        vec3 v=toCam/max(dist,0.0001);
+        float nearField=1.-smoothstep(10.,65.,dist);
         vec2 drift=p+vec2(sin(.87*p.y+.29*p.x+clock*.36),sin(.96*p.x-.17*p.y-clock*.41))*.41;
         vec2 ripple=vec2(sin(dot(drift,vec2(4.8,3.9))+clock*2.+h*7.),cos(dot(drift,vec2(-3.6,5.2))-clock*2.4));
-        vec3 n=normalize(vec3((h-heightAt(p+vec2(.09,0.)))/.09,1.,(h-heightAt(p+vec2(0.,.09)))/.09)+vec3(ripple.x,0.,ripple.y)*.072*nearField);
+        float hx=swellHeight(p+vec2(.09,0.));
+        float hz=swellHeight(p+vec2(0.,.09));
+        if(abs(wake)>0.002){
+          hx+=wakeFromLocal(lb+vec2(.09*boatCos,.09*boatSin));
+          hz+=wakeFromLocal(lb+vec2(-.09*boatSin,.09*boatCos));
+        }
+        vec3 n=normalize(vec3((h-hx)/.09,1.,(h-hz)/.09)+vec3(ripple.x,0.,ripple.y)*.072*nearField);
         float fresnel=pow(1.-max(0.,dot(n,v)),2.5);
         vec3 c=mix(vec3(.016,.109,.124),vec3(.41,.55,.57),fresnel);
         c+=vec3(.8,.64,.36)*pow(max(dot(n,normalize(v+normalize(vec3(-.63,.48,-.64)))),0.),78.);
-        vec2 lb=toBoatLocal(p);
         float aft=lb.y-3.5,beam=abs(lb.x);
         float jet=step(0.,aft)*exp(-max(aft,0.)*.23)*exp(-pow(beam/(1.25+.09*max(0.,aft)),2.))*throttle;
         float bubbles=.54+.28*sin(p.y*5.6+clock*4.7+sin(p.x*8.))+.18*ripple.x;
         float foam=smoothstep(.09,.26,wake)*(.51+.31*bubbles)+jet*(.37+.48*bubbles);
         c=mix(c,vec3(.74,.84,.79),clamp(foam,0.,.94));
         c*=1.-.35*(1.-smoothstep(.8,1.43,length(lb*vec2(.43,.22))));
-        c=mix(c,vec3(.69,.65,.55),smoothstep(105.,780.,length(cameraPosition-wp))*.92);
+        c=mix(c,vec3(.69,.65,.55),smoothstep(105.,780.,dist)*.92);
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
       }`
