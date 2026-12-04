@@ -132,14 +132,14 @@ export const SKY_PRESETS = {
     cloudCover: 0.48
   },
   blacktop: {
-    zenith: '#1c4870',
-    mid: '#658fa8',
-    horizon: '#e2c299',
-    ground: '#5d594e',
-    sunTint: '#ffbd75',
-    fogHex: '#c3c8c0',
-    fogDensity: 0.0022,
-    cloudCover: 0.44
+    zenith: '#163f66',
+    mid: '#5a87a4',
+    horizon: '#ecc696',
+    ground: '#5b564b',
+    sunTint: '#ffc478',
+    fogHex: '#c9c6b8',
+    fogDensity: 0.00175,
+    cloudCover: 0.48
   }
 }
 

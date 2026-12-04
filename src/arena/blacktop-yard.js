@@ -1,10 +1,10 @@
 import * as T from 'three'
-import { bake, ball, blobTexture, box, cylinder, group, neon, rod, sign, solid } from '../geometry.js'
+import { bake, ball, blobTexture, box, cylinder, flare, group, neon, rod, sign, solid } from '../geometry.js'
 import { blacktop } from '../../shared/blacktop.js'
 import { container, coverPaint, dockLighting } from './yard.js'
 import { dispatchCabin } from './dockworks.js'
 import { blacktopPaving, coastalTerrain, dockGlass, weatheredPaint } from './quay-materials.js'
-import { createCoastalRidge } from './atmosphere.js'
+import { createCoastalRidge, createSeabirds } from './atmosphere.js'
 
 const concrete = solid('#a7a397'),
   curb = solid('#bbb6a8'),
@@ -448,14 +448,15 @@ export function buildBlacktop(scene, gl) {
   box(p, edge, 0.7, -36, 0.65, 1.4, 32, concrete)
   box(p, edge, 0.7, 26, 0.65, 1.4, 52, concrete)
 
-  // Galvanized yard floodlight masts on the compound corners
+  // Galvanized yard floodlight masts on the compound corners with warm HDR sodium lamp glow
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const mx = sx * (blacktop.compound + 1.4),
         mz = sz * (blacktop.compound + 1.4)
       rod(p, [mx, 0, mz], [mx, 13.5, mz], 0.15, steel, 8)
       box(p, mx, 13.5, mz, 2.6, 0.36, 0.75, darkAlloy)
-      box(p, mx, 13.3, mz, 2.2, 0.08, 0.56, neon('#ffedd2', 1.15))
+      box(p, mx, 13.3, mz, 2.2, 0.08, 0.56, neon('#ffedd2', 1.45))
+      flare(scene, mx, 13.15, mz, '#ffdfb0', 5.4, 0.32)
     }
   }
 
@@ -495,11 +496,14 @@ export function buildBlacktop(scene, gl) {
     box(p, hx, hh * 0.35, hz + hd / 2 + 0.08, hw * 0.52, hh * 0.65, 0.14, slate)
     box(p, hx, hh - 1.4, hz + hd / 2 + 0.08, hw * 0.78, 1.1, 0.1, distantGlaze)
   }
-  // Distant airfield ATC control tower silhouette north of the runway
+  // Distant airfield ATC control tower silhouette north of the runway + aviation warning beacon
   box(p, 58, 9.5, -132, 6.2, 19, 6.2, concrete)
   box(p, 58, 20.4, -132, 8.8, 3.2, 8.8, distantGlaze)
   box(p, 58, 22.3, -132, 9.6, 0.6, 9.6, darkAlloy)
   cylinder(p, 58, 24.4, -132, 2.2, 2.2, solid('#e0dcd0'), 1, 14)
+  rod(p, [58, 25.5, -132], [58, 28.4, -132], 0.07, steel, 6)
+  const atcBeacon = flare(scene, 58, 28.6, -132, '#ff5940', 3.4, 0.7)
+  const animateBirds = createSeabirds(scene, { x: -12, y: 24, z: -28, radius: 46, count: 7 })
 
   // Galvanized security fence posts along the North & West perimeter walls
   for (let x = -blacktop.compound; x <= blacktop.compound; x += 6.5) {
@@ -644,6 +648,8 @@ export function buildBlacktop(scene, gl) {
   return (s, now, time, overrideHeli = null) => {
     const dt = Math.min(0.1, Math.max(0, time - lastTime))
     lastTime = time
+    animateBirds(time)
+    atcBeacon.material.opacity = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2.6))
     const h = overrideHeli || s?.heli
     if (h) {
       heli.root.visible = true

@@ -649,7 +649,24 @@ export class ArenaView {
       this.renderHeli = null
       this.renderHeliRound = null
     }
-    this.updateEnvironment(match, now, time, heliMap ? heli : boat)
+    const overview = !match || ['lobby', 'finished'].includes(match.phase)
+    // On Blacktop's home/lobby backdrop, showcase the idling armored helicopter parked on the open South apron.
+    const showcaseHeli =
+      heliMap && overview && !heli
+        ? {
+            x: -23,
+            y: 0,
+            z: 34,
+            yaw: -0.62,
+            pitch: 0,
+            roll: 0,
+            rpm: 0.62,
+            landed: true,
+            destroyed: false,
+            extracted: false
+          }
+        : null
+    this.updateEnvironment(match, now, time, heliMap ? heli || showcaseHeli : boat)
     const center = boat ? boat.z : 0
     const sea = seaTime(match, now),
       hull = raid ? boatPose(boat, sea, boat.manual ? boat.throttle || 0 : boatThrottle(match, now)) : null
@@ -666,7 +683,6 @@ export class ArenaView {
       return hull.heave + loc.x * hull.roll - loc.z * hull.pitch
     }
     const displayedZ = (p) => p.z + (raid && p.riding && !boat?.manual ? center - p.boatZ : 0)
-    const overview = !match || ['lobby', 'finished'].includes(match.phase)
     const subject =
       !overview &&
       (me?.hp ? me : match.players.find((p) => p.id !== id && p.team === me?.team && p.hp))
@@ -786,7 +802,7 @@ export class ArenaView {
     this.flinch *= Math.exp(-dt * 13)
     this.kick *= Math.exp(-dt * 20)
     this.focus += (Number(!!(inHand && focus)) - this.focus) * k
-    const nextFov = subject ? 73 - this.focus * (73 - guns[equipped(subject)].aimFov) : 53
+    const nextFov = subject ? 73 - this.focus * (73 - guns[equipped(subject)].aimFov) : 44
     if (Math.abs(nextFov - this.eye.fov) > 1e-4) {
       this.eye.fov = nextFov
       this.eye.updateProjectionMatrix()
@@ -865,16 +881,21 @@ export class ArenaView {
     } else {
       this.cameraOwner = null
       this.ladderUntil = 0
-      const pan = Math.sin(time * 0.055) * 2
+      const driftX = Math.sin(time * 0.085) * 2.4
+      const driftZ = Math.cos(time * 0.065) * 1.4
+      const driftY = Math.sin(time * 0.12) * 0.22
       if (raid) {
-        this.eye.position.set(24 + pan * 0.6, 10.5, 62)
-        this.eye.lookAt(6, -1.5, 16)
+        // Low cinematic waterfront framing across the shimmering harbor, assault boat, piers & golden sky
+        this.eye.position.set(17.5 + driftX * 1.1, 4.2 + driftY, 54 + driftZ)
+        this.eye.lookAt(1.5, 3.8, 6)
       } else if (heliMap) {
-        this.eye.position.set(42 + pan * 1.4, 24, 62)
-        this.eye.lookAt(0, 2, -6)
+        // Unobstructed low heroic tarmac framing across the idling armored helicopter, Reactor Core, trucks, ridges & sky
+        this.eye.position.set(-29.5 + driftX * 0.7, 3.6 + driftY, 47.5 + driftZ * 0.65)
+        this.eye.lookAt(-13.5, 3.9, 14)
       } else {
-        this.eye.position.set(16.8 + pan, 8.3, 22.8 - pan * 0.35)
-        this.eye.lookAt(-6, 3.3, -4.8)
+        // Sunlit container-yard vista clearing the South bay while framing dispatch cabin, cranes, ridges & clouds
+        this.eye.position.set(15.2 + driftX * 0.85, 5.6 + driftY, 22.8 - driftZ * 0.6)
+        this.eye.lookAt(-5.0, 4.4, -7)
       }
     }
     if (inHand) {

@@ -91,12 +91,11 @@ export function makeScreen() {
     <canvas id="ar-world" tabindex="0" aria-label="First-person arena"></canvas>
     <div class="ar-scrim"></div>
     <header class="ar-head">
-      <div class="ar-brand">${icon('logo')}<b>NIGHTSHIFT</b><i></i><span>ARENA</span></div>
+      <div class="ar-brand">${icon('logo')}<b>NIGHTSHIFT</b><i></i><span>PORT CALDER ARENA</span></div>
       <div class="ar-tools">
         <div id="ar-pulse" class="ar-pulse" title="Live active users and players in Port Calder Arena">
           <span class="ar-dot"></span><b id="ar-pulse-text">1 online</b>
         </div>
-        <button id="ar-rank-pill" type="button" data-arena="rewards" class="ar-rank-pill" aria-label="Open rank and rewards"></button>
         <div class="ar-music-pill">
           <button id="ar-music" type="button" data-arena="music" aria-label="Toggle tension music" title="Toggle tension music (M)"></button>
           <button id="ar-music-next" type="button" data-arena="music-next" aria-label="Next tension track" title="Next track (N)">${icon('next')}</button>
@@ -106,38 +105,40 @@ export function makeScreen() {
       </div>
     </header>
     <section id="ar-home" class="ar-home">
-      <div class="ar-brief">
-        <div class="ar-eyebrow">${icon('pin')} Port Calder <i></i> Ranked &amp; Group Elimination</div>
-        <h1 id="ar-map-title">DRYDOCK</h1>
+      <div id="ar-operator" class="ar-operator ar-glass" aria-label="Operator profile">
+        <button id="ar-op-crest" type="button" data-arena="rewards" class="ar-op-crest" aria-label="Open rank and rewards"></button>
+        <div class="ar-op-body">
+          <div class="ar-op-top">
+            <input id="ar-name" class="ar-op-name" maxlength="20" placeholder="Callsign" autocomplete="nickname" aria-label="Player name">
+            <span id="ar-op-rank" class="ar-op-rank"></span>
+          </div>
+          <div class="ar-rp-bar"><i id="ar-op-bar"></i></div>
+          <div class="ar-op-foot">
+            <span id="ar-op-stats"></span>
+            <button type="button" data-arena="rewards" class="ar-op-link">Loadout ›</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ar-brief ar-hero">
         <div class="ar-map-choices" role="group" aria-label="Choose arena map">
-          <button type="button" data-map="drydock" aria-pressed="true">Drydock</button>
-          <button type="button" data-map="breakwater" aria-pressed="false">Breakwater</button>
           <button type="button" data-map="blacktop" aria-pressed="false">Blacktop</button>
+          <button type="button" data-map="breakwater" aria-pressed="false">Breakwater</button>
+          <button type="button" data-map="drydock" aria-pressed="true">Drydock</button>
         </div>
-        <div class="ar-mode-tabs" role="tablist" aria-label="Arena game modes">
-          <button id="ar-tab-comp" type="button" role="tab" aria-selected="true" data-arena="mode-competitive" class="ar-mode-tab is-active">
-            <strong>Competitive</strong>
-            <small>Ranked · Elo + K/D</small>
-          </button>
-          <button id="ar-tab-friendly" type="button" role="tab" aria-selected="false" data-arena="mode-friendly" class="ar-mode-tab">
-            <strong>Friendly</strong>
-            <small>Group rules · Unranked</small>
-          </button>
-        </div>
+        <h1 id="ar-map-title">DRYDOCK</h1>
         <p id="ar-map-rules">${rules}</p>
-        <label class="ar-name-field" for="ar-name">Player name <input id="ar-name" maxlength="20" placeholder="Choose a callsign" autocomplete="nickname"></label>
+
+        <div class="ar-mode-tabs" role="tablist" aria-label="Arena game modes">
+          <button id="ar-tab-comp" type="button" role="tab" aria-selected="true" data-arena="mode-competitive" class="ar-mode-tab is-active">Competitive · Ranked</button>
+          <button id="ar-tab-rivals" type="button" role="tab" aria-selected="false" data-arena="mode-rivals" class="ar-mode-tab">Rivals · 4v4 Bots</button>
+          <button id="ar-tab-friendly" type="button" role="tab" aria-selected="false" data-arena="mode-friendly" class="ar-mode-tab">Friendly · Custom</button>
+        </div>
 
         <div id="ar-panel-comp" class="ar-mode-panel">
-          <div id="ar-comp-idle">
-            <div class="ar-actions">
-              ${act('queue-competitive', 'Find competitive match', 'ar-primary', 'target')}
-              ${act('rivals', 'Rivals · Unranked', 'ar-secondary', 'play')}
-              <select id="ar-rival-size" class="ar-select-inline" aria-label="Rivals squad size">
-                <option value="4" selected>4v4 vs bots</option>
-                <option value="2">2v2 vs bots</option>
-                <option value="1">1v1 vs bot</option>
-              </select>
-            </div>
+          <div id="ar-comp-idle" class="ar-actions">
+            ${act('queue-competitive', 'Find Match Now', 'ar-primary ar-hero-cta', 'play')}
+            ${act('create', '+ Create Room', 'ar-secondary ar-hero-ghost')}
           </div>
           <div id="ar-queue-box" class="ar-queue-box" hidden>
             <div class="ar-queue-head">
@@ -152,45 +153,63 @@ export function makeScreen() {
           </div>
         </div>
 
-        <div id="ar-panel-friendly" class="ar-mode-panel" hidden>
-          <div id="ar-home-rules" class="ar-rules-grid"></div>
+        <div id="ar-panel-rivals" class="ar-mode-panel" hidden>
           <div class="ar-actions">
-            ${act('queue-friendly', 'Random friendly match', 'ar-primary', 'target')}
-            ${act('create', 'Create online room', 'ar-secondary', 'play')}
-            ${act('offline', 'Create offline room', 'ar-secondary')}
+            ${act('rivals', 'Start Rivals Match', 'ar-primary ar-hero-cta', 'play')}
+            <select id="ar-rival-size" class="ar-select-inline" aria-label="Rivals squad size">
+              <option value="4" selected>4v4 vs bots</option>
+              <option value="2">2v2 vs bots</option>
+              <option value="1">1v1 vs bot</option>
+            </select>
           </div>
-          <label class="ar-listed"><input id="ar-listed" type="checkbox" checked> List my room in Open rooms</label>
+        </div>
+
+        <div id="ar-panel-friendly" class="ar-mode-panel" hidden>
+          <div class="ar-actions">
+            ${act('queue-friendly', 'Random Friendly', 'ar-primary ar-hero-cta', 'play')}
+            ${act('create', '+ Create Online', 'ar-secondary ar-hero-ghost')}
+            ${act('offline', 'Offline Room', 'ar-secondary ar-hero-ghost')}
+          </div>
+          <details class="ar-rules-pop">
+            <summary>Custom match rules &amp; listing</summary>
+            <div class="ar-rules-pop-body">
+              <div id="ar-home-rules" class="ar-rules-grid"></div>
+              <label class="ar-listed"><input id="ar-listed" type="checkbox" checked> List my room in Fast Game Search</label>
+            </div>
+          </details>
         </div>
 
         <div id="ar-notice" role="status" aria-live="polite"></div>
       </div>
-      <aside class="ar-browser ar-side-browser">
-        <section id="ar-rank-card" class="ar-rank-card" aria-label="Your competitive rank"></section>
-        <div class="ar-live-stats">
-          <div><b id="ar-stat-users">1</b><small>Active users</small></div>
-          <div><b id="ar-stat-players">0</b><small>Active players</small></div>
-          <div><b id="ar-stat-queue">0</b><small>In queue</small></div>
+
+      <aside class="ar-rail" aria-label="Fast game search and live rankings">
+        <div class="ar-glass ar-search-card">
+          <div class="ar-sec-head">
+            <span>Fast Game Search</span>
+            <div class="ar-sec-right">
+              <b id="ar-rooms-count">0 OPEN</b>
+              <button type="button" data-arena="refresh" class="ar-icon-link" aria-label="Refresh open rooms" title="Refresh rooms">↻</button>
+            </div>
+          </div>
+          <form id="ar-join-form" class="ar-search-form">
+            <input id="ar-code" placeholder="Room code, map, or host…" maxlength="220" autocapitalize="characters" spellcheck="false" autocomplete="off">
+            <button class="ar-mini-go" type="submit">Go</button>
+          </form>
+          <div id="ar-rooms" class="ar-rooms-slim" aria-label="Available rooms"></div>
         </div>
-        <div class="ar-subtabs">
-          <button type="button" data-arena="hub-rooms" class="is-active">Rooms</button>
-          <button type="button" data-arena="hub-online">Online</button>
-          <button type="button" data-arena="hub-ranks">Top ranks</button>
+
+        <div class="ar-glass ar-ranks-card">
+          <div class="ar-sec-head">
+            <span>Rankings</span>
+            <div class="ar-rail-tabs" role="tablist" aria-label="Rankings view">
+              <button type="button" data-arena="hub-ranks" class="is-active">All Tiers</button>
+              <button type="button" data-arena="hub-online">Online</button>
+            </div>
+          </div>
+          <div id="ar-home-tiers" class="ar-tier-strip" aria-label="Competitive rank tiers"></div>
+          <div id="ar-hub-ranks" class="ar-hub-pane"></div>
+          <div id="ar-hub-online" class="ar-hub-pane" hidden></div>
         </div>
-        <div id="ar-hub-rooms" class="ar-hub-pane">
-          <div class="ar-list-head"><h2>Open rooms</h2><button type="button" data-arena="refresh" aria-label="Refresh rooms">Refresh</button></div>
-          <div id="ar-rooms" aria-label="Available rooms"></div>
-        </div>
-        <div id="ar-hub-online" class="ar-hub-pane" hidden></div>
-        <div id="ar-hub-ranks" class="ar-hub-pane" hidden></div>
-        <form id="ar-join-form">
-          <label for="ar-code">Room code or invite link</label>
-          <div class="ar-field"><input id="ar-code" placeholder="Enter room code" maxlength="220" autocapitalize="characters" spellcheck="false" autocomplete="off" required>
-            <button class="ar-btn ar-primary" type="submit">Join room ${icon('arrow')}</button></div>
-        </form>
-        <details class="ar-plan"><summary>Yard plan</summary>
-          <div><canvas id="ar-plan" width="152" height="132" aria-label="Yard layout with team spawns"></canvas>
-          <dl><dt>Squads</dt><dd>1v1 – ${capacity / teams.length}v${capacity / teams.length}</dd><dt>Round time</dt><dd>01:15</dd></dl></div>
-        </details>
       </aside>
     </section>
     <section id="ar-room" class="ar-dialog ar-room" hidden aria-label="Arena room">
@@ -376,40 +395,41 @@ export function renderHomeRules(r) {
 
 export function renderProfileCard(profile) {
   const r = profile.rank
-  const title = titleById(profile.loadout.title)
-  const pill = byId('rank-pill')
-  pill.innerHTML = `${rankCrestSvg(r.id, 18)}<span style="color:${r.color}">${esc(r.label)}</span><small>${r.rp} RP</small>`
+  const crest = byId('op-crest')
+  if (crest) {
+    crest.style.borderColor = r.color
+    crest.innerHTML = rankCrestSvg(r.id, 30)
+    crest.title = `${r.label} · ${r.rp} RP — Click for Rank & Rewards`
+  }
+  const rankEl = byId('op-rank')
+  if (rankEl) {
+    rankEl.innerHTML = `<b style="color:${r.color}">${esc(r.label)}</b> · ${r.rp} RP`
+  }
+  const bar = byId('op-bar')
+  if (bar) {
+    bar.style.width = `${Math.round(r.progress * 100)}%`
+    bar.style.background = r.color
+  }
+  const matches = profile.wins + profile.losses
+  const winPct = matches ? Math.round((profile.wins / matches) * 100) : 0
+  const stats = byId('op-stats')
+  if (stats) {
+    stats.textContent = `${profile.kd.toFixed(2)} K/D · ${winPct}% WR · ${profile.wins}W`
+  }
 
-  const nextText = r.nextRp
-    ? `${r.nextRp - r.rp} RP to next division`
-    : 'Top competitive tier reached'
-  const totalUnlocked =
-    profile.unlocked.finishes.length +
-    profile.unlocked.reticles.length +
-    profile.unlocked.titles.length
-  const totalRewards = FINISHES.length + RETICLES.length + TITLES.length
-
-  byId('rank-card').innerHTML = `
-    <div class="ar-rank-head">
-      ${rankCrestSvg(r.id, 38)}
-      <div class="ar-rank-meta">
-        <div class="ar-rank-name-row">
-          <strong style="color:${r.color}">${esc(r.label)}</strong>
-          <span>${r.rp} RP</span>
-        </div>
-        <div class="ar-rank-callsign">${esc(profile.name)} <em>· ${esc(title.name)}</em></div>
-      </div>
-    </div>
-    <div class="ar-rp-bar"><i style="width:${Math.round(r.progress * 100)}%;background:${r.color}"></i></div>
-    <div class="ar-rp-caption"><span>${nextText}</span><span>Peak: ${esc(profile.peakRank.label)}</span></div>
-    <div class="ar-rank-stats">
-      <div><b>${profile.wins}–${profile.losses}</b><small>W–L</small></div>
-      <div><b>${profile.kd.toFixed(2)}</b><small>K/D</small></div>
-      <div><b>${totalUnlocked}/${totalRewards}</b><small>Unlocks</small></div>
-    </div>
-    <button type="button" data-arena="rewards" class="ar-btn ar-secondary ar-full-btn">
-      ${icon('star')}Rewards &amp; loadout
-    </button>`
+  const tierStrip = byId('home-tiers')
+  if (tierStrip) {
+    const shortNames = { bronze: 'BRZ', silver: 'SLV', gold: 'GLD', platinum: 'PLT', diamond: 'DIA', apex: 'APX' }
+    tierStrip.innerHTML = RANK_TIERS.map((t) => {
+      const current = r.id === t.id
+      const reached = profile.peakRp >= t.minRp
+      const minTxt = t.minRp >= 3000 ? '3k+' : String(t.minRp)
+      return `<button type="button" data-arena="rewards" class="ar-tpip${current ? ' is-now' : ''}${reached ? ' is-reached' : ''}" style="--tier:${t.color}" title="${t.name} (${t.minRp}+ RP)">
+        <b>${shortNames[t.id] || t.name.slice(0, 3).toUpperCase()}</b>
+        <small>${minTxt}</small>
+      </button>`
+    }).join('')
+  }
 }
 
 export function renderHubPresence(presence, localProfile) {
@@ -419,9 +439,6 @@ export function renderHubPresence(presence, localProfile) {
     (presence?.inQueue?.competitive ?? 0) + (presence?.inQueue?.friendly ?? 0)
   byId('pulse-text').textContent =
     `${users} online · ${players} playing` + (queued ? ` · ${queued} queued` : '')
-  byId('stat-users').textContent = String(users)
-  byId('stat-players').textContent = String(players)
-  byId('stat-queue').textContent = String(queued)
 
   const onlineList = presence?.onlineList?.length
     ? presence.onlineList
@@ -448,7 +465,7 @@ export function renderHubPresence(presence, localProfile) {
     .map(
       (u) => `
       <div class="ar-list-row">
-        <span class="ar-list-who">${rankCrestSvg(u.rank?.id || 'bronze', 16)}<b>${esc(u.name)}</b><em>${u.rp} RP</em></span>
+        <span class="ar-list-who">${rankCrestSvg(u.rank?.id || 'bronze', 15)}<b>${esc(u.name)}</b><em>${u.rp} RP</em></span>
         <span class="ar-status-tag is-${u.status}">${statusLabel(u)}</span>
       </div>`
     )
@@ -464,19 +481,32 @@ export function renderHubPresence(presence, localProfile) {
           rank: localProfile.rank,
           wins: localProfile.wins,
           losses: localProfile.losses,
-          kd: localProfile.kd
+          kd: localProfile.kd,
+          isSelf: true
         }
       ]
-  byId('hub-ranks').innerHTML = board
-    .slice(0, 8)
-    .map(
-      (row) => `
-      <div class="ar-list-row">
-        <span class="ar-list-who"><i class="ar-pos">#${row.pos}</i>${rankCrestSvg(row.rank.id, 16)}<b>${esc(row.name)}</b></span>
-        <span class="ar-lb-val"><b style="color:${row.rank.color}">${row.rp} RP</b><em>${row.kd.toFixed(2)} KD</em></span>
-      </div>`
-    )
-    .join('')
+  const topRows = board.slice(0, 5)
+  const meInTop = topRows.some(
+    (row) => row.isSelf || row.name.toLowerCase() === localProfile.name.toLowerCase()
+  )
+  const meRow =
+    board.find((row) => row.isSelf || row.name.toLowerCase() === localProfile.name.toLowerCase()) || {
+      pos: board.length + 1,
+      name: localProfile.name,
+      rp: localProfile.rp,
+      rank: localProfile.rank,
+      kd: localProfile.kd
+    }
+  const renderLbRow = (row, pinMe = false) => {
+    const isMe = pinMe || row.isSelf || row.name.toLowerCase() === localProfile.name.toLowerCase()
+    const tag = row.rank?.shortLabel || row.rank?.label || 'BRZ'
+    return `<div class="ar-list-row${isMe ? ' is-me' : ''}">
+      <span class="ar-list-who"><i class="ar-pos">#${row.pos}</i><b>${esc(row.name)}${isMe ? ' (You)' : ''}</b></span>
+      <span class="ar-lb-val"><em style="color:${row.rank?.color || '#ffb875'}">${esc(tag)}</em><b>${row.rp}</b></span>
+    </div>`
+  }
+  byId('hub-ranks').innerHTML =
+    topRows.map((r) => renderLbRow(r)).join('') + (meInTop ? '' : renderLbRow(meRow, true))
 }
 
 export function renderRewardsModal(profile) {
@@ -1130,39 +1160,53 @@ export function drawReport(hits, shooter) {
   report.hidden = false
 }
 
-export function roomList(rooms) {
+export function roomList(rooms, filter = '') {
   const host = byId('rooms')
-  if (!rooms.length) {
-    host.textContent = 'No open rooms yet.'
+  const countEl = byId('rooms-count')
+  const openCount = rooms.filter((r) => r.players < r.capacity).length
+  if (countEl) countEl.textContent = `${openCount} OPEN`
+  const q = filter.trim().toLowerCase()
+  const filtered = q
+    ? rooms.filter((r) => {
+        const m = arenaMap(r.map)
+        return `${r.code} ${m.id} ${m.name} ${r.state}`.toLowerCase().includes(q)
+      })
+    : rooms
+  if (!filtered.length) {
+    host.textContent = q
+      ? `No open rooms match “${filter.trim()}” — press Go to join by code.`
+      : 'No open rooms right now. Click + Create Room or Find Match.'
     return
   }
+  const mapTag = { blacktop: ['BT', 'is-bt'], breakwater: ['BW', 'is-bw'], drydock: ['DD', 'is-dd'] }
   host.replaceChildren(
-    ...rooms.map((room) => {
+    ...filtered.slice(0, 6).map((room) => {
       const row = document.createElement('button'),
+        meta = document.createElement('span'),
+        badge = document.createElement('i'),
         code = document.createElement('b'),
-        state = document.createElement('span'),
-        seats = document.createElement('span')
+        seats = document.createElement('em'),
+        join = document.createElement('span')
+      const m = arenaMap(room.map)
+      const [abbr, cls] = mapTag[m.id] || ['AR', 'is-dd']
       row.type = 'button'
+      row.className = 'ar-room-row'
       row.dataset.room = room.code
       row.disabled = room.players >= room.capacity
+      meta.className = 'ar-room-meta'
+      badge.className = 'ar-mtag ' + cls
+      badge.textContent = abbr
       code.textContent = room.code
-      state.textContent = arenaMap(room.map).name + ' · ' + room.state
-      seats.textContent = room.players + '/' + room.capacity + ' players'
-      if (room.bots) seats.textContent += ' · ' + room.bots + (room.bots === 1 ? ' bot' : ' bots')
+      seats.textContent = `${room.players}/${room.capacity}` + (room.bots ? ` · ${room.bots}B` : '')
+      join.className = 'ar-mini-join'
+      join.textContent = row.disabled ? 'Full' : 'Join'
+      meta.append(badge, code, seats)
       row.setAttribute(
         'aria-label',
-        room.code +
-          ' · ' +
-          state.textContent +
-          ' · ' +
-          room.players +
-          ' of ' +
-          room.capacity +
-          ' players' +
-          (room.bots ? ' including ' + room.bots + ' bots' : '') +
+        `${room.code} · ${m.name} · ${room.state} · ${room.players} of ${room.capacity} players` +
           (row.disabled ? ' · Full' : ' · Join')
       )
-      row.append(code, state, seats)
+      row.append(meta, join)
       return row
     })
   )

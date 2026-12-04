@@ -136,6 +136,7 @@ class ArenaGame {
     this.lastHud = this.hitUntil = this.hurtUntil = 0
     this.overlay = ''
     this.receivedHits = []
+    this.latestRooms = []
     this.nextList = 0
     byId('rooms').textContent =
       location.protocol === 'file:'
@@ -212,9 +213,30 @@ class ArenaGame {
       const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value
       this.onRuleChange(scope, key, value)
     })
+    byId('code').addEventListener('input', () => {
+      if (this.latestRooms.length) roomList(this.latestRooms, byId('code').value)
+    })
     byId('join-form').onsubmit = (e) => {
       e.preventDefault()
-      this.join(byId('code').value)
+      const raw = byId('code').value.trim()
+      if (!raw) {
+        const firstOpen = this.latestRooms.find((r) => r.players < r.capacity)
+        if (firstOpen) return this.join(firstOpen.code)
+        this.notice('Enter a room code or click Find Match Now.')
+        return
+      }
+      const q = raw.toLowerCase()
+      const exact = this.latestRooms.find((r) => r.code.toLowerCase() === q)
+      if (exact) return this.join(exact.code)
+      const byFilter = this.latestRooms.find(
+        (r) =>
+          r.players < r.capacity &&
+          `${r.code} ${arenaMap(r.map).id} ${arenaMap(r.map).name} ${r.state}`.toLowerCase().includes(q)
+      )
+      if (byFilter && !/^[a-z0-9]{4,8}$/i.test(raw) && !raw.includes('http')) {
+        return this.join(byFilter.code)
+      }
+      this.join(raw)
     }
     addEventListener('resize', () => this.view.resize())
     document.addEventListener('visibilitychange', () => {
@@ -248,19 +270,30 @@ class ArenaGame {
   }
   setModeTab(mode) {
     this.homeMode = mode
-    const comp = mode === 'competitive'
-    byId('tab-comp').classList.toggle('is-active', comp)
-    byId('tab-comp').setAttribute('aria-selected', String(comp))
-    byId('tab-friendly').classList.toggle('is-active', !comp)
-    byId('tab-friendly').setAttribute('aria-selected', String(!comp))
-    byId('panel-comp').hidden = !comp
-    byId('panel-friendly').hidden = comp
+    const tabs = [
+      ['competitive', 'tab-comp', 'panel-comp'],
+      ['rivals', 'tab-rivals', 'panel-rivals'],
+      ['friendly', 'tab-friendly', 'panel-friendly']
+    ]
+    for (const [m, tabId, panelId] of tabs) {
+      const on = mode === m
+      const tab = byId(tabId)
+      const panel = byId(panelId)
+      if (tab) {
+        tab.classList.toggle('is-active', on)
+        tab.setAttribute('aria-selected', String(on))
+      }
+      if (panel) panel.hidden = !on
+    }
     this.notice('')
   }
   setHubTab(tab) {
     this.hubTab = tab
-    for (const key of ['rooms', 'online', 'ranks']) {
-      byId('hub-' + key).hidden = key !== tab
+    const tiers = byId('home-tiers')
+    if (tiers) tiers.hidden = tab === 'online'
+    for (const key of ['ranks', 'online']) {
+      const pane = byId('hub-' + key)
+      if (pane) pane.hidden = key !== tab
       const btn = this.root.querySelector(`[data-arena="hub-${key}"]`)
       if (btn) btn.classList.toggle('is-active', key === tab)
     }
@@ -347,10 +380,10 @@ class ArenaGame {
   }
   updateQueueUi() {
     const searching = !!this.queueMode
-    byId('comp-idle').hidden = searching && this.queueMode === 'competitive'
+    byId('comp-idle').hidden = searching
     byId('queue-box').hidden = !searching
     if (!searching) return
-    if (this.queueMode === 'friendly') this.setModeTab('competitive')
+    if (this.homeMode !== 'competitive') this.setModeTab('competitive')
     const elapsed = Math.max(0, Math.floor((performance.now() - this.queuedAt) / 1000))
     const mm = Math.floor(elapsed / 60),
       ss = String(elapsed % 60).padStart(2, '0')
@@ -458,16 +491,17 @@ class ArenaGame {
     byId('map-title').textContent = map.name.toUpperCase()
     byId('map-rules').textContent =
       map.id === 'breakwater'
-        ? 'Land by speedboat or defend the piers. First team to five rounds wins.'
+        ? 'Steerable speedboat assault · Dock anywhere · Defend the harbor piers · First to 5.'
         : map.id === 'blacktop'
-          ? 'Fly the helicopter in, land anywhere clear, plant C4 at the central Reactor Core, and extract by air before detonation. First team to 5 wins · Switch sides after Round 4.'
-          : 'One life per round. First team to five wins.'
+          ? 'Heli infiltration · Plant C4 at Reactor Core · Extract by air · First to 5.'
+          : 'Tight container yard · One life per round · First team to 5 wins.'
     for (const button of this.root.querySelectorAll('[data-map]'))
       button.setAttribute('aria-pressed', String(button.dataset.map === map.id))
     for (const el of this.root.querySelectorAll('[data-map-name]')) el.textContent = map.name
     byId('ember-name').textContent = map.teams[0].toUpperCase()
     byId('tide-name').textContent = map.teams[1].toUpperCase()
-    drawPlan(byId('plan'), { map: map.id }, null)
+    const plan = byId('plan')
+    if (plan) drawPlan(plan, { map: map.id }, null)
   }
   syncSound() {
     byId('audio').innerHTML = icon(this.audio.muted ? 'mute' : 'sound')
@@ -491,7 +525,7 @@ class ArenaGame {
   }
   setBusy(busy) {
     this.busy = busy
-    this.root.querySelector('[data-arena="create"]').disabled = busy
+    for (const btn of this.root.querySelectorAll('[data-arena="create"]')) btn.disabled = busy
     byId('join-form').querySelector('button').disabled = busy
   }
   setMarket(open, capture = false) {
@@ -530,8 +564,8 @@ class ArenaGame {
     }
     this.audio.unlock()
     if (key === 'mode-competitive') this.setModeTab('competitive')
+    if (key === 'mode-rivals') this.setModeTab('rivals')
     if (key === 'mode-friendly') this.setModeTab('friendly')
-    if (key === 'hub-rooms') this.setHubTab('rooms')
     if (key === 'hub-online') this.setHubTab('online')
     if (key === 'hub-ranks') this.setHubTab('ranks')
     if (key === 'rewards') {
@@ -577,8 +611,9 @@ class ArenaGame {
       })
       if (!res.ok) throw new Error()
       const { rooms } = await res.json()
+      this.latestRooms = rooms
       const signature = JSON.stringify(rooms)
-      if (signature !== this.listSignature) roomList(rooms)
+      if (signature !== this.listSignature) roomList(rooms, byId('code')?.value || '')
       this.listSignature = signature
     } catch {
       this.listSignature = null
