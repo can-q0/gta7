@@ -79,7 +79,8 @@ uniform float extract;
 vec3 tap(vec2 uv) {
   vec3 c = texture2D(image, uv).rgb;
   float v = max(c.r, max(c.g, c.b));
-  if (!(v >= 0.0)) return vec3(0.0);
+  if (!(v >= 0.0 && v < 65000.0)) return vec3(0.0);
+  c = min(c, vec3(24.0));
   // Extract only genuine bright HDR highlights (sun glints, muzzle flash, tracers, beacons)
   return mix(c, c * smoothstep(1.12, 2.35, v), extract);
 }
@@ -103,8 +104,13 @@ vec3 acesFilm(vec3 x) {
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 void main() {
-  vec3 c = texture2D(image, vUv).rgb + texture2D(glow, vUv).rgb * 0.24;
-  if (any(isnan(c))) c = vec3(0.02, 0.025, 0.03);
+  vec3 base = texture2D(image, vUv).rgb;
+  vec3 bloom = texture2D(glow, vUv).rgb;
+  float bv = max(base.r, max(base.g, base.b));
+  float gv = max(bloom.r, max(bloom.g, bloom.b));
+  if (!(bv >= 0.0 && bv < 65000.0)) base = vec3(0.02, 0.025, 0.03);
+  if (!(gv >= 0.0 && gv < 65000.0)) bloom = vec3(0.0);
+  vec3 c = min(base, vec3(32.0)) + min(bloom, vec3(12.0)) * 0.24;
   c = max(c, vec3(0.0)) * 1.02;
   c = acesFilm(c);
   // Subtle natural filmic micro-contrast & gentle optical lens vignette
@@ -316,9 +322,18 @@ export class ArenaView {
   constructor(canvas, initialMap) {
     const gl = (this.gl = new T.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false,
       powerPreference: 'high-performance'
     }))
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault(), false)
+    canvas.addEventListener(
+      'webglcontextrestored',
+      () => {
+        this.resize()
+        this.gl.shadowMap.needsUpdate = true
+      },
+      false
+    )
     gl.outputColorSpace = T.SRGBColorSpace
     gl.toneMapping = T.ACESFilmicToneMapping
     gl.toneMappingExposure = 1.02
@@ -890,7 +905,7 @@ export class ArenaView {
       }
       const climbing = !!(subject.towerLadder || subject.onLadder)
       const walking = move && inHand && !subject.swimming && !climbing && !subject.inHeli
-      this.bob += walking ? dt * 10.5 : 0
+      this.bob = walking ? (this.bob + dt * 10.5) % (Math.PI * 2) : this.bob
       const manualOnDeck = !!(raid && boat && boat.manual && subject.riding)
       const subjLoc = manualOnDeck ? riderLocal(subject) : null
       const subjWorld = manualOnDeck ? boatWorld(boat, subjLoc.x, subjLoc.z) : null
@@ -1122,11 +1137,11 @@ export class ArenaView {
       }
     }
 
-    // Live dynamic shadows during gameplay (rate adapts to Graphics Quality setting)
+    // Live dynamic shadows during gameplay (rate adapts to Graphics Quality setting for steady thermal/GPU headroom)
     const frameIdx = this.frameIndex++
-    const shadowInterval = this.quality === 'low' ? 4 : this.quality === 'medium' ? 2 : 1
-    if (!overview || frameIdx % 6 === 0) {
-      if (frameIdx % shadowInterval === 0) this.gl.shadowMap.needsUpdate = true
+    const shadowInterval = this.quality === 'low' ? 5 : this.quality === 'medium' ? 3 : 2
+    if ((!overview && frameIdx % shadowInterval === 0) || (overview && frameIdx % 6 === 0)) {
+      this.gl.shadowMap.needsUpdate = true
     }
 
     this.scoped = !!(

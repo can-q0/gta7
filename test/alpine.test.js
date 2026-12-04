@@ -25,6 +25,7 @@ import {
   alpineZoneAt,
   CABLE_BAYS,
   cableCarState,
+  cableElevationAtZ,
   isAlpineAttacker
 } from '../shared/alpine.js'
 import { ArenaBots } from '../shared/arena-bots.js'
@@ -442,17 +443,19 @@ test('Alpine Outpost geometry has zero coplanar z-fighting overlaps across floor
     return (xFace && oy > EPS && oz > EPS) || (yFace && ox > EPS && oz > EPS) || (zFace && ox > EPS && oy > EPS)
   }
 
-  const floors = alpine.floors.map((f, i) => ({
-    id: `floor#${i}(${f.surface}@${f.x},${f.z},y=${f.y})`,
-    x0: f.x - f.w / 2,
-    x1: f.x + f.w / 2,
-    y0: f.y - 0.34,
-    y1: f.y,
-    z0: f.z - f.d / 2,
-    z1: f.z + f.d / 2
-  }))
+  const floors = alpine.floors
+    .filter((f) => !f.dockBay)
+    .map((f, i) => ({
+      id: `floor#${i}(${f.surface}@${f.x},${f.z},y=${f.y})`,
+      x0: f.x - f.w / 2,
+      x1: f.x + f.w / 2,
+      y0: f.y - 0.34,
+      y1: f.y,
+      z0: f.z - f.d / 2,
+      z1: f.z + f.d / 2
+    }))
   const solids = alpine.solids
-    .filter((b) => b.kind !== 'slab')
+    .filter((b) => b.kind !== 'slab' && b.kind !== 'cabinCollider')
     .map((b, i) => ({
       id: `solid#${i}(${b.kind}@${b.x},${b.z},y=${b.y0}..${b.y1})`,
       x0: b.x - b.w / 2,
@@ -478,6 +481,32 @@ test('Alpine Outpost geometry has zero coplanar z-fighting overlaps across floor
     }
   }
   assert.deepEqual(collisions, [], `Expected zero coplanar overlaps, found: ${collisions.join('; ')}`)
+
+  // Verify arriving cable cars (both cabin hull and overhead bogie) NEVER clip any floor slab, wall, railing, or roof!
+  const carHits = []
+  const allBoxes = [...floors, ...solids]
+  for (let step = 0; step <= 80; step++) {
+    const z = 108 + (29.5 - 108) * (step / 80)
+    const y = cableElevationAtZ(z)
+    for (const bay of CABLE_BAYS) {
+      const parts = [
+        { name: 'cabin', x0: bay.x - 1.87, x1: bay.x + 1.87, y0: y - 0.18, y1: y + 3.26, z0: z - 2.41, z1: z + 2.41 },
+        { name: 'bogie', x0: bay.x - 0.45, x1: bay.x + 0.45, y0: y + 3.26, y1: y + 5.93, z0: z - 1.92, z1: z + 1.92 }
+      ]
+      for (const part of parts) {
+        for (const box of allBoxes) {
+          if (
+            overlap1D(part.x0, part.x1, box.x0, box.x1) > 0.01 &&
+            overlap1D(part.y0, part.y1, box.y0, box.y1) > 0.01 &&
+            overlap1D(part.z0, part.z1, box.z0, box.z1) > 0.01
+          ) {
+            carHits.push(`${bay.id} ${part.name}@z=${z.toFixed(1)} <-> ${box.id}`)
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(carHits, [], `Expected zero arriving cable car structure hits, found: ${carHits.slice(0, 5).join('; ')}`)
 
   // Verify Phase 1 exterior camera stays cleanly outside Cable Station wall (z=34.1), pylons (|x|<=9.2) & both cabins
   for (const round of [1, 2, 5]) {

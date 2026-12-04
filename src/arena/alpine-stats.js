@@ -46,7 +46,24 @@ export class MapTelemetry {
     this.fpsAccum = 0
     this.fpsFrames = 0
     this.fpsLastFlush = 0
+    this.storageLastFlush = 0
+    this.cache = new Map()
+    this.dirty = new Set()
     this.currentFps = 60
+  }
+
+  _get(mapId) {
+    if (!this.cache.has(mapId)) this.cache.set(mapId, loadMapStats(mapId))
+    return this.cache.get(mapId)
+  }
+
+  flush(force = false) {
+    const now = performance.now()
+    if (!force && now - this.storageLastFlush < 25000) return
+    if (!this.dirty.size) return
+    this.storageLastFlush = now
+    for (const mapId of this.dirty) saveMapStats(mapId, this._get(mapId))
+    this.dirty.clear()
   }
 
   sampleFrame(dt, mapId, player, zoneName, playing) {
@@ -61,15 +78,15 @@ export class MapTelemetry {
       this.fpsFrames = 0
       this.fpsLastFlush = now
       if (playing && mapId) {
-        const st = loadMapStats(mapId)
+        const st = this._get(mapId)
         st.fpsSum += this.currentFps
         st.fpsCount += 1
-        saveMapStats(mapId, st)
+        this.dirty.add(mapId)
       }
     }
     if (playing && mapId && player?.hp > 0 && now - this.lastSampleAt >= 1200) {
       this.lastSampleAt = now
-      const st = loadMapStats(mapId)
+      const st = this._get(mapId)
       if (zoneName) st.zones[zoneName] = (st.zones[zoneName] || 0) + 1
       const gx = Math.round((player.x || 0) / 4)
       const gz = Math.round((player.z || 0) / 4)
@@ -83,7 +100,8 @@ export class MapTelemetry {
         for (const k of keys.slice(0, 140)) next[k] = st.heatmap[k]
         st.heatmap = next
       }
-      saveMapStats(mapId, st)
+      this.dirty.add(mapId)
+      this.flush(false)
     }
   }
 
@@ -92,7 +110,7 @@ export class MapTelemetry {
     const key = `${match.map}:${match.round}:${match.score?.[0]}-${match.score?.[1]}`
     if (key === this.lastRoundKey) return
     this.lastRoundKey = key
-    const st = loadMapStats(match.map)
+    const st = this._get(match.map)
     st.rounds++
     const atk = match.attackTeam ?? 0
     if (match.winner < 0) st.draws++
@@ -107,11 +125,12 @@ export class MapTelemetry {
       else if (match.bomb.siteId === 'B') st.plantsB++
     }
     if (match.bomb?.state === 'defused') st.defuses++
-    saveMapStats(match.map, st)
+    this.dirty.add(match.map)
+    this.flush(true)
   }
 
   summary(mapId) {
-    const st = loadMapStats(mapId)
+    const st = this._get(mapId)
     const decided = Math.max(1, st.attackerWins + st.defenderWins)
     const atkPct = st.rounds ? Math.round((st.attackerWins / decided) * 100) : 50
     const avgSec = st.rounds ? Math.round(st.totalRoundSec / st.rounds) : 0

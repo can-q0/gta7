@@ -136,6 +136,12 @@ class ArenaGame {
     this.localNextShot = 0
     this.localTrigger = false
     this.lastReticleGap = -1
+    this.lastHurtOpacity = ''
+    this.lastCinOpacity = ''
+    this.lastScoped = null
+    this.lastHitHidden = null
+    this.lastFeedbackHidden = null
+    this.lastDmgHidden = null
     this.pending = []
     this.batch = []
     this.epoch = 0
@@ -1252,7 +1258,6 @@ class ArenaGame {
   frame(t) {
     requestAnimationFrame((next) => this.frame(next))
     const dt = Math.min(0.14, Math.max(0, (t - this.last) / 1000))
-    if (!this.playing && dt < 1 / 24) return
     this.last = t
     if (document.hidden) return
     if (this.queueMode && t - this.lastQueueTick > 500) {
@@ -1392,13 +1397,27 @@ class ArenaGame {
       }
       byId('reticle').classList.toggle('bloom', heat > 0.02)
     }
-    byId('hitmark').hidden = t >= this.hitUntil
-    byId('hit-feedback').hidden =
-      t >= this.hitUntil && !(this.playing && me?.fallHit && now - me.fallHit.at < 700)
-    byId('damage-direction').hidden = t >= this.hurtUntil
-    byId('hurt').style.opacity = String(
-      Math.max(0, (Math.max(this.hurtUntil, this.fallUntil || 0) - t) / 270)
-    )
+    const hitHidden = t >= this.hitUntil
+    if (hitHidden !== this.lastHitHidden) {
+      this.lastHitHidden = hitHidden
+      byId('hitmark').hidden = hitHidden
+    }
+    const fbHidden = t >= this.hitUntil && !(this.playing && me?.fallHit && now - me.fallHit.at < 700)
+    if (fbHidden !== this.lastFeedbackHidden) {
+      this.lastFeedbackHidden = fbHidden
+      byId('hit-feedback').hidden = fbHidden
+    }
+    const dmgHidden = t >= this.hurtUntil
+    if (dmgHidden !== this.lastDmgHidden) {
+      this.lastDmgHidden = dmgHidden
+      byId('damage-direction').hidden = dmgHidden
+    }
+    const hurtVal = Math.max(0, (Math.max(this.hurtUntil, this.fallUntil || 0) - t) / 270)
+    const hurtStr = hurtVal > 0.004 ? hurtVal.toFixed(3) : '0'
+    if (hurtStr !== this.lastHurtOpacity) {
+      this.lastHurtOpacity = hurtStr
+      byId('hurt').style.opacity = hurtStr
+    }
     this.view.draw({
       match: displayMatch,
       id: this.id,
@@ -1418,11 +1437,17 @@ class ArenaGame {
         return this.controls.yaw
       }
     })
-    byId('scope').hidden = !this.view.scoped
-    const cinFade = byId('cinematic-fade')
-    if (cinFade) {
-      const a = this.view.cinematicFade || 0
-      cinFade.style.opacity = a > 0.004 ? a.toFixed(3) : '0'
+    const scoped = !!this.view.scoped
+    if (scoped !== this.lastScoped) {
+      this.lastScoped = scoped
+      byId('scope').hidden = !scoped
+    }
+    const cinVal = this.view.cinematicFade || 0
+    const cinStr = cinVal > 0.004 ? cinVal.toFixed(3) : '0'
+    if (cinStr !== this.lastCinOpacity) {
+      this.lastCinOpacity = cinStr
+      const cinFade = byId('cinematic-fade')
+      if (cinFade) cinFade.style.opacity = cinStr
     }
   }
 }

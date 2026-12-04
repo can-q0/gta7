@@ -37,7 +37,7 @@ const CABIN_SEATS = [
   { bay: 1, lx: -0.82, lz: 0.82 }
 ]
 
-const floor = (x, z, w, d, y, surface, zone, indoor = false) => ({
+const floor = (x, z, w, d, y, surface, zone, indoor = false, dockBay = false) => ({
   x,
   z,
   w,
@@ -45,7 +45,8 @@ const floor = (x, z, w, d, y, surface, zone, indoor = false) => ({
   y,
   surface,
   zone,
-  indoor
+  indoor,
+  dockBay
 })
 
 // axis: 'z' means elevation interpolates along Z; zLow -> yLow, zHigh -> yHigh
@@ -120,8 +121,14 @@ export const alpine = {
 // ============================================================================
 alpine.floors = [
   // --- LEVEL 2 (y = 4.0) : UPPER ALPINE DECK ---
-  // Cable Station main platform (x: -22..22, z: 20..34)
-  floor(0, 27, 44, 14, ALPINE_Y_HIGH, 'concrete', 'Cable Station', true),
+  // Cable Station main platform carved around twin open cable car docking berths (K-01: x -10.2..-4.8, K-02: x 4.8..10.2, z 27..34)
+  floor(0, 23.5, 44, 7, ALPINE_Y_HIGH, 'concrete', 'Cable Station', true), // Main boarding hall (x: -22..22, z: 20..27)
+  floor(-16.1, 30.5, 11.8, 7, ALPINE_Y_HIGH, 'concrete', 'Cable Station', true), // West terminal wing (x: -22..-10.2, z: 27..34)
+  floor(0, 30.5, 9.6, 7, ALPINE_Y_HIGH, 'concrete', 'Cable Station', true), // Center terminal island (x: -4.8..4.8, z: 27..34)
+  floor(16.1, 30.5, 11.8, 7, ALPINE_Y_HIGH, 'concrete', 'Cable Station', true), // East terminal wing (x: 10.2..22, z: 27..34)
+  // Docked cable car interior walkable decks (collision only; visually rendered by the moving cable cars themselves!)
+  floor(-7.5, 29.5, 3.8, 5.0, ALPINE_Y_HIGH, 'metal', 'Cable Station', true, true),
+  floor(7.5, 29.5, 3.8, 5.0, ALPINE_Y_HIGH, 'metal', 'Cable Station', true, true),
   // East upper connector walkway (Cable Station -> Observation Deck, x: 18..24, z: 18..20)
   floor(21, 19, 6, 2, ALPINE_Y_HIGH, 'metal', 'Observation Deck', false),
   // Observation Deck cantilevered balcony (x: 18..34, z: 2..18)
@@ -219,7 +226,10 @@ alpine.ramps = [
 alpine.solids = [
   // --- STRUCTURAL FLOOR/CEILING SLABS (block vertical gunfire between floors!) ---
   // L2 Slabs (y: 3.66 .. 4.0)
-  solid(0, 3.66, 4.0, 27, 44, 14, 'slab', 'concrete', 'Cable Station'),
+  solid(0, 3.66, 4.0, 23.5, 44, 7, 'slab', 'concrete', 'Cable Station'),
+  solid(-16.1, 3.66, 4.0, 30.5, 11.8, 7, 'slab', 'concrete', 'Cable Station'),
+  solid(0, 3.66, 4.0, 30.5, 9.6, 7, 'slab', 'concrete', 'Cable Station'),
+  solid(16.1, 3.66, 4.0, 30.5, 11.8, 7, 'slab', 'concrete', 'Cable Station'),
   solid(21, 3.66, 4.0, 19, 6, 2, 'slab', 'steel', 'Observation Deck'),
   solid(26, 3.66, 4.0, 10, 16, 16, 'slab', 'concrete', 'Observation Deck'),
   solid(0, 3.66, 4.0, 5, 36, 6, 'slab', 'steel', 'Skybridge'),
@@ -251,8 +261,8 @@ alpine.solids = [
   solid(-7, -0.34, 0.0, -28, 4, 8, 'slab', 'concrete', 'Command Center'),
   solid(-7, -0.34, 0.0, -14, 4, 4, 'slab', 'concrete', 'Command Center'),
 
-  // Roofs (seal buildings overhead, cleanly non-overlapping with walls & adjacent roofs)
-  solid(0, 9.4, 9.9, 27, 44.6, 14.6, 'roof', 'steel', 'Cable Station'),
+  // Roofs (seal buildings overhead; Cable Station raised to y=10.6 so overhead bogies & track cables clear roof cleanly!)
+  solid(0, 10.6, 11.1, 27, 44.6, 14.6, 'roof', 'steel', 'Cable Station'),
   solid(0, 8.2, 8.7, -22, 37.2, 21.2, 'roof', 'steel', 'Command Center'),
   solid(-26.3, 7.6, 8.1, -1.5, 16.6, 25.0, 'roof', 'steel', 'Power Station'),
   solid(0, 7.2, 7.55, 5, 34.8, 6.0, 'roof', 'steel', 'Skybridge'),
@@ -264,20 +274,29 @@ alpine.solids = [
   solid(10.5, 0, 3.66, 20.4, 15, 0.8, 'wall', 'concrete', 'Cable Station'), // East of Center Stair
   solid(26, 0, 3.66, 18.4, 16, 0.8, 'wall', 'concrete', 'Observation Deck'), // South wall of East Undercroft
 
-  // --- CABLE STATION PERIMETER & INTERIOR (L2, y = 4.0..9.4) ---
-  // West & East terminal walls (non-overlapping with South wall z: 33.5..34.1 & North wall z: 19.9..20.5)
-  solid(-22.3, 4.0, 9.4, 27, 0.6, 13.0, 'wall', 'concrete', 'Cable Station'),
-  solid(22.3, 4.0, 9.4, 27.75, 0.6, 11.5, 'wall', 'concrete', 'Cable Station'),
-  // South cliff panoramic wall (z = 33.8, d = 0.6 -> z: 33.5..34.1)
-  solid(0, 4.0, 9.4, 33.8, 7.6, 0.6, 'wall', 'concrete', 'Cable Station'),
-  solid(-16.7, 4.0, 9.4, 33.8, 11.8, 0.6, 'wall', 'concrete', 'Cable Station'),
-  solid(16.7, 4.0, 9.4, 33.8, 11.8, 0.6, 'wall', 'concrete', 'Cable Station'),
-  // South safety rail behind docked cable cars
-  solid(-7.5, 4.0, 5.2, 32.8, 6.2, 0.4, 'railing', 'steel', 'Cable Station'),
-  solid(7.5, 4.0, 5.2, 32.8, 6.2, 0.4, 'railing', 'steel', 'Cable Station'),
+  // --- CABLE STATION PERIMETER & INTERIOR (L2, y = 4.0..10.6) ---
+  // West & East terminal walls (non-overlapping with South piers z: 33.5..34.1 & North wall z: 19.9..20.5)
+  solid(-22.3, 4.0, 10.6, 27, 0.6, 13.0, 'wall', 'concrete', 'Cable Station'),
+  solid(22.3, 4.0, 10.6, 27.75, 0.6, 11.5, 'wall', 'concrete', 'Cable Station'),
+  // South cliff portal piers framing twin 5.4m-wide open cable car portals (K-01: -10.2..-4.8, K-02: 4.8..10.2)
+  solid(0, 4.0, 10.6, 33.8, 9.6, 0.6, 'wall', 'concrete', 'Cable Station'),
+  solid(-16.1, 4.0, 10.6, 33.8, 11.8, 0.6, 'wall', 'concrete', 'Cable Station'),
+  solid(16.1, 4.0, 10.6, 33.8, 11.8, 0.6, 'wall', 'concrete', 'Cable Station'),
+  // Side berth safety railings flanking open cable car docking wells (never obstruct arriving cabins!)
+  solid(-10.35, 4.0, 5.2, 30.275, 0.3, 6.25, 'railing', 'steel', 'Cable Station'),
+  solid(-4.65, 4.0, 5.2, 30.275, 0.3, 6.25, 'railing', 'steel', 'Cable Station'),
+  solid(4.65, 4.0, 5.2, 30.275, 0.3, 6.25, 'railing', 'steel', 'Cable Station'),
+  solid(10.35, 4.0, 5.2, 30.275, 0.3, 6.25, 'railing', 'steel', 'Cable Station'),
+  // Invisible collision shells matching docked cable car closed side & rear bulkheads (keeps players safely inside cabin/bay!)
+  solid(-7.5, 4.0, 7.2, 31.85, 5.4, 0.3, 'cabinCollider', 'steel', 'Cable Station'),
+  solid(7.5, 4.0, 7.2, 31.85, 5.4, 0.3, 'cabinCollider', 'steel', 'Cable Station'),
+  solid(-9.35, 4.0, 7.2, 29.5, 0.2, 4.6, 'cabinCollider', 'steel', 'Cable Station'),
+  solid(-5.65, 4.0, 7.2, 29.5, 0.2, 4.6, 'cabinCollider', 'steel', 'Cable Station'),
+  solid(5.65, 4.0, 7.2, 29.5, 0.2, 4.6, 'cabinCollider', 'steel', 'Cable Station'),
+  solid(9.35, 4.0, 7.2, 29.5, 0.2, 4.6, 'cabinCollider', 'steel', 'Cable Station'),
   // North facade of Cable Station along z = 20.2 (3 exits: West x:-22..-18, Center x:-3..3, East x:18..22)
-  solid(-10.5, 4.0, 9.4, 20.2, 15, 0.6, 'wall', 'concrete', 'Cable Station'),
-  solid(10.5, 4.0, 9.4, 20.2, 15, 0.6, 'wall', 'concrete', 'Cable Station'),
+  solid(-10.5, 4.0, 10.6, 20.2, 15, 0.6, 'wall', 'concrete', 'Cable Station'),
+  solid(10.5, 4.0, 10.6, 20.2, 15, 0.6, 'wall', 'concrete', 'Cable Station'),
   // Cable Station central control booth, arrival baffle & baggage cover (breaks long station sightlines)
   solid(0, 4.0, 6.8, 25.5, 4.4, 3.2, 'console', 'steel', 'Cable Station'),
   solid(0, 4.0, 6.8, 21.4, 3.0, 0.6, 'baffle', 'concrete', 'Cable Station'),
@@ -343,8 +362,8 @@ alpine.solids = [
   solid(-17.7, 4.0, 7.6, -1.5, 0.6, 5, 'wall', 'concrete', 'Power Station'),
   solid(-17.7, 0, 3.66, 6, 0.6, 10, 'wall', 'concrete', 'Power Station'),
   solid(-17.7, 4.0, 7.6, 9.5, 0.6, 3, 'wall', 'concrete', 'Power Station'),
-  // Power Station Upper Gallery interior safety railing (overlooking Site B generators!)
-  solid(-25.85, 4.0, 5.15, 3, 0.25, 10, 'railing', 'steel', 'Power Station'),
+  // Power Station Upper Gallery interior safety railing (starts cleanly 10cm clear of Stair #3 top riser!)
+  solid(-25.85, 4.0, 5.15, 3.05, 0.25, 9.9, 'railing', 'steel', 'Power Station'),
   solid(-21.85, 4.0, 5.15, -8, 0.25, 12, 'railing', 'steel', 'Power Station'),
   // West Command Exterior Catwalk west safety railing (x = -22.1, z: -18..-14.6)
   solid(-22.1, 4.0, 5.15, -16.3, 0.25, 3.4, 'railing', 'steel', 'Command Center'),
@@ -429,7 +448,7 @@ alpine.solids = [
   solid(10.3, -3.6, -0.35, 5.65, 0.6, 9.3, 'wall', 'concrete', 'Maintenance Level'), // Central E wall S (z: 1.0..10.3)
   solid(10.3, -3.6, -0.35, -9.8, 0.6, 9.6, 'wall', 'concrete', 'Maintenance Level'), // Central E wall N (z: -14.6..-5)
   solid(3.0, -3.6, -0.35, -14.3, 14.0, 0.6, 'wall', 'concrete', 'Maintenance Level'), // Central N wall (x: -4..10)
-  solid(-7.0, -3.6, -0.35, -17.3, 6.0, 0.6, 'wall', 'concrete', 'Maintenance Level'), // North landing back cap (x: -10..-4)
+  solid(-7.0, -3.6, -0.35, -24.3, 6.0, 0.6, 'wall', 'concrete', 'Maintenance Level'), // North stair shaft back cap (z < -24)
   // Maintenance Workshop interior machinery, pillars & crates
   solid(-3.2, -3.6, -0.35, -3.5, 1.2, 1.2, 'pillar', 'concrete', 'Maintenance Level'),
   solid(3.2, -3.6, -0.35, -3.5, 1.2, 1.2, 'pillar', 'concrete', 'Maintenance Level'),
@@ -455,7 +474,7 @@ alpine.solids = [
 
 // Legacy `covers` summary array (used for UI counts & minimap outline compatibility)
 alpine.covers = alpine.solids
-  .filter((s) => s.kind !== 'slab' && s.kind !== 'roof' && s.kind !== 'lintel' && s.y1 > 0)
+  .filter((s) => s.kind !== 'slab' && s.kind !== 'roof' && s.kind !== 'lintel' && s.kind !== 'cabinCollider' && s.y1 > 0)
   .map((s) => ({
     x: s.x,
     z: s.z,
@@ -482,11 +501,31 @@ export function isAlpineAttacker(s, p) {
   return p.team === (s.attackTeam ?? 0)
 }
 
+// Shared physically accurate cableway elevation curve (used 1:1 by both moving cable cars and rendered track cables!)
+// Levels smoothly onto station guide rails at z <= 35.0 so cars glide horizontally through the open portal berths.
+export function cableElevationAtZ(z) {
+  const dockZ = CABLE_BAYS[0].dockZ
+  const dockY = CABLE_BAYS[0].dockY
+  const levelZ = 35.0
+  if (z <= dockZ) return dockY
+  if (z <= levelZ) {
+    const f = (z - dockZ) / (levelZ - dockZ)
+    return dockY - 0.14 * f * f
+  }
+  if (z <= CABLE_START_Z) {
+    const u = (z - levelZ) / (CABLE_START_Z - levelZ)
+    const entryY = dockY - 0.14
+    const sag = Math.sin(u * Math.PI) * 1.45
+    return entryY + (CABLE_START_Y - entryY) * Math.pow(u, 1.08) - sag
+  }
+  const extra = (z - CABLE_START_Z) / 56
+  return CABLE_START_Y - extra * 15.5
+}
+
 export function cableCarState(s, now) {
   const round = s?.round || 1
   const dur = alpineIntroDuration(round)
   const startZ = round <= 1 ? CABLE_START_Z : CABLE_SHORT_START_Z
-  const startY = round <= 1 ? CABLE_START_Y : CABLE_SHORT_START_Y
   const dockZ = CABLE_BAYS[0].dockZ
   const dockY = CABLE_BAYS[0].dockY
 
@@ -500,11 +539,10 @@ export function cableCarState(s, now) {
   const raw = Math.max(0, Math.min(1, (now - startedAt) / Math.max(1, dur)))
   // Arrival finishes docking at 88% of countdown, then doors slide smoothly open over 88% -> 100%
   const travelT = Math.min(1, raw / 0.88)
-  // Smooth cubic ease-out deceleration into the station bumpers
+  // Smooth cubic ease-out deceleration into the open terminal docking berths
   const ease = 1 - Math.pow(1 - travelT, 2.75)
   const z = startZ + (dockZ - startZ) * ease
-  const sag = Math.sin(travelT * Math.PI) * (round <= 1 ? 1.85 : 0.75)
-  const y = startY + (dockY - startY) * ease - sag
+  const y = cableElevationAtZ(z)
   const doorOpen = raw <= 0.86 ? 0 : Math.min(1, (raw - 0.86) / 0.14)
   const speed = travelT < 1 ? (1 - travelT) * (round <= 1 ? 14 : 9) : 0
   const sway = (1 - ease) * Math.sin(raw * Math.PI * 3.5) * 0.022

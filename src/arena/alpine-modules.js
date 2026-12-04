@@ -171,14 +171,25 @@ export function alpineRailing(parent, b, glassMat = null) {
   return { g, pane: null }
 }
 
-// Reusable industrial airlock doorway surround with subtle amber/cyan overhead status bar
-export function alpineDoorFrame(parent, x, y, z, width, height, rotY = 0, accent = ALPINE_PALETTE.warmSoft) {
+// Reusable industrial airlock doorway surround with jambs cleanly inset inside the opening (zero wall coplanarity!)
+export function alpineDoorFrame(
+  parent,
+  x,
+  y,
+  z,
+  width,
+  height,
+  rotY = 0,
+  accent = ALPINE_PALETTE.warmSoft,
+  thick = 0.74
+) {
   const g = group(parent, x, y, z)
   g.rotation.y = rotY
-  const thick = 0.74
-  box(g, -width / 2 - 0.14, height / 2, 0, 0.28, height, thick, ALPINE_PALETTE.steelDark)
-  box(g, width / 2 + 0.14, height / 2, 0, 0.28, height, thick, ALPINE_PALETTE.steelDark)
-  box(g, 0, height + 0.16, 0, width + 0.56, 0.32, thick + 0.08, ALPINE_PALETTE.steelMid)
+  const jambW = Math.min(0.26, width * 0.12)
+  // Jambs sit strictly inside [-width/2, +width/2] against the wall ends -> zero overlapping faces with concrete walls!
+  box(g, -width / 2 + jambW / 2 + 0.005, height / 2, 0, jambW, height, thick, ALPINE_PALETTE.steelDark)
+  box(g, width / 2 - jambW / 2 - 0.005, height / 2, 0, jambW, height, thick, ALPINE_PALETTE.steelDark)
+  box(g, 0, height + 0.16, 0, width - 0.01, 0.32, thick + 0.08, ALPINE_PALETTE.steelMid)
   // Status bars cleanly proud of header faces (header spans ±(thick/2+0.04))
   box(g, 0, height + 0.16, thick / 2 + 0.075, width * 0.6, 0.075, 0.04, accent)
   box(g, 0, height + 0.16, -thick / 2 - 0.075, width * 0.6, 0.075, 0.04, accent)
@@ -335,10 +346,10 @@ export function alpineCrate(parent, b, exterior = false) {
   const cy = b.y0 + h / 2
   const innerH = Math.max(0.2, h - 0.32)
   const bodyMat = (Math.abs(Math.round(b.x + b.z)) % 2 === 0) ? ALPINE_PALETTE.crateSlate : ALPINE_PALETTE.crateOlive
-  // Cleanly stacked non-coplanar crate: bottom rim (y0..y0+0.16), core + corner posts (innerH), top rim (y1-0.16..y1)
+  // Cleanly stacked non-coplanar crate: bottom rim, recessed core (slightly shorter in Y), corner posts, top rim
   box(g, b.x, b.y0 + 0.08, b.z, b.w, 0.16, b.d, ALPINE_PALETTE.steelDark)
   box(g, b.x, b.y1 - 0.08, b.z, b.w, 0.16, b.d, ALPINE_PALETTE.steelDark)
-  box(g, b.x, cy, b.z, b.w - 0.16, innerH, b.d - 0.16, bodyMat)
+  box(g, b.x, cy, b.z, b.w - 0.18, Math.max(0.16, innerH - 0.02), b.d - 0.18, bodyMat)
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       box(g, b.x + sx * (b.w / 2 - 0.07), cy, b.z + sz * (b.d / 2 - 0.07), 0.14, innerH, 0.14, ALPINE_PALETTE.steelDark)
@@ -364,10 +375,10 @@ export function alpineSnowcat(parent, b) {
       wheel.rotation.z = Math.PI / 2
     }
   }
-  // Chassis deck & rear insulated equipment bed (cleanly non-overlapping Y stacks)
+  // Chassis deck & rear insulated equipment bed (cleanly behind forward cab -> zero overlap!)
   box(g, b.x, b.y0 + 0.96, b.z, b.w - 0.22, 0.44, b.d - 0.16, ALPINE_PALETTE.steelDark)
-  box(g, b.x, b.y0 + 1.64, b.z + 1.15, b.w - 0.32, 0.92, b.d * 0.5, ALPINE_PALETTE.safetyAmber)
-  box(g, b.x, b.y0 + 2.17, b.z + 1.15, b.w - 0.26, 0.14, b.d * 0.52, ALPINE_PALETTE.snow)
+  box(g, b.x, b.y0 + 1.64, b.z + 1.32, b.w - 0.32, 0.92, b.d * 0.45, ALPINE_PALETTE.safetyAmber)
+  box(g, b.x, b.y0 + 2.17, b.z + 1.32, b.w - 0.26, 0.14, b.d * 0.47, ALPINE_PALETTE.snow)
   // Forward armored alpine cab + windshield + snow cap
   box(g, b.x, b.y0 + 1.8, b.z - 1.35, b.w - 0.36, 1.24, 2.25, ALPINE_PALETTE.steelMid)
   box(g, b.x, b.y0 + 1.96, b.z - 2.52, b.w - 0.64, 0.56, 0.06, neon('#92bfd4', 0.55))

@@ -52,14 +52,17 @@ void main() {
   float y = d.y;
   float h = max(y, 0.0);
 
-  // Rayleigh vertical sky gradient with subtle coastal atmospheric depth
-  vec3 col = mix(${vec3(hc)}, ${vec3(mc)}, pow(smoothstep(0.0, 0.34, h), 0.78));
+  // Rayleigh vertical sky gradient with subtle coastal atmospheric depth (NaN-safe pow/normalize guards!)
+  vec3 col = mix(${vec3(hc)}, ${vec3(mc)}, pow(max(smoothstep(0.0, 0.34, h), 1e-4), 0.78));
   col = mix(col, ${vec3(zc)}, smoothstep(0.18, 0.86, h));
 
   // Warm solar scattering band toward the sun azimuth (Mie forward scatter)
-  float sunCos = max(dot(d, s), 0.0);
+  float sunCos = max(dot(d, s), 1e-4);
   float horizonBand = exp(-h * 5.2);
-  float sunAzimuth = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(s.x, 0.0, s.z))), 0.0), 2.5);
+  vec2 dHoriz = d.xz;
+  float dHorizLen = length(dHoriz);
+  vec2 dHorizDir = dHorizLen > 1e-4 ? dHoriz / dHorizLen : vec2(0.0, 1.0);
+  float sunAzimuth = pow(max(dot(dHorizDir, normalize(s.xz)), 1e-4), 2.5);
   col += ${vec3(st)} * (0.28 * horizonBand * sunAzimuth + 0.14 * pow(sunCos, 5.0));
 
   // Layered sunlit cumulus clouds with directional self-shadowing & silver lining
@@ -396,7 +399,11 @@ export function createValleyFog(scene, { y = -26, size = 560, color = '#c4d6e3',
       uniform float uTime;
       uniform vec3 uColor;
       uniform float uOpacity;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float hash(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p);
         f = f * f * (3.0 - 2.0 * f);
@@ -428,7 +435,7 @@ export function createValleyFog(scene, { y = -26, size = 560, color = '#c4d6e3',
     mesh,
     mat,
     update(time) {
-      mat.uniforms.uTime.value = time
+      mat.uniforms.uTime.value = time % 1200
     }
   }
 }
@@ -507,7 +514,7 @@ export function createSnowfall(scene, maxCount = 1800) {
       mat.uniforms.uOpacity.value = level === 'low' ? 0.3 : level === 'high' ? 0.46 : 0.4
     },
     update(time, camPos) {
-      mat.uniforms.uTime.value = time
+      mat.uniforms.uTime.value = time % 1200
       if (camPos) mat.uniforms.uCenter.value.copy(camPos)
     }
   }

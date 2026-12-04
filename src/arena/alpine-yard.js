@@ -11,9 +11,8 @@ import {
   ALPINE_Y_LOW,
   ALPINE_Y_MID,
   CABLE_BAYS,
-  CABLE_START_Y,
-  CABLE_START_Z,
-  cableCarState
+  cableCarState,
+  cableElevationAtZ
 } from '../../shared/alpine.js'
 import {
   SKY_PRESETS,
@@ -88,30 +87,18 @@ function alpineLighting(scene, gl) {
   return { sun, skyFill }
 }
 
-// Build exact 3D cableway curves matching cableCarState() sag so bogie wheels track the cables!
+// Build exact 3D cableway curves matching cableElevationAtZ() 1:1 so bogie wheels stay locked to the cables!
 function buildCablewayInfrastructure(parent) {
   const cableMat = P.steelDark
   const bogieOffset = 5.74
-  const dockZ = CABLE_BAYS[0].dockZ
   const dockY = CABLE_BAYS[0].dockY
-
-  // Sample exact arrival trajectory curve + valley extension to lower transfer station (z=160, y=-31)
-  const curvePoint = (z) => {
-    if (z <= dockZ) return dockY + bogieOffset
-    if (z <= CABLE_START_Z) {
-      const f = (z - dockZ) / (CABLE_START_Z - dockZ)
-      const sag = Math.sin(f * Math.PI) * 1.85
-      return dockY + (CABLE_START_Y - dockY) * f - sag + bogieOffset
-    }
-    const extra = (z - CABLE_START_Z) / 56
-    return CABLE_START_Y - extra * 15.5 + bogieOffset
-  }
+  const curvePoint = (z) => cableElevationAtZ(z) + bogieOffset
 
   for (const bay of CABLE_BAYS) {
-    // Anchor gantry rail inside Cable Station ceiling (z = 22.5 -> 33.8)
-    box(parent, bay.x, dockY + bogieOffset + 0.15, 28.2, 0.56, 0.42, 11.8, P.steelMid)
-    // Dual parallel heavy track cables + central haul wire descending down the chasm
-    const zStops = [25, 33.8, 46, 62, 78, 94, 108, 126, 144, 162]
+    // Overhead anchor gantry rail inside raised Cable Station ceiling (y: 9.81..10.17, cleanly below 10.6 roof!)
+    box(parent, bay.x, dockY + bogieOffset + 0.25, 28.4, 0.52, 0.36, 11.2, P.steelMid)
+    // Dual parallel heavy track cables + central haul wire descending cleanly through open portals down the chasm
+    const zStops = [25, 29.5, 35.0, 42, 52, 62, 78, 94, 108, 126, 144, 162]
     for (let i = 0; i < zStops.length - 1; i++) {
       const z0 = zStops[i],
         z1 = zStops[i + 1]
@@ -291,11 +278,18 @@ export function buildAlpine(scene, gl) {
   const cliffDarkMat = solid('#323c45')
   // Main bedrock base strictly beneath Maintenance floor slabs (y: -48..-4.0, x: -34.6..34.6, z: -32.6..20.8)
   box(staticArch, 0, -26.0, -5.9, 69.2, 44.0, 53.4, cliffRockMat)
-  // South cliff face directly underneath Cable Station (z: 20.8..37.6 strictly south of retaining walls, top = 3.60m below L2 slab)
-  box(staticArch, 0, -22.2, 29.2, 69.2, 51.6, 16.8, cliffRockMat)
+  // South cliff bedrock under Cable Station Main Boarding Hall (z: 20.8..27.0, top = 3.60m cleanly beneath L2 slab!)
+  box(staticArch, 0, -22.2, 23.9, 69.2, 51.6, 6.2, cliffRockMat)
+  // Three disjoint terminal piers south of z=27.0 (z: 27.0..34.4, y: -48..3.60) carving open 5.4m-wide cable car bays!
+  box(staticArch, -22.4, -22.2, 30.7, 24.4, 51.6, 7.4, cliffRockMat) // West pier (x: -34.6..-10.2)
+  box(staticArch, 0, -22.2, 30.7, 9.6, 51.6, 7.4, cliffRockMat) // Center pier (x: -4.8..+4.8)
+  box(staticArch, 22.4, -22.2, 30.7, 24.4, 51.6, 7.4, cliffRockMat) // East pier (x: +10.2..+34.6)
+  // Deep recessed gorge bedrock beneath the two open cable car approach bays (y: -48..-10.0 -> 14m open air under cars!)
+  box(staticArch, -7.5, -29.0, 30.7, 5.4, 38.0, 7.4, cliffDarkMat)
+  box(staticArch, 7.5, -29.0, 30.7, 5.4, 38.0, 7.4, cliffDarkMat)
   // Outer rocky cliff skirts cleanly partitioned outside ±34.6 in X and -32.6 in Z (zero overlap with each other or walls!)
-  box(staticArch, -45.0, -24.2, 2.5, 20.8, 47.6, 70.2, cliffDarkMat)
-  box(staticArch, 45.0, -24.2, 2.5, 20.8, 47.6, 70.2, cliffDarkMat)
+  box(staticArch, -45.0, -24.2, 0.9, 20.8, 47.6, 67.0, cliffDarkMat)
+  box(staticArch, 45.0, -24.2, 0.9, 20.8, 47.6, 67.0, cliffDarkMat)
   box(staticArch, 0, -24.2, -44.0, 110.8, 47.6, 22.8, cliffRockMat)
   // Deep snowy glacial valley floor far below (y = -88m)
   const valleyFloor = new T.Mesh(
@@ -336,6 +330,7 @@ export function buildAlpine(scene, gl) {
   // 2. WALKABLE FLOOR DECKS (1:1 WITH alpine.floors) & 10 STAIRCASES
   // ============================================================================
   for (const f of alpine.floors) {
+    if (f.dockBay) continue // Open cable car docking well: visually supported by the moving cable car floor!
     const mat =
       f.surface === 'snow'
         ? snowFloorMat
@@ -357,7 +352,7 @@ export function buildAlpine(scene, gl) {
   // 3. ARCHITECTURAL WALLS, ROOFS, RAILINGS & TACTICAL COVER (1:1 WITH alpine.solids)
   // ============================================================================
   for (const b of alpine.solids) {
-    if (b.kind === 'slab') continue // Rendered cleanly with exact floor materials above
+    if (b.kind === 'slab' || b.kind === 'cabinCollider') continue // Slabs rendered above; cabinColliders match moving car hull!
     const h = b.y1 - b.y0
     const cy = b.y0 + h / 2
 
@@ -441,13 +436,13 @@ export function buildAlpine(scene, gl) {
   alpineWindowStrip(glassGroup, staticArch, 10.62, 5.05, 6.75, -12.0, 14.5, 'x', glassMat)
   alpineWindowStrip(glassGroup, staticArch, 18.3, 5.1, 6.9, -14.15, 3.5, 'z', glassMat)
 
-  // Industrial airlock doorway surrounds cleanly aligned to walls & terminating flush beneath L2 slabs
+  // Industrial airlock doorway surrounds cleanly inset inside wall openings (zero coplanar jamb/wall z-fighting!)
   alpineDoorFrame(staticArch, 0, 0, -12.0, 10.0, 3.34, 0, P.cyanScreen) // Command L1 South main entrance
-  alpineDoorFrame(staticArch, 0, 4.0, -12.0, 5.64, 2.88, 0, P.cyanScreen) // Skybridge -> Command L2 entrance
+  alpineDoorFrame(staticArch, 0, 4.0, -12.0, 5.9, 2.75, 0, P.cyanScreen, 0.56) // Skybridge -> Command L2 entrance
   alpineDoorFrame(staticArch, -23, 0, 11.3, 4.0, 3.4, 0, P.warmSoft) // Power Station South entrance
   alpineDoorFrame(staticArch, -17.7, 0, -1.5, 5.0, 3.34, Math.PI / 2, P.warmSoft) // Power Station East entrance
   alpineDoorFrame(staticArch, -27, 0, -14.3, 4.0, 3.4, 0, P.warmSoft) // Power Station North entrance
-  alpineDoorFrame(staticArch, -18.0, 4.0, -15.0, 1.9, 3.2, Math.PI / 2, P.cyanScreen) // West Catwalk -> Command L2
+  alpineDoorFrame(staticArch, -18.0, 4.0, -15.0, 2.0, 3.2, Math.PI / 2, P.cyanScreen) // West Catwalk -> Command L2
   alpineDoorFrame(staticArch, 0, 4.0, 20.2, 6.0, 3.5, 0, P.warmSoft) // Cable Station Center Grand Exit
   alpineDoorFrame(staticArch, -20, 4.0, 20.2, 4.0, 3.5, 0, P.warmSoft) // Cable Station West Exit
 
@@ -461,11 +456,11 @@ export function buildAlpine(scene, gl) {
     rod(staticArch, [px, -1.05, -13.5], [px, -1.05, 9.5], 0.1, P.pipeBlue, 6)
   }
 
-  // Cable Station bay safety markings (non-overlapping corners, lifted cleanly above concrete deck)
+  // Cable Station bay safety markings cleanly on the concrete boarding platform & wing edges (clear of open berths!)
   for (const bay of CABLE_BAYS) {
-    box(staticArch, bay.x, ALPINE_Y_HIGH + 0.02, 26.775, 4.85, 0.04, 0.35, P.safetyAmber)
-    box(staticArch, bay.x - 2.3, ALPINE_Y_HIGH + 0.02, 29.675, 0.25, 0.04, 5.45, P.safetyAmber)
-    box(staticArch, bay.x + 2.3, ALPINE_Y_HIGH + 0.02, 29.675, 0.25, 0.04, 5.45, P.safetyAmber)
+    box(staticArch, bay.x, ALPINE_Y_HIGH + 0.02, 26.8, 5.8, 0.04, 0.32, P.safetyAmber)
+    box(staticArch, bay.x - 3.25, ALPINE_Y_HIGH + 0.02, 30.25, 0.24, 0.04, 6.2, P.safetyAmber)
+    box(staticArch, bay.x + 3.25, ALPINE_Y_HIGH + 0.02, 30.25, 0.24, 0.04, 6.2, P.safetyAmber)
   }
 
   // ============================================================================
@@ -514,7 +509,7 @@ export function buildAlpine(scene, gl) {
   const wheelMat = new T.MeshStandardMaterial({ color: '#d89032', roughness: 0.44, metalness: 0.52 })
   const hubMat = new T.MeshStandardMaterial({ color: '#273139', roughness: 0.36, metalness: 0.75 })
   for (const bay of CABLE_BAYS) {
-    const bw = group(animGroup, bay.x, ALPINE_Y_HIGH + 5.45, 24.4)
+    const bw = group(animGroup, bay.x, ALPINE_Y_HIGH + 5.74, 24.4)
     const rim = new T.Mesh(new T.TorusGeometry(1.75, 0.16, 10, 24), wheelMat)
     rim.rotation.x = Math.PI / 2
     bw.add(rim)
@@ -535,9 +530,9 @@ export function buildAlpine(scene, gl) {
 
   // Warm industrial floodlights & interior bulkhead glow fixtures (cold-vs-warm contrast!)
   const floodSpots = [
-    [-12, 9.1, 22, 0, 2.8, '#ffab4c'],
-    [12, 9.1, 22, 0, 2.8, '#ffab4c'],
-    [0, 9.1, 29, 0, 3.0, '#ffba66'],
+    [-12, 10.35, 22, 0, 2.8, '#ffab4c'],
+    [12, 10.35, 22, 0, 2.8, '#ffab4c'],
+    [0, 10.35, 29, 0, 3.0, '#ffba66'],
     [-8, 6.7, -11.5, 0, 2.4, '#ffaa4f'],
     [8, 6.7, -11.5, 0, 2.4, '#ffaa4f'],
     [22, 6.4, 15, 0, 2.5, '#ffab4c'],
@@ -610,10 +605,11 @@ export function buildAlpine(scene, gl) {
       })
     }
 
-    // 2. Spinning Cable Station bullwheels (spin rapidly during ascent, slow gently idle when docked)
+    // 2. Spinning Cable Station bullwheels (wrapped cleanly modulo 2*PI so float precision stays rock solid)
     const wheelRate = car.docked ? 0.14 : 1.65 + car.speed * 0.18
+    const twoPi = Math.PI * 2
     for (let i = 0; i < bullwheels.length; i++) {
-      bullwheels[i].rotation.y += wheelRate * 0.016 * (i === 0 ? 1 : -1)
+      bullwheels[i].rotation.y = (bullwheels[i].rotation.y + wheelRate * 0.016 * (i === 0 ? 1 : -1)) % twoPi
     }
 
     // 3. Slowly rotating HVAC ventilation fans & Comms Tower radar dish
