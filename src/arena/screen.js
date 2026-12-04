@@ -1036,7 +1036,9 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
           : 'ARMORED CONVOY INBOUND'
         : 'DEFEND BLACKWATER DAM'
     sub = atk
-      ? `Hydro Station BW-04 · Protected during transit · Live in ${Math.max(1, seconds)}s`
+      ? conv.stopped
+        ? `Ramp deployed · Press W to move out of APC · Live in ${Math.max(1, seconds)}s`
+        : `Hydro Station BW-04 · Protected during transit · Live in ${Math.max(1, seconds)}s`
       : `Guard Industrial Hall (Site A · L1) & Operations Building (Site B · L2) · Live in ${Math.max(1, seconds)}s`
   } else if (alpineMap && s.phase === 'countdown' && me.hp) {
     const swapBanner = s.round > 1 && (s.round - 1) % alpine.swapAfter === 0

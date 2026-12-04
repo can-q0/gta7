@@ -42,6 +42,7 @@ import {
 } from './alpine.js'
 import {
   blackwater,
+  BLACKWATER_APC_FLOOR_Y,
   BLACKWATER_Y_GROUND,
   BLACKWATER_Y_UPPER,
   blackwaterCanStep,
@@ -167,12 +168,12 @@ function navData(map) {
   if (map === blackwater.id) {
     const data = layeredNavData(
       blackwater.id,
-      [BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER],
+      [BLACKWATER_Y_GROUND, BLACKWATER_APC_FLOOR_Y, BLACKWATER_Y_UPPER],
       blackwater.ramps,
-      -31,
-      31,
-      -28,
-      33
+      -41,
+      41,
+      -37,
+      43
     )
     grids.set(map, data)
     return data
@@ -314,28 +315,28 @@ function patrol(s, bot) {
     if (atk) {
       return lane % 2 === 0
         ? [
-            point(-14.5, 14, BLACKWATER_Y_GROUND), // Industrial Hall South entry
-            point(siteA.x + 1.5, siteA.z, BLACKWATER_Y_GROUND), // Industrial Hall Site A
-            point(-14, -22, BLACKWATER_Y_GROUND), // Panoramic Terrace flank
-            point(siteB.x, siteB.z + 2.5, BLACKWATER_Y_UPPER) // Operations L2 Site B
+            point(-19.0, 18.0, BLACKWATER_Y_GROUND), // Industrial Hall South entry
+            point(siteA.x + 2.0, siteA.z, BLACKWATER_Y_GROUND), // Industrial Hall Site A
+            point(-20.0, -29.0, BLACKWATER_Y_GROUND), // Panoramic Terrace flank
+            point(siteB.x, siteB.z + 3.0, BLACKWATER_Y_UPPER) // Operations L2 Site B
           ]
         : [
-            point(14.5, 14, BLACKWATER_Y_GROUND), // Maintenance Workshop South entry
-            point(12, 0.5, BLACKWATER_Y_UPPER), // Maintenance L2 Pipe Gallery
-            point(0, 0.5, BLACKWATER_Y_UPPER), // Upper Crossover Bridge
-            point(siteB.x, siteB.z + 2.5, BLACKWATER_Y_UPPER)
+            point(19.0, 18.0, BLACKWATER_Y_GROUND), // Maintenance Workshop South entry
+            point(15.5, 1.0, BLACKWATER_Y_UPPER), // Maintenance L2 Pipe Gallery
+            point(0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge
+            point(siteB.x, siteB.z + 3.0, BLACKWATER_Y_UPPER)
           ]
     }
     return lane % 2 === 0
       ? [
-          point(18, -20, BLACKWATER_Y_UPPER), // Operations L2 Site B
-          point(-8, -18, BLACKWATER_Y_UPPER), // Panoramic Terrace L2 overlook
-          point(-11.5, 0, BLACKWATER_Y_UPPER) // Industrial Hall East Catwalk
+          point(24.0, -25.0, BLACKWATER_Y_UPPER), // Operations L2 Site B
+          point(-11.0, -22.5, BLACKWATER_Y_UPPER), // Panoramic Terrace L2 overlook
+          point(-15.0, 1.0, BLACKWATER_Y_UPPER) // Industrial Hall East Catwalk
         ]
       : [
-          point(-18, -1, BLACKWATER_Y_GROUND), // Industrial Hall Site A
-          point(0, -8, BLACKWATER_Y_GROUND), // Central Courtyard North
-          point(18, -10, BLACKWATER_Y_GROUND) // Maintenance Workshop North
+          point(-24.0, -1.0, BLACKWATER_Y_GROUND), // Industrial Hall Site A
+          point(0, -10.0, BLACKWATER_Y_GROUND), // Central Courtyard North
+          point(24.0, -12.0, BLACKWATER_Y_GROUND) // Maintenance Workshop North
         ]
   }
   if (s.map === alpine.id) {
@@ -804,16 +805,16 @@ export class ArenaBot {
         }
         if (!inSite && !planterBusy && (botIdx === 0 || aliveTeam.length <= 2)) {
           this.blackwaterGoal = point(
-            targetSite.id === 'A' ? targetSite.x + 1.4 : targetSite.x,
-            targetSite.id === 'A' ? targetSite.z : targetSite.z + 2.4,
+            targetSite.id === 'A' ? targetSite.x + 1.8 : targetSite.x,
+            targetSite.id === 'A' ? targetSite.z : targetSite.z + 3.0,
             targetSite.y
           )
         } else {
           const flanks = [
-            point(-11.5, 1, BLACKWATER_Y_UPPER), // Industrial Hall L2 Catwalk
-            point(0, 0.5, BLACKWATER_Y_UPPER), // Upper Crossover Bridge
-            point(-14, -22, BLACKWATER_Y_GROUND), // Panoramic Terrace L1
-            point(20, -4, BLACKWATER_Y_GROUND) // Maintenance Workshop L1
+            point(-15.0, 1.0, BLACKWATER_Y_UPPER), // Industrial Hall L2 Catwalk
+            point(0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge
+            point(-20.0, -29.0, BLACKWATER_Y_GROUND), // Panoramic Terrace L1
+            point(28.0, -4.0, BLACKWATER_Y_GROUND) // Maintenance Workshop L1
           ]
           this.blackwaterGoal = flanks[(botIdx + s.round) % flanks.length]
         }
@@ -821,11 +822,11 @@ export class ArenaBot {
         const hold =
           bomb.siteId === 'A'
             ? botIdx % 2 === 0
-              ? point(-11.5, -1, BLACKWATER_Y_UPPER)
-              : point(-17.5, -9, BLACKWATER_Y_GROUND)
+              ? point(-15.0, -1.0, BLACKWATER_Y_UPPER)
+              : point(-23.0, -11.0, BLACKWATER_Y_GROUND)
             : botIdx % 2 === 0
-              ? point(15, -20, BLACKWATER_Y_UPPER)
-              : point(23, -20, BLACKWATER_Y_UPPER)
+              ? point(19.0, -25.0, BLACKWATER_Y_UPPER)
+              : point(30.0, -25.0, BLACKWATER_Y_UPPER)
         this.blackwaterGoal = hold
       }
       return null
@@ -846,10 +847,10 @@ export class ArenaBot {
       this.blackwaterGoal = point(bomb.x, bomb.z, bomb.y ?? 0)
     } else {
       const holds = [
-        point(-18, -1, BLACKWATER_Y_GROUND), // Industrial Hall Site A
-        point(18, -20, BLACKWATER_Y_UPPER), // Operations Building Site B
-        point(0, 0.5, BLACKWATER_Y_UPPER), // Upper Crossover Bridge mid control
-        point(20, -8, BLACKWATER_Y_GROUND) // Maintenance Workshop anchor
+        point(-24.0, -1.0, BLACKWATER_Y_GROUND), // Industrial Hall Site A
+        point(24.0, -25.0, BLACKWATER_Y_UPPER), // Operations Building Site B
+        point(0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge mid control
+        point(28.0, -10.0, BLACKWATER_Y_GROUND) // Maintenance Workshop anchor
       ]
       this.blackwaterGoal = holds[botIdx % holds.length]
     }

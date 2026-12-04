@@ -1,12 +1,14 @@
 // Blackwater Dam — remote forested valley hydroelectric complex competitive PvP map.
-// Signature features: twin 6x6 armored personnel carriers (APCs) arriving along a
-// winding wet pine-forest road into a Staging Courtyard with automatic rear doors,
-// monumental double-height Industrial Hall centerpiece, brutalist concrete & modern
-// glass architecture across 2 playable levels (~64% indoor / ~36% outdoor), and a
-// colossal decorative concrete hydroelectric dam dominating the northern canyon.
+// Signature features: twin 6x6 armored personnel carriers (APCs) arriving smoothly along
+// a winding 2-lane wet pine-forest road into a Staging Courtyard with automatic rear doors
+// (players remain inside their vehicle at live and move out themselves), monumental
+// double-height Industrial Hall centerpiece, brutalist concrete & modern glass architecture
+// across 2 spacious playable levels (~63% indoor / ~37% outdoor), and a colossal decorative
+// concrete hydroelectric dam dominating the northern canyon.
 
 export const BLACKWATER_Y_GROUND = 0.0
-export const BLACKWATER_Y_UPPER = 4.2
+export const BLACKWATER_Y_UPPER = 4.4
+export const BLACKWATER_APC_FLOOR_Y = 0.36
 
 export const BLACKWATER_INTRO_MS = 7400 // Full Round 1 armored convoy arrival (7.4s)
 export const BLACKWATER_SHORT_INTRO_MS = 3800 // Shortened Round 2+ courtyard pull-in (3.8s)
@@ -21,25 +23,26 @@ const PLAYER_H = 1.72
 const CROUCH_H = 1.18
 const STEP_UP = 0.52
 
-// Twin armored personnel carriers (BW-01 West, BW-02 East)
+// Twin armored personnel carriers (BW-01 West, BW-02 East) parked parallel facing South (rear doors open straight North!)
 export const APC_VEHICLES = [
-  { id: 'BW-01', side: -1, accent: '#c99c38', parkX: -12.5, parkZ: 29.2 },
-  { id: 'BW-02', side: 1, accent: '#6d8f72', parkX: 12.5, parkZ: 29.2 }
+  { id: 'BW-01', side: -1, accent: '#c99c38', parkX: -14.5, parkZ: 34.0 },
+  { id: 'BW-02', side: 1, accent: '#6d8f72', parkX: 14.5, parkZ: 34.0 }
 ]
 
-export const FOREST_ROAD_START_Z = 148
-export const FOREST_ROAD_GATE_Z = 35.0
-export const FOREST_ROAD_SHORT_Z = 56.0
+export const FOREST_ROAD_START_Z = 124
+export const FOREST_ROAD_GATE_Z = 45.0
+export const FOREST_ROAD_SHORT_Z = 68.0
 
-// Two seated riders per APC (4 total Attackers)
+// Two seated riders per APC positioned forward in the spacious 5.2m troop bay so the full interior,
+// benches, side windows, squadmate, and rear double-doors frame cleanly in inside-car POV!
 const APC_SEATS = [
-  { apc: 0, lx: -0.66, lz: 0.45 },
-  { apc: 1, lx: 0.66, lz: 0.45 },
-  { apc: 0, lx: 0.66, lz: 1.45 },
-  { apc: 1, lx: -0.66, lz: 1.45 }
+  { apc: 0, lx: -0.62, lz: -0.25 },
+  { apc: 1, lx: 0.62, lz: -0.25 },
+  { apc: 0, lx: 0.62, lz: 1.05 },
+  { apc: 1, lx: -0.62, lz: 1.05 }
 ]
 
-const floor = (x, z, w, d, y, surface, zone, indoor = false) => ({
+const floor = (x, z, w, d, y, surface, zone, indoor = false, vehicleDeck = false) => ({
   x,
   z,
   w,
@@ -47,11 +50,12 @@ const floor = (x, z, w, d, y, surface, zone, indoor = false) => ({
   y,
   surface,
   zone,
-  indoor
+  indoor,
+  vehicleDeck
 })
 
 // axis: 'z' means elevation interpolates along Z; lowEnd -> yLow, highEnd -> yHigh
-const ramp = (x, z, w, d, axis, lowEnd, highEnd, yLow, yHigh, surface, zone, indoor = false) => ({
+const ramp = (x, z, w, d, axis, lowEnd, highEnd, yLow, yHigh, surface, zone, indoor = false, vehicleRamp = false) => ({
   x,
   z,
   w,
@@ -63,7 +67,8 @@ const ramp = (x, z, w, d, axis, lowEnd, highEnd, yLow, yHigh, surface, zone, ind
   yHigh,
   surface,
   zone,
-  indoor
+  indoor,
+  vehicleRamp
 })
 
 // 3D AABB solid box: center (x, z), width w, depth d, vertical interval [y0, y1]
@@ -84,12 +89,12 @@ export const blackwater = {
   id: 'blackwater',
   name: 'Blackwater Dam',
   code: 'HYDRO STATION BW-04',
-  x: 32,
-  z: 34,
-  minX: -32,
-  maxX: 32,
-  minZ: -29,
-  maxZ: 34,
+  x: 42,
+  z: 44,
+  minX: -42,
+  maxX: 42,
+  minZ: -38,
+  maxZ: 44,
   teams: ['Raiders', 'Defenders'],
   swapAfter: 4,
   winScore: 5,
@@ -99,283 +104,292 @@ export const blackwater = {
       id: 'A',
       name: 'Industrial Hall',
       short: 'Site A · Turbine L1',
-      x: -20.5,
+      x: -26.0,
       y: BLACKWATER_Y_GROUND,
       z: -1.0,
-      radius: 4.9
+      radius: 5.4
     },
     {
       id: 'B',
       name: 'Operations Building',
       short: 'Site B · Hydro Ops L2',
-      x: 18.0,
+      x: 24.0,
       y: BLACKWATER_Y_UPPER,
-      z: -23.0,
-      radius: 4.8
+      z: -29.0,
+      radius: 5.2
     }
   ]
 }
 
 // ============================================================================
-// 1. WALKABLE FLOORS ACROSS 2 PLAYABLE LEVELS (~64% INDOOR / ~36% OUTDOOR)
+// 1. EXPANDED WALKABLE FLOORS ACROSS 2 LEVELS (84m x 82m, ~63.5% INDOOR / ~36.5% OUTDOOR)
 //    Strictly disjoint non-overlapping slabs at each elevation -> zero z-fighting!
 // ============================================================================
 blackwater.floors = [
   // --- LEVEL 1 (y = 0.0) : GROUND FLOOR & EXTERIOR COURTYARDS ---
-  // Industrial Hall L1 (West, x: -32..-9, z: -16..18) — double-height turbine centerpiece (782 m² indoor)
-  floor(-20.5, 1, 23, 34, BLACKWATER_Y_GROUND, 'concrete', 'Industrial Hall', true),
-  // Central Courtyard L1 (Center, x: -9..9, z: -16..18) — open wet concrete courtyard (612 m² outdoor)
-  floor(0, 1, 18, 34, BLACKWATER_Y_GROUND, 'wet-concrete', 'Central Courtyard', false),
-  // Maintenance Workshop L1 (East, x: 9..32, z: -16..18) — enclosed warm industrial bay (782 m² indoor)
-  floor(20.5, 1, 23, 34, BLACKWATER_Y_GROUND, 'concrete', 'Maintenance Workshop', true),
-  // Panoramic Terrace L1 (North-West, x: -32..2, z: -29..-16) — overlooks enormous concrete dam (442 m² outdoor)
-  floor(-15, -22.5, 34, 13, BLACKWATER_Y_GROUND, 'wet-concrete', 'Panoramic Terrace', false),
-  // Operations Building L1 (North-East, x: 2..32, z: -29..-16) — modern administrative lobby & meeting rooms (390 m² indoor)
-  floor(17, -22.5, 30, 13, BLACKWATER_Y_GROUND, 'tile', 'Operations Building', true),
-  // Staging Courtyard L1 (South, x: -21..21, z: 18..34) — attacker armored convoy drop-off yard (672 m² outdoor)
-  floor(0, 26, 42, 16, BLACKWATER_Y_GROUND, 'wet-asphalt', 'Staging Courtyard', false),
+  // Industrial Hall L1 (West, x: -42..-12, z: -20..22) — monumental double-height turbine hall (1,260 m² indoor)
+  floor(-27, 1, 30, 42, BLACKWATER_Y_GROUND, 'concrete', 'Industrial Hall', true),
+  // Central Courtyard L1 (Center, x: -12..12, z: -20..22) — wide open wet concrete courtyard (1,008 m² outdoor)
+  floor(0, 1, 24, 42, BLACKWATER_Y_GROUND, 'wet-concrete', 'Central Courtyard', false),
+  // Maintenance Workshop L1 (East, x: 12..42, z: -20..22) — warm enclosed industrial workshop (1,260 m² indoor)
+  floor(27, 1, 30, 42, BLACKWATER_Y_GROUND, 'concrete', 'Maintenance Workshop', true),
+  // Panoramic Terrace L1 (North-West, x: -42..2, z: -38..-20) — overlooks enormous concrete dam (792 m² outdoor)
+  floor(-20, -29, 44, 18, BLACKWATER_Y_GROUND, 'wet-concrete', 'Panoramic Terrace', false),
+  // Operations Building L1 (North-East, x: 2..42, z: -38..-20) — modern administrative lobby & meeting rooms (720 m² indoor)
+  floor(22, -29, 40, 18, BLACKWATER_Y_GROUND, 'tile', 'Operations Building', true),
+  // Staging Courtyard L1 (South, x: -28..28, z: 22..44) — spacious armored convoy arrival yard (1,232 m² outdoor)
+  floor(0, 33, 56, 22, BLACKWATER_Y_GROUND, 'wet-asphalt', 'Staging Courtyard', false),
 
-  // --- LEVEL 2 (y = 4.2) : UPPER MEZZANINES, BRIDGE, OPS DECK & TERRACE OVERLOOK ---
-  // Industrial Hall L2 East Catwalk overlooking turbine floor (x: -14..-9, z: -16..18)
-  floor(-11.5, 1, 5, 34, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
-  // Industrial Hall L2 South Crane Balcony (x: -32..-14, z: 11..18)
-  floor(-23, 14.5, 18, 7, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
-  // Industrial Hall L2 North Turbine Gallery (x: -32..-14, z: -16..-10)
-  floor(-23, -13, 18, 6, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
-  // Enclosed Upper Crossover Bridge spanning Central Courtyard (x: -9..9, z: -2..3)
-  floor(0, 0.5, 18, 5, BLACKWATER_Y_UPPER, 'metal', 'Central Courtyard', true),
-  // Maintenance Workshop L2 West Pipe Gallery (x: 9..15, z: -16..18)
-  floor(12, 1, 6, 34, BLACKWATER_Y_UPPER, 'grate', 'Maintenance Workshop', true),
-  // Maintenance Workshop L2 South Control Loft (x: 15..32, z: 8..18)
-  floor(23.5, 13, 17, 10, BLACKWATER_Y_UPPER, 'metal', 'Maintenance Workshop', true),
-  // Operations Building L2 partitioned around Stair #5 cutout (x: 6..10, z: -26..-18)
-  floor(4, -22.5, 4, 13, BLACKWATER_Y_UPPER, 'tile', 'Operations Building', true), // West strip (x: 2..6, z: -29..-16)
-  floor(21, -22.5, 22, 13, BLACKWATER_Y_UPPER, 'tile', 'Operations Building', true), // East Ops Deck · Site B (x: 10..32, z: -29..-16)
-  floor(8, -27.5, 4, 3, BLACKWATER_Y_UPPER, 'tile', 'Operations Building', true), // North stair landing (x: 6..10, z: -29..-26)
-  floor(8, -17, 4, 2, BLACKWATER_Y_UPPER, 'tile', 'Operations Building', true), // South stair apron (x: 6..10, z: -18..-16)
-  // Panoramic Terrace L2 Cantilevered Dam Overlook Balcony (x: -20..2, z: -20..-16)
-  floor(-9, -18, 22, 4, BLACKWATER_Y_UPPER, 'wet-concrete', 'Panoramic Terrace', false)
+  // Parked APC walk-in interior floor decks (collision only; rendered by the animated APC vehicles!)
+  // Parked at (-14.5, 34.0) & (+14.5, 34.0), cabin interior z: 30.4..35.4, x: ±(13.2..15.8), y = 0.36
+  floor(-14.5, 32.9, 2.52, 5.0, BLACKWATER_APC_FLOOR_Y, 'metal', 'Staging Courtyard', true, true),
+  floor(14.5, 32.9, 2.52, 5.0, BLACKWATER_APC_FLOOR_Y, 'metal', 'Staging Courtyard', true, true),
+
+  // --- LEVEL 2 (y = 4.4) : UPPER MEZZANINES, BRIDGE, OPS DECK & TERRACE OVERLOOK ---
+  // Industrial Hall L2 East Catwalk overlooking turbine floor (x: -18..-12, z: -20..22)
+  floor(-15, 1, 6, 42, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
+  // Industrial Hall L2 South Crane Balcony (x: -42..-18, z: 14..22)
+  floor(-30, 18, 24, 8, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
+  // Industrial Hall L2 North Turbine Gallery (x: -42..-18, z: -20..-12)
+  floor(-30, -16, 24, 8, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
+  // Enclosed Upper Crossover Bridge spanning Central Courtyard (x: -12..12, z: -2..4)
+  floor(0, 1, 24, 6, BLACKWATER_Y_UPPER, 'metal', 'Central Courtyard', true),
+  // Maintenance Workshop L2 West Pipe Gallery (x: 12..19, z: -20..22)
+  floor(15.5, 1, 7, 42, BLACKWATER_Y_UPPER, 'grate', 'Maintenance Workshop', true),
+  // Maintenance Workshop L2 South Control Loft (x: 19..42, z: 10..22)
+  floor(30.5, 16, 23, 12, BLACKWATER_Y_UPPER, 'metal', 'Maintenance Workshop', true),
+  // Maintenance Workshop L2 East Service Catwalk (x: 36..42, z: -20..10)
+  floor(39, -5, 6, 30, BLACKWATER_Y_UPPER, 'grate', 'Maintenance Workshop', true),
+  // Operations Building L2 partitioned cleanly around Stair #5 cutout (x: 8..12, z: -32..-23)
+  floor(5, -29, 6, 18, BLACKWATER_Y_UPPER, 'tile', 'Operations Building', true), // West strip (x: 2..8, z: -38..-20)
+  floor(27, -29, 30, 18, BLACKWATER_Y_UPPER, 'tile', 'Operations Building', true), // East Ops Deck · Site B (x: 12..42, z: -38..-20)
+  floor(10, -35, 4, 6, BLACKWATER_Y_UPPER, 'tile', 'Operations Building', true), // North stair landing (x: 8..12, z: -38..-32)
+  floor(10, -21.5, 4, 3, BLACKWATER_Y_UPPER, 'tile', 'Operations Building', true), // South stair apron (x: 8..12, z: -23..-20)
+  // Panoramic Terrace L2 Cantilevered Dam Overlook Balcony (x: -24..2, z: -25..-20)
+  floor(-11, -22.5, 26, 5, BLACKWATER_Y_UPPER, 'wet-concrete', 'Panoramic Terrace', false)
 ]
 
 // ============================================================================
-// 2. SIX WIDE INDUSTRIAL STAIRCASES CONNECTING L1 (0.0) <-> L2 (4.2)
+// 2. SIX WIDE INDUSTRIAL STAIRCASES (L1 <-> L2) + TWIN APC BOARDING RAMPS
 // ============================================================================
 blackwater.ramps = [
   // 1. Industrial Hall South Metal Stair (L1 -> South Crane Balcony L2)
-  ramp(-26, 7, 4, 8, 'z', 3, 11, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
+  ramp(-34, 9.5, 4.4, 9, 'z', 5, 14, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
   // 2. Industrial Hall North Metal Stair (L1 -> North Turbine Gallery L2)
-  ramp(-26, -6, 4, 8, 'z', -2, -10, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
+  ramp(-34, -7.5, 4.4, 9, 'z', -3, -12, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'grate', 'Industrial Hall', true),
   // 3. Maintenance Workshop South Metal Stair (L1 -> South Control Loft L2)
-  ramp(26, 4, 4, 8, 'z', 0, 8, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'grate', 'Maintenance Workshop', true),
+  ramp(32, 5.5, 4.4, 9, 'z', 1, 10, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'grate', 'Maintenance Workshop', true),
   // 4. Maintenance Workshop North Stair (L1 -> Operations Building L2 East Corridor)
-  ramp(26, -12, 4, 8, 'z', -8, -16, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'metal', 'Maintenance Workshop', true),
+  ramp(32, -15.5, 4.4, 9, 'z', -11, -20, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'metal', 'Maintenance Workshop', true),
   // 5. Operations Building Main Interior Stair (L1 Lobby -> L2 Operations Deck Site B)
-  ramp(8, -22, 4, 8, 'z', -18, -26, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'concrete', 'Operations Building', true),
+  ramp(10, -27.5, 4, 9, 'z', -23, -32, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'concrete', 'Operations Building', true),
   // 6. Panoramic Terrace Exterior Concrete Stair (Terrace L1 -> Terrace Overlook Balcony L2)
-  ramp(-18, -24, 4, 8, 'z', -28, -20, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'wet-concrete', 'Panoramic Terrace', false)
+  ramp(-22, -29.5, 4, 9, 'z', -34, -25, BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER, 'wet-concrete', 'Panoramic Terrace', false),
+  // 7-8. Smooth deployed steel rear boarding ramps descending from parked APC cabin decks (0.36 -> 0.0)
+  ramp(-14.5, 29.75, 2.3, 1.3, 'z', 29.1, 30.4, BLACKWATER_Y_GROUND, BLACKWATER_APC_FLOOR_Y, 'metal', 'Staging Courtyard', false, true),
+  ramp(14.5, 29.75, 2.3, 1.3, 'z', 29.1, 30.4, BLACKWATER_Y_GROUND, BLACKWATER_APC_FLOOR_Y, 'metal', 'Staging Courtyard', false, true)
 ]
 
 // ============================================================================
-// 3. 3D SOLID ARCHITECTURAL WALLS, SLABS, ROOFS, RAILINGS & TACTICAL COVER
+// 3. 3D SOLID ARCHITECTURAL WALLS, SLABS, ROOFS, RAILINGS, COVER & OPEN-BACK APC SHELLS
 //    Strictly non-overlapping coordinates so rendered geometry has zero z-fighting!
 // ============================================================================
 blackwater.solids = [
   // --- STRUCTURAL FLOOR/CEILING SLABS (block vertical gunfire between L1 & L2!) ---
-  solid(-11.5, 3.86, 4.2, 1, 5, 34, 'slab', 'steel', 'Industrial Hall'),
-  solid(-23, 3.86, 4.2, 14.5, 18, 7, 'slab', 'steel', 'Industrial Hall'),
-  solid(-23, 3.86, 4.2, -13, 18, 6, 'slab', 'steel', 'Industrial Hall'),
-  solid(0, 3.86, 4.2, 0.5, 18, 5, 'slab', 'steel', 'Central Courtyard'),
-  solid(12, 3.86, 4.2, 1, 6, 34, 'slab', 'steel', 'Maintenance Workshop'),
-  solid(23.5, 3.86, 4.2, 13, 17, 10, 'slab', 'steel', 'Maintenance Workshop'),
-  solid(4, 3.86, 4.2, -22.5, 4, 13, 'slab', 'concrete', 'Operations Building'),
-  solid(21, 3.86, 4.2, -22.5, 22, 13, 'slab', 'concrete', 'Operations Building'),
-  solid(8, 3.86, 4.2, -27.5, 4, 3, 'slab', 'concrete', 'Operations Building'),
-  solid(8, 3.86, 4.2, -17, 4, 2, 'slab', 'concrete', 'Operations Building'),
-  solid(-9, 3.86, 4.2, -18, 22, 4, 'slab', 'concrete', 'Panoramic Terrace'),
+  solid(-15, 4.06, 4.4, 1, 6, 42, 'slab', 'steel', 'Industrial Hall'),
+  solid(-30, 4.06, 4.4, 18, 24, 8, 'slab', 'steel', 'Industrial Hall'),
+  solid(-30, 4.06, 4.4, -16, 24, 8, 'slab', 'steel', 'Industrial Hall'),
+  solid(0, 4.06, 4.4, 1, 24, 6, 'slab', 'steel', 'Central Courtyard'),
+  solid(15.5, 4.06, 4.4, 1, 7, 42, 'slab', 'steel', 'Maintenance Workshop'),
+  solid(30.5, 4.06, 4.4, 16, 23, 12, 'slab', 'steel', 'Maintenance Workshop'),
+  solid(39, 4.06, 4.4, -5, 6, 30, 'slab', 'steel', 'Maintenance Workshop'),
+  solid(5, 4.06, 4.4, -29, 6, 18, 'slab', 'concrete', 'Operations Building'),
+  solid(27, 4.06, 4.4, -29, 30, 18, 'slab', 'concrete', 'Operations Building'),
+  solid(10, 4.06, 4.4, -35, 4, 6, 'slab', 'concrete', 'Operations Building'),
+  solid(10, 4.06, 4.4, -21.5, 4, 3, 'slab', 'concrete', 'Operations Building'),
+  solid(-11, 4.06, 4.4, -22.5, 26, 5, 'slab', 'concrete', 'Panoramic Terrace'),
 
-  // --- MONUMENTAL ROOFS (seal interiors overhead; Industrial Hall rises to 10.4m for overhead crane!) ---
-  solid(-20.5, 10.4, 10.95, 1, 24.2, 35.2, 'roof', 'concrete', 'Industrial Hall'),
-  solid(20.5, 8.4, 8.9, 1.3, 24.2, 34.56, 'roof', 'steel', 'Maintenance Workshop'),
-  solid(17, 8.4, 9.0, -22.8, 31.2, 13.56, 'roof', 'steel', 'Operations Building'),
-  solid(0, 7.6, 8.0, 0.5, 17.4, 5.2, 'roof', 'steel', 'Central Courtyard'),
+  // --- MONUMENTAL ROOFS (Industrial Hall rises to 11.6m for overhead bridge crane!) ---
+  solid(-27, 11.6, 12.2, 1, 31.2, 43.2, 'roof', 'concrete', 'Industrial Hall'),
+  solid(27, 8.8, 9.3, 1.3, 31.2, 42.56, 'roof', 'steel', 'Maintenance Workshop'),
+  solid(22, 8.8, 9.4, -29.3, 41.2, 18.56, 'roof', 'steel', 'Operations Building'),
+  solid(0, 7.9, 8.3, 1, 23.4, 6.2, 'roof', 'steel', 'Central Courtyard'),
 
-  // --- INDUSTRIAL HALL (WEST MONUMENTAL CENTERPIECE, x: -32..-9, z: -16..18, y: 0..10.4) ---
-  // West exterior brutalist wall (x = -32.3 -> -32.6..-32.0 cleanly outside floors) with tall industrial windows at y: 4.2..8.6!
-  solid(-32.3, 0, 4.2, 1, 0.6, 34.0, 'wall', 'concrete', 'Industrial Hall'),
-  solid(-32.3, 8.6, 10.4, 1, 0.6, 34.0, 'lintel', 'concrete', 'Industrial Hall'),
-  solid(-32.3, 4.2, 8.6, -13.0, 0.6, 6.0, 'wall', 'concrete', 'Industrial Hall'),
-  solid(-32.3, 4.2, 8.6, 1.0, 0.6, 4.0, 'wall', 'concrete', 'Industrial Hall'),
-  solid(-32.3, 4.2, 8.6, 15.0, 0.6, 6.0, 'wall', 'concrete', 'Industrial Hall'),
+  // --- INDUSTRIAL HALL (WEST MONUMENTAL CENTERPIECE, x: -42..-12, z: -20..22, y: 0..11.6) ---
+  // West exterior brutalist wall (x = -42.3) with tall industrial forest windows at y: 4.4..9.4!
+  solid(-42.3, 0, 4.4, 1, 0.6, 42.0, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-42.3, 9.4, 11.6, 1, 0.6, 42.0, 'lintel', 'concrete', 'Industrial Hall'),
+  solid(-42.3, 4.4, 9.4, -16.5, 0.6, 7.0, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-42.3, 4.4, 9.4, 1.0, 0.6, 5.0, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-42.3, 4.4, 9.4, 18.5, 0.6, 7.0, 'wall', 'concrete', 'Industrial Hall'),
 
-  // Industrial Hall South Facade (z = 18.3 -> 18.0..18.6, cleanly outside floor; wide 5m staging roll-up gate at x: -17..-12!)
-  solid(-24.5, 0, 10.4, 18.3, 15.0, 0.6, 'wall', 'concrete', 'Industrial Hall'),
-  solid(-14.5, 3.86, 10.4, 18.3, 5.0, 0.6, 'wall', 'concrete', 'Industrial Hall'), // Gate header above South roll-up door
-  solid(-10.5, 0, 10.4, 18.3, 3.0, 0.6, 'wall', 'concrete', 'Industrial Hall'),
+  // Industrial Hall South Facade (z = 22.3; wide 6m staging roll-up gate at x: -22..-16!)
+  solid(-32.0, 0, 11.6, 22.3, 20.0, 0.6, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-19.0, 4.06, 11.6, 22.3, 6.0, 0.6, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-14.0, 0, 11.6, 22.3, 4.0, 0.6, 'wall', 'concrete', 'Industrial Hall'),
 
-  // Industrial Hall North Facade (z = -16.0, split cleanly around L2 slab [3.86..4.2])
-  //   L1 doors onto Panoramic Terrace: West x:-28..-23 (5m) & East x:-15..-11 (4m)
-  solid(-30.0, 0, 3.86, -16.0, 4.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
-  solid(-19.0, 0, 3.86, -16.0, 8.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
-  solid(-10.0, 0, 3.86, -16.0, 2.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
-  //   L2 door onto Panoramic Terrace Overlook Balcony: x:-15..-11 (4m wide!)
-  solid(-23.5, 4.2, 10.4, -16.0, 17.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
-  solid(-13.0, 7.6, 10.4, -16.0, 4.0, 0.56, 'lintel', 'concrete', 'Industrial Hall'),
-  solid(-10.0, 4.2, 10.4, -16.0, 2.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
+  // Industrial Hall North Facade (z = -20.0, split cleanly around L2 slab [4.06..4.4])
+  //   L1 doors onto Panoramic Terrace: West x:-36..-30 (6m) & East x:-18..-14 (4m)
+  solid(-39.0, 0, 4.06, -20.0, 6.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-24.0, 0, 4.06, -20.0, 12.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-13.0, 0, 4.06, -20.0, 2.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
+  //   L2 door onto Panoramic Terrace Overlook Balcony: x:-18..-14 (4m wide!)
+  solid(-30.0, 4.4, 11.6, -20.0, 24.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-16.0, 7.8, 11.6, -20.0, 4.0, 0.56, 'lintel', 'concrete', 'Industrial Hall'),
+  solid(-13.0, 4.4, 11.6, -20.0, 2.0, 0.56, 'wall', 'concrete', 'Industrial Hall'),
 
-  // Industrial Hall East Wall facing Central Courtyard (x = -9.0, z: -15.7..17.9 -> zero corner overlap!)
-  //   L1: Two wide bay doorways into Central Courtyard at z: -9..-4 (5m) and z: 5..10 (5m)
-  solid(-9.0, 0, 3.86, -12.35, 0.56, 6.7, 'wall', 'concrete', 'Industrial Hall'),
-  solid(-9.0, 0, 3.86, 0.5, 0.56, 9.0, 'wall', 'concrete', 'Industrial Hall'),
-  solid(-9.0, 0, 3.86, 13.95, 0.56, 7.9, 'wall', 'concrete', 'Industrial Hall'),
-  //   L2: Open entrance into Upper Crossover Bridge at z: -2..3 (5m); tall clerestory windows North & South of bridge!
-  solid(-9.0, 4.2, 5.25, -8.85, 0.56, 13.7, 'sill', 'concrete', 'Industrial Hall'),
-  solid(-9.0, 7.6, 10.4, -8.85, 0.56, 13.7, 'lintel', 'concrete', 'Industrial Hall'),
-  solid(-9.0, 7.6, 10.4, 0.5, 0.56, 5.0, 'lintel', 'concrete', 'Industrial Hall'),
-  solid(-9.0, 4.2, 5.25, 10.45, 0.56, 14.9, 'sill', 'concrete', 'Industrial Hall'),
-  solid(-9.0, 7.6, 10.4, 10.45, 0.56, 14.9, 'lintel', 'concrete', 'Industrial Hall'),
+  // Industrial Hall East Wall facing Central Courtyard (x = -12.0, z: -19.7..21.9)
+  //   L1: Two wide 6m bay doorways into Central Courtyard at z: -12..-6 and z: 7..13
+  solid(-12.0, 0, 4.06, -15.85, 0.56, 7.7, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-12.0, 0, 4.06, 0.5, 0.56, 13.0, 'wall', 'concrete', 'Industrial Hall'),
+  solid(-12.0, 0, 4.06, 17.45, 0.56, 8.9, 'wall', 'concrete', 'Industrial Hall'),
+  //   L2: Open entrance into Upper Crossover Bridge at z: -2..4 (6m); tall clerestory windows N & S!
+  solid(-12.0, 4.4, 5.45, -10.85, 0.56, 17.7, 'sill', 'concrete', 'Industrial Hall'),
+  solid(-12.0, 8.0, 11.6, -10.85, 0.56, 17.7, 'lintel', 'concrete', 'Industrial Hall'),
+  solid(-12.0, 7.9, 11.6, 1.0, 0.56, 6.0, 'lintel', 'concrete', 'Industrial Hall'),
+  solid(-12.0, 4.4, 5.45, 12.95, 0.56, 17.9, 'sill', 'concrete', 'Industrial Hall'),
+  solid(-12.0, 8.0, 11.6, 12.95, 0.56, 17.9, 'lintel', 'concrete', 'Industrial Hall'),
 
-  // Industrial Hall Monumental Structural Pillars, L2 Guardrails & Fictional Hydro-Turbine Machinery (Site A!)
-  solid(-16.0, 0, 10.4, -6.5, 1.2, 1.2, 'pillar', 'concrete', 'Industrial Hall'),
-  solid(-16.0, 0, 10.4, 6.5, 1.2, 1.2, 'pillar', 'concrete', 'Industrial Hall'),
-  solid(-22.5, 0, 3.1, -6.2, 3.8, 5.2, 'turbine', 'steel', 'Industrial Hall'), // Colossal Hydro-Turbine Unit 01
-  solid(-22.5, 0, 3.1, 4.8, 3.8, 5.2, 'turbine', 'steel', 'Industrial Hall'), // Colossal Hydro-Turbine Unit 02
-  solid(-30.2, 0, 2.5, 1.0, 2.4, 6.8, 'switchgear', 'steel', 'Industrial Hall'), // West HV control panels
-  solid(-14.6, 0, 1.45, 0.5, 2.2, 3.4, 'crate', 'crate', 'Industrial Hall'), // Site A center equipment pallet
-  solid(-18.8, 0, 1.35, 12.8, 3.8, 1.4, 'barrier', 'concrete', 'Industrial Hall'), // South doorway cover
-  solid(-18.8, 0, 1.35, -11.8, 3.8, 1.4, 'barrier', 'concrete', 'Industrial Hall'), // North doorway cover
-  // Industrial Hall L2 safety railings overlooking the double-height turbine floor (non-overlapping corners!)
-  solid(-13.88, 4.2, 5.32, 0.5, 0.24, 21.0, 'railing', 'steel', 'Industrial Hall'), // East catwalk inner edge (z: -10..11)
-  solid(-19.0, 4.2, 5.32, 11.12, 9.8, 0.24, 'railing', 'steel', 'Industrial Hall'), // South balcony edge E of Stair #1 (x: -23.9..-14.1)
-  solid(-30.0, 4.2, 5.32, 11.12, 3.6, 0.24, 'railing', 'steel', 'Industrial Hall'), // South balcony edge W of Stair #1 (x: -31.8..-28.2)
-  solid(-19.0, 4.2, 5.32, -10.12, 9.8, 0.24, 'railing', 'steel', 'Industrial Hall'), // North gallery edge E of Stair #2
-  solid(-30.0, 4.2, 5.32, -10.12, 3.6, 0.24, 'railing', 'steel', 'Industrial Hall'), // North gallery edge W of Stair #2
-  solid(-11.4, 4.2, 5.45, -5.8, 1.6, 2.2, 'crate', 'crate', 'Industrial Hall'), // Catwalk L2 cover N
-  solid(-11.4, 4.2, 5.45, 6.8, 1.6, 2.2, 'crate', 'crate', 'Industrial Hall'), // Catwalk L2 cover S
+  // Industrial Hall Monumental Concrete Pillars, L2 Guardrails & Colossal Hydro-Turbines (Site A!)
+  solid(-20.0, 0, 11.6, -8.0, 1.4, 1.4, 'pillar', 'concrete', 'Industrial Hall'),
+  solid(-20.0, 0, 11.6, 8.5, 1.4, 1.4, 'pillar', 'concrete', 'Industrial Hall'),
+  solid(-28.5, 0, 3.4, -7.5, 4.4, 6.4, 'turbine', 'steel', 'Industrial Hall'), // Colossal Hydro-Turbine Unit 01
+  solid(-28.5, 0, 3.4, 6.5, 4.4, 6.4, 'turbine', 'steel', 'Industrial Hall'), // Colossal Hydro-Turbine Unit 02
+  solid(-39.8, 0, 2.7, 1.0, 2.8, 8.4, 'switchgear', 'steel', 'Industrial Hall'), // West HV control bank
+  solid(-19.5, 0, 1.55, 0.5, 2.6, 4.2, 'crate', 'crate', 'Industrial Hall'), // Site A tactical pallet cover
+  solid(-24.5, 0, 1.4, 15.8, 4.6, 1.5, 'barrier', 'concrete', 'Industrial Hall'), // South gate cover
+  solid(-24.5, 0, 1.4, -15.0, 4.6, 1.5, 'barrier', 'concrete', 'Industrial Hall'), // North gate cover
+  // Industrial Hall L2 safety railings overlooking the double-height turbine floor
+  solid(-17.88, 4.4, 5.52, 1.0, 0.24, 26.0, 'railing', 'steel', 'Industrial Hall'), // East catwalk edge (z: -12..14)
+  solid(-25.0, 4.4, 5.52, 14.12, 13.4, 0.24, 'railing', 'steel', 'Industrial Hall'), // South balcony E of Stair #1 (x: -31.7..-18.3)
+  solid(-39.1, 4.4, 5.52, 14.12, 5.4, 0.24, 'railing', 'steel', 'Industrial Hall'), // South balcony W of Stair #1 (x: -41.8..-36.4)
+  solid(-25.0, 4.4, 5.52, -12.12, 13.4, 0.24, 'railing', 'steel', 'Industrial Hall'), // North gallery E of Stair #2
+  solid(-39.1, 4.4, 5.52, -12.12, 5.4, 0.24, 'railing', 'steel', 'Industrial Hall'), // North gallery W of Stair #2
+  solid(-14.6, 4.4, 5.65, -7.5, 1.8, 2.6, 'crate', 'crate', 'Industrial Hall'),
+  solid(-14.6, 4.4, 5.65, 8.5, 1.8, 2.6, 'crate', 'crate', 'Industrial Hall'),
 
-  // --- ENCLOSED UPPER CROSSOVER BRIDGE (L2, x: -9..9, z: -2..3, y: 4.2..7.6) ---
-  // Waist-high solid sills + upper lintels framing clear panoramic glass facing Dam (North) & Courtyard (South)
-  solid(0, 4.2, 5.22, -1.86, 17.4, 0.28, 'sill', 'steel', 'Central Courtyard'),
-  solid(0, 6.9, 7.6, -1.86, 17.4, 0.28, 'lintel', 'steel', 'Central Courtyard'),
-  solid(0, 4.2, 5.22, 2.86, 17.4, 0.28, 'sill', 'steel', 'Central Courtyard'),
-  solid(0, 6.9, 7.6, 2.86, 17.4, 0.28, 'lintel', 'steel', 'Central Courtyard'),
-  // Bridge ground support piers (cleanly y: 0..3.86 beneath bridge slab!)
-  solid(-4.5, 0, 3.86, 0.5, 0.9, 0.9, 'pillar', 'concrete', 'Central Courtyard'),
-  solid(4.5, 0, 3.86, 0.5, 0.9, 0.9, 'pillar', 'concrete', 'Central Courtyard'),
-  solid(0, 4.2, 5.42, 0.5, 2.4, 1.3, 'barrier', 'steel', 'Central Courtyard'), // Bridge midpoint cover
+  // --- ENCLOSED UPPER CROSSOVER BRIDGE (L2, x: -12..12, z: -2..4, y: 4.4..7.9) ---
+  solid(0, 4.4, 5.42, -1.86, 23.4, 0.28, 'sill', 'steel', 'Central Courtyard'),
+  solid(0, 7.15, 7.9, -1.86, 23.4, 0.28, 'lintel', 'steel', 'Central Courtyard'),
+  solid(0, 4.4, 5.42, 3.86, 23.4, 0.28, 'sill', 'steel', 'Central Courtyard'),
+  solid(0, 7.15, 7.9, 3.86, 23.4, 0.28, 'lintel', 'steel', 'Central Courtyard'),
+  solid(-6.0, 0, 4.06, 1.0, 1.0, 1.0, 'pillar', 'concrete', 'Central Courtyard'),
+  solid(6.0, 0, 4.06, 1.0, 1.0, 1.0, 'pillar', 'concrete', 'Central Courtyard'),
+  solid(0, 4.4, 5.62, 1.0, 2.8, 1.4, 'barrier', 'steel', 'Central Courtyard'),
 
-  // --- MAINTENANCE WORKSHOP (EAST WARM INDUSTRIAL BAY, x: 9..32, z: -16..18, y: 0..8.4) ---
-  // East exterior concrete wall (x = 32.3 -> 32.0..32.6, cleanly outside floor slabs!)
-  solid(32.3, 0, 8.4, 1, 0.6, 34.0, 'wall', 'concrete', 'Maintenance Workshop'),
-  // South exterior wall (z = 18.3, wide 5m staging roll-up gate at x: 12..17!)
-  solid(10.5, 0, 8.4, 18.3, 3.0, 0.6, 'wall', 'concrete', 'Maintenance Workshop'),
-  solid(14.5, 3.86, 8.4, 18.3, 5.0, 0.6, 'wall', 'concrete', 'Maintenance Workshop'),
-  solid(24.5, 0, 8.4, 18.3, 15.0, 0.6, 'wall', 'concrete', 'Maintenance Workshop'),
-  // West wall facing Central Courtyard (x = 9.0, z: -15.7..17.9)
-  //   L1: Two wide bay doorways at z: -9..-4 (5m) and z: 5..10 (5m)
-  solid(9.0, 0, 3.86, -12.35, 0.56, 6.7, 'wall', 'concrete', 'Maintenance Workshop'),
-  solid(9.0, 0, 3.86, 0.5, 0.56, 9.0, 'wall', 'concrete', 'Maintenance Workshop'),
-  solid(9.0, 0, 3.86, 13.95, 0.56, 7.9, 'wall', 'concrete', 'Maintenance Workshop'),
-  //   L2: Open entrance from Upper Crossover Bridge at z: -2..3 (5m); industrial clerestory windows N & S
-  solid(9.0, 4.2, 5.25, -8.85, 0.56, 13.7, 'sill', 'steel', 'Maintenance Workshop'),
-  solid(9.0, 7.2, 8.4, -8.85, 0.56, 13.7, 'lintel', 'steel', 'Maintenance Workshop'),
-  solid(9.0, 7.2, 8.4, 0.5, 0.56, 5.0, 'lintel', 'steel', 'Maintenance Workshop'),
-  solid(9.0, 4.2, 5.25, 10.45, 0.56, 14.9, 'sill', 'steel', 'Maintenance Workshop'),
-  solid(9.0, 7.2, 8.4, 10.45, 0.56, 14.9, 'lintel', 'steel', 'Maintenance Workshop'),
+  // --- MAINTENANCE WORKSHOP (EAST WARM INDUSTRIAL BAY, x: 12..42, z: -20..22, y: 0..8.8) ---
+  solid(42.3, 0, 8.8, 1, 0.6, 42.0, 'wall', 'concrete', 'Maintenance Workshop'),
+  // South wall (z = 22.3; wide 6m staging roll-up gate at x: 16..22!)
+  solid(14.0, 0, 8.8, 22.3, 4.0, 0.6, 'wall', 'concrete', 'Maintenance Workshop'),
+  solid(19.0, 4.06, 8.8, 22.3, 6.0, 0.6, 'wall', 'concrete', 'Maintenance Workshop'),
+  solid(32.0, 0, 8.8, 22.3, 20.0, 0.6, 'wall', 'concrete', 'Maintenance Workshop'),
+  // West wall facing Central Courtyard (x = 12.0, z: -19.7..21.9)
+  solid(12.0, 0, 4.06, -15.85, 0.56, 7.7, 'wall', 'concrete', 'Maintenance Workshop'),
+  solid(12.0, 0, 4.06, 0.5, 0.56, 13.0, 'wall', 'concrete', 'Maintenance Workshop'),
+  solid(12.0, 0, 4.06, 17.45, 0.56, 8.9, 'wall', 'concrete', 'Maintenance Workshop'),
+  solid(12.0, 4.4, 5.45, -10.85, 0.56, 17.7, 'sill', 'steel', 'Maintenance Workshop'),
+  solid(12.0, 7.5, 8.8, -10.85, 0.56, 17.7, 'lintel', 'steel', 'Maintenance Workshop'),
+  solid(12.0, 7.5, 8.8, 1.0, 0.56, 6.0, 'lintel', 'steel', 'Maintenance Workshop'),
+  solid(12.0, 4.4, 5.45, 12.95, 0.56, 17.9, 'sill', 'steel', 'Maintenance Workshop'),
+  solid(12.0, 7.5, 8.8, 12.95, 0.56, 17.9, 'lintel', 'steel', 'Maintenance Workshop'),
 
   // Maintenance Workshop Interior Props: Workbenches, Tool Cabinets, Hydraulic Machinery & L2 Railings
-  solid(18.5, 0, 1.35, -3.5, 4.6, 1.6, 'workbench', 'steel', 'Maintenance Workshop'),
-  solid(18.5, 0, 1.35, 5.2, 4.6, 1.6, 'workbench', 'steel', 'Maintenance Workshop'),
-  solid(30.6, 0, 2.2, -1.5, 2.0, 5.6, 'toolCabinet', 'steel', 'Maintenance Workshop'),
-  solid(30.6, 0, 2.2, 12.2, 2.0, 5.6, 'toolCabinet', 'steel', 'Maintenance Workshop'),
-  solid(20.5, 0, 2.5, 13.5, 3.2, 3.2, 'machinery', 'steel', 'Maintenance Workshop'), // Hydraulic press assembly
-  solid(14.0, 0, 1.5, -11.5, 2.8, 2.0, 'crate', 'crate', 'Maintenance Workshop'),
-  // Maintenance L2 safety railings (cleanly bordering open double-height bay, clear of z=-15.72 Ops wall!)
-  solid(14.88, 4.2, 5.32, -3.85, 0.24, 23.7, 'railing', 'steel', 'Maintenance Workshop'), // West gallery edge (z: -15.7..8.0)
-  solid(19.5, 4.2, 5.32, 8.12, 8.8, 0.24, 'railing', 'steel', 'Maintenance Workshop'), // South loft edge W of Stair #3 (x: 15.1..23.9)
-  solid(30.0, 4.2, 5.32, 8.12, 3.6, 0.24, 'railing', 'steel', 'Maintenance Workshop'), // South loft edge E of Stair #3 (x: 28.2..31.8)
-  solid(12.2, 4.2, 5.45, -6.5, 1.8, 2.2, 'crate', 'crate', 'Maintenance Workshop'), // Pipe gallery cover
-  solid(20.5, 4.2, 5.6, 13.2, 3.2, 1.8, 'workbench', 'steel', 'Maintenance Workshop'), // Upper loft bench
+  solid(23.5, 0, 1.38, -5.0, 5.6, 1.8, 'workbench', 'steel', 'Maintenance Workshop'),
+  solid(23.5, 0, 1.38, 6.8, 5.6, 1.8, 'workbench', 'steel', 'Maintenance Workshop'),
+  solid(40.2, 0, 2.35, -3.5, 2.2, 6.6, 'toolCabinet', 'steel', 'Maintenance Workshop'),
+  solid(40.2, 0, 2.35, 14.5, 2.2, 6.6, 'toolCabinet', 'steel', 'Maintenance Workshop'),
+  solid(25.5, 0, 2.75, 16.5, 3.8, 3.8, 'machinery', 'steel', 'Maintenance Workshop'),
+  solid(17.8, 0, 1.55, -14.2, 3.2, 2.2, 'crate', 'crate', 'Maintenance Workshop'),
+  // Maintenance L2 safety railings cleanly bordering open double-height bay
+  solid(18.88, 4.4, 5.52, -4.85, 0.24, 29.7, 'railing', 'steel', 'Maintenance Workshop'), // West gallery edge (z: -19.7..10.0)
+  solid(24.5, 4.4, 5.52, 10.12, 10.4, 0.24, 'railing', 'steel', 'Maintenance Workshop'), // South loft W of Stair #3 (x: 19.3..29.7)
+  solid(36.12, 4.4, 5.52, -4.85, 0.24, 29.7, 'railing', 'steel', 'Maintenance Workshop'), // East service catwalk inner rail
+  solid(15.2, 4.4, 5.65, -8.0, 2.0, 2.6, 'crate', 'crate', 'Maintenance Workshop'),
+  solid(25.5, 4.4, 5.8, 16.0, 3.8, 2.0, 'workbench', 'steel', 'Maintenance Workshop'),
 
-  // --- OPERATIONS BUILDING (NORTH-EAST MODERN ADMIN HQ, x: 2..32, z: -29..-16, L1 + L2 Site B!) ---
-  // North Panoramic Facade facing Blackwater Dam (z = -29.3 -> -29.6..-29.0 cleanly outside floor slabs!)
-  //   L1 solid concrete podium with upper ribbon windows; L2 huge floor-to-ceiling panoramic dam windows!
-  solid(17.0, 0, 4.2, -29.3, 30.0, 0.6, 'wall', 'concrete', 'Operations Building'),
-  solid(17.0, 4.2, 5.15, -29.3, 30.0, 0.56, 'sill', 'steel', 'Operations Building'),
-  solid(17.0, 7.45, 8.4, -29.3, 30.0, 0.56, 'lintel', 'steel', 'Operations Building'),
-  solid(10.0, 5.15, 7.45, -29.3, 1.2, 0.56, 'pillar', 'steel', 'Operations Building'),
-  solid(24.0, 5.15, 7.45, -29.3, 1.2, 0.56, 'pillar', 'steel', 'Operations Building'),
-  // East exterior wall (x = 32.3, z: -29.6..-16.0 -> cleanly meets Maintenance East wall at z = -16.0!)
-  solid(32.3, 0, 8.4, -22.8, 0.6, 13.6, 'wall', 'concrete', 'Operations Building'),
-  // West facade separating Operations from Panoramic Terrace (x = 2.0, z: -28.9..-16.3)
-  //   L1 entrance from Panoramic Terrace at z: -25..-21 (4m); L2 entrance from Terrace Overlook at z: -20..-16.3 (3.7m)!
-  solid(2.0, 0, 3.86, -26.95, 0.56, 3.9, 'wall', 'concrete', 'Operations Building'),
-  solid(2.0, 0, 3.86, -18.65, 0.56, 4.7, 'wall', 'concrete', 'Operations Building'),
-  solid(2.0, 4.2, 5.2, -24.45, 0.56, 8.9, 'sill', 'steel', 'Operations Building'),
-  solid(2.0, 7.4, 8.4, -24.45, 0.56, 8.9, 'lintel', 'steel', 'Operations Building'),
-  solid(2.0, 7.4, 8.4, -18.15, 0.56, 3.7, 'lintel', 'steel', 'Operations Building'),
-  // South partition separating Operations from Central Courtyard & Maintenance (z = -16.0, x: 2.3..31.9)
-  //   L1: Central Courtyard lobby entrance x: 2.5..7.5 (5m) & Maintenance door x: 16..21 (5m)
-  solid(11.75, 0, 3.86, -16.0, 8.5, 0.56, 'wall', 'concrete', 'Operations Building'),
-  solid(26.45, 0, 3.86, -16.0, 10.9, 0.56, 'wall', 'concrete', 'Operations Building'),
-  //   L2: Open doorways from Maintenance Pipe Gallery (x: 10..14.5) and Maintenance North Stair #4 (x: 24..28)!
-  solid(6.15, 4.2, 5.2, -16.0, 7.7, 0.56, 'sill', 'steel', 'Operations Building'),
-  solid(6.15, 7.35, 8.4, -16.0, 7.7, 0.56, 'lintel', 'steel', 'Operations Building'),
-  solid(19.25, 4.2, 8.4, -16.0, 9.5, 0.56, 'wall', 'steel', 'Operations Building'),
-  solid(29.95, 4.2, 8.4, -16.0, 3.9, 0.56, 'wall', 'steel', 'Operations Building'),
-  solid(12.25, 7.35, 8.4, -16.0, 4.5, 0.56, 'lintel', 'steel', 'Operations Building'),
-  solid(26.0, 7.35, 8.4, -16.0, 4.0, 0.56, 'lintel', 'steel', 'Operations Building'),
+  // --- OPERATIONS BUILDING (NORTH-EAST MODERN ADMIN HQ, x: 2..42, z: -38..-20, L1 + L2 Site B!) ---
+  // North Panoramic Facade facing Blackwater Dam (z = -38.3)
+  solid(22.0, 0, 4.4, -38.3, 40.0, 0.6, 'wall', 'concrete', 'Operations Building'),
+  solid(22.0, 4.4, 5.35, -38.3, 40.0, 0.56, 'sill', 'steel', 'Operations Building'),
+  solid(22.0, 7.8, 8.8, -38.3, 40.0, 0.56, 'lintel', 'steel', 'Operations Building'),
+  solid(14.0, 5.35, 7.8, -38.3, 1.4, 0.56, 'pillar', 'steel', 'Operations Building'),
+  solid(30.0, 5.35, 7.8, -38.3, 1.4, 0.56, 'pillar', 'steel', 'Operations Building'),
+  // East exterior wall (x = 42.3, z: -38.6..-20.0 -> cleanly meets Maintenance East wall!)
+  solid(42.3, 0, 8.8, -29.3, 0.6, 18.6, 'wall', 'concrete', 'Operations Building'),
+  // West facade separating Operations from Panoramic Terrace (x = 2.0, z: -37.9..-20.3)
+  solid(2.0, 0, 4.06, -34.5, 0.56, 6.8, 'wall', 'concrete', 'Operations Building'),
+  solid(2.0, 0, 4.06, -23.15, 0.56, 5.7, 'wall', 'concrete', 'Operations Building'),
+  solid(2.0, 4.4, 5.4, -31.45, 0.56, 12.9, 'sill', 'steel', 'Operations Building'),
+  solid(2.0, 7.75, 8.8, -31.45, 0.56, 12.9, 'lintel', 'steel', 'Operations Building'),
+  solid(2.0, 7.75, 8.8, -22.65, 0.56, 4.7, 'lintel', 'steel', 'Operations Building'),
+  // South partition separating Operations from Central Courtyard & Maintenance (z = -20.0, x: 2.3..41.9)
+  //   L1: Courtyard entrance x: 2.5..8.5 (6m) & Maintenance door x: 21..27 (6m)
+  solid(14.75, 0, 4.06, -20.0, 12.5, 0.56, 'wall', 'concrete', 'Operations Building'),
+  solid(34.45, 0, 4.06, -20.0, 14.9, 0.56, 'wall', 'concrete', 'Operations Building'),
+  //   L2: Open doorways from Maintenance Pipe Gallery (x: 12.5..18.5), Stair #4 (x: 29.8..34.2) & East Catwalk (x: 36.5..41.5)!
+  solid(7.4, 4.4, 5.4, -20.0, 10.2, 0.56, 'sill', 'steel', 'Operations Building'),
+  solid(7.4, 7.7, 8.8, -20.0, 10.2, 0.56, 'lintel', 'steel', 'Operations Building'),
+  solid(24.15, 4.4, 8.8, -20.0, 11.3, 0.56, 'wall', 'steel', 'Operations Building'),
+  solid(35.35, 4.4, 8.8, -20.0, 2.3, 0.56, 'wall', 'steel', 'Operations Building'),
+  solid(15.5, 7.7, 8.8, -20.0, 6.0, 0.56, 'lintel', 'steel', 'Operations Building'),
+  solid(32.0, 7.7, 8.8, -20.0, 4.4, 0.56, 'lintel', 'steel', 'Operations Building'),
+  solid(39.2, 7.7, 8.8, -20.0, 5.4, 0.56, 'lintel', 'steel', 'Operations Building'),
 
   // Operations Building Interior Furnishings, Glass Office Partitions, Terminals & Site B Cover!
-  //   L1 Reception & Meeting Room
-  solid(13.5, 0, 1.25, -21.5, 4.8, 1.5, 'console', 'steel', 'Operations Building'), // Reception / security desk
-  solid(23.5, 0, 1.1, -22.5, 5.6, 2.2, 'meetingTable', 'steel', 'Operations Building'), // Conference table
-  solid(18.5, 0, 2.5, -27.2, 4.4, 1.4, 'server', 'steel', 'Operations Building'), // Hydro telemetry server bank
-  //   L2 Hydro-Control Operations Deck (Site B at x=18, z=-23, y=4.2!)
-  solid(18.0, 4.2, 5.45, -23.0, 4.2, 2.0, 'console', 'steel', 'Operations Building'), // Main Dam Control Island (Site B!)
-  solid(12.2, 4.2, 6.6, -21.5, 1.4, 4.6, 'server', 'steel', 'Operations Building'), // West telemetry partition
-  solid(24.0, 4.2, 5.55, -25.2, 4.0, 1.4, 'console', 'steel', 'Operations Building'), // East hydro SCADA desk
-  solid(29.5, 4.2, 6.6, -22.5, 1.6, 5.4, 'server', 'steel', 'Operations Building'), // East comms cabinet
-  //   L2 Stair #5 guardrails (cleanly bordering x: 6..10, z: -26..-18 cutout!)
-  solid(5.88, 4.2, 5.32, -22.0, 0.24, 8.0, 'railing', 'steel', 'Operations Building'),
-  solid(10.12, 4.2, 5.32, -22.0, 0.24, 8.0, 'railing', 'steel', 'Operations Building'),
-  solid(8.0, 4.2, 5.32, -17.88, 4.0, 0.24, 'railing', 'steel', 'Operations Building'),
+  solid(16.5, 0, 1.3, -27.0, 5.8, 1.7, 'console', 'steel', 'Operations Building'),
+  solid(31.0, 0, 1.15, -28.0, 6.8, 2.6, 'meetingTable', 'steel', 'Operations Building'),
+  solid(24.0, 0, 2.6, -35.8, 5.6, 1.6, 'server', 'steel', 'Operations Building'),
+  //   L2 Hydro-Control Operations Deck (Site B at x=24, z=-29, y=4.4!)
+  solid(24.0, 4.4, 5.68, -29.0, 5.2, 2.2, 'console', 'steel', 'Operations Building'),
+  solid(15.5, 4.4, 6.85, -28.0, 1.5, 5.6, 'server', 'steel', 'Operations Building'),
+  solid(32.5, 4.4, 5.75, -31.8, 4.8, 1.6, 'console', 'steel', 'Operations Building'),
+  solid(38.8, 4.4, 6.85, -28.5, 1.8, 6.4, 'server', 'steel', 'Operations Building'),
+  //   L2 Stair #5 guardrails (bordering x: 8..12, z: -32..-23 cutout!)
+  solid(7.88, 4.4, 5.52, -27.5, 0.24, 9.0, 'railing', 'steel', 'Operations Building'),
+  solid(12.12, 4.4, 5.52, -27.5, 0.24, 9.0, 'railing', 'steel', 'Operations Building'),
+  solid(10.0, 4.4, 5.52, -22.88, 4.0, 0.24, 'railing', 'steel', 'Operations Building'),
 
-  // --- PANORAMIC TERRACE (NORTH-WEST DAM OVERLOOK, x: -32..2, z: -29..-16, L1 + L2) ---
-  // Reinforced canyon rim perimeter railings (keeps players safely inside while framing panoramic Dam view!)
-  solid(-15.0, 0, 1.24, -28.85, 33.4, 0.3, 'railing', 'concrete', 'Panoramic Terrace'), // North rim L1 (x: -31.7..1.7)
-  solid(-31.85, 0, 1.24, -22.5, 0.3, 12.4, 'railing', 'concrete', 'Panoramic Terrace'), // West canyon rim L1 (z: -28.7..-16.3)
-  // L2 Cantilevered Overlook Balcony railings (x: -20..2, z: -20..-16, cleanly leaving Stair #6 at x: -20..-16 open!)
-  solid(-7.0, 4.2, 5.36, -19.85, 17.6, 0.3, 'railing', 'steel', 'Panoramic Terrace'), // North balcony rail (x: -15.8..1.8)
-  solid(-19.85, 4.2, 5.36, -18.0, 0.3, 3.4, 'railing', 'steel', 'Panoramic Terrace'), // West balcony end rail
-  // Terrace tactical cover blocks (reinforced concrete architectural benches & hydro monitoring boxes)
-  solid(-25.0, 0, 1.45, -23.5, 4.4, 1.6, 'barrier', 'concrete', 'Panoramic Terrace'),
-  solid(-8.5, 0, 1.55, -23.0, 3.2, 2.2, 'equipment', 'steel', 'Panoramic Terrace'),
-  solid(-2.0, 0, 1.4, -25.8, 3.0, 1.4, 'barrier', 'concrete', 'Panoramic Terrace'),
-  solid(-7.5, 4.2, 5.38, -17.8, 2.8, 1.2, 'barrier', 'steel', 'Panoramic Terrace'),
+  // --- PANORAMIC TERRACE (NORTH-WEST DAM OVERLOOK, x: -42..2, z: -38..-20, L1 + L2) ---
+  solid(-20.0, 0, 1.28, -37.85, 43.4, 0.3, 'railing', 'concrete', 'Panoramic Terrace'), // North canyon rim L1
+  solid(-41.85, 0, 1.28, -29.0, 0.3, 17.4, 'railing', 'concrete', 'Panoramic Terrace'), // West canyon rim L1
+  // L2 Cantilevered Overlook Balcony railings (x: -24..2, z: -25..-20, leaving Stair #6 at x: -24..-20 open!)
+  solid(-9.0, 4.4, 5.56, -24.85, 21.6, 0.3, 'railing', 'steel', 'Panoramic Terrace'), // North balcony rail (x: -19.8..1.8)
+  solid(-23.85, 4.4, 5.56, -22.5, 0.3, 4.4, 'railing', 'steel', 'Panoramic Terrace'), // West balcony end rail
+  // Terrace tactical cover blocks
+  solid(-32.0, 0, 1.5, -30.5, 5.4, 1.8, 'barrier', 'concrete', 'Panoramic Terrace'),
+  solid(-11.0, 0, 1.65, -30.0, 3.8, 2.6, 'equipment', 'steel', 'Panoramic Terrace'),
+  solid(-2.5, 0, 1.45, -33.5, 3.6, 1.6, 'barrier', 'concrete', 'Panoramic Terrace'),
+  solid(-9.0, 4.4, 5.58, -22.4, 3.2, 1.3, 'barrier', 'steel', 'Panoramic Terrace'),
 
-  // --- CENTRAL COURTYARD (OUTDOOR WET CONCRETE CENTER, x: -9..9, z: -16..18, L1) ---
-  // Dark weathered shipping/equipment containers & concrete barriers (breaks spawn-to-spawn sightlines cleanly!)
-  solid(-3.8, 0, 2.65, 8.8, 3.0, 6.4, 'container', 'steel', 'Central Courtyard'), // South-West olive equipment container
-  solid(4.2, 0, 2.65, -7.2, 3.0, 6.4, 'container', 'steel', 'Central Courtyard'), // North-East charcoal container
-  solid(-3.4, 0, 1.45, -9.5, 3.8, 1.4, 'barrier', 'concrete', 'Central Courtyard'),
-  solid(3.6, 0, 1.45, 11.2, 3.8, 1.4, 'barrier', 'concrete', 'Central Courtyard'),
-  solid(0.2, 0, 2.0, -0.5, 2.6, 2.8, 'equipment', 'steel', 'Central Courtyard'), // Central courtyard transformer housing
-  // North boundary between Central Courtyard & Panoramic Terrace is completely OPEN (x: -9..2, z: -16)!
-  // Low concrete curbing pillars framing the Staging Courtyard -> Central Courtyard entry (z = 18.0)
-  solid(-6.2, 0, 2.2, 18.0, 3.2, 0.7, 'barrier', 'concrete', 'Central Courtyard'),
-  solid(6.2, 0, 2.2, 18.0, 3.2, 0.7, 'barrier', 'concrete', 'Central Courtyard'),
+  // --- CENTRAL COURTYARD (OUTDOOR WET CONCRETE CENTER, x: -12..12, z: -20..22, L1) ---
+  solid(-5.2, 0, 2.75, 11.2, 3.2, 7.4, 'container', 'steel', 'Central Courtyard'), // South-West olive container
+  solid(5.5, 0, 2.75, -9.2, 3.2, 7.4, 'container', 'steel', 'Central Courtyard'), // North-East charcoal container
+  solid(-4.5, 0, 1.48, -11.5, 4.4, 1.5, 'barrier', 'concrete', 'Central Courtyard'),
+  solid(4.8, 0, 1.48, 13.8, 4.4, 1.5, 'barrier', 'concrete', 'Central Courtyard'),
+  solid(0.2, 0, 2.15, -0.5, 3.0, 3.4, 'equipment', 'steel', 'Central Courtyard'),
+  solid(-8.8, 0, 2.55, 22.0, 5.6, 0.8, 'barrier', 'concrete', 'Central Courtyard'),
+  solid(8.8, 0, 2.55, 22.0, 5.6, 0.8, 'barrier', 'concrete', 'Central Courtyard'),
 
-  // --- STAGING COURTYARD (SOUTH ATTACKER ARRIVAL YARD, x: -21..21, z: 18..34, L1) ---
-  // Heavy concrete & fenced perimeter walls enclosing Staging Courtyard (South road gate open x: -8..8 at z=34.3)
-  solid(-21.3, 0, 3.6, 26.3, 0.6, 15.4, 'wall', 'concrete', 'Staging Courtyard'), // West staging wall (z: 18.6..34.0)
-  solid(21.3, 0, 3.6, 26.3, 0.6, 15.4, 'wall', 'concrete', 'Staging Courtyard'), // East staging wall (z: 18.6..34.0)
-  solid(-14.5, 0, 3.6, 34.3, 13.6, 0.6, 'wall', 'concrete', 'Staging Courtyard'), // South-West gate wall (x: -21.3..-7.7)
-  solid(14.5, 0, 3.6, 34.3, 13.6, 0.6, 'wall', 'concrete', 'Staging Courtyard'), // South-East gate wall (x: 7.7..21.3)
-  solid(0, 0, 1.35, 21.8, 4.4, 1.3, 'barrier', 'concrete', 'Staging Courtyard'), // Central checkpoint Jersey barrier
-  solid(-19.0, 0, 2.8, 22.2, 3.2, 3.6, 'guardBooth', 'concrete', 'Staging Courtyard'), // Checkpoint security booth W
-  // Invisible live-phase solid cover blocks matching parked APC hulls (cleanly behind z=26.6 so rear exit at z=25.3 is 100% open!)
-  solid(-12.7, 0, 2.65, 29.5, 2.9, 5.4, 'apcCollider', 'steel', 'Staging Courtyard'),
-  solid(12.7, 0, 2.65, 29.5, 2.9, 5.4, 'apcCollider', 'steel', 'Staging Courtyard')
+  // --- STAGING COURTYARD (SOUTH ATTACKER ARRIVAL YARD, x: -28..28, z: 22..44, L1) ---
+  // Wide 22m open South road gate at x: -11..11, z = 44.3 so both APC lanes enter with massive clearance!
+  solid(-28.3, 0, 3.8, 33.3, 0.6, 21.4, 'wall', 'concrete', 'Staging Courtyard'), // West staging wall (z: 22.6..44.0)
+  solid(28.3, 0, 3.8, 33.3, 0.6, 21.4, 'wall', 'concrete', 'Staging Courtyard'), // East staging wall (z: 22.6..44.0)
+  solid(-19.8, 0, 3.8, 44.3, 17.6, 0.6, 'wall', 'concrete', 'Staging Courtyard'), // South-West gate wall (x: -28.6..-11.0)
+  solid(19.8, 0, 3.8, 44.3, 17.6, 0.6, 'wall', 'concrete', 'Staging Courtyard'), // South-East gate wall (x: 11.0..28.6)
+  solid(0, 0, 1.4, 26.2, 5.4, 1.4, 'barrier', 'concrete', 'Staging Courtyard'), // Center checkpoint Jersey barrier
+  solid(-25.6, 0, 2.9, 27.0, 3.6, 4.2, 'guardBooth', 'concrete', 'Staging Courtyard'), // Checkpoint security booth W
+
+  // --- OPEN-BACKED U-SHAPED PARKED APC COLLISION SHELLS (players spawn INSIDE & walk out North!) ---
+  // APC-01 West (-14.5, 34.0, facing South; open rear doorway at z = 30.4!)
+  solid(-14.5, 0, 2.85, 36.5, 3.1, 2.2, 'apcCollider', 'steel', 'Staging Courtyard'), // Front engine/cab
+  solid(-15.9, 0, 2.85, 32.9, 0.3, 5.0, 'apcCollider', 'steel', 'Staging Courtyard'), // West side armor
+  solid(-13.1, 0, 2.85, 32.9, 0.3, 5.0, 'apcCollider', 'steel', 'Staging Courtyard'), // East side armor
+  solid(-14.5, 2.58, 2.85, 32.9, 3.1, 5.0, 'apcCollider', 'steel', 'Staging Courtyard'), // Armored roof
+  // APC-02 East (+14.5, 34.0, facing South; open rear doorway at z = 30.4!)
+  solid(14.5, 0, 2.85, 36.5, 3.1, 2.2, 'apcCollider', 'steel', 'Staging Courtyard'), // Front engine/cab
+  solid(13.1, 0, 2.85, 32.9, 0.3, 5.0, 'apcCollider', 'steel', 'Staging Courtyard'), // West side armor
+  solid(15.9, 0, 2.85, 32.9, 0.3, 5.0, 'apcCollider', 'steel', 'Staging Courtyard'), // East side armor
+  solid(14.5, 2.58, 2.85, 32.9, 3.1, 5.0, 'apcCollider', 'steel', 'Staging Courtyard') // Armored roof
 ]
 
 // Legacy `covers` summary array (for UI counts & minimap outline compatibility)
@@ -394,7 +408,7 @@ blackwater.covers = blackwater.solids
   }))
 
 // ============================================================================
-// 4. DETERMINISTIC ARMORED CONVOY (2x 6x6 APCs) FOREST ROAD & ARRIVAL STATE
+// 4. C2-SMOOTH ARC-LENGTH PARAMETERIZED ARMORED CONVOY SPLINES (ZERO OVERLAP!)
 // ============================================================================
 export function blackwaterIntroDuration(round = 1) {
   if (round <= 1) return BLACKWATER_INTRO_MS
@@ -407,84 +421,195 @@ export function isBlackwaterAttacker(s, p) {
   return p.team === (s.attackTeam ?? 0)
 }
 
-// Winding mountain forest road centerline x(z) for z >= FOREST_ROAD_GATE_Z (35m -> 165m).
-// Smoothly straightens to x = 0, dx/dz = 0 as it enters the South Security Gate!
+// Winding wide 2-lane mountain forest road centerline x(z) for z >= FOREST_ROAD_GATE_Z (45m -> 200m).
+// Smoothly straightens to x = 0, dx/dz = 0 approaching the wide 22m South Security Gate!
 export function forestRoadX(z) {
   if (z <= FOREST_ROAD_GATE_Z) return 0
   const t = (z - FOREST_ROAD_GATE_Z) / (FOREST_ROAD_START_Z - FOREST_ROAD_GATE_Z)
-  const rampIn = Math.min(1, t * 2.8)
+  const rampIn = Math.min(1, t * 2.4)
   const env = rampIn * rampIn * (3 - 2 * rampIn)
-  return Math.sin(t * Math.PI * 2.1) * 14.5 * env
+  return Math.sin(t * Math.PI * 1.45) * 11.5 * env
 }
 
-// Sample cubic Bezier point and derivative for the Staging Courtyard tactical V-split curve
-function cubicBezier(p0, p1, p2, p3, u) {
-  const m = 1 - u
-  const x = m * m * m * p0[0] + 3 * m * m * u * p1[0] + 3 * m * u * u * p2[0] + u * u * u * p3[0]
-  const z = m * m * m * p0[1] + 3 * m * m * u * p1[1] + 3 * m * u * u * p2[1] + u * u * u * p3[1]
-  const dx =
-    3 * m * m * (p1[0] - p0[0]) +
-    6 * m * u * (p2[0] - p1[0]) +
-    3 * u * u * (p3[0] - p2[0])
-  const dz =
-    3 * m * m * (p1[1] - p0[1]) +
-    6 * m * u * (p2[1] - p1[1]) +
-    3 * u * u * (p3[1] - p2[1])
-  return { x, z, dx, dz }
+// Catmull-Rom interpolation on 4 2D points (C1 smooth tangents at every waypoint!)
+function catmullRom2D(p0, p1, p2, p3, t) {
+  const t2 = t * t
+  const t3 = t2 * t
+  const x =
+    0.5 *
+    (2 * p1[0] +
+      (-p0[0] + p2[0]) * t +
+      (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
+      (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3)
+  const z =
+    0.5 *
+    (2 * p1[1] +
+      (-p0[1] + p2[1]) * t +
+      (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+      (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)
+  return [x, z]
 }
 
-function apcPoseAtProgress(apcIndex, travelT, startZ) {
-  const cfg = APC_VEHICLES[apcIndex] || APC_VEHICLES[0]
-  const side = cfg.side
-  // Lead APC (index 0) crosses gate slightly ahead of Trail APC (index 1) so convoy drives single-file on forest road
-  const splitT = apcIndex === 0 ? 0.62 : 0.68
-  const p0 = [side * 1.35, FOREST_ROAD_GATE_Z]
-  const p1 = [side * 4.5, 21.8]
-  const p2 = [side * 10.5, 21.8]
-  const p3 = [cfg.parkX, cfg.parkZ]
+// Precompute dense arc-length-parameterized C2-smooth spline for each APC!
+// APC-01 stays strictly on the West half (lane -3.65m -> smooth R=5.425m circular U-arc -> (-14.5, 34.0))
+// APC-02 stays strictly on the East half (lane +3.65m -> smooth R=5.425m circular U-arc -> (+14.5, 34.0))
+// Uniform chord spacing + Gaussian curvature smoothing guarantees velvety motion and >= 7.3m separation!
+function buildApcSpline(apcIndex) {
+  const cfg = APC_VEHICLES[apcIndex]
+  const side = cfg.side // -1 (West) or +1 (East)
+  const laneX = side * 3.65
+  const staggerZ = apcIndex === 0 ? 0 : 10.0 // APC-01 leads by 10m along the 2-lane forest road
 
-  let x, z, dx, dz, speedScale
-  if (travelT < splitT) {
-    const u = Math.max(0, Math.min(1, travelT / splitT))
-    // Smooth cruise along the winding forest road, slight lead-trail spacing
-    const z0 = startZ + apcIndex * 11.5
-    const z1 = FOREST_ROAD_GATE_Z
-    // Mild ease-out approaching checkpoint gate
-    const ease = u + 0.12 * Math.sin(u * Math.PI * 0.5) * (1 - u)
-    z = z0 + (z1 - z0) * ease
-    const laneOffset = side * 1.35 * Math.pow(u, 3.0)
-    x = forestRoadX(z) + laneOffset
-    const eps = 0.25
-    const zNext = Math.max(FOREST_ROAD_GATE_Z - 0.1, z - eps)
-    const xNext = forestRoadX(zNext) + side * 1.35 * Math.pow(Math.min(1, u + 0.004), 3.0)
-    dx = xNext - x
-    dz = zNext - z
-    speedScale = 1.0
-  } else {
-    const rawU = Math.max(0, Math.min(1, (travelT - splitT) / (1 - splitT)))
-    // Smooth hydraulic braking deceleration into the parked V-formation
-    const u = 1 - Math.pow(1 - rawU, 2.35)
-    const b = cubicBezier(p0, p1, p2, p3, u)
-    x = b.x
-    z = b.z
-    dx = b.dx
-    dz = b.dz
-    speedScale = Math.pow(1 - rawU, 1.35) * 0.65
+  const pts = []
+  // 1. Uniformly spaced samples along the winding wide 2-lane forest approach road (every 4m -> z = 44)
+  const startZ = FOREST_ROAD_START_Z + staggerZ
+  for (let z = startZ; z > 44.5; z -= 4.0) {
+    pts.push([forestRoadX(z) + laneX, z])
+  }
+  // 2. Straight glide through the wide 22m South Security Gate into Staging Courtyard (z = 44 -> 32)
+  for (let z = 44.0; z > 32.0; z -= 3.0) {
+    pts.push([laneX, z])
+  }
+  // 3. Exact smooth R = 5.425m semi-circular tactical U-turn centered at (side * 9.075, 31.8)!
+  //    Starts tangent North at (side * 3.65, 31.8), sweeps top at (side * 9.075, 26.375),
+  //    exits tangent South at (side * 14.5, 31.8) -> rolls straight South into (side * 14.5, 34.0)!
+  const arcCx = side * 9.075
+  const arcCz = 31.8
+  const arcR = 5.425
+  const arcSteps = 14
+  for (let k = 0; k <= arcSteps; k++) {
+    const a = (k / arcSteps) * Math.PI
+    const px = arcCx - side * Math.cos(a) * arcR
+    const pz = arcCz - Math.sin(a) * arcR
+    pts.push([px, pz])
+  }
+  // 4. Short straight South parking rollout into exact parked bay (±14.5, 34.0)
+  pts.push([cfg.parkX, 32.9], [cfg.parkX, cfg.parkZ])
+
+  // Ghost endpoints to align starting tangent along road and ending tangent strictly South (0, +1)
+  const firstGhost = [forestRoadX(startZ + 4) + laneX, startZ + 4]
+  const lastGhost = [cfg.parkX, cfg.parkZ + 3.0]
+  const ctrl = [firstGhost, ...pts, lastGhost]
+
+  const samplesPerSeg = 8
+  const numSegs = pts.length - 1
+  const rawPts = []
+  for (let s = 0; s < numSegs; s++) {
+    const p0 = ctrl[s],
+      p1 = ctrl[s + 1],
+      p2 = ctrl[s + 2],
+      p3 = ctrl[s + 3]
+    for (let k = 0; k < samplesPerSeg; k++) {
+      rawPts.push(catmullRom2D(p0, p1, p2, p3, k / samplesPerSeg))
+    }
+  }
+  rawPts.push([cfg.parkX, cfg.parkZ])
+
+  // Resample polyline to uniform 0.5m arc-length spacing before smoothing so every straight-to-curve
+  // transition becomes a silky clothoid-like steering ease (zero sudden yaw jerks or curvature spikes!)
+  const tmpArc = new Float64Array(rawPts.length)
+  for (let i = 1; i < rawPts.length; i++) {
+    tmpArc[i] = tmpArc[i - 1] + Math.hypot(rawPts[i][0] - rawPts[i - 1][0], rawPts[i][1] - rawPts[i - 1][1])
+  }
+  const tmpTotal = tmpArc[tmpArc.length - 1]
+  const nUni = Math.max(40, Math.round(tmpTotal / 0.5))
+  const uniPts = []
+  let src = 0
+  for (let i = 0; i <= nUni; i++) {
+    const targetD = (i / nUni) * tmpTotal
+    while (src < rawPts.length - 2 && tmpArc[src + 1] < targetD) src++
+    const seg = Math.max(1e-6, tmpArc[src + 1] - tmpArc[src])
+    const f = Math.max(0, Math.min(1, (targetD - tmpArc[src]) / seg))
+    uniPts.push([
+      rawPts[src][0] + (rawPts[src + 1][0] - rawPts[src][0]) * f,
+      rawPts[src][1] + (rawPts[src + 1][1] - rawPts[src][1]) * f
+    ])
   }
 
-  // Forward heading yaw using arena convention: forward = (-sin(yaw), -cos(yaw))
-  const len = Math.max(1e-5, Math.hypot(dx, dz))
-  const fx = dx / len
-  const fz = dz / len
-  const yaw = Math.atan2(-fx, -fz)
-  const rearYaw = Math.atan2(fx, fz)
+  // 20-pass Laplacian smoothing on interior uniform samples (pinning start + final parking straight)
+  for (let pass = 0; pass < 20; pass++) {
+    const prev = uniPts.map((p) => [p[0], p[1]])
+    for (let i = 2; i < uniPts.length - 4; i++) {
+      uniPts[i][0] = prev[i - 1][0] * 0.25 + prev[i][0] * 0.5 + prev[i + 1][0] * 0.25
+      uniPts[i][1] = prev[i - 1][1] * 0.25 + prev[i][1] * 0.5 + prev[i + 1][1] * 0.25
+    }
+  }
 
-  return { x, z, yaw, rearYaw, fx, fz, speedScale }
+  const arc = new Float64Array(uniPts.length)
+  for (let i = 1; i < uniPts.length; i++) {
+    arc[i] = arc[i - 1] + Math.hypot(uniPts[i][0] - uniPts[i - 1][0], uniPts[i][1] - uniPts[i - 1][1])
+  }
+  const totalLen = arc[arc.length - 1]
+
+  // Compute smoothed tangent yaw & curvature at every sample for velvety wheel/chassis motion
+  const yaws = new Float64Array(uniPts.length)
+  const curv = new Float64Array(uniPts.length)
+  for (let i = 0; i < uniPts.length; i++) {
+    const i0 = Math.max(0, i - 4)
+    const i1 = Math.min(uniPts.length - 1, i + 4)
+    const dx = uniPts[i1][0] - uniPts[i0][0]
+    const dz = uniPts[i1][1] - uniPts[i0][1]
+    yaws[i] = i >= uniPts.length - 2 ? Math.PI : Math.atan2(-dx, -dz)
+  }
+  for (let i = 1; i < uniPts.length - 1; i++) {
+    const ds = Math.max(0.05, arc[i + 1] - arc[i - 1])
+    let dy = yaws[i + 1] - yaws[i - 1]
+    while (dy > Math.PI) dy -= Math.PI * 2
+    while (dy < -Math.PI) dy += Math.PI * 2
+    curv[i] = dy / ds
+  }
+
+  return { rawPts: uniPts, arc, yaws, curv, totalLen }
 }
 
-// Transform local APC coordinates (lx = right of nose, lz = behind nose; rear doors at lz = +3.1) into world XZ
+const APC_SPLINES = [buildApcSpline(0), buildApcSpline(1)]
+
+function sampleApcSpline(apcIndex, dist) {
+  const sp = APC_SPLINES[apcIndex] || APC_SPLINES[0]
+  const d = Math.max(0, Math.min(sp.totalLen, dist))
+  // Binary search in arc-length table for exact O(log N) lookup
+  let lo = 0,
+    hi = sp.arc.length - 1
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1
+    if (sp.arc[mid] <= d) lo = mid
+    else hi = mid
+  }
+  const segLen = Math.max(1e-6, sp.arc[hi] - sp.arc[lo])
+  const f = (d - sp.arc[lo]) / segLen
+  const x = sp.rawPts[lo][0] + (sp.rawPts[hi][0] - sp.rawPts[lo][0]) * f
+  const z = sp.rawPts[lo][1] + (sp.rawPts[hi][1] - sp.rawPts[lo][1]) * f
+  let dy = sp.yaws[hi] - sp.yaws[lo]
+  while (dy > Math.PI) dy -= Math.PI * 2
+  while (dy < -Math.PI) dy += Math.PI * 2
+  const yaw = Math.atan2(Math.sin(sp.yaws[lo] + dy * f), Math.cos(sp.yaws[lo] + dy * f))
+  const rawRear = Math.atan2(-Math.sin(yaw), -Math.cos(yaw))
+  const rearYaw = Math.abs(rawRear) < 1e-9 ? 0 : rawRear
+  const curvature = sp.curv[lo] + (sp.curv[hi] - sp.curv[lo]) * f
+  return { x, z, yaw, rearYaw, curvature, totalLen: sp.totalLen }
+}
+
+// Smooth C2 cruise-then-brake progress curve: steady highway speed through forest, then silky cubic brake to 0!
+function smoothBrakeProfile(u) {
+  // Integrated speed profile v(t): constant v0 for t <= 0.42, then smooth cubic ease-out to 0 at t = 1
+  const k = 0.42
+  const span = 1 - k
+  // Area under v(t): k + span * 0.5 = (1 + k) / 2 -> normalize so frac(1) === 1!
+  const v0 = 2 / (1 + k)
+  if (u <= 0) return { frac: 0, vel: v0 }
+  if (u >= 1) return { frac: 1, vel: 0 }
+  if (u <= k) {
+    return { frac: v0 * u, vel: v0 }
+  }
+  const s = (u - k) / span // 0..1 braking phase
+  // Smoothstep velocity decay: v(s) = v0 * (1 - 3s^2 + 2s^3); integral = v0 * span * (s - s^3 + 0.5*s^4)
+  const frac = v0 * k + v0 * span * (s - s * s * s + 0.5 * s * s * s * s)
+  const vel = v0 * (1 - 3 * s * s + 2 * s * s * s)
+  return { frac: Math.min(1, frac), vel: Math.max(0, vel) }
+}
+
+// Transform local APC coordinates (lx = right of nose, lz = behind nose; rear doorway at lz = +3.6) into world XZ
 export function apcWorldPoint(v, lx, lz) {
-  // Arena forward vector for nose is (-sin(yaw), -cos(yaw)); right is (cos(yaw), -sin(yaw)); rear is (+sin(yaw), +cos(yaw))
   const s = Math.sin(v.yaw)
   const c = Math.cos(v.yaw)
   return {
@@ -496,15 +621,15 @@ export function apcWorldPoint(v, lx, lz) {
 export function apcConvoyState(s, now) {
   const round = s?.round || 1
   const dur = blackwaterIntroDuration(round)
-  const startZ = round <= 1 ? FOREST_ROAD_START_Z : FOREST_ROAD_SHORT_Z
 
   const parkedVehicles = () =>
-    APC_VEHICLES.map((_, idx) => {
-      const pose = apcPoseAtProgress(idx, 1, startZ)
+    APC_VEHICLES.map((cfg, idx) => {
+      const sp = APC_SPLINES[idx]
+      const pose = sampleApcSpline(idx, sp.totalLen)
       return {
         ...pose,
-        id: APC_VEHICLES[idx].id,
-        wheelSpin: 0,
+        id: cfg.id,
+        wheelSpin: sp.totalLen / 0.54,
         bounce: 0,
         pitch: 0,
         roll: 0,
@@ -517,7 +642,6 @@ export function apcConvoyState(s, now) {
       progress: 1,
       travelT: 1,
       doorOpen: 1,
-      exitT: 1,
       stopped: true,
       speed: 0,
       vehicles: parkedVehicles()
@@ -526,26 +650,34 @@ export function apcConvoyState(s, now) {
 
   const startedAt = s.roundStarted ?? s.until - dur
   const raw = Math.max(0, Math.min(1, (now - startedAt) / Math.max(1, dur)))
-  // Vehicles brake to a full stop at 82% of arrival; rear double doors swing open 81% -> 94%;
-  // squad steps seamlessly out to rear tarmac threshold 92% -> 100%!
-  const travelT = Math.min(1, raw / 0.82)
-  const doorOpen = raw <= 0.81 ? 0 : Math.min(1, (raw - 0.81) / 0.13)
-  const exitT = raw <= 0.92 ? 0 : Math.min(1, (raw - 0.92) / 0.08)
-  const baseSpeed = round <= 1 ? 19.5 : 12.5
+  // Both APCs brake smoothly to a stop at 84% of arrival; rear double-doors & boarding ramp open 83% -> 98%!
+  // Players STAY INSIDE their open APC at live (100%) and move out manually!
+  const travelT = Math.min(1, raw / 0.84)
+  const doorOpen = raw <= 0.83 ? 0 : Math.min(1, (raw - 0.83) / 0.15)
+  const prof = smoothBrakeProfile(travelT)
+  const startFrac = round <= 1 ? 0.0 : 0.56 // Round 2+ starts approaching the gate on the same smooth spline!
+  const travelDurSec = (dur * 0.84) / 1000
 
   const vehicles = APC_VEHICLES.map((cfg, idx) => {
-    const pose = apcPoseAtProgress(idx, travelT, startZ)
-    const speed = travelT < 1 ? baseSpeed * pose.speedScale : 0
-    // Subtle suspension bounce on wet mountain road + realistic nose dive while braking into stop!
-    const brakeWindow = Math.max(0, 1 - Math.abs(raw - 0.78) / 0.12)
-    const roadVib = travelT < 1 ? Math.sin(raw * 46 + idx * 1.9) * 0.022 * pose.speedScale : 0
-    const stopRock = raw > 0.80 && raw < 0.90 ? Math.sin(((raw - 0.80) / 0.10) * Math.PI * 2) * 0.018 * (1 - (raw - 0.80) / 0.10) : 0
-    const pitch = brakeWindow * 0.032 + stopRock
-    const roll = travelT < 1 && travelT > 0.62 ? -cfg.side * 0.028 * pose.speedScale : 0
+    const sp = APC_SPLINES[idx]
+    const distStart = sp.totalLen * startFrac
+    const distSpan = sp.totalLen - distStart
+    const dist = distStart + distSpan * prof.frac
+    const pose = sampleApcSpline(idx, dist)
+    const speed = travelT < 1 ? (distSpan / Math.max(0.5, travelDurSec)) * prof.vel : 0
+    // Subtle realistic suspension pitch while braking & gentle body roll proportional to turn curvature!
+    const brakePulse = travelT > 0.52 && travelT < 0.99 ? Math.sin(((travelT - 0.52) / 0.47) * Math.PI) : 0
+    const stopSettle =
+      raw > 0.82 && raw < 0.92
+        ? Math.sin(((raw - 0.82) / 0.1) * Math.PI * 2) * 0.014 * (1 - (raw - 0.82) / 0.1)
+        : 0
+    const roadVib = travelT < 1 ? Math.sin(dist * 0.95 + idx * 1.7) * 0.014 * Math.min(1, speed / 18) : 0
+    const pitch = brakePulse * 0.022 + stopSettle
+    const roll = Math.max(-0.045, Math.min(0.045, -pose.curvature * speed * 0.032))
     return {
       ...pose,
       id: cfg.id,
-      wheelSpin: travelT * (round <= 1 ? 58 : 24),
+      wheelSpin: dist / 0.54,
       bounce: roadVib,
       pitch,
       roll,
@@ -557,7 +689,6 @@ export function apcConvoyState(s, now) {
     progress: raw,
     travelT,
     doorOpen,
-    exitT,
     stopped: travelT >= 1,
     speed: vehicles[0].speed,
     vehicles
@@ -568,23 +699,21 @@ export function syncBlackwaterRider(p, s, now) {
   if (!p || !s || s.map !== blackwater.id || !p.inApc) return
   const convoy = apcConvoyState(s, now)
   const v = convoy.vehicles[p.apcIndex || 0] || convoy.vehicles[0]
-  // Seated inside rear troop bay (lz = apcLz), then step smoothly through open rear doors to lz = +4.15 at exitT = 1
-  const exitEase = convoy.exitT * convoy.exitT * (3 - 2 * convoy.exitT)
-  const lz = (p.apcLz || 0.8) + (4.15 - (p.apcLz || 0.8)) * exitEase
-  const lx = (p.apcLx || 0) * (1 - exitEase * 0.18)
-  const pt = apcWorldPoint(v, lx, lz)
+  // Riders stay firmly inside the armored troop bay throughout transit AND land INSIDE their vehicle at live!
+  const pt = apcWorldPoint(v, p.apcLx || 0, p.apcLz || 0)
   p.x = pt.x
-  p.y = BLACKWATER_Y_GROUND + (1 - exitEase) * 0.24
+  p.y = BLACKWATER_APC_FLOOR_Y
   p.z = pt.z
   p.vy = 0
   if (s.phase === 'live') {
-    const parked = apcPoseAtProgress(p.apcIndex || 0, 1, FOREST_ROAD_START_Z)
-    const outPt = apcWorldPoint(parked, (p.apcLx || 0) * 0.82, 4.15)
+    const sp = APC_SPLINES[p.apcIndex || 0] || APC_SPLINES[0]
+    const parked = sampleApcSpline(p.apcIndex || 0, sp.totalLen)
+    const seatPt = apcWorldPoint(parked, p.apcLx || 0, p.apcLz || 0)
     p.inApc = false
-    p.x = outPt.x
-    p.y = BLACKWATER_Y_GROUND
-    p.z = outPt.z
-    p.yaw = parked.rearYaw
+    p.x = seatPt.x
+    p.y = BLACKWATER_APC_FLOOR_Y
+    p.z = seatPt.z
+    p.yaw = parked.rearYaw // Exact North (0 rad) looking straight out the open rear doors!
   }
 }
 
@@ -599,16 +728,18 @@ export function blackwaterSpawn(p, s, now) {
     const seat = APC_SEATS[idx % APC_SEATS.length]
     const convoy = apcConvoyState(s, now)
     const v = convoy.vehicles[seat.apc] || convoy.vehicles[0]
-    const parked = apcPoseAtProgress(seat.apc, 1, FOREST_ROAD_START_Z)
+    const sp = APC_SPLINES[seat.apc] || APC_SPLINES[0]
+    const parked = sampleApcSpline(seat.apc, sp.totalLen)
     const inTransit = s.phase === 'countdown'
+    // Both in transit and upon landing at live, attackers begin INSIDE their armored APC!
     const pt = inTransit
       ? apcWorldPoint(v, seat.lx, seat.lz)
-      : apcWorldPoint(parked, seat.lx * 0.82, 4.15)
+      : apcWorldPoint(parked, seat.lx, seat.lz)
     return {
       x: pt.x,
-      y: inTransit ? BLACKWATER_Y_GROUND + 0.24 : BLACKWATER_Y_GROUND,
+      y: BLACKWATER_APC_FLOOR_Y,
       z: pt.z,
-      yaw: parked.rearYaw, // Facing straight North out the open rear doors into the complex!
+      yaw: parked.rearYaw, // Facing straight North (0) out the open rear doors!
       pitch: -0.015,
       inApc: inTransit,
       apcIndex: seat.apc,
@@ -624,12 +755,12 @@ export function blackwaterSpawn(p, s, now) {
     }
   }
 
-  // Defenders deploy inside the North Operations Building (L2 & L1) & Panoramic Terrace East threshold
+  // Defenders deploy inside the North Operations Building (L2 & L1) & Panoramic Terrace sheltered rim
   const defSpots = [
-    { x: 18.0, y: BLACKWATER_Y_UPPER, z: -26.8, yaw: Math.PI }, // Operations L2 North Deck (Site B)
-    { x: 14.5, y: BLACKWATER_Y_GROUND, z: -25.5, yaw: Math.PI }, // Operations L1 West Lobby
-    { x: -5.5, y: BLACKWATER_Y_GROUND, z: -20.5, yaw: Math.PI }, // Panoramic Terrace East Threshold
-    { x: 26.5, y: BLACKWATER_Y_GROUND, z: -25.8, yaw: Math.PI } // Operations L1 East Briefing Wing
+    { x: 24.0, y: BLACKWATER_Y_UPPER, z: -34.5, yaw: Math.PI }, // Operations L2 North Deck (Site B)
+    { x: 18.0, y: BLACKWATER_Y_GROUND, z: -32.5, yaw: Math.PI }, // Operations L1 West Lobby
+    { x: -15.5, y: BLACKWATER_Y_GROUND, z: -34.5, yaw: Math.PI }, // Panoramic Terrace North Rim
+    { x: 35.0, y: BLACKWATER_Y_GROUND, z: -33.0, yaw: Math.PI } // Operations L1 East Briefing Wing
   ]
   const spot = defSpots[idx % defSpots.length]
   return {
@@ -692,7 +823,7 @@ export function blackwaterFloorAt(x, z, curY = 0) {
 
 export function blackwaterZoneAt(x, y, z) {
   const hit = blackwaterFloorAt(x, z, y + 0.2)
-  const level = y >= 2.3 ? 'L2' : 'L1'
+  const level = y >= 2.4 ? 'L2' : 'L1'
   return {
     zone: hit?.zone || 'Blackwater Dam',
     surface: hit?.surface || 'wet-concrete',
@@ -709,8 +840,8 @@ export function blackwaterOpen(x, z, y = 0, crouch = false) {
     z > blackwater.maxZ - PLAYER_R
   )
     return false
-  // Strictly enforce non-playable forested corners flanking Staging Courtyard (z > 18)
-  if (z > 18.0 - PLAYER_R && (x < -21.0 + PLAYER_R || x > 21.0 - PLAYER_R)) return false
+  // Strictly enforce non-playable forested corners flanking Staging Courtyard (z > 22)
+  if (z > 22.0 - PLAYER_R && (x < -28.0 + PLAYER_R || x > 28.0 - PLAYER_R)) return false
 
   const bodyLow = y + STEP_UP
   const bodyHigh = y + (crouch ? CROUCH_H : PLAYER_H)
@@ -830,7 +961,6 @@ export function moveBlackwater(p, s, cmd, now, dx, dz, dt) {
     return
   }
 
-  // Hold player steady while planting/defusing C4
   if (stepBlackwaterBomb(s, p, cmd, now, dt)) {
     p.vy = 0
     return
@@ -888,9 +1018,10 @@ export function blackwaterRayBoxes() {
     b.z + b.d / 2
   ])
   // Solid ground bedrock slab below L1 (y = 0)
-  boxes.push([-36, -4, -32, 36, BLACKWATER_Y_GROUND, 38])
-  // Stepped underside boxes along each staircase for realistic cover & LOS blocking
+  boxes.push([-46, -4, -42, 46, BLACKWATER_Y_GROUND, 48])
+  // Stepped underside boxes along each main staircase for realistic cover & LOS blocking
   for (const r of blackwater.ramps) {
+    if (r.vehicleRamp) continue
     const steps = 5
     for (let i = 0; i < steps; i++) {
       const f0 = i / steps
@@ -917,6 +1048,7 @@ export function blackwaterAreaStats() {
   let indoor = 0
   let outdoor = 0
   for (const f of blackwater.floors) {
+    if (f.vehicleDeck) continue
     const area = f.w * f.d
     if (f.indoor) indoor += area
     else outdoor += area

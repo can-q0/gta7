@@ -20,8 +20,11 @@ export const BLACKWATER_PALETTE = {
   steelLight: solid('#6f7b80', 'metal'),
   cladding: solid('#2a3236', 'metal'),
   forestMetal: solid('#27392c', 'metal'),
-  apcOlive: solid('#2b382e', 'metal'),
-  apcCharcoal: solid('#242b2e', 'metal'),
+  apcOlive: solid('#2f3f33', 'metal'),
+  apcCharcoal: solid('#293135', 'metal'),
+  apcInterior: solid('#5a676b', 'metal'),
+  apcFloor: solid('#4a5559', 'metal'),
+  apcSeat: solid('#2d3336'),
   industrialYellow: solid('#c99c38'),
   mutedYellow: solid('#b58b2d', 'metal'),
   toolRed: solid('#8d362b', 'metal'),
@@ -341,9 +344,9 @@ export function blackwaterOverheadCrane(animParent, centerX, railY, spanW = 21.6
     bridge,
     trolley,
     update(time) {
-      // Slow smooth decorative industrial travel along the high ceiling (strictly overhead at y=8.4)
-      bridge.position.z = Math.sin(time * 0.085) * 9.5
-      trolley.position.x = Math.cos(time * 0.13) * 4.2
+      // Slow smooth decorative industrial travel along the high ceiling (cleanly above L2 headroom)
+      bridge.position.z = 1.0 + Math.sin(time * 0.085) * 12.0
+      trolley.position.x = Math.cos(time * 0.13) * (spanW * 0.22)
     }
   }
 }
@@ -536,8 +539,11 @@ export function blackwaterFloodlight(staticParent, glowParent, x, y, z, rotY = 0
 }
 
 // ============================================================================
-// DETAILED 6x6 ARMORED PERSONNEL CARRIER (APC) WITH INTERIOR & HINGED REAR DOORS
-// Local frame: Nose at -Z (-3.1m), Rear Double-Doors at +Z (+3.05m), Width ±1.38m
+// DETAILED 6x6 ARMORED PERSONNEL CARRIER (APC) WITH SPACIOUS WALK-IN INTERIOR,
+// LARGE ARMORED VIEWPORTS, HINGED REAR DOUBLE-DOORS & DEPLOYING BOARDING RAMP!
+// Local frame matches parked apcCollider 1:1:
+//   Nose: z = -3.6, Cab bulkhead: z = -1.4, Rear doors: z = +3.6, Ramp: z = +3.6..+4.92
+//   Width: ±1.55 (inner walls ±1.25), Interior floor top: y = 0.36, Ceiling: y = 2.58, Roof top: y = 2.85
 // ============================================================================
 export function blackwaterAPC(scene, { id = 'BW-01', accent = '#c99c38', darkTone = false } = {}) {
   const root = group(scene)
@@ -547,80 +553,109 @@ export function blackwaterAPC(scene, { id = 'BW-01', accent = '#c99c38', darkTon
   const accentMat = solid(accent)
   const glassMat = blackwaterWindowGlass()
 
-  // Lower armored V-hull chassis & floor deck (y: 0.48..0.72)
-  box(hull, 0, 0.58, 0.05, 2.58, 0.26, 6.0, BLACKWATER_PALETTE.steelDark)
-  box(hull, 0, 0.73, 0.85, 2.34, 0.06, 4.1, BLACKWATER_PALETTE.steelMid) // Interior anti-slip troop floor
+  // Lower armored V-hull belly & walk-in troop deck (floor top strictly at y = 0.36 = BLACKWATER_APC_FLOOR_Y!)
+  box(hull, 0, 0.26, -0.05, 2.74, 0.18, 7.0, BLACKWATER_PALETTE.steelDark)
+  box(hull, 0, 0.35, 1.1, 2.52, 0.02, 5.0, BLACKWATER_PALETTE.apcFloor) // Walk-in anti-slip metal troop deck
+  // High-visibility muted-yellow interior aisle exit strips guiding riders cleanly out the rear doors!
+  for (const ax of [-0.46, 0.46]) {
+    box(hull, ax, 0.365, 1.1, 0.07, 0.01, 4.6, BLACKWATER_PALETTE.industrialYellow)
+  }
+  // Rear boarding threshold plate (z = 3.55, y = 0.365)
+  box(hull, 0, 0.366, 3.52, 2.38, 0.016, 0.16, BLACKWATER_PALETTE.industrialYellow)
 
-  // Forward armored engine bay & sloped ballistic cab nose (z: -3.1 .. -0.95)
-  box(hull, 0, 1.24, -2.02, 2.66, 1.06, 2.15, armorMat)
-  // Sloped upper hood glacis plate
-  const glacis = box(hull, 0, 1.72, -2.55, 2.48, 0.18, 1.25, armorMat)
-  glacis.rotation.x = 0.28
-  // Armored forward driver cabin bulkhead & roof (z: -1.75 .. -0.88)
-  box(hull, 0, 2.1, -1.32, 2.52, 0.82, 0.96, armorMat)
+  // Forward armored engine bay & sloped ballistic cab nose (z: -3.6 .. -1.4, matches front apcCollider!)
+  box(hull, 0, 1.14, -2.5, 3.04, 1.56, 2.18, armorMat)
+  const glacis = box(hull, 0, 1.98, -2.98, 2.76, 0.22, 1.42, armorMat)
+  glacis.rotation.x = 0.3
+  // Armored forward driver cabin upper armor (z: -2.35 .. -1.38)
+  box(hull, 0, 2.34, -1.86, 2.86, 0.94, 1.02, armorMat)
   // Reinforced armored cab windshield (tinted reflective armor glass)
-  const wind = box(hull, 0, 2.08, -1.84, 2.04, 0.46, 0.08, neon('#7fa6ad', 0.52))
+  const wind = box(hull, 0, 2.34, -2.4, 2.3, 0.54, 0.08, neon('#7fa6ad', 0.54))
   wind.rotation.x = -0.22
   // Heavy front ram bumper, grille louvres, tow hooks & bright LED headlights!
-  box(hull, 0, 0.78, -3.14, 2.74, 0.34, 0.24, BLACKWATER_PALETTE.steelDark)
-  box(hull, 0, 1.32, -3.12, 1.38, 0.46, 0.08, BLACKWATER_PALETTE.charcoal)
-  for (const sx of [-0.94, 0.94]) {
-    box(hull, sx, 1.32, -3.14, 0.38, 0.2, 0.1, BLACKWATER_PALETTE.headlight)
-    box(hull, sx, 0.72, -3.28, 0.16, 0.16, 0.12, accentMat)
+  box(hull, 0, 0.72, -3.64, 3.12, 0.38, 0.26, BLACKWATER_PALETTE.steelDark)
+  box(hull, 0, 1.38, -3.6, 1.54, 0.52, 0.08, BLACKWATER_PALETTE.charcoal)
+  for (const sx of [-1.08, 1.08]) {
+    box(hull, sx, 1.38, -3.62, 0.42, 0.22, 0.1, BLACKWATER_PALETTE.headlight)
+    box(hull, sx, 0.68, -3.78, 0.18, 0.18, 0.14, accentMat)
   }
 
-  // Troop Compartment Side Armor Walls (z: -0.95 .. +3.02) with open reinforced side viewports!
-  for (const sx of [-1.29, 1.29]) {
+  // Spacious 5.0m Troop Compartment Side Armor Walls (z: -1.4 .. +3.6, x: ±1.40, thick 0.28)
+  // Two huge eye-level ballistic side windows per side (z: -0.55..1.15 & 1.55..3.20, y: 1.38..2.22)!
+  for (const sx of [-1.4, 1.4]) {
     const signX = Math.sign(sx)
-    // Lower side ballistic hull & wheel-arch skirts (y: 0.72..1.52)
-    box(hull, sx, 1.12, 1.04, 0.16, 0.8, 3.98, armorMat)
+    // Lower side ballistic hull & recessed wheel-arch skirts (y: 0.36..1.38)
+    box(hull, sx, 0.87, 1.1, 0.26, 1.02, 5.0, armorMat)
+    // Bright legible tactical interior wall liner below & above side windows (so inside-car POV pops!)
+    box(hull, sx - signX * 0.135, 0.87, 1.1, 0.03, 1.0, 4.92, BLACKWATER_PALETTE.apcInterior)
+    box(hull, sx - signX * 0.135, 2.395, 1.1, 0.03, 0.35, 4.92, BLACKWATER_PALETTE.apcInterior)
     // Exterior muted yellow/forest convoy stripe cleanly proud of side armor
-    box(hull, sx + signX * 0.1, 1.34, 1.04, 0.04, 0.14, 3.7, accentMat)
-    // Upper armored cant rail (y: 2.16..2.46)
-    box(hull, sx, 2.31, 1.04, 0.18, 0.3, 3.98, armorMat)
-    // Thick armored side pillars framing two reinforced side viewports (z: -0.2..0.75 & 1.35..2.3)
-    box(hull, sx, 1.84, -0.58, 0.16, 0.64, 0.74, armorMat)
-    box(hull, sx, 1.84, 1.05, 0.16, 0.64, 0.6, armorMat)
-    box(hull, sx, 1.84, 2.66, 0.16, 0.64, 0.72, armorMat)
-    // Exterior side stowage rails, mudflaps & red rear tail lights
-    rod(hull, [sx + signX * 0.14, 2.36, -0.8], [sx + signX * 0.14, 2.36, 2.85], 0.03, BLACKWATER_PALETTE.steelLight, 6)
-    box(hull, sx * 0.92, 1.24, 3.06, 0.24, 0.16, 0.08, BLACKWATER_PALETTE.redBeacon)
+    box(hull, sx + signX * 0.145, 1.2, 1.1, 0.04, 0.16, 4.7, accentMat)
+    // Upper armored cant rail (y: 2.22..2.58)
+    box(hull, sx, 2.4, 1.1, 0.26, 0.36, 5.0, armorMat)
+    // Armored side pillars framing the two large 1.7m panoramic troop windows!
+    box(hull, sx, 1.8, -0.975, 0.26, 0.84, 0.85, armorMat)
+    box(hull, sx, 1.8, 1.35, 0.26, 0.84, 0.4, armorMat)
+    box(hull, sx, 1.8, 3.4, 0.26, 0.84, 0.4, armorMat)
+    // Interior bright steel window surround trim so window frames silhouette cleanly from inside!
+    box(hull, sx - signX * 0.135, 1.8, 1.35, 0.04, 0.84, 0.36, BLACKWATER_PALETTE.steelLight)
+    box(hull, sx - signX * 0.135, 1.8, 3.4, 0.04, 0.84, 0.36, BLACKWATER_PALETTE.steelLight)
+    // Exterior side stowage rails & rear red tail lamps
+    rod(hull, [sx + signX * 0.18, 2.52, -1.2], [sx + signX * 0.18, 2.52, 3.42], 0.032, BLACKWATER_PALETTE.steelLight, 6)
+    box(hull, sx * 0.96, 1.24, 3.63, 0.24, 0.18, 0.08, BLACKWATER_PALETTE.redBeacon)
 
-    // --- DETAILED TROOP INTERIOR ---
-    // Ribbed interior steel bench seat + backrest cushion along both cabin sides
-    box(hull, sx * 0.74, 1.12, 1.05, 0.44, 0.09, 3.35, BLACKWATER_PALETTE.charcoal)
-    box(hull, sx * 0.88, 1.48, 1.05, 0.09, 0.48, 3.35, BLACKWATER_PALETTE.charcoal)
-    // Interior vertical structural armor ribs & overhead steel grab bar
-    for (const rz of [-0.55, 1.05, 2.65]) {
-      box(hull, sx * 0.91, 1.65, rz, 0.08, 1.32, 0.14, BLACKWATER_PALETTE.steelDark)
+    // --- HIGH-DETAIL WALK-IN TROOP INTERIOR ---
+    // Folding tactical side benches tucked neatly along inner walls (x = ±1.04, leaves wide 1.72m center aisle!)
+    box(hull, sx - signX * 0.36, 0.78, 1.05, 0.38, 0.08, 4.15, BLACKWATER_PALETTE.apcSeat)
+    box(hull, sx - signX * 0.2, 1.1, 1.05, 0.08, 0.46, 4.15, BLACKWATER_PALETTE.apcSeat)
+    for (const lz of [-0.7, 0.5, 1.7, 2.9]) {
+      box(hull, sx - signX * 0.36, 0.56, lz, 0.07, 0.38, 0.07, BLACKWATER_PALETTE.steelLight)
     }
-    rod(hull, [sx * 0.56, 2.26, -0.65], [sx * 0.56, 2.26, 2.65], 0.026, BLACKWATER_PALETTE.steelLight, 6)
+    // Interior vertical armored ribs & brushed aluminum overhead grab rails with hanging straps!
+    for (const rz of [-0.55, 1.35, 3.35]) {
+      box(hull, sx - signX * 0.16, 1.5, rz, 0.08, 2.15, 0.12, BLACKWATER_PALETTE.steelDark)
+    }
+    rod(hull, [sx - signX * 0.68, 2.34, -1.0], [sx - signX * 0.68, 2.34, 3.3], 0.028, BLACKWATER_PALETTE.steelLight, 6)
+    for (const sz of [-0.2, 0.9, 2.0, 3.0]) {
+      box(hull, sx - signX * 0.68, 2.22, sz, 0.035, 0.2, 0.05, BLACKWATER_PALETTE.industrialYellow)
+    }
   }
 
-  // Interior forward separation bulkhead with glowing tactical convoy monitor screen!
-  box(hull, 0, 1.56, -0.88, 2.36, 1.66, 0.14, BLACKWATER_PALETTE.steelDark)
-  box(hull, 0, 1.78, -0.79, 0.88, 0.44, 0.04, BLACKWATER_PALETTE.amberScreen)
-  // Roof deck (y: 2.46..2.62), low armored turret hatch, comms whip antennas & warm interior dome strips!
-  box(hull, 0, 2.54, 0.62, 2.68, 0.18, 4.92, armorMat)
-  cylinder(hull, 0, 2.74, -0.25, 1.26, 0.26, BLACKWATER_PALETTE.steelDark, 0.9, 12)
-  rod(hull, [-1.05, 2.62, 2.55], [-1.18, 4.15, 2.78], 0.018, BLACKWATER_PALETTE.steelLight, 5)
-  rod(hull, [1.05, 2.62, 2.55], [1.14, 3.92, 2.72], 0.018, BLACKWATER_PALETTE.steelLight, 5)
-  // Subtle warm-amber industrial interior ceiling LED strips (visible during Phase 2 interior ride!)
-  box(hull, 0, 2.42, 0.2, 0.22, 0.04, 1.15, BLACKWATER_PALETTE.warmSoft)
-  box(hull, 0, 2.42, 1.95, 0.22, 0.04, 1.15, BLACKWATER_PALETTE.warmSoft)
-  // Rear doorway top lintel & side door jambs (cleanly frames 2.08m wide rear exit!)
-  box(hull, 0, 2.34, 3.02, 2.42, 0.24, 0.16, BLACKWATER_PALETTE.steelDark)
+  // Interior forward separation bulkhead (z = -1.36) with bright tactical convoy telemetry displays!
+  box(hull, 0, 1.48, -1.36, 2.52, 2.24, 0.12, BLACKWATER_PALETTE.apcInterior)
+  box(hull, 0, 1.78, -1.28, 1.1, 0.52, 0.05, BLACKWATER_PALETTE.charcoal)
+  box(hull, 0, 1.78, -1.25, 0.96, 0.4, 0.02, BLACKWATER_PALETTE.amberScreen)
+  box(hull, -0.78, 1.78, -1.26, 0.32, 0.34, 0.03, BLACKWATER_PALETTE.cyanScreen)
+  box(hull, 0.78, 1.78, -1.26, 0.32, 0.34, 0.03, BLACKWATER_PALETTE.cyanScreen)
+
+  // Armored Roof (y: 2.58..2.85, matches apcCollider roof 1:1!), bright interior ceiling ribs & warm LED strips!
+  box(hull, 0, 2.715, 0.75, 3.08, 0.27, 5.7, armorMat)
+  box(hull, 0, 2.575, 1.1, 2.52, 0.02, 4.98, BLACKWATER_PALETTE.apcInterior) // Bright ceiling liner
+  for (const rz of [-0.6, 0.45, 1.5, 2.55, 3.46]) {
+    box(hull, 0, 2.51, rz, 2.52, 0.1, 0.14, BLACKWATER_PALETTE.steelDark)
+  }
+  // Low-profile rooftop comms hatch & dual flexible whip antennas
+  cylinder(hull, 0, 2.96, -0.3, 1.38, 0.26, BLACKWATER_PALETTE.steelDark, 0.9, 12)
+  rod(hull, [-1.22, 2.85, 3.1], [-1.35, 4.45, 3.35], 0.02, BLACKWATER_PALETTE.steelLight, 5)
+  rod(hull, [1.22, 2.85, 3.1], [1.32, 4.2, 3.28], 0.02, BLACKWATER_PALETTE.steelLight, 5)
+  // Warm interior overhead cabin light strips (clearly visible framing the roof in inside-car POV!)
+  box(hull, 0, 2.54, 0.0, 0.28, 0.04, 1.35, BLACKWATER_PALETTE.warmSoft)
+  box(hull, 0, 2.54, 2.05, 0.28, 0.04, 1.35, BLACKWATER_PALETTE.warmSoft)
+  // Rear doorway armored header lintel (y: 2.38..2.58, leaving clean 2.02m tall x 2.48m wide rear exit!)
+  box(hull, 0, 2.48, 3.56, 2.52, 0.2, 0.16, BLACKWATER_PALETTE.steelDark)
+  box(hull, 0, 2.39, 3.46, 2.2, 0.05, 0.04, BLACKWATER_PALETTE.industrialYellow)
+
   // Side tactical ID placards
   blackwaterSignPanel(hull, {
     code: id,
     title: 'BLACKWATER CONVOY',
     sub: 'ARMORED TRANSPORT · 6x6',
     accent,
-    x: -1.4,
-    y: 1.0,
-    z: 1.05,
-    w: 2.0,
-    h: 0.36,
+    x: -1.56,
+    y: 0.88,
+    z: 1.1,
+    w: 2.3,
+    h: 0.4,
     rotY: -Math.PI / 2
   })
   blackwaterSignPanel(hull, {
@@ -628,20 +663,20 @@ export function blackwaterAPC(scene, { id = 'BW-01', accent = '#c99c38', darkTon
     title: 'BLACKWATER CONVOY',
     sub: 'ARMORED TRANSPORT · 6x6',
     accent,
-    x: 1.4,
-    y: 1.0,
-    z: 1.05,
-    w: 2.0,
-    h: 0.36,
+    x: 1.56,
+    y: 0.88,
+    z: 1.1,
+    w: 2.3,
+    h: 0.4,
     rotY: Math.PI / 2
   })
 
-  // Visible coil/strut suspension arms beneath wheel wells (static on chassis)
-  const axleZs = [-1.95, 0.28, 1.92]
+  // Heavy-duty 6x6 axle differentials & coil suspension arms under chassis
+  const axleZs = [-2.25, 0.35, 2.32]
   for (const az of axleZs) {
-    rod(hull, [-1.08, 0.56, az], [1.08, 0.56, az], 0.085, BLACKWATER_PALETTE.steelDark, 8)
+    rod(hull, [-1.2, 0.54, az], [1.2, 0.54, az], 0.09, BLACKWATER_PALETTE.steelDark, 8)
     for (const sx of [-1, 1]) {
-      rod(hull, [sx * 0.92, 0.58, az], [sx * 0.72, 1.02, az], 0.06, BLACKWATER_PALETTE.mutedYellow, 6)
+      rod(hull, [sx * 1.05, 0.56, az], [sx * 0.88, 1.0, az], 0.065, BLACKWATER_PALETTE.mutedYellow, 6)
     }
   }
 
@@ -654,72 +689,107 @@ export function blackwaterAPC(scene, { id = 'BW-01', accent = '#c99c38', darkTon
     }
   })
 
-  // Subtle warm interior dome light + forward headlight flares (attached to bodySusp!)
-  point(bodySusp, '#ff9c42', 4.5, 5.2, 0, 2.25, 1.15)
-  flare(bodySusp, -0.94, 1.32, -3.22, '#fff0cc', 2.4, 0.52)
-  flare(bodySusp, 0.94, 1.32, -3.22, '#fff0cc', 2.4, 0.52)
+  // Bright, warm, cinematic troop-bay interior illumination so every bench, wall, window & squadmate reads cleanly!
+  point(bodySusp, '#ffb464', 8.5, 8.2, 0, 2.34, 0.3)
+  point(bodySusp, '#ffbe78', 8.0, 8.2, 0, 2.34, 2.4)
+  flare(bodySusp, -1.08, 1.38, -3.7, '#fff0cc', 2.8, 0.56)
+  flare(bodySusp, 1.08, 1.38, -3.7, '#fff0cc', 2.8, 0.56)
 
-  // Reinforced side viewport glass panes (single-plane -> zero sorting flicker!)
-  for (const sx of [-1.29, 1.29]) {
-    for (const vz of [0.27, 1.82]) {
-      const pane = new T.Mesh(new T.PlaneGeometry(0.95, 0.62), glassMat)
-      pane.position.set(sx, 1.84, vz)
+  // Diegetic rear-door status beacon lamp above rear exit (glows amber in transit -> turns crisp green when doors open!)
+  const doorLampMat = neon('#ff9d38', 2.2)
+  const doorLamp = new T.Mesh(new T.BoxGeometry(0.46, 0.09, 0.08), doorLampMat)
+  doorLamp.position.set(0, 2.38, 3.42)
+  bodySusp.add(doorLamp)
+
+  // Large panoramic side ballistic viewport glass panes (single-plane -> zero sorting flicker!)
+  for (const sx of [-1.4, 1.4]) {
+    for (const [vz, vw] of [
+      [0.3, 1.7],
+      [2.375, 1.65]
+    ]) {
+      const pane = new T.Mesh(new T.PlaneGeometry(vw, 0.84), glassMat)
+      pane.position.set(sx, 1.8, vz)
       pane.rotation.y = Math.PI / 2
       pane.renderOrder = 3
       bodySusp.add(pane)
     }
   }
 
-  // Six rugged rotating 6x6 off-road armored wheels (mounted directly to root so hull suspension floats over them!)
+  // Six rugged rotating 6x6 off-road armored wheels (radius 0.54m matches wheelSpin = dist / 0.54 exactly!)
   const wheels = []
   const tireMat = new T.MeshStandardMaterial({ color: '#171b1c', roughness: 0.82, metalness: 0.08 })
-  const hubMat = new T.MeshStandardMaterial({ color: '#394346', roughness: 0.42, metalness: 0.72 })
-  const lugMat = new T.MeshStandardMaterial({ color: '#242a2c', roughness: 0.76, metalness: 0.14 })
+  const hubMat = new T.MeshStandardMaterial({ color: '#424e52', roughness: 0.42, metalness: 0.72 })
+  const lugMat = new T.MeshStandardMaterial({ color: '#262d30', roughness: 0.74, metalness: 0.16 })
   for (const az of axleZs) {
-    for (const sx of [-1.32, 1.32]) {
-      const wPivot = group(root, sx, 0.52, az)
-      const tire = new T.Mesh(new T.CylinderGeometry(0.52, 0.52, 0.36, 16), tireMat)
+    for (const sx of [-1.52, 1.52]) {
+      const wPivot = group(root, sx, 0.54, az)
+      const tire = new T.Mesh(new T.CylinderGeometry(0.54, 0.54, 0.38, 18), tireMat)
       tire.rotation.z = Math.PI / 2
       tire.castShadow = tire.receiveShadow = true
       wPivot.add(tire)
-      const hub = new T.Mesh(new T.CylinderGeometry(0.28, 0.28, 0.39, 10), hubMat)
+      const hub = new T.Mesh(new T.CylinderGeometry(0.3, 0.3, 0.41, 10), hubMat)
       hub.rotation.z = Math.PI / 2
       wPivot.add(hub)
-      // Cross-spoke bolt lug bar so wheel rotation reads crisply in exterior tracking shots!
-      const bar = new T.Mesh(new T.BoxGeometry(0.42, 0.44, 0.09), lugMat)
+      const bar = new T.Mesh(new T.BoxGeometry(0.44, 0.48, 0.1), lugMat)
       wPivot.add(bar)
       wheels.push(wPivot)
     }
   }
 
-  // Animated hinged heavy armored rear double-doors!
-  // Left hinge at (-1.08, y, +3.04) swings outward CCW; Right hinge at (+1.08, y, +3.04) swings outward CW!
+  // Animated hinged heavy armored rear double-doors with LARGE eye-level ballistic windows!
+  // Clear 2.48m doorway (hinges at ±1.24, z = 3.60) so players walk straight out unobstructed!
   const doorArmorMat = new T.MeshStandardMaterial({
-    color: darkTone ? '#252d30' : '#2a382e',
+    color: darkTone ? '#283034' : '#2f3f33',
     roughness: 0.46,
     metalness: 0.62
   })
-  const doorTrimMat = new T.MeshStandardMaterial({ color: '#1b2225', roughness: 0.44, metalness: 0.72 })
-  const stripeMat = new T.MeshStandardMaterial({ color: accent, roughness: 0.5, metalness: 0.18 })
+  const doorInnerMat = new T.MeshStandardMaterial({
+    color: '#5a676b',
+    roughness: 0.52,
+    metalness: 0.38
+  })
+  const doorTrimMat = new T.MeshStandardMaterial({ color: '#1f262a', roughness: 0.44, metalness: 0.72 })
+  const stripeMat = new T.MeshStandardMaterial({ color: accent, roughness: 0.48, metalness: 0.18 })
   const makeRearDoor = (side) => {
-    const hinge = group(bodySusp, side * 1.08, 1.48, 3.04)
-    const leaf = group(hinge, -side * 0.53, 0, 0)
-    // Lower solid ballistic plate, upper header & reinforced rear observation slit
-    box(leaf, 0, -0.34, 0, 1.04, 0.88, 0.11, doorArmorMat)
-    box(leaf, 0, 0.62, 0, 1.04, 0.28, 0.11, doorArmorMat)
-    box(leaf, -side * 0.38, 0.28, 0, 0.28, 0.44, 0.11, doorArmorMat)
-    box(leaf, side * 0.38, 0.28, 0, 0.28, 0.44, 0.11, doorArmorMat)
-    // Exterior accent stripe + interior hydraulic latch bar
-    box(leaf, 0, -0.14, 0.068, 0.96, 0.12, 0.025, stripeMat)
-    box(leaf, -side * 0.18, -0.05, -0.072, 0.42, 0.06, 0.04, doorTrimMat)
-    const slitGlass = new T.Mesh(new T.PlaneGeometry(0.46, 0.4), glassMat)
-    slitGlass.position.set(0, 0.28, 0)
-    slitGlass.renderOrder = 3
-    leaf.add(slitGlass)
+    const hinge = group(bodySusp, side * 1.24, 1.37, 3.6)
+    const leaf = group(hinge, -side * 0.61, 0, 0)
+    // Lower solid ballistic plate (y local: -1.01..-0.01 -> world 0.36..1.36)
+    box(leaf, 0, -0.51, 0, 1.2, 1.0, 0.12, doorArmorMat)
+    // Bright interior armor panel & bright yellow hydraulic release bar clearly visible inside the cabin!
+    box(leaf, 0, -0.51, -0.068, 1.12, 0.92, 0.02, doorInnerMat)
+    box(leaf, -side * 0.22, -0.18, -0.095, 0.54, 0.075, 0.045, stripeMat)
+    // Upper header (y local: +0.85..+1.02 -> world 2.22..2.39) & slim window side posts
+    box(leaf, 0, 0.93, 0, 1.2, 0.18, 0.12, doorArmorMat)
+    box(leaf, -side * 0.51, 0.42, 0, 0.18, 0.86, 0.12, doorArmorMat)
+    box(leaf, side * 0.51, 0.42, 0, 0.18, 0.86, 0.12, doorArmorMat)
+    // Interior bright frame trim around rear window
+    box(leaf, 0, 0.93, -0.066, 1.12, 0.14, 0.02, doorInnerMat)
+    // Exterior convoy accent stripe + rear handle
+    box(leaf, 0, -0.2, 0.072, 1.12, 0.14, 0.025, stripeMat)
+    box(leaf, -side * 0.38, -0.2, 0.09, 0.08, 0.28, 0.05, doorTrimMat)
+    // Large 0.86m x 0.84m ballistic observation window (clear sightline out the rear even before doors open!)
+    const rearGlass = new T.Mesh(new T.PlaneGeometry(0.86, 0.84), glassMat)
+    rearGlass.position.set(0, 0.42, 0)
+    rearGlass.renderOrder = 3
+    leaf.add(rearGlass)
     return hinge
   }
   const doorLeft = makeRearDoor(-1)
   const doorRight = makeRearDoor(1)
+
+  // Deploying heavy ribbed steel rear boarding ramp (slides out from under floor & tilts down to tarmac y=0.0!)
+  // Matches shared/blackwater.js ramps[6..7] (z: 29.1..30.4, y: 0.0..0.36) 1:1 when deployed!
+  const rampPivot = group(bodySusp, 0, 0.36, 3.6)
+  const rampDeck = group(rampPivot, 0, 0, 0)
+  const rampSteelMat = new T.MeshStandardMaterial({ color: '#394348', roughness: 0.58, metalness: 0.65 })
+  const rampRibMat = new T.MeshStandardMaterial({ color: '#242b2e', roughness: 0.65, metalness: 0.72 })
+  box(rampDeck, 0, -0.03, 0.68, 2.34, 0.06, 1.36, rampSteelMat)
+  for (let i = 0; i < 5; i++) {
+    box(rampDeck, 0, 0.008, 0.18 + i * 0.25, 2.18, 0.018, 0.055, rampRibMat)
+  }
+  for (const sx of [-1.12, 1.12]) {
+    box(rampDeck, sx, 0.014, 0.68, 0.08, 0.028, 1.32, stripeMat)
+  }
 
   return {
     root,
@@ -733,9 +803,20 @@ export function blackwaterAPC(scene, { id = 'BW-01', accent = '#c99c38', darkTon
       for (let i = 0; i < wheels.length; i++) {
         wheels[i].rotation.x = -wheelSpin
       }
-      const swing = Math.max(0, Math.min(1, doorOpen)) * 1.92
+      const d = Math.max(0, Math.min(1, doorOpen))
+      const smoothD = d * d * (3 - 2 * d)
+      const swing = smoothD * 2.02
       doorLeft.rotation.y = -swing
       doorRight.rotation.y = swing
+      // Boarding ramp telescopes cleanly out from under floor deck and lowers onto wet tarmac!
+      const rampSlide = Math.min(1, smoothD * 1.45)
+      const rampTilt = Math.max(0, (smoothD - 0.15) / 0.85)
+      rampPivot.position.z = 2.22 + rampSlide * 1.38
+      rampPivot.position.y = 0.28 + rampSlide * 0.08
+      rampPivot.rotation.x = rampTilt * 0.265
+      rampPivot.visible = rampSlide > 0.02
+      // Diegetic cabin door status beacon: amber while driving -> crisp emerald green once doors unlock!
+      doorLampMat.color.set(d > 0.35 ? '#48e68a' : '#ff9d38').multiplyScalar(2.2)
     }
   }
 }
@@ -860,13 +941,13 @@ export function blackwaterDamMonolith(scene, glowParent) {
   const fogVec = `vec3(${fogC.r.toFixed(4)}, ${fogC.g.toFixed(4)}, ${fogC.b.toFixed(4)})`
 
   // 1. Curved Massive Brutalist Concrete Gravity-Arch Dam Wall (17 segmented monolith piers!)
-  // Spans x = -168..+168, curving smoothly north-inward around z = -104, rising y = -28..+44 (72m tall!)
+  // Spans x = -192..+192, curving smoothly north-inward around z = -118, rising y = -28..+48 (76m tall!)
   const segments = 17
-  const spanX = 336
+  const spanX = 384
   const baseY = -28
-  const crestY = 44
-  const damH = crestY - baseY // 72m!
-  const damArchZ = (x) => -104 - (1 - Math.pow(Math.min(1, Math.abs(x) / 172), 2)) * 18
+  const crestY = 48
+  const damH = crestY - baseY // 76m!
+  const damArchZ = (x) => -118 - (1 - Math.pow(Math.min(1, Math.abs(x) / 196), 2)) * 20
 
   for (let i = 0; i < segments; i++) {
     const f = (i + 0.5) / segments - 0.5
@@ -981,11 +1062,11 @@ export function blackwaterDamMonolith(scene, glowParent) {
       }
     `
   })
-  const chuteGeo = new T.PlaneGeometry(11.5, 68, 4, 8)
-  for (const sx of [-28, -10, 10, 28]) {
+  const chuteGeo = new T.PlaneGeometry(12.5, 72, 4, 8)
+  for (const sx of [-32, -11, 11, 32]) {
     const cz = damArchZ(sx) + 8.6
     const chute = new T.Mesh(chuteGeo, waterfallMat)
-    chute.position.set(sx, 7.5, cz)
+    chute.position.set(sx, 9.5, cz)
     chute.rotation.x = -0.155
     chute.renderOrder = 2
     scene.add(chute)
@@ -1025,8 +1106,8 @@ export function blackwaterDamMonolith(scene, glowParent) {
         // Subtle soft morning highlight
         vec3 halfV = normalize(v + ${SUN_DIR_GLSL});
         c += vec3(0.32, 0.36, 0.36) * pow(max(dot(n, halfV), 0.0), 48.0);
-        // Churning whitewater plunge foam immediately downstream of the 4 spillways (z ~ -108..-86)
-        float plunge = (1.0 - smoothstep(0.0, 24.0, abs(p.y + 98.0))) * (1.0 - smoothstep(26.0, 52.0, abs(p.x))) * step(vWorld.y, 0.0);
+        // Churning whitewater plunge foam immediately downstream of the 4 spillways (z ~ -124..-100)
+        float plunge = (1.0 - smoothstep(0.0, 26.0, abs(p.y + 112.0))) * (1.0 - smoothstep(30.0, 58.0, abs(p.x))) * step(vWorld.y, 0.0);
         float foamNoise = 0.5 + 0.5 * sin(p.x * 0.9 + p.y * 1.1 - uTime * 3.4);
         c = mix(c, vec3(0.74, 0.80, 0.80), clamp(plunge * (0.45 + 0.45 * foamNoise), 0.0, 0.85));
 
@@ -1038,15 +1119,15 @@ export function blackwaterDamMonolith(scene, glowParent) {
       }
     `
   })
-  // Giant high reservoir lake behind the dam (y = +35, z = -114..-460)
-  const reservoir = new T.Mesh(new T.PlaneGeometry(520, 360), waterMat)
+  // Giant high reservoir lake behind the dam (y = +38, z = -128..-490)
+  const reservoir = new T.Mesh(new T.PlaneGeometry(580, 380), waterMat)
   reservoir.rotation.x = -Math.PI / 2
-  reservoir.position.set(0, 35.0, -290)
+  reservoir.position.set(0, 38.0, -310)
   scene.add(reservoir)
   // Deep forested gorge tailrace river flowing below the Panoramic Terrace & dam base (y = -25.5)
-  const tailrace = new T.Mesh(new T.PlaneGeometry(320, 220), waterMat)
+  const tailrace = new T.Mesh(new T.PlaneGeometry(360, 260), waterMat)
   tailrace.rotation.x = -Math.PI / 2
-  tailrace.position.set(-18, -25.5, -18)
+  tailrace.position.set(-18, -25.5, -26)
   scene.add(tailrace)
 
   return {

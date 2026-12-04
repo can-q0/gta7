@@ -76,14 +76,14 @@ function blackwaterLighting(scene, gl) {
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.00055
   sun.shadow.normalBias = 0.018
-  const extent = 54
+  const extent = 64
   Object.assign(sun.shadow.camera, {
     left: -extent,
     right: extent,
     top: extent,
     bottom: -extent,
     near: 12,
-    far: 220
+    far: 240
   })
   scene.add(sun)
 
@@ -95,15 +95,15 @@ function blackwaterLighting(scene, gl) {
   return { sun, skyDome }
 }
 
-// Build winding wet asphalt pine-forest approach road (z = 34 -> 165) with guardrails, fencing, lights & signs
+// Build wide 2-lane winding wet asphalt pine-forest approach road (z = 43.8 -> 212) with guardrails, fencing, lights & signs
 function buildForestApproachRoad(scene, staticParent, glowParent) {
   const roadMat = blackwaterWetPaving(true)
   const zMin = FOREST_ROAD_GATE_Z - 1.2
-  const zMax = 166
-  const segs = 54
-  const roadW = 9.4
+  const zMax = 212
+  const segs = 68
+  const roadW = 13.0
 
-  // Continuous smooth wet asphalt road mesh matching forestRoadX(z) 1:1
+  // Continuous smooth wet asphalt 2-lane road mesh matching forestRoadX(z) 1:1
   const verts = []
   const norms = []
   const uvs = []
@@ -124,7 +124,7 @@ function buildForestApproachRoad(scene, staticParent, glowParent) {
     const rz = z + nz * (roadW / 2)
     verts.push(lx, -0.02, lz, rx, -0.02, rz)
     norms.push(0, 1, 0, 0, 1, 0)
-    uvs.push(0, f * 18, 1, f * 18)
+    uvs.push(0, f * 22, 1, f * 22)
     if (i < segs) {
       const a = i * 2
       indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
@@ -139,7 +139,7 @@ function buildForestApproachRoad(scene, staticParent, glowParent) {
   roadMesh.receiveShadow = true
   scene.add(roadMesh)
 
-  // Center yellow dashed road markings, roadside steel guardrails, perimeter fencing & warm sodium road lamps!
+  // Center yellow dashed lane divider, roadside steel guardrails, perimeter fencing & warm sodium road lamps!
   for (let i = 0; i < segs; i++) {
     const z0 = zMin + ((zMax - zMin) * i) / segs
     const z1 = zMin + ((zMax - zMin) * (i + 1)) / segs
@@ -149,20 +149,20 @@ function buildForestApproachRoad(scene, staticParent, glowParent) {
     const zm = (z0 + z1) / 2
     const yaw = -Math.atan2(x1 - x0, z1 - z0)
 
-    if (i % 2 === 0 && zm > 38) {
-      const dash = box(staticParent, xm, 0.015, zm, 0.14, 0.02, 1.5, P.industrialYellow)
+    if (i % 2 === 0 && zm > 48) {
+      const dash = box(staticParent, xm, 0.015, zm, 0.16, 0.02, 1.75, P.industrialYellow)
       dash.rotation.y = yaw
     }
-    // Guardrail beams flanking both sides of the wet mountain road
+    // Guardrail beams flanking both sides of the wide 2-lane mountain road
     for (const side of [-1, 1]) {
-      const off = side * 5.2
+      const off = side * 7.2
       rod(staticParent, [x0 + off, 0.68, z0], [x1 + off, 0.68, z1], 0.07, P.steelLight, 5)
       if (i % 2 === 0) {
         box(staticParent, x0 + off, 0.38, z0, 0.14, 0.76, 0.14, P.steelDark)
       }
-      // Industrial perimeter fence posts & upper tension rails closer to the complex (z < 92)
-      if (zm < 92 && i % 3 === 0) {
-        const fOff = side * 7.4
+      // Industrial perimeter fence posts & upper tension rails closer to the complex (z < 112)
+      if (zm < 112 && i % 3 === 0) {
+        const fOff = side * 9.8
         box(staticParent, x0 + fOff, 1.65, z0, 0.14, 3.3, 0.14, P.steelDark)
         rod(staticParent, [x0 + fOff, 2.95, z0], [x1 + fOff, 2.95, z1], 0.04, P.steelMid, 4)
         rod(staticParent, [x0 + fOff, 1.6, z0], [x1 + fOff, 1.6, z1], 0.035, P.steelMid, 4)
@@ -170,24 +170,24 @@ function buildForestApproachRoad(scene, staticParent, glowParent) {
     }
 
     // Alternating tall roadside amber industrial flood-lamps casting warm pools onto wet asphalt
-    if (i > 1 && i % 6 === 0 && z0 < 152) {
+    if (i > 1 && i % 6 === 0 && z0 < 196) {
       const side = (i / 6) % 2 === 0 ? -1 : 1
-      const lx = x0 + side * 6.0
-      box(staticParent, lx, 3.4, z0, 0.22, 6.8, 0.22, P.steelDark)
-      box(staticParent, lx - side * 0.9, 6.7, z0, 1.9, 0.18, 0.24, P.steelMid)
-      box(staticParent, lx - side * 1.65, 6.56, z0, 0.65, 0.14, 0.34, P.warmGlow)
-      flare(glowParent, lx - side * 1.65, 6.45, z0, '#ffbe68', 3.4, 0.38)
+      const lx = x0 + side * 8.2
+      box(staticParent, lx, 3.5, z0, 0.24, 7.0, 0.24, P.steelDark)
+      box(staticParent, lx - side * 1.05, 6.9, z0, 2.2, 0.18, 0.24, P.steelMid)
+      box(staticParent, lx - side * 1.95, 6.76, z0, 0.7, 0.14, 0.36, P.warmGlow)
+      flare(glowParent, lx - side * 1.95, 6.65, z0, '#ffbe68', 3.6, 0.38)
     }
   }
 
   // Roadside industrial facility signage passed during the armored convoy approach!
   const roadSigns = [
-    { z: 122, side: 1, code: 'BW-04', title: 'BLACKWATER HYDRO', sub: 'RESTRICTED ACCESS · 0.4 KM', accent: '#c99c38' },
-    { z: 84, side: -1, code: 'SEC-4', title: 'DAM COMPLEX AHEAD', sub: 'CONVOY SPEED 30 KM/H', accent: '#c99c38' },
-    { z: 48, side: 1, code: 'GATE', title: 'STAGING CHECKPOINT', sub: 'TURBINE & OPS SECTOR', accent: '#65d6c5' }
+    { z: 152, side: 1, code: 'BW-04', title: 'BLACKWATER HYDRO', sub: 'RESTRICTED ACCESS · 0.4 KM', accent: '#c99c38' },
+    { z: 106, side: -1, code: 'SEC-4', title: 'DAM COMPLEX AHEAD', sub: 'TWO-LANE CONVOY ENTRY', accent: '#c99c38' },
+    { z: 62, side: 1, code: 'GATE', title: 'STAGING CHECKPOINT', sub: 'TURBINE & OPS SECTOR', accent: '#65d6c5' }
   ]
   for (const rs of roadSigns) {
-    const sx = forestRoadX(rs.z) + rs.side * 6.5
+    const sx = forestRoadX(rs.z) + rs.side * 8.8
     box(staticParent, sx - 0.9, 1.55, rs.z, 0.12, 3.1, 0.12, P.steelDark)
     box(staticParent, sx + 0.9, 1.55, rs.z, 0.12, 3.1, 0.12, P.steelDark)
     blackwaterSignPanel(scene, {
@@ -198,47 +198,47 @@ function buildForestApproachRoad(scene, staticParent, glowParent) {
       x: sx,
       y: 2.55,
       z: rs.z + 0.08,
-      w: 3.1,
-      h: 0.78,
+      w: 3.2,
+      h: 0.8,
       rotY: 0
     })
   }
 
-  // Heavy industrial security checkpoint overhead gantry spanning the Staging Courtyard South Gate (z = 34.3)
-  box(staticParent, -7.8, 2.7, 34.3, 0.75, 5.4, 0.85, P.concreteDark)
-  box(staticParent, 7.8, 2.7, 34.3, 0.75, 5.4, 0.85, P.concreteDark)
-  box(staticParent, 0, 5.35, 34.3, 16.4, 0.75, 1.05, P.steelDark)
-  box(staticParent, 0, 5.02, 34.86, 14.8, 0.14, 0.08, P.industrialYellow)
+  // Wide 22m heavy industrial security checkpoint overhead gantry atop the Staging Courtyard South Gate (z = 44.3)
+  box(staticParent, -11.45, 5.0, 44.3, 0.85, 2.4, 0.9, P.steelDark)
+  box(staticParent, 11.45, 5.0, 44.3, 0.85, 2.4, 0.9, P.steelDark)
+  box(staticParent, 0, 6.4, 44.3, 23.8, 0.82, 1.12, P.steelDark)
+  box(staticParent, 0, 6.02, 44.92, 21.6, 0.14, 0.08, P.industrialYellow)
   blackwaterSignPanel(scene, {
     code: 'BW-04',
     title: 'BLACKWATER HYDROELECTRIC',
     sub: 'SECTOR 04 · STAGING CHECKPOINT',
     accent: '#c99c38',
     x: 0,
-    y: 5.45,
-    z: 34.92,
-    w: 7.4,
-    h: 1.05,
+    y: 6.5,
+    z: 44.98,
+    w: 8.6,
+    h: 1.15,
     rotY: 0
   })
 
   return roadMat
 }
 
-// Procedurally generate ~560 varied pine trees surrounding the forest road, complex & canyon slopes
+// Procedurally generate ~620 varied pine trees surrounding the forest road, expanded complex & canyon slopes
 function generateValleyPineTrees() {
   const rand = seeded(4049)
   const trees = []
   const tryAdd = (x, y, z, minH = 11, maxH = 24) => {
-    // Keep strictly outside playable facility footprint + safety buffer
-    if (x > -36 && x < 36 && z > -34 && z < 38) return
-    // Keep clear of the winding forest approach road corridor & exterior tracking camera lane!
-    if (z >= 34 && z <= 175) {
+    // Keep strictly outside expanded 84m x 82m playable facility footprint + safety buffer
+    if (x > -46 && x < 46 && z > -43 && z < 48) return
+    // Keep generously clear of the wide 2-lane forest road & exterior tracking camera lane!
+    if (z >= 44 && z <= 216) {
       const rx = forestRoadX(z)
-      if (Math.abs(x - rx) < 11.2) return
+      if (Math.abs(x - rx) < 15.2) return
     }
     // Keep a dramatic open canyon view window straight north toward Blackwater Dam & spillways!
-    if (z < -28 && z > -118 && Math.abs(x) < 58) return
+    if (z < -36 && z > -134 && Math.abs(x) < 68) return
     const h = minH + rand() * (maxH - minH)
     const r = h * (0.2 + rand() * 0.08)
     trees.push({
@@ -255,32 +255,32 @@ function generateValleyPineTrees() {
   }
 
   // 1. Dense pine corridor flanking BOTH sides of the winding forest approach road (hero arrival vista!)
-  for (let i = 0; i < 240; i++) {
-    const z = 37 + rand() * 134
+  for (let i = 0; i < 280; i++) {
+    const z = 47 + rand() * 165
     const rx = forestRoadX(z)
     const side = i % 2 === 0 ? -1 : 1
-    const dist = 11.5 + Math.pow(rand(), 1.3) * 62
+    const dist = 15.6 + Math.pow(rand(), 1.3) * 68
     const x = rx + side * dist
-    const elev = Math.max(-2.5, (dist - 16) * 0.14 - 0.6)
-    tryAdd(x, elev, z, 13, 27)
+    const elev = Math.max(-2.5, (dist - 19) * 0.14 - 0.6)
+    tryAdd(x, elev, z, 13, 28)
   }
 
   // 2. Dense woodland framing West of Industrial Hall & East of Maintenance Workshop (seen through windows!)
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 170; i++) {
     const side = i % 2 === 0 ? -1 : 1
-    const x = side * (37 + rand() * 78)
-    const z = -34 + rand() * 82
-    const slopeY = Math.max(-4, (Math.abs(x) - 38) * 0.16 - 1.2)
-    tryAdd(x, slopeY, z, 12, 25)
+    const x = side * (47 + rand() * 82)
+    const z = -42 + rand() * 98
+    const slopeY = Math.max(-4, (Math.abs(x) - 48) * 0.16 - 1.2)
+    tryAdd(x, slopeY, z, 12, 26)
   }
 
   // 3. Steep gorge pines clinging to West & East canyon walls flanking the Blackwater Dam vista
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 170; i++) {
     const side = i % 2 === 0 ? -1 : 1
-    const x = side * (60 + rand() * 110)
-    const z = -128 + rand() * 98
-    const elev = -20 + Math.min(54, (Math.abs(x) - 56) * 0.42 + rand() * 8)
-    tryAdd(x, elev, z, 14, 28)
+    const x = side * (70 + rand() * 115)
+    const z = -144 + rand() * 108
+    const elev = -20 + Math.min(56, (Math.abs(x) - 66) * 0.42 + rand() * 8)
+    tryAdd(x, elev, z, 14, 29)
   }
 
   return trees
@@ -353,37 +353,37 @@ export function buildBlackwater(scene, gl) {
   // ============================================================================
   // 1. FORESTED MOUNTAIN VALLEY, CONCRETE BASTION & MONUMENTAL BLACKWATER DAM
   // ============================================================================
-  // Brutalist concrete canyon bastion supporting the industrial complex above the gorge river (strictly below y=-0.34!)
+  // Brutalist concrete canyon bastion supporting the expanded 84m x 82m complex above the gorge (strictly below y=-0.34!)
   const bastionMat = solid('#454c4e')
   const rockMat = solid('#323a39')
-  box(staticArch, 0, -14.17, -5.5, 65.4, 27.66, 48.4, bastionMat) // Under Main Complex (z: -29.7..18.7)
-  box(staticArch, 0, -14.17, 26.6, 43.2, 27.66, 15.8, bastionMat) // Under Staging Courtyard (z: 18.7..34.5)
-  // Forested ground plateaus flanking the approach road & sides of the complex (below y=-0.4!)
+  box(staticArch, 0, -14.17, -8.0, 85.4, 27.66, 61.4, bastionMat) // Under Main Complex (z: -38.7..22.7)
+  box(staticArch, 0, -14.17, 33.6, 57.4, 27.66, 21.8, bastionMat) // Under Staging Courtyard (z: 22.7..44.5)
+  // Forested ground plateaus flanking the approach road & sides of the complex (below y=-0.38!)
   const forestGroundMat = new T.MeshStandardMaterial({ color: '#213126', roughness: 0.96, metalness: 0.01 })
-  const southGround = new T.Mesh(new T.PlaneGeometry(420, 220), forestGroundMat)
+  const southGround = new T.Mesh(new T.PlaneGeometry(480, 260), forestGroundMat)
   southGround.rotation.x = -Math.PI / 2
-  southGround.position.set(0, -0.38, 128)
+  southGround.position.set(0, -0.38, 162)
   southGround.receiveShadow = true
   scene.add(southGround)
-  // West & East wooded terrace embankments flanking the complex (strictly outside ±32.6!)
-  box(staticArch, -78, -14.2, 8, 90.6, 27.6, 76, rockMat)
-  box(staticArch, 78, -14.2, 8, 90.6, 27.6, 76, rockMat)
+  // West & East wooded terrace embankments flanking the expanded complex (strictly outside ±42.8!)
+  box(staticArch, -92, -14.2, 8, 98.4, 27.6, 94, rockMat)
+  box(staticArch, 92, -14.2, 8, 98.4, 27.6, 94, rockMat)
 
   // Sculpted 360° forested mountain ridges encircling the remote hydroelectric valley
   const ridges = [
     // Dramatic canyon walls framing Blackwater Dam & reservoir in the North!
-    { x: -195, y: -30, z: -135, width: 280, depth: 200, height: 138, yaw: 0.42, seed: 4101 },
-    { x: 195, y: -30, z: -135, width: 280, depth: 200, height: 145, yaw: -0.42, seed: 4102 },
+    { x: -215, y: -30, z: -150, width: 290, depth: 210, height: 144, yaw: 0.42, seed: 4101 },
+    { x: 215, y: -30, z: -150, width: 290, depth: 210, height: 150, yaw: -0.42, seed: 4102 },
     // Towering distant northern range rising behind the vast reservoir lake
-    { x: 0, y: -12, z: -380, width: 580, depth: 240, height: 188, yaw: 0.04, seed: 4103 },
-    { x: -260, y: -18, z: -310, width: 340, depth: 210, height: 162, yaw: 0.55, seed: 4104 },
-    { x: 270, y: -18, z: -305, width: 340, depth: 210, height: 168, yaw: -0.52, seed: 4105 },
+    { x: 0, y: -12, z: -405, width: 620, depth: 250, height: 196, yaw: 0.04, seed: 4103 },
+    { x: -280, y: -18, z: -330, width: 360, depth: 220, height: 168, yaw: 0.55, seed: 4104 },
+    { x: 290, y: -18, z: -325, width: 360, depth: 220, height: 174, yaw: -0.52, seed: 4105 },
     // Steep West & East forested slopes framing the complex & approach road
-    { x: -225, y: -22, z: 45, width: 260, depth: 240, height: 118, yaw: 1.52, seed: 4106 },
-    { x: 225, y: -22, z: 45, width: 260, depth: 240, height: 124, yaw: -1.52, seed: 4107 },
+    { x: -245, y: -22, z: 55, width: 270, depth: 260, height: 124, yaw: 1.52, seed: 4106 },
+    { x: 245, y: -22, z: 55, width: 270, depth: 260, height: 128, yaw: -1.52, seed: 4107 },
     // Rolling southern forested hills behind the convoy approach
-    { x: -135, y: -14, z: 255, width: 320, depth: 190, height: 108, yaw: 0.25, seed: 4108 },
-    { x: 145, y: -14, z: 260, width: 320, depth: 190, height: 114, yaw: -0.22, seed: 4109 }
+    { x: -145, y: -14, z: 295, width: 340, depth: 200, height: 112, yaw: 0.25, seed: 4108 },
+    { x: 155, y: -14, z: 300, width: 340, depth: 200, height: 118, yaw: -0.22, seed: 4109 }
   ]
   for (const r of ridges) createForestedRidge(scene, r)
 
@@ -391,14 +391,14 @@ export function buildBlackwater(scene, gl) {
   const damWater = blackwaterDamMonolith(scene, glowGroup)
 
   // Subtle atmospheric mist layers hovering above the dam plunge pool & high reservoir (zero combat obstruction!)
-  const gorgeMist = createValleyFog(scene, { y: -16, size: 420, color: '#8ea09f', opacity: 0.34 })
-  gorgeMist.mesh.position.set(0, -16, -82)
+  const gorgeMist = createValleyFog(scene, { y: -16, size: 460, color: '#8ea09f', opacity: 0.34 })
+  gorgeMist.mesh.position.set(0, -16, -94)
   gorgeMist.mesh.renderOrder = 1
-  const reservoirMist = createValleyFog(scene, { y: 39, size: 540, color: '#9ab0ae', opacity: 0.28 })
-  reservoirMist.mesh.position.set(0, 39, -225)
+  const reservoirMist = createValleyFog(scene, { y: 42, size: 580, color: '#9ab0ae', opacity: 0.28 })
+  reservoirMist.mesh.position.set(0, 42, -245)
   reservoirMist.mesh.renderOrder = 1
 
-  // Winding wet pine-forest approach road + instanced swaying conifer forest (2 draw calls for 500+ trees!)
+  // Winding wet pine-forest approach road + instanced swaying conifer forest (2 draw calls for 600+ trees!)
   const roadMat = buildForestApproachRoad(scene, staticArch, glowGroup)
   const pineForest = blackwaterPineForest(scene, generateValleyPineTrees())
 
@@ -406,6 +406,7 @@ export function buildBlackwater(scene, gl) {
   // 2. WALKABLE FLOORS (1:1 WITH blackwater.floors) & 6 INDUSTRIAL STAIRCASES
   // ============================================================================
   for (const f of blackwater.floors) {
+    if (f.vehicleDeck) continue // Animated APC vehicles render their own interior walk-in floor decks!
     const mat =
       f.surface === 'wet-concrete'
         ? wetConcreteMat
@@ -424,13 +425,14 @@ export function buildBlackwater(scene, gl) {
   }
 
   for (const r of blackwater.ramps) {
+    if (r.vehicleRamp) continue // Animated APC vehicles deploy their own ribbed steel rear boarding ramps!
     blackwaterStaircase(staticArch, r)
   }
 
   // Stormwater drainage trench grates on wet Central Courtyard & Panoramic Terrace
-  blackwaterDrainGrate(staticArch, 0, 0.0, 14.5, 11.0, 0.55)
-  blackwaterDrainGrate(staticArch, 0, 0.0, -13.5, 11.0, 0.55)
-  blackwaterDrainGrate(staticArch, -15, 0.0, -27.5, 22.0, 0.5)
+  blackwaterDrainGrate(staticArch, 0, 0.0, 17.5, 16.0, 0.55)
+  blackwaterDrainGrate(staticArch, 0, 0.0, -16.5, 16.0, 0.55)
+  blackwaterDrainGrate(staticArch, -20, 0.0, -35.5, 30.0, 0.5)
 
   // ============================================================================
   // 3. ARCHITECTURAL WALLS, ROOFS, RAILINGS & PROPS (1:1 WITH blackwater.solids)
@@ -500,70 +502,70 @@ export function buildBlackwater(scene, gl) {
   // ============================================================================
   // 4. INDUSTRIAL WINDOWS, PANORAMIC DAM CURTAIN WALLS, DOORS & OVERHEAD PIPES
   // ============================================================================
-  // Industrial Hall West tall industrial forest-view windows (y: 4.2..8.6)
-  blackwaterWindowStrip(glassGroup, staticArch, -32.3, 4.2, 8.6, -5.5, 8.8, 'z', glassMat)
-  blackwaterWindowStrip(glassGroup, staticArch, -32.3, 4.2, 8.6, 7.5, 8.8, 'z', glassMat)
-  // Industrial Hall East clerestory windows overlooking Central Courtyard (y: 5.25..7.6)
-  blackwaterWindowStrip(glassGroup, staticArch, -9.0, 5.25, 7.6, -8.85, 13.5, 'z', glassMat)
-  blackwaterWindowStrip(glassGroup, staticArch, -9.0, 5.25, 7.6, 10.45, 14.7, 'z', glassMat)
-  // Maintenance Workshop West clerestory windows facing Central Courtyard (y: 5.25..7.2)
-  blackwaterWindowStrip(glassGroup, staticArch, 9.0, 5.25, 7.2, -8.85, 13.5, 'z', glassMat)
-  blackwaterWindowStrip(glassGroup, staticArch, 9.0, 5.25, 7.2, 10.45, 14.7, 'z', glassMat)
+  // Industrial Hall West tall industrial forest-view windows (y: 4.4..9.4)
+  blackwaterWindowStrip(glassGroup, staticArch, -42.3, 4.4, 9.4, -7.25, 11.5, 'z', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, -42.3, 4.4, 9.4, 9.25, 11.5, 'z', glassMat)
+  // Industrial Hall East clerestory windows overlooking Central Courtyard (y: 5.45..8.0)
+  blackwaterWindowStrip(glassGroup, staticArch, -12.0, 5.45, 8.0, -10.85, 17.5, 'z', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, -12.0, 5.45, 8.0, 12.95, 17.7, 'z', glassMat)
+  // Maintenance Workshop West clerestory windows facing Central Courtyard (y: 5.45..7.5)
+  blackwaterWindowStrip(glassGroup, staticArch, 12.0, 5.45, 7.5, -10.85, 17.5, 'z', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, 12.0, 5.45, 7.5, 12.95, 17.7, 'z', glassMat)
   // Upper Crossover Bridge panoramic windows facing Blackwater Dam (North) & Courtyard (South)
-  blackwaterWindowStrip(glassGroup, staticArch, 0, 5.22, 6.9, -1.86, 17.2, 'x', glassMat)
-  blackwaterWindowStrip(glassGroup, staticArch, 0, 5.22, 6.9, 2.86, 17.2, 'x', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, 0, 5.42, 7.15, -1.86, 23.2, 'x', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, 0, 5.42, 7.15, 3.86, 23.2, 'x', glassMat)
   // Operations Building L2 massive panoramic North Dam curtain wall + West Terrace & South Courtyard glazing!
-  blackwaterWindowStrip(glassGroup, staticArch, 5.7, 5.15, 7.45, -29.3, 7.2, 'x', glassMat)
-  blackwaterWindowStrip(glassGroup, staticArch, 17.0, 5.15, 7.45, -29.3, 12.6, 'x', glassMat)
-  blackwaterWindowStrip(glassGroup, staticArch, 28.3, 5.15, 7.45, -29.3, 7.2, 'x', glassMat)
-  blackwaterWindowStrip(glassGroup, staticArch, 2.0, 5.2, 7.4, -24.45, 8.7, 'z', glassMat)
-  blackwaterWindowStrip(glassGroup, staticArch, 6.15, 5.2, 7.35, -16.0, 7.5, 'x', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, 7.8, 5.35, 7.8, -38.3, 11.0, 'x', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, 22.0, 5.35, 7.8, -38.3, 14.6, 'x', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, 36.2, 5.35, 7.8, -38.3, 11.0, 'x', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, 2.0, 5.4, 7.75, -31.45, 12.7, 'z', glassMat)
+  blackwaterWindowStrip(glassGroup, staticArch, 7.4, 5.4, 7.7, -20.0, 10.0, 'x', glassMat)
 
   // Exterior structural diagonal steel trusses cleanly outside the Crossover Bridge glazing
-  for (let x = -8; x < 8; x += 4) {
-    for (const z of [-2.12, 3.12]) {
-      rod(staticArch, [x, 4.25, z], [x + 4, 7.55, z], 0.065, P.steelDark, 5)
+  for (let x = -11; x < 10.5; x += 4.4) {
+    for (const z of [-2.14, 4.14]) {
+      rod(staticArch, [x, 4.45, z], [x + 4.4, 7.85, z], 0.065, P.steelDark, 5)
     }
   }
 
   // Heavy inset industrial roll-up & security doorway frames (zero wall coplanarity!)
-  blackwaterDoorFrame(staticArch, -14.5, 0, 18.3, 5.0, 3.55, 0, P.industrialYellow) // Industrial Hall South Gate
-  blackwaterDoorFrame(staticArch, 14.5, 0, 18.3, 5.0, 3.55, 0, P.industrialYellow) // Maintenance South Gate
-  blackwaterDoorFrame(staticArch, -9.0, 0, -6.5, 5.0, 3.5, Math.PI / 2, P.industrialYellow) // Ind Hall -> Courtyard N
-  blackwaterDoorFrame(staticArch, -9.0, 0, 7.5, 5.0, 3.5, Math.PI / 2, P.industrialYellow) // Ind Hall -> Courtyard S
-  blackwaterDoorFrame(staticArch, 9.0, 0, -6.5, 5.0, 3.5, Math.PI / 2, P.warmSoft) // Maint -> Courtyard N
-  blackwaterDoorFrame(staticArch, 9.0, 0, 7.5, 5.0, 3.5, Math.PI / 2, P.warmSoft) // Maint -> Courtyard S
-  blackwaterDoorFrame(staticArch, -25.5, 0, -16.0, 5.0, 3.5, 0, P.industrialYellow) // Ind Hall -> Terrace W
-  blackwaterDoorFrame(staticArch, -13.0, 0, -16.0, 4.0, 3.5, 0, P.industrialYellow) // Ind Hall -> Terrace E
-  blackwaterDoorFrame(staticArch, -13.0, 4.2, -16.0, 4.0, 3.1, 0, P.cyanScreen) // Ind Hall L2 -> Terrace L2
-  blackwaterDoorFrame(staticArch, 5.0, 0, -16.0, 5.0, 3.5, 0, P.cyanScreen) // Courtyard -> Ops L1
-  blackwaterDoorFrame(staticArch, 18.5, 0, -16.0, 5.0, 3.5, 0, P.warmSoft) // Maint -> Ops L1
-  blackwaterDoorFrame(staticArch, 2.0, 0, -23.0, 4.0, 3.5, Math.PI / 2, P.cyanScreen) // Terrace -> Ops L1
+  blackwaterDoorFrame(staticArch, -19.0, 0, 22.3, 6.0, 3.72, 0, P.industrialYellow) // Industrial Hall South Gate
+  blackwaterDoorFrame(staticArch, 19.0, 0, 22.3, 6.0, 3.72, 0, P.industrialYellow) // Maintenance South Gate
+  blackwaterDoorFrame(staticArch, -12.0, 0, -9.0, 6.0, 3.72, Math.PI / 2, P.industrialYellow) // Ind Hall -> Courtyard N
+  blackwaterDoorFrame(staticArch, -12.0, 0, 10.0, 6.0, 3.72, Math.PI / 2, P.industrialYellow) // Ind Hall -> Courtyard S
+  blackwaterDoorFrame(staticArch, 12.0, 0, -9.0, 6.0, 3.72, Math.PI / 2, P.warmSoft) // Maint -> Courtyard N
+  blackwaterDoorFrame(staticArch, 12.0, 0, 10.0, 6.0, 3.72, Math.PI / 2, P.warmSoft) // Maint -> Courtyard S
+  blackwaterDoorFrame(staticArch, -33.0, 0, -20.0, 6.0, 3.72, 0, P.industrialYellow) // Ind Hall -> Terrace W
+  blackwaterDoorFrame(staticArch, -16.0, 0, -20.0, 4.0, 3.72, 0, P.industrialYellow) // Ind Hall -> Terrace E
+  blackwaterDoorFrame(staticArch, -16.0, 4.4, -20.0, 4.0, 3.08, 0, P.cyanScreen) // Ind Hall L2 -> Terrace L2
+  blackwaterDoorFrame(staticArch, 5.5, 0, -20.0, 6.0, 3.72, 0, P.cyanScreen) // Courtyard -> Ops L1
+  blackwaterDoorFrame(staticArch, 24.0, 0, -20.0, 6.0, 3.72, 0, P.warmSoft) // Maint -> Ops L1
+  blackwaterDoorFrame(staticArch, 2.0, 0, -28.55, 5.1, 3.72, Math.PI / 2, P.cyanScreen) // Terrace -> Ops L1
 
   // Overhead industrial crane rails, penstock conduits & Maintenance ventilation ductwork
-  for (const rx of [-31.7, -9.6]) {
-    box(staticArch, rx, 7.9, 1, 0.48, 0.42, 33.4, P.steelDark)
+  for (const rx of [-41.7, -12.6]) {
+    box(staticArch, rx, 9.0, 1.0, 0.48, 0.44, 41.0, P.steelDark)
   }
-  for (const py of [9.4, 9.85]) {
-    rod(staticArch, [-27.5, py, -15], [-27.5, py, 17], 0.18, P.pipeYellow, 8)
-    rod(staticArch, [-18.5, py, -15], [-18.5, py, 17], 0.16, P.pipeGreen, 8)
+  for (const py of [10.6, 11.1]) {
+    rod(staticArch, [-36.0, py, -19], [-36.0, py, 21], 0.2, P.pipeYellow, 8)
+    rod(staticArch, [-22.0, py, -19], [-22.0, py, 21], 0.18, P.pipeGreen, 8)
   }
   // Galvanized rectangular HVAC air ducts along Maintenance Workshop ceiling
-  box(staticArch, 22, 7.65, -2, 1.35, 0.72, 28, P.steelLight)
-  box(staticArch, 28.5, 7.65, -2, 0.95, 0.58, 28, P.steelMid)
+  box(staticArch, 27.0, 8.15, 1.0, 1.5, 0.75, 36, P.steelLight)
+  box(staticArch, 34.5, 8.15, 1.0, 1.05, 0.62, 36, P.steelMid)
 
   // ============================================================================
   // 5. FICTIONAL FACILITY BRANDING & DIRECTIONAL SIGNAGE (BLACKWATER HYDRO)
   // ============================================================================
   const signs = [
-    { code: 'A-01', title: 'INDUSTRIAL HALL · SITE A', sub: 'TURBINE BAY · LVL 01 / 02', accent: '#c99c38', x: -14.5, y: 5.1, z: 18.72, w: 4.8, h: 0.86, rotY: 0 },
-    { code: 'A-01', title: 'TURBINE FLOOR · SITE A', sub: 'CRANE CLEARANCE 8.4M', accent: '#c99c38', x: -8.62, y: 3.3, z: 0.5, w: 4.2, h: 0.76, rotY: Math.PI / 2 },
-    { code: 'MW-3', title: 'MAINTENANCE WORKSHOP', sub: 'ACTIVE MACHINERY · BAY E', accent: '#ff9d3b', x: 14.5, y: 5.1, z: 18.72, w: 4.8, h: 0.86, rotY: 0 },
-    { code: 'MW-3', title: 'WORKSHOP BAY', sub: 'TOOLS & HYDRAULICS · LVL 01', accent: '#ff9d3b', x: 8.62, y: 3.3, z: 0.5, w: 4.0, h: 0.76, rotY: -Math.PI / 2 },
-    { code: 'B-02', title: 'OPERATIONS BUILDING · SITE B', sub: 'HYDRO CONTROL DECK · LVL 02', accent: '#65d6c5', x: 11.75, y: 3.1, z: -15.62, w: 5.2, h: 0.86, rotY: 0 },
-    { code: 'B-02', title: 'HYDRO CONTROL · SITE B', sub: 'DAM TELEMETRY & OPS', accent: '#65d6c5', x: 18.0, y: 7.75, z: -16.4, w: 4.4, h: 0.78, rotY: Math.PI },
-    { code: 'PT-5', title: 'PANORAMIC TERRACE', sub: 'DAM OVERLOOK · NORTH RIM', accent: '#c99c38', x: -19.0, y: 3.1, z: -16.38, w: 4.4, h: 0.78, rotY: Math.PI },
-    { code: 'CC-0', title: 'CENTRAL COURTYARD', sub: 'BRIDGE CONNECTOR · LVL 02', accent: '#c99c38', x: 0, y: 7.25, z: 3.16, w: 4.2, h: 0.68, rotY: 0 }
+    { code: 'A-01', title: 'INDUSTRIAL HALL · SITE A', sub: 'TURBINE BAY · LVL 01 / 02', accent: '#c99c38', x: -19.0, y: 5.5, z: 22.72, w: 5.4, h: 0.92, rotY: 0 },
+    { code: 'A-01', title: 'TURBINE FLOOR · SITE A', sub: 'CRANE CLEARANCE 9.5M', accent: '#c99c38', x: -11.62, y: 3.4, z: 0.5, w: 4.6, h: 0.8, rotY: Math.PI / 2 },
+    { code: 'MW-3', title: 'MAINTENANCE WORKSHOP', sub: 'ACTIVE MACHINERY · BAY E', accent: '#ff9d3b', x: 19.0, y: 5.5, z: 22.72, w: 5.4, h: 0.92, rotY: 0 },
+    { code: 'MW-3', title: 'WORKSHOP BAY', sub: 'TOOLS & HYDRAULICS · LVL 01', accent: '#ff9d3b', x: 11.62, y: 3.4, z: 0.5, w: 4.4, h: 0.8, rotY: -Math.PI / 2 },
+    { code: 'B-02', title: 'OPERATIONS BUILDING · SITE B', sub: 'HYDRO CONTROL DECK · LVL 02', accent: '#65d6c5', x: 14.75, y: 3.2, z: -19.62, w: 5.6, h: 0.9, rotY: 0 },
+    { code: 'B-02', title: 'HYDRO CONTROL · SITE B', sub: 'DAM TELEMETRY & OPS', accent: '#65d6c5', x: 24.0, y: 8.15, z: -20.4, w: 4.8, h: 0.82, rotY: Math.PI },
+    { code: 'PT-5', title: 'PANORAMIC TERRACE', sub: 'DAM OVERLOOK · NORTH RIM', accent: '#c99c38', x: -24.0, y: 3.2, z: -20.38, w: 4.8, h: 0.82, rotY: Math.PI },
+    { code: 'CC-0', title: 'CENTRAL COURTYARD', sub: 'BRIDGE CONNECTOR · LVL 02', accent: '#c99c38', x: 0, y: 7.55, z: 4.18, w: 4.6, h: 0.72, rotY: 0 }
   ]
   for (const cfg of signs) blackwaterSignPanel(scene, cfg)
 
@@ -589,37 +591,37 @@ export function buildBlackwater(scene, gl) {
   // ============================================================================
   // 6. CONTRASTING INDUSTRIAL / WARM WORKSHOP / CLEAN OPS LIGHTING & ANIMATIONS
   // ============================================================================
-  const crane = blackwaterOverheadCrane(animGroup, -20.5, 8.35, 21.8)
+  const crane = blackwaterOverheadCrane(animGroup, -27.15, 9.45, 28.6)
 
   // Rotating industrial rooftop & workshop exhaust ventilation fans
-  fans.push(blackwaterVentUnit(staticArch, animGroup, -25, 10.95, -4, 1.35, 0))
-  fans.push(blackwaterVentUnit(staticArch, animGroup, 24, 8.9, -4, 1.25, 0))
-  fans.push(blackwaterVentUnit(staticArch, animGroup, 24, 8.9, 8, 1.25, 0))
-  fans.push(blackwaterVentUnit(staticArch, animGroup, 31.1, 4.6, 2.0, 0.95, -Math.PI / 2))
+  fans.push(blackwaterVentUnit(staticArch, animGroup, -32, 12.2, -5, 1.45, 0))
+  fans.push(blackwaterVentUnit(staticArch, animGroup, 31, 9.3, -6, 1.35, 0))
+  fans.push(blackwaterVentUnit(staticArch, animGroup, 31, 9.3, 10, 1.35, 0))
+  fans.push(blackwaterVentUnit(staticArch, animGroup, 41.1, 4.8, 2.0, 1.0, -Math.PI / 2))
 
   // Strategic floodlights & interior fixtures (cool exterior rain vs warm Maintenance & crisp white Ops!)
   const floodSpots = [
-    [-20, 9.9, -6, 0, 3.0, '#d8e8e6'], // Industrial Hall high-bay N
-    [-20, 9.9, 6, 0, 3.0, '#d8e8e6'], // Industrial Hall high-bay S
-    [20, 7.9, -6, 0, 3.1, '#ff9c3e'], // Maintenance Workshop warm amber N
-    [20, 7.9, 6, 0, 3.1, '#ff9c3e'], // Maintenance Workshop warm amber S
-    [18, 8.1, -23, 0, 2.8, '#e3f3f1'], // Operations L2 crisp modern white
-    [18, 3.6, -23, 0, 2.4, '#e3f3f1'], // Operations L1 crisp office light
-    [-7, 6.8, 17.6, 0, 2.6, '#ffba66'], // Staging/Courtyard sodium flood W
-    [7, 6.8, 17.6, 0, 2.6, '#ffba66'], // Staging/Courtyard sodium flood E
-    [-16, 4.0, -28.6, 0, 2.2, '#ffbe6c'], // Panoramic Terrace architectural rim glow
-    [-4, 4.0, -28.6, 0, 2.2, '#ffbe6c']
+    [-27, 11.1, -8, 0, 3.2, '#d8e8e6'], // Industrial Hall high-bay N
+    [-27, 11.1, 10, 0, 3.2, '#d8e8e6'], // Industrial Hall high-bay S
+    [27, 8.3, -8, 0, 3.2, '#ff9c3e'], // Maintenance Workshop warm amber N
+    [27, 8.3, 10, 0, 3.2, '#ff9c3e'], // Maintenance Workshop warm amber S
+    [24, 8.4, -29, 0, 3.0, '#e3f3f1'], // Operations L2 crisp modern white
+    [24, 3.8, -29, 0, 2.6, '#e3f3f1'], // Operations L1 crisp office light
+    [-9.5, 7.2, 21.6, 0, 2.8, '#ffba66'], // Staging/Courtyard sodium flood W
+    [9.5, 7.2, 21.6, 0, 2.8, '#ffba66'], // Staging/Courtyard sodium flood E
+    [-24, 4.2, -37.6, 0, 2.4, '#ffbe6c'], // Panoramic Terrace architectural rim glow
+    [-6, 4.2, -37.6, 0, 2.4, '#ffbe6c']
   ]
   for (const [fx, fy, fz, ry, sz, col] of floodSpots) {
     blackwaterFloodlight(staticArch, glowGroup, fx, fy, fz, ry, sz, col)
   }
 
   // Low-cost non-shadowing interior PointLights establishing distinctive mood per landmark!
-  point(scene, '#d2e4e2', 20, 32, -20.5, 8.2, 0) // Industrial Hall monumental neutral-cool
-  point(scene, '#ff9838', 24, 30, 21.0, 6.4, 0) // Maintenance Workshop warm amber contrast!
-  point(scene, '#e2f2f0', 18, 28, 18.0, 7.4, -23) // Operations Building L2 refined modern white
-  point(scene, '#d8ecea', 14, 24, 17.0, 3.3, -23) // Operations Building L1 reception/briefing
-  point(scene, '#ffb65c', 14, 28, 0, 6.0, 28) // Staging Courtyard warm checkpoint lamps
+  point(scene, '#d2e4e2', 24, 40, -27.0, 9.0, 1) // Industrial Hall monumental neutral-cool
+  point(scene, '#ff9838', 28, 38, 27.5, 6.8, 1) // Maintenance Workshop warm amber contrast!
+  point(scene, '#e2f2f0', 22, 34, 24.0, 7.8, -29) // Operations Building L2 refined modern white
+  point(scene, '#d8ecea', 16, 30, 22.0, 3.4, -29) // Operations Building L1 reception/briefing
+  point(scene, '#ffb65c', 18, 36, 0, 6.6, 34) // Staging Courtyard warm checkpoint lamps
 
   // Bake all static architecture into minimal batched wet brutalist PBR draw calls!
   bake(staticArch, true)
@@ -639,12 +641,12 @@ export function buildBlackwater(scene, gl) {
   const apcEast = blackwaterAPC(scene, { id: APC_VEHICLES[1].id, accent: APC_VEHICLES[1].accent, darkTone: true })
   const apcs = [apcWest, apcEast]
 
-  // Mask out GPU rainfall cleanly inside all 4 roofed architectural volumes so interiors stay 100% dry!
-  const rainfall = createRainfall(scene, 2000, [
-    [-32.6, -8.8, -0.5, 10.9, -16.4, 18.6], // Industrial Hall
-    [8.8, 32.6, -0.5, 8.9, -16.4, 18.6], // Maintenance Workshop
-    [1.8, 32.6, -0.5, 9.0, -29.6, -15.6], // Operations Building
-    [-9.2, 9.2, 3.8, 8.0, -2.2, 3.2] // Upper Crossover Bridge
+  // Mask out GPU rainfall cleanly inside all 4 expanded roofed volumes so interiors stay 100% dry!
+  const rainfall = createRainfall(scene, 2200, [
+    [-42.6, -11.7, -0.5, 12.2, -20.3, 22.6], // Industrial Hall
+    [11.7, 42.6, -0.5, 9.3, -20.3, 22.6], // Maintenance Workshop
+    [1.7, 42.6, -0.5, 9.4, -38.6, -19.7], // Operations Building
+    [-12.2, 12.2, 4.0, 8.3, -2.2, 4.2] // Upper Crossover Bridge
   ])
   const bombVfx = buildBlackwaterBombVisuals(scene)
   let blastStart = -1

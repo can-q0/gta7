@@ -1293,6 +1293,11 @@ class ArenaGame {
     }
     const me = this.practice ? this.player : this.predicted
     const now = this.now
+    // Continuous sub-tick render timestamp eliminates 30Hz step judder on 60/120Hz displays for APC convoy & cable cars!
+    const renderNow =
+      this.practice && this.playing && !this.overlay
+        ? this.localTime + this.accumulator * 1000
+        : now
     const displayMatch =
       !this.practice && this.match && (this.predictedBoat || this.predictedHeli || this.predictedBomb)
         ? {
@@ -1318,7 +1323,7 @@ class ArenaGame {
     const onBlackwater = displayMatch?.map === 'blackwater' && this.playing && !(this.practice && this.overlay)
     if (onAlpine && me) {
       this.audio.blackwaterAmbience({ active: false })
-      const car = cableCarState(displayMatch, now)
+      const car = cableCarState(displayMatch, renderNow)
       const zoneInfo = alpineZoneAt(me.x, me.y || 0, me.z)
       this.audio.alpineAmbience({
         active: true,
@@ -1350,7 +1355,7 @@ class ArenaGame {
       this.telemetry.sampleFrame(dt, displayMatch.map, me, zoneInfo.zone, true)
     } else if (onBlackwater && me) {
       this.audio.alpineAmbience({ active: false })
-      const conv = apcConvoyState(displayMatch, now)
+      const conv = apcConvoyState(displayMatch, renderNow)
       const zoneInfo = blackwaterZoneAt(me.x, me.y || 0, me.z)
       this.audio.blackwaterAmbience({
         active: true,
@@ -1477,7 +1482,7 @@ class ArenaGame {
       dt,
       move: this.moving && !this.overlay,
       focus: this.controls.focus,
-      now,
+      now: renderNow,
       onBoatTurn: (dyaw) => {
         this.controls.yaw = Math.atan2(
           Math.sin(this.controls.yaw + dyaw),
