@@ -189,7 +189,7 @@
   animation: ar-enter .46s ease-out both;
 }
 .ar-search-card { padding: 13px 15px; flex: 0 0 auto; }
-.ar-ranks-card { padding: 13px 15px; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ar-ranks-card { padding: 13px 15px; flex: 0 1 auto; min-height: 0; max-height: 48vh; display: flex; flex-direction: column; }
 .ar-sec-head {
   display: flex;
   align-items: center;

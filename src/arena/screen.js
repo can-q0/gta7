@@ -353,7 +353,6 @@ export function makeScreen() {
   cursor.setAttribute('aria-hidden', 'true')
   root.append(cursor)
   document.body.append(root)
-  drawPlan(byId('plan'), null, null)
   return root
 }
 
