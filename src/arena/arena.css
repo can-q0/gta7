@@ -404,7 +404,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 50%, rgba(138, 152, 154, 0.92) 0%, rgba(108, 122, 125, 0.98) 100%);
+  background: radial-gradient(circle at 50% 50%, #839195 0%, #5c6a6e 100%);
   opacity: 0;
 }
 #ar-flash {

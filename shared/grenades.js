@@ -17,8 +17,8 @@ export const GRENADES = {
     fuse: 1650,
     speed: 18.4,
     lobSpeed: 9.2,
-    radius: 5.2,
-    duration: 14500,
+    radius: 6.2,
+    duration: 10000,
     bounce: 0.34,
     color: '#58c9b9'
   },
@@ -32,8 +32,8 @@ export const GRENADES = {
     fuse: 1450,
     speed: 19.6,
     lobSpeed: 10.2,
-    radius: 22.0,
-    maxBlindMs: 2900,
+    radius: 24.0,
+    maxBlindMs: 5200,
     bounce: 0.48,
     color: '#a8ecff'
   },
@@ -77,9 +77,10 @@ export function flashIntensity(p, now) {
   const dur = Math.max(1, p.flashUntil - start)
   const f = clamp((now - start) / dur, 0, 1)
   const peak = clamp(p.flashPeak ?? 1, 0, 1)
-  if (f <= 0.34) return peak
-  const decay = 1 - (f - 0.34) / 0.66
-  return peak * Math.pow(clamp(decay, 0, 1), 1.6)
+  // Hold full dazzling whiteout for the first 48% of duration, then linger gradually back to clarity
+  if (f <= 0.48) return peak
+  const decay = 1 - (f - 0.48) / 0.52
+  return peak * Math.pow(clamp(decay, 0, 1), 1.35)
 }
 
 // Effective expanding/fading radius of an active smoke cloud at timestamp `now`
@@ -87,17 +88,17 @@ export function smokeRadiusAt(sm, now) {
   if (!sm || now < sm.startAt || now >= sm.endAt) return 0
   const age = now - sm.startAt
   const left = sm.endAt - now
-  const grow = age < 850 ? 1 - Math.pow(1 - age / 850, 3) : 1
-  const fade = left < 1800 ? clamp(left / 1800, 0, 1) : 1
-  return sm.radius * grow * (0.35 + 0.65 * fade)
+  const grow = age < 520 ? 1 - Math.pow(1 - age / 520, 3) : 1
+  const fade = left < 1400 ? clamp(left / 1400, 0, 1) : 1
+  return sm.radius * grow * (0.5 + 0.5 * fade)
 }
 
 export function smokeOpacityAt(sm, now) {
   if (!sm || now < sm.startAt || now >= sm.endAt) return 0
   const age = now - sm.startAt
   const left = sm.endAt - now
-  const grow = clamp(age / 550, 0, 1)
-  const fade = left < 1800 ? clamp(left / 1800, 0, 1) : 1
+  const grow = clamp(age / 340, 0, 1)
+  const fade = left < 1400 ? clamp(left / 1400, 0, 1) : 1
   return grow * fade
 }
 
@@ -116,8 +117,8 @@ export function smokeBlocksSight(s, origin, target, now) {
   for (let i = 0; i < smokes.length; i++) {
     const sm = smokes[i]
     const op = smokeOpacityAt(sm, now)
-    if (op < 0.28) continue
-    const r = smokeRadiusAt(sm, now) * 0.88
+    if (op < 0.14) continue
+    const r = smokeRadiusAt(sm, now) * 0.98
     if (r < 0.8) continue
     const cx = sm.x,
       cy = sm.y + sm.radius * 0.42,
@@ -131,7 +132,7 @@ export function smokeBlocksSight(s, origin, target, now) {
   return false
 }
 
-// Smooth 0..1 haze factor when camera eye is physically inside an active smoke volume
+// Smooth 0..1 dense haze factor when camera eye is physically inside an active smoke volume
 export function insideSmokeAmount(s, x, y, z, now) {
   const smokes = s?.smokes
   if (!smokes?.length) return 0
@@ -143,9 +144,9 @@ export function insideSmokeAmount(s, x, y, z, now) {
     const r = smokeRadiusAt(sm, now)
     if (r < 0.5) continue
     const cy = sm.y + sm.radius * 0.42
-    const d = Math.hypot(x - sm.x, (y - cy) * 1.15, z - sm.z)
-    if (d < r) {
-      const amt = clamp((1 - d / r) * 1.55, 0, 1) * op
+    const d = Math.hypot(x - sm.x, (y - cy) * 1.05, z - sm.z)
+    if (d < r * 1.08) {
+      const amt = clamp((1 - d / (r * 1.08)) * 3.4, 0, 1) * op
       if (amt > best) best = amt
     }
   }

@@ -1685,7 +1685,7 @@ class ArenaGame {
       if (flashEl) flashEl.style.opacity = flashStr
     }
     const smokeVal = this.playing ? this.view.smokeVeil || 0 : 0
-    const smokeStr = smokeVal > 0.004 ? (smokeVal * 0.94).toFixed(3) : '0'
+    const smokeStr = smokeVal > 0.004 ? Math.min(1, smokeVal * 1.08).toFixed(3) : '0'
     if (smokeStr !== this.lastSmokeOpacity) {
       this.lastSmokeOpacity = smokeStr
       const smokeEl = byId('smoke-veil')

@@ -634,7 +634,7 @@ export class ArenaAudio {
     const c = this.ctx
     if (this.muted || c?.state !== 'running' || strength < 0.25) return
     const t = c.currentTime
-    const dur = 0.8 + strength * 1.9
+    const dur = 1.4 + strength * 3.4
     const osc = c.createOscillator(),
       gain = c.createGain()
     osc.type = 'sine'

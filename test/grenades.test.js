@@ -136,16 +136,20 @@ test('Smoke Grenade blocks line-of-sight, creates interior smoke haze, blocks AI
   // Advance 0.9s so smoke fully expands
   now += 900
   advanceMatch(s, now, events)
-  assert.ok(smokeRadiusAt(sm, now) > 4.5, 'smoke expands smoothly to full tactical radius')
+  assert.ok(smokeRadiusAt(sm, now) > 5.8, 'smoke expands smoothly to full ultra-thick tactical radius')
+  assert.equal(sm.endAt - sm.startAt, 10000, 'smoke lasts exactly 10 seconds')
   assert.equal(
     smokeBlocksSight(s, [a.x, 1.56, a.z], [b.x, 1.56, b.z], now),
     true,
     'active smoke cloud blocks line-of-sight between opposing players'
   )
   assert.ok(
-    insideSmokeAmount(s, sm.x, sm.y + 1.5, sm.z, now) > 0.7,
-    'standing inside smoke cloud produces strong atmospheric veil'
+    insideSmokeAmount(s, sm.x, sm.y + 1.5, sm.z, now) >= 0.99,
+    'standing inside smoke cloud produces completely opaque dense veil'
   )
+  // Still completely solid & blocking vision 8.2 seconds after deployment!
+  const midSmoke = sm.startAt + 8200
+  assert.equal(smokeBlocksSight(s, [a.x, 1.56, a.z], [b.x, 1.56, b.z], midSmoke), true)
 
   // AI bot facing straight across the smoke must NOT fire at hidden player!
   const botEvents = []
@@ -207,9 +211,15 @@ test('Flash Grenade blinds players looking at it, respects turning away and soli
   assert.ok(flashEv, 'flash grenade detonated')
 
   const fDirect = flashIntensity(lookingAt, now)
+  const fLater = flashIntensity(lookingAt, now + 2600)
   const fTurned = flashIntensity(lookingAway, now)
   const fCover = flashIntensity(behindWall, now)
-  assert.ok(fDirect >= 0.72, `looking directly at flash produces heavy whiteout (${fDirect.toFixed(2)})`)
+  assert.ok(fDirect >= 0.85, `looking directly at flash produces heavy whiteout (${fDirect.toFixed(2)})`)
+  assert.ok(fLater >= 0.45, `direct flash lasts significantly longer (still ${fLater.toFixed(2)} at +2.6s)`)
+  assert.ok(
+    lookingAt.flashUntil - lookingAt.flashAt >= 4200,
+    `direct flash duration lasts > 4.2s (${lookingAt.flashUntil - lookingAt.flashAt}ms)`
+  )
   assert.ok(
     fTurned < fDirect * 0.55,
     `turning away drastically reduces flash strength (${fTurned.toFixed(2)} vs ${fDirect.toFixed(2)})`
