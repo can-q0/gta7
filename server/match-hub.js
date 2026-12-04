@@ -16,7 +16,7 @@ const roomCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => alphabet[n % 32]).join('')
 
 const normMap = (m) =>
-  m === 'breakwater' || m === 'blacktop' || m === 'alpine' ? m : 'drydock'
+  m === 'breakwater' || m === 'blacktop' || m === 'alpine' || m === 'blackwater' ? m : 'drydock'
 export const validPlayerKey = (key) => typeof key === 'string' && /^[a-f0-9]{16,64}$/i.test(key)
 
 function defaultNameFor(key) {

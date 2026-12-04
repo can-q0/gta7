@@ -716,3 +716,247 @@ export function alpineWindowGlass() {
     envMapIntensity: 1.65
   })
 }
+
+// ============================================================================
+// BLACKWATER DAM PBR MATERIAL SUITE (Wet Concrete, Puddles, Brutalist Formwork,
+// Modern Office Slate & Rain-Tinted Industrial Glazing)
+// ============================================================================
+
+// Wet rain-slick exterior concrete & asphalt with realistic low-roughness puddles & anti-aliased expansion seams
+export function blackwaterWetPaving(asphalt = false) {
+  const key = asphalt ? 'BlackwaterWetAsphaltPBR' : 'BlackwaterWetConcretePBR'
+  const uTime = { value: 0 }
+  const mat = dockPBR(
+    new T.MeshStandardMaterial({
+      color: asphalt ? '#3e4445' : '#6f7576',
+      roughness: 0.56,
+      metalness: 0.05,
+      envMapIntensity: 1.25
+    }),
+    key,
+    {
+      uniforms: { uTime },
+      pigment: `
+        vec2 bp = dockPoint.xz;
+        float bDist = length(cameraPosition - dockPoint);
+        vec3 bFine = texture2D(aggregate, bp * 0.52).rgb;
+        float bMacro = texture2D(aggregate, bp * 0.072 + vec2(0.19, 0.37)).r;
+        float bPuddleN = texture2D(aggregate, bp * 0.042 + vec2(0.41, 0.13)).r;
+        float bRelief = clamp(1.0 + (bFine.r - 0.5) * 1.9 + dot(bFine.gb - 0.5, vec2(-0.65, 0.42)), 0.58, 1.38);
+
+        // Expansion slab grid on wet concrete (fwidth anti-aliased -> zero shimmer!)
+        vec2 bGrid = abs(fract(bp / ${asphalt ? '8.5' : '4.5'} + 0.5) - 0.5) * ${asphalt ? '8.5' : '4.5'};
+        vec2 bFw = max(fwidth(bp), vec2(0.012));
+        float bFade = 1.0 - smoothstep(14.0, 44.0, bDist);
+        float bSeamX = 1.0 - smoothstep(0.016, 0.032 + bFw.x * 1.4, bGrid.x);
+        float bSeamY = 1.0 - smoothstep(0.016, 0.032 + bFw.y * 1.4, bGrid.y);
+        float bSeam = max(bSeamX, bSeamY) * bFade;
+
+        vec3 baseCol = ${
+          asphalt
+            ? 'mix(vec3(0.078, 0.088, 0.090), vec3(0.118, 0.128, 0.126), bMacro)'
+            : 'mix(vec3(0.185, 0.198, 0.200), vec3(0.265, 0.278, 0.276), bMacro)'
+        };
+        // Subtle moss/dampness tint near outer perimeter edges
+        float moss = smoothstep(0.62, 0.86, texture2D(aggregate, bp * 0.085 + vec2(0.7, 0.2)).r) * 0.22;
+        baseCol = mix(baseCol, vec3(0.11, 0.16, 0.12), moss);
+        baseCol *= bRelief * (1.0 - bSeam * ${asphalt ? '0.18' : '0.32'});
+
+        // Rain puddles: darkened damp rim + deep wet mirror basin reflecting overcast morning sky
+        float pMask = smoothstep(0.56, 0.66, bPuddleN * 0.78 + (1.0 - bMacro) * 0.22);
+        float pDamp = smoothstep(0.45, 0.60, bPuddleN * 0.78 + (1.0 - bMacro) * 0.22);
+        baseCol *= mix(1.0, 0.62, pDamp * 0.65);
+        baseCol = mix(baseCol, baseCol * 0.52 + vec3(0.035, 0.048, 0.052), pMask * 0.78);
+        diffuseColor.rgb = baseCol;
+      `,
+      roughness: `
+        vec2 brp = dockPoint.xz;
+        float brFine = texture2D(aggregate, brp * 0.52).r;
+        float brMacro = texture2D(aggregate, brp * 0.072 + vec2(0.19, 0.37)).r;
+        float brPud = texture2D(aggregate, brp * 0.042 + vec2(0.41, 0.13)).r;
+        float brMask = smoothstep(0.56, 0.66, brPud * 0.78 + (1.0 - brMacro) * 0.22);
+        float brDamp = smoothstep(0.45, 0.60, brPud * 0.78 + (1.0 - brMacro) * 0.22);
+        // Rain-damp concrete sits at 0.44-0.62; puddles drop to crisp specular 0.045!
+        roughnessFactor = clamp(0.58 + (brFine - 0.5) * 0.22 - brDamp * 0.20, 0.22, 0.88);
+        roughnessFactor = mix(roughnessFactor, 0.045, brMask * 0.96);
+      `,
+      normal: `
+        vec2 bnp = dockPoint.xz;
+        float bnDist = length(cameraPosition - dockPoint);
+        float bnFade = 1.0 - smoothstep(18.0, 58.0, bnDist);
+        vec3 bnFine = texture2D(aggregate, bnp * 0.52).rgb;
+        float bnMacro = texture2D(aggregate, bnp * 0.072 + vec2(0.19, 0.37)).r;
+        float bnPud = texture2D(aggregate, bnp * 0.042 + vec2(0.41, 0.13)).r;
+        float bnMask = smoothstep(0.56, 0.66, bnPud * 0.78 + (1.0 - bnMacro) * 0.22);
+        // Subtle raindrop ripple micro-normals inside puddles
+        float rip = sin(length(fract(bnp * 0.65) - 0.5) * 28.0 - uTime * 5.2) * 0.035 * bnMask;
+        vec2 bSlope = (bnFine.gb * 2.0 - 1.0) * 0.20 * (1.0 - bnMask * 0.92) * bnFade + vec2(rip, -rip) * bnFade;
+        normal = normalize(normal + mat3(viewMatrix) * vec3(bSlope.x, 0.0, bSlope.y));
+      `
+    }
+  )
+  mat.userData.uTime = uTime
+  return mat
+}
+
+// Brutalist hydroelectric poured concrete & weathered dark steel PBR (moisture streaks, formwork seams & wet sheen)
+export function blackwaterArchitecturalPBR(material, { wetWall = true, localSpace = false } = {}) {
+  const isMetal = material.userData?.batch === 'metal'
+  const pbr = new T.MeshStandardMaterial({
+    color: material.color ? material.color.clone() : new T.Color('#ffffff'),
+    vertexColors: !!material.vertexColors,
+    map: material.map || null,
+    side: material.side,
+    transparent: !!material.transparent,
+    opacity: material.opacity ?? 1,
+    metalness: isMetal ? 0.68 : 0.05,
+    roughness: isMetal ? 0.36 : wetWall ? 0.68 : 0.82,
+    envMapIntensity: isMetal ? 1.15 : wetWall ? 0.88 : 0.68,
+    flatShading: false
+  })
+  pbr.userData.batch = material.userData?.batch
+  const key = `BlackwaterArchPBR_${isMetal ? 'M' : 'C'}_${wetWall ? 'W' : 'D'}_${localSpace ? 'L' : 'G'}`
+  if (localSpace) {
+    pbr.name = key
+    pbr.onBeforeCompile = (shader) => {
+      shader.uniforms.aggregate = { value: tiles.asphalt }
+      shader.vertexShader =
+        'varying vec3 bwPoint; varying vec3 bwNormal;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          bwPoint = transformed;
+          bwNormal = normalize(normal);`
+        )
+      shader.fragmentShader =
+        'varying vec3 bwPoint; varying vec3 bwNormal; uniform sampler2D aggregate;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            vec3 bAxis = abs(normalize(bwNormal));
+            vec2 bTile = bAxis.y > 0.64 ? bwPoint.xz : vec2(bAxis.x > bAxis.z ? bwPoint.z : bwPoint.x, bwPoint.y);
+            float bG = texture2D(aggregate, bTile * 1.15).r - 0.5;
+            float bW = texture2D(aggregate, bTile * 0.24 + vec2(0.18, 0.33)).r - 0.5;
+            // Subtle rain-wet mud spatter near lower APC chassis
+            float mud = (1.0 - smoothstep(0.15, 0.85, bwPoint.y)) * smoothstep(-0.15, 0.35, bW);
+            diffuseColor.rgb *= clamp(1.0 + bG * 0.30 + bW * 0.24, 0.72, 1.22);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.085, 0.072), mud * 0.36);`
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+            vec3 brAxis = abs(normalize(bwNormal));
+            vec2 brTile = brAxis.y > 0.64 ? bwPoint.xz : vec2(brAxis.x > brAxis.z ? bwPoint.z : bwPoint.x, bwPoint.y);
+            float brN = texture2D(aggregate, brTile * 0.3).r;
+            // Rain-wet upper surfaces gleam cleanly in early-morning overcast light
+            float topWet = smoothstep(0.65, 0.92, normalize(bwNormal).y);
+            roughnessFactor = clamp(roughnessFactor + (brN - 0.5) * 0.20 - topWet * 0.16, 0.14, 0.88);`
+          )
+    }
+    pbr.customProgramCacheKey = () => key
+    return pbr
+  }
+  return dockPBR(pbr, key, {
+    pigment: `
+      vec3 bwN = normalize(dockNormal);
+      vec3 bwAxis = abs(bwN);
+      vec2 bwTile = bwAxis.y > 0.64
+        ? dockPoint.xz
+        : vec2(bwAxis.x > bwAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
+      float bwGrain = texture2D(aggregate, bwTile * 0.65).r - 0.5;
+      float bwMacro = texture2D(aggregate, bwTile * 0.10 + vec2(0.27, 0.39)).r - 0.5;
+      // Vertical rainwater runoff streaks down brutalist concrete monoliths
+      float bwStreak = texture2D(aggregate, bwTile * vec2(0.62, 0.055)).r - 0.5;
+      float bwDist = length(cameraPosition - dockPoint);
+      float bwFw = max(fwidth(dockPoint.y), 0.01);
+      // Brutalist cast-in-place horizontal concrete pour lift seams (anti-aliased!)
+      float bwForm = ${
+        isMetal
+          ? '0.0'
+          : 'step(bwAxis.y, 0.5) * (1.0 - smoothstep(0.018, 0.036 + bwFw * 1.5, abs(fract(dockPoint.y / 1.6) - 0.5) * 1.6)) * (1.0 - smoothstep(16.0, 48.0, bwDist)) * 0.16'
+      };
+      // Ground & upper-deck contact AO + damp splash-back darkening
+      float dLvl = min(abs(dockPoint.y), abs(dockPoint.y - 4.2));
+      float bwBaseAO = (1.0 - smoothstep(0.0, 0.68, dLvl)) * step(bwAxis.y, 0.6);
+      diffuseColor.rgb *= clamp(1.0 + bwGrain * 0.52 + bwMacro * 0.44 + bwStreak * ${wetWall ? '0.42' : '0.20'} - bwBaseAO * 0.28 - bwForm, 0.50, 1.24);
+      // Subtle dark damp moss stain near exterior ground footings
+      float dampFoot = (1.0 - smoothstep(-0.1, 0.95, dockPoint.y)) * step(bwAxis.y, 0.6) * smoothstep(-0.15, 0.35, bwMacro);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.115, 0.092), dampFoot * ${wetWall ? '0.26' : '0.08'});
+    `,
+    roughness: `
+      vec3 wrAxis = abs(normalize(dockNormal));
+      vec2 wrTile = wrAxis.y > 0.64
+        ? dockPoint.xz
+        : vec2(wrAxis.x > wrAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
+      float wrNoise = texture2D(aggregate, wrTile * 0.18).r;
+      float wrStreak = texture2D(aggregate, wrTile * vec2(0.62, 0.055)).r;
+      float topWet = smoothstep(0.7, 0.95, normalize(dockNormal).y);
+      roughnessFactor = clamp(roughnessFactor + (wrNoise - 0.5) * 0.22 - ${wetWall ? 'wrStreak * 0.18 - topWet * 0.22' : '0.0'}, 0.16, 0.94);
+    `,
+    normal: `
+      float wnFade = 1.0 - smoothstep(22.0, 68.0, length(cameraPosition - dockPoint));
+      vec3 wnAxis = abs(normalize(dockNormal));
+      vec2 wnTile = wnAxis.y > 0.64
+        ? dockPoint.xz
+        : vec2(wnAxis.x > wnAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
+      vec2 wnSlope = (texture2D(aggregate, wnTile * 0.65).gb * 2.0 - 1.0) * ${isMetal ? '0.07' : '0.14'} * wnFade;
+      vec3 wnWorld = wnAxis.y > 0.64
+        ? vec3(wnSlope.x, 0.0, wnSlope.y)
+        : (wnAxis.x > wnAxis.z ? vec3(0.0, wnSlope.y, wnSlope.x) : vec3(wnSlope.x, wnSlope.y, 0.0));
+      normal = normalize(normal + mat3(viewMatrix) * wnWorld);
+    `
+  })
+}
+
+// Refined clean architectural slate-concrete tile flooring for the Operations Building
+export function blackwaterOfficeFloor() {
+  return dockPBR(
+    new T.MeshStandardMaterial({
+      color: '#7f878a',
+      roughness: 0.38,
+      metalness: 0.08,
+      envMapIntensity: 1.05
+    }),
+    'BlackwaterOfficeFloorPBR',
+    {
+      pigment: `
+        vec2 op = dockPoint.xz;
+        float oDist = length(cameraPosition - dockPoint);
+        vec2 oGrid = abs(fract(op / 2.0 + 0.5) - 0.5) * 2.0;
+        vec2 oFw = max(fwidth(op), vec2(0.01));
+        float oFade = 1.0 - smoothstep(12.0, 36.0, oDist);
+        float oSeam = max(
+          1.0 - smoothstep(0.012, 0.024 + oFw.x * 1.4, oGrid.x),
+          1.0 - smoothstep(0.012, 0.024 + oFw.y * 1.4, oGrid.y)
+        ) * oFade;
+        vec2 oId = floor(op / 2.0);
+        float oVar = 0.94 + 0.11 * fract(sin(dot(oId, vec2(43.1, 91.7))) * 912.3);
+        float oMicro = texture2D(aggregate, op * 0.45).r;
+        vec3 col = vec3(0.32, 0.345, 0.355) * oVar * (0.92 + 0.16 * oMicro);
+        diffuseColor.rgb = col * (1.0 - oSeam * 0.24);
+      `,
+      roughness: `
+        float orM = texture2D(aggregate, dockPoint.xz * 0.25).r;
+        roughnessFactor = clamp(0.34 + (orM - 0.5) * 0.16, 0.20, 0.58);
+      `
+    }
+  )
+}
+
+// Rain-tinted architectural glass for Industrial Hall windows, Crossover Bridge & Operations Building curtain walls
+export function blackwaterWindowGlass() {
+  return new T.MeshStandardMaterial({
+    color: '#7da0a3',
+    metalness: 0.24,
+    roughness: 0.07,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    side: T.DoubleSide,
+    envMapIntensity: 1.75
+  })
+}

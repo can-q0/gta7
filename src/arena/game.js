@@ -30,6 +30,7 @@ import {
 } from '../../shared/ranking.js'
 import { boatThrottle } from '../../shared/breakwater.js'
 import { alpineZoneAt, cableCarState } from '../../shared/alpine.js'
+import { apcConvoyState, blackwaterZoneAt } from '../../shared/blackwater.js'
 import { MapTelemetry, renderMapThumbnail } from './alpine-stats.js'
 import { cloudOrigin, siteOrigin, validCode } from '../../shared/network.js'
 import { loadSurfaceTextures } from '../surface-materials.js'
@@ -271,12 +272,14 @@ class ArenaGame {
         this.audio.boatEngine(0)
         this.audio.heliRotor(0)
         this.audio.alpineAmbience({ active: false })
+        this.audio.blackwaterAmbience({ active: false })
       }
     })
     addEventListener('pagehide', () => {
       this.audio.boatEngine(0)
       this.audio.heliRotor(0)
       this.audio.alpineAmbience({ active: false })
+      this.audio.blackwaterAmbience({ active: false })
       this.socket?.close(1000, 'Page closed')
       this.hubSocket?.close(1000, 'Page closed')
     })
@@ -521,22 +524,26 @@ class ArenaGame {
     const badge = byId('map-badge')
     if (badge) {
       badge.textContent =
-        map.id === 'alpine'
-          ? 'STATION K-2840 · 2,840M · 3 VERTICAL TIERS'
-          : map.id === 'blacktop'
-            ? 'DESERT AIRBASE · HELI INFIL & EXFIL'
-            : map.id === 'breakwater'
-              ? 'COASTAL FORTRESS · AMPHIBIOUS RAID'
-              : 'PORT CALDER · CONTAINER QUAY'
+        map.id === 'blackwater'
+          ? 'HYDRO STATION BW-04 · ARMORED CONVOY · 2 LEVELS'
+          : map.id === 'alpine'
+            ? 'STATION K-2840 · 2,840M · 3 VERTICAL TIERS'
+            : map.id === 'blacktop'
+              ? 'DESERT AIRBASE · HELI INFIL & EXFIL'
+              : map.id === 'breakwater'
+                ? 'COASTAL FORTRESS · AMPHIBIOUS RAID'
+                : 'PORT CALDER · CONTAINER QUAY'
     }
     byId('map-rules').textContent =
-      map.id === 'alpine'
-        ? 'Cable car arrival · 3 vertical tiers · Plant C4 at Command Center (A · L2) or Power Station (B · L1) · First to 5.'
-        : map.id === 'breakwater'
-          ? 'Steerable speedboat assault · Dock anywhere · Defend the harbor piers · First to 5.'
-          : map.id === 'blacktop'
-            ? 'Heli infiltration · Plant C4 at Reactor Core · Extract by air · First to 5.'
-            : 'Tight container yard · One life per round · First team to 5 wins.'
+      map.id === 'blackwater'
+        ? 'Armored APC convoy arrival · Brutalist industrial complex · Plant C4 at Industrial Hall (A · L1) or Operations Building (B · L2) · First to 5.'
+        : map.id === 'alpine'
+          ? 'Cable car arrival · 3 vertical tiers · Plant C4 at Command Center (A · L2) or Power Station (B · L1) · First to 5.'
+          : map.id === 'breakwater'
+            ? 'Steerable speedboat assault · Dock anywhere · Defend the harbor piers · First to 5.'
+            : map.id === 'blacktop'
+              ? 'Heli infiltration · Plant C4 at Reactor Core · Extract by air · First to 5.'
+              : 'Tight container yard · One life per round · First team to 5 wins.'
     renderMapThumbnail(byId('map-thumb'), map.id)
     this.refreshMapTelemetry(map.id)
     for (const button of this.root.querySelectorAll('[data-map]'))
@@ -553,17 +560,19 @@ class ArenaGame {
     if (homeEl) {
       homeEl.textContent = s.rounds
         ? `Stats (${s.rounds} rds): ATK ${s.atkPct}% / DEF ${s.defPct}% · Avg ${s.avgSec}s · ${s.avgFps} FPS`
-        : mapId === 'alpine'
-          ? '7 landmarks · Cable Station, Skybridge, Command L2, Power L1, Maintenance B1'
-          : ''
+        : mapId === 'blackwater'
+          ? '5 landmarks · Industrial Hall, Central Courtyard, Operations, Workshop, Panoramic Terrace'
+          : mapId === 'alpine'
+            ? '7 landmarks · Cable Station, Skybridge, Command L2, Power L1, Maintenance B1'
+            : ''
     }
     const pauseEl = byId('pause-telemetry')
     if (pauseEl) {
-      pauseEl.hidden = !s.rounds && mapId !== 'alpine'
+      pauseEl.hidden = !s.rounds && mapId !== 'alpine' && mapId !== 'blackwater'
       if (!pauseEl.hidden) {
         pauseEl.textContent = s.rounds
           ? `${arenaMap(mapId).name} Telemetry · ${s.rounds} rounds · ATK ${s.atkPct}% / DEF ${s.defPct}% · Avg ${s.avgSec}s · Top Zone: ${s.topZone} · ${s.avgFps} FPS`
-          : `Alpine Telemetry · Collecting round balance, heatmap & performance metrics (${this.telemetry.currentFps} FPS)`
+          : `${arenaMap(mapId).name} Telemetry · Collecting round balance, heatmap & performance metrics (${this.telemetry.currentFps} FPS)`
       }
     }
   }
@@ -700,6 +709,7 @@ class ArenaGame {
     this.audio.boatEngine(0)
     this.audio.heliRotor(0)
     this.audio.alpineAmbience({ active: false })
+    this.audio.blackwaterAmbience({ active: false })
     this.localShotCredits = 0
     this.localShotUntil = 0
     this.localNextShot = 0
@@ -1303,9 +1313,11 @@ class ArenaGame {
       !(this.practice && this.overlay)
     this.audio.heliRotor(heliActive ? displayMatch.heli.rpm ?? 0.5 : 0, !!me?.inHeli)
 
-    // Alpine Outpost soundscape: mountain wind, indoor HVAC hum, cable car pulleys, pneumatic doors & surface footsteps
+    // Alpine Outpost & Blackwater Dam adaptive environmental soundscapes + material footsteps
     const onAlpine = displayMatch?.map === 'alpine' && this.playing && !(this.practice && this.overlay)
+    const onBlackwater = displayMatch?.map === 'blackwater' && this.playing && !(this.practice && this.overlay)
     if (onAlpine && me) {
+      this.audio.blackwaterAmbience({ active: false })
       const car = cableCarState(displayMatch, now)
       const zoneInfo = alpineZoneAt(me.x, me.y || 0, me.z)
       this.audio.alpineAmbience({
@@ -1318,8 +1330,41 @@ class ArenaGame {
         this.lastDoorRound = displayMatch.round
         this.audio.play('cable-door')
       }
-      // Surface-specific footsteps (snow crunch, metallic grating, solid concrete)
       if (canWalk(displayMatch) && me.hp > 0 && !me.inCableCar) {
+        if (this.lastStepPos) {
+          const moved = Math.hypot(me.x - this.lastStepPos.x, me.z - this.lastStepPos.z)
+          const grounded = Math.abs(me.vy || 0) < 0.25
+          if (grounded && moved > 0.002 && moved < 2.5) {
+            this.stepDist += moved
+            const strideLen = me.crouch ? 1.55 : 2.15
+            if (this.stepDist >= strideLen) {
+              this.stepDist = 0
+              this.audio.footstep(zoneInfo.surface)
+            }
+          }
+        }
+        this.lastStepPos = { x: me.x, z: me.z }
+      } else {
+        this.lastStepPos = null
+      }
+      this.telemetry.sampleFrame(dt, displayMatch.map, me, zoneInfo.zone, true)
+    } else if (onBlackwater && me) {
+      this.audio.alpineAmbience({ active: false })
+      const conv = apcConvoyState(displayMatch, now)
+      const zoneInfo = blackwaterZoneAt(me.x, me.y || 0, me.z)
+      this.audio.blackwaterAmbience({
+        active: true,
+        indoor: zoneInfo.indoor,
+        zone: zoneInfo.zone,
+        apcSpeed: conv.speed || 0,
+        inApc: !!me.inApc
+      })
+      if (conv.doorOpen > 0.05 && this.lastDoorRound !== displayMatch.round) {
+        this.lastDoorRound = displayMatch.round
+        this.audio.play('apc-door')
+      }
+      // Surface-specific footsteps (wet asphalt/concrete splash, indoor concrete, steel grate, office tile)
+      if (canWalk(displayMatch) && me.hp > 0 && !me.inApc) {
         if (this.lastStepPos) {
           const moved = Math.hypot(me.x - this.lastStepPos.x, me.z - this.lastStepPos.z)
           const grounded = Math.abs(me.vy || 0) < 0.25
@@ -1339,6 +1384,7 @@ class ArenaGame {
       this.telemetry.sampleFrame(dt, displayMatch.map, me, zoneInfo.zone, true)
     } else {
       this.audio.alpineAmbience({ active: false })
+      this.audio.blackwaterAmbience({ active: false })
       this.lastStepPos = null
       if (displayMatch && me) this.telemetry.sampleFrame(dt, displayMatch.map, me, '', this.playing)
     }
@@ -1353,7 +1399,10 @@ class ArenaGame {
       )
       this.audio.updateMusic({ ...tension, round: displayMatch?.round || 0 })
     }
-    if ((displayMatch?.map === 'blacktop' || displayMatch?.map === 'alpine') && displayMatch.bomb) {
+    if (
+      (displayMatch?.map === 'blacktop' || displayMatch?.map === 'alpine' || displayMatch?.map === 'blackwater') &&
+      displayMatch.bomb
+    ) {
       const b = displayMatch.bomb
       if (b.state === 'planted' && this.playing) {
         const left = Math.max(0, (b.detonateAt - now) / 1000)

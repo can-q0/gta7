@@ -14,7 +14,7 @@ void main() {
 }
 `
 
-function skyFragment({ zenith, mid, horizon, ground, sunTint, fogHex, cloudCover = 0.52 }) {
+function skyFragment({ zenith, mid, horizon, ground, sunTint, fogHex, cloudCover = 0.52, overcast = false }) {
   const zc = new T.Color(zenith)
   const mc = new T.Color(mid)
   const hc = new T.Color(horizon)
@@ -23,6 +23,7 @@ function skyFragment({ zenith, mid, horizon, ground, sunTint, fogHex, cloudCover
   const fc = new T.Color(fogHex)
   const vec3 = (c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`
   return `
+uniform float uTime;
 varying vec3 vDir;
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -65,9 +66,9 @@ void main() {
   float sunAzimuth = pow(max(dot(dHorizDir, normalize(s.xz)), 1e-4), 2.5);
   col += ${vec3(st)} * (0.28 * horizonBand * sunAzimuth + 0.14 * pow(sunCos, 5.0));
 
-  // Layered sunlit cumulus clouds with directional self-shadowing & silver lining
+  // Layered sunlit cumulus clouds (or moody drifting overcast stratus on rainy maps)
   if (y > 0.008) {
-    vec2 plane = d.xz / (h + 0.175);
+    vec2 plane = d.xz / (h + 0.175) + vec2(uTime * 0.0045, -uTime * 0.0022);
     vec2 warp = vec2(fbm(plane * 0.55 + vec2(2.3, -1.7)), fbm(plane * 0.55 + vec2(-3.1, 4.2)));
     vec2 cp = plane * 1.18 + (warp - 0.5) * 0.52;
     float base = fbm(cp);
@@ -79,24 +80,36 @@ void main() {
     float litSample = fbm(cp + sunStep);
     float selfShade = clamp((base - litSample) * 2.8 + 0.52, 0.0, 1.0);
 
-    vec3 cloudShadow = mix(vec3(0.24, 0.31, 0.38), ${vec3(fc)} * 0.82, horizonBand * 0.65);
-    vec3 cloudLit = vec3(1.18, 1.09, 0.96) + ${vec3(st)} * 0.25;
+    vec3 cloudShadow = ${
+      overcast
+        ? `mix(vec3(0.18, 0.23, 0.25), ${vec3(fc)} * 0.76, horizonBand * 0.65)`
+        : `mix(vec3(0.24, 0.31, 0.38), ${vec3(fc)} * 0.82, horizonBand * 0.65)`
+    };
+    vec3 cloudLit = ${
+      overcast
+        ? `vec3(0.68, 0.74, 0.75) + ${vec3(st)} * 0.14`
+        : `vec3(1.18, 1.09, 0.96) + ${vec3(st)} * 0.25`
+    };
     vec3 cloudCol = mix(cloudShadow, cloudLit, smoothstep(0.12, 0.88, selfShade));
     // Mie silver lining when clouds pass near the sun
-    cloudCol += ${vec3(st)} * pow(sunCos, 9.0) * (1.0 - density * 0.55) * 0.85;
+    cloudCol += ${vec3(st)} * pow(sunCos, 9.0) * (1.0 - density * 0.55) * ${overcast ? '0.28' : '0.85'};
 
     float fade = smoothstep(0.015, 0.17, h) * (1.0 - smoothstep(0.76, 0.98, h) * 0.25);
-    col = mix(col, cloudCol, density * fade * 0.88);
+    col = mix(col, cloudCol, density * fade * ${overcast ? '0.94' : '0.88'});
 
     // High wispy cirrus streaks
     vec2 cirrusUV = d.xz / (h + 0.28) * vec2(1.4, 3.6);
     float cirrus = smoothstep(0.58, 0.82, fbm(cirrusUV + warp * 0.35)) * smoothstep(0.08, 0.32, h) * (1.0 - density * 0.7);
-    col = mix(col, vec3(1.05, 0.97, 0.88), cirrus * 0.26);
+    col = mix(col, ${overcast ? 'vec3(0.74, 0.79, 0.80)' : 'vec3(1.05, 0.97, 0.88)'}, cirrus * 0.26);
   }
 
-  // Sun aureole and crisp HDR solar disc
-  col += ${vec3(st)} * (0.48 * pow(sunCos, 28.0) + 1.35 * pow(sunCos, 220.0));
-  col += vec3(3.4, 2.85, 1.95) * smoothstep(0.99915, 0.99965, sunCos);
+  // Sun aureole and crisp HDR solar disc (soft diffused morning glow under overcast stratus)
+  ${
+    overcast
+      ? `col += ${vec3(st)} * (0.20 * pow(sunCos, 10.0) + 0.24 * pow(sunCos, 45.0));`
+      : `col += ${vec3(st)} * (0.48 * pow(sunCos, 28.0) + 1.35 * pow(sunCos, 220.0));
+  col += vec3(3.4, 2.85, 1.95) * smoothstep(0.99915, 0.99965, sunCos);`
+  }
 
   // Seamless atmospheric fog horizon blend + natural ground hemisphere below y=0
   float mist = exp(-abs(y) * 14.0);
@@ -153,20 +166,30 @@ export const SKY_PRESETS = {
     fogHex: '#b9cbd8',
     fogDensity: 0.00185,
     cloudCover: 0.42
+  },
+  blackwater: {
+    zenith: '#25333a',
+    mid: '#54666b',
+    horizon: '#94a4a1',
+    ground: '#1d2b24',
+    sunTint: '#c8d2ce',
+    fogHex: '#7c8d8b',
+    fogDensity: 0.00215,
+    cloudCover: 0.82,
+    overcast: true
   }
 }
 
 export function createSkyDome(presetKey = 'drydock') {
   const preset = SKY_PRESETS[presetKey] || SKY_PRESETS.drydock
-  const mesh = new T.Mesh(
-    new T.SphereGeometry(420, 48, 32),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      vertexShader: SKY_VERT,
-      fragmentShader: skyFragment(preset)
-    })
-  )
+  const mat = new T.ShaderMaterial({
+    side: T.BackSide,
+    depthWrite: false,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: SKY_VERT,
+    fragmentShader: skyFragment(preset)
+  })
+  const mesh = new T.Mesh(new T.SphereGeometry(420, 48, 32), mat)
   mesh.renderOrder = -10
   mesh.frustumCulled = false
   return mesh
@@ -192,6 +215,7 @@ export function arenaEnvMap(gl, presetKey = 'drydock') {
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
+      uniforms: { uTime: { value: 0 } },
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: skyFragment(preset)
     })
@@ -370,6 +394,191 @@ export function createAlpinePeak(
   mesh.rotation.y = yaw
   parent.add(mesh)
   return mesh
+}
+
+// Sculpted 3D densely forested Pacific-Northwest / highland mountain valley ridges (Blackwater Dam)
+export function createForestedRidge(
+  parent,
+  {
+    x = 0,
+    y = -32,
+    z = 0,
+    width = 280,
+    depth = 160,
+    height = 110,
+    yaw = 0,
+    seed = 4040
+  } = {}
+) {
+  const rand = seeded(seed)
+  const segX = 44
+  const segZ = 22
+  const geo = new T.PlaneGeometry(width, depth, segX, segZ)
+  geo.rotateX(-Math.PI / 2)
+  const pos = geo.attributes.position
+  const p1 = rand() * 10
+  const p2 = rand() * 10
+  const p3 = rand() * 10
+
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i)
+    const pz = pos.getZ(i)
+    const nx = px / (width * 0.5)
+    const nz = pz / (depth * 0.5)
+    const edgeX = Math.max(0, 1 - nx * nx * 0.94)
+    const edgeZ = Math.max(0, 1 - nz * nz * 0.94)
+    const env = Math.pow(edgeX, 0.72) * Math.pow(edgeZ, 0.8)
+    const r1 = 0.55 + 0.35 * Math.sin(nx * 3.8 + nz * 1.4 + p1)
+    const r2 = 0.24 * Math.cos(nx * 7.6 - nz * 3.5 + p2)
+    const r3 = 0.14 * Math.sin(nx * 14.5 + nz * 6.8 + p3)
+    const h = Math.max(0, env * height * (r1 + r2 + r3))
+    pos.setY(i, h)
+  }
+  geo.computeVertexNormals()
+
+  const norm = geo.attributes.normal
+  const colors = new Float32Array(pos.count * 3)
+  const cForestDeep = new T.Color('#182a20')
+  const cForestPine = new T.Color('#253d2c')
+  const cWetRock = new T.Color('#3b4244')
+  const cMistCrest = new T.Color('#5a6768')
+  const tmp = new T.Color()
+
+  for (let i = 0; i < pos.count; i++) {
+    const py = pos.getY(i)
+    const ny = norm.getY(i)
+    const hFrac = Math.max(0, Math.min(1, py / Math.max(1, height)))
+    const steep = Math.max(0, Math.min(1, (0.86 - ny) * 3.6))
+    tmp.copy(cForestDeep).lerp(cForestPine, Math.min(1, 0.35 + hFrac * 0.55 + (rand() - 0.5) * 0.18))
+    // Sheer cliff facets reveal dark wet granite rock
+    tmp.lerp(cWetRock, steep * 0.85)
+    // High misty rocky ridge tops pick up cool early-morning overcast cloud haze
+    tmp.lerp(cMistCrest, Math.pow(hFrac, 2.2) * 0.52)
+    const shade = 0.82 + 0.22 * hFrac + (rand() - 0.5) * 0.06
+    tmp.multiplyScalar(shade)
+    colors[i * 3] = tmp.r
+    colors[i * 3 + 1] = tmp.g
+    colors[i * 3 + 2] = tmp.b
+  }
+  geo.setAttribute('color', new T.BufferAttribute(colors, 3))
+
+  const mat = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.02,
+    envMapIntensity: 0.5
+  })
+  const mesh = new T.Mesh(geo, mat)
+  mesh.position.set(x, y, z)
+  mesh.rotation.y = yaw
+  parent.add(mesh)
+  return mesh
+}
+
+// Lightweight single-draw-call GPU light rainfall streaks wrapped around camera,
+// automatically masked out inside roofed buildings so interiors stay dry while rain falls outside windows!
+export function createRainfall(scene, maxCount = 2000, indoorBoxes = []) {
+  const rand = seeded(4044)
+  const positions = new Float32Array(maxCount * 6) // 2 vertices per streak
+  const seeds = new Float32Array(maxCount * 6)
+  const ends = new Float32Array(maxCount * 2)
+  const span = 54
+  const height = 26
+  for (let i = 0; i < maxCount; i++) {
+    const rx = (rand() - 0.5) * span
+    const ry = rand() * height
+    const rz = (rand() - 0.5) * span
+    const spd = 0.8 + rand() * 0.5
+    const len = 0.42 + rand() * 0.38
+    const ph = rand() * Math.PI * 2
+    for (let k = 0; k < 2; k++) {
+      const idx = (i * 2 + k) * 3
+      positions[idx] = rx
+      positions[idx + 1] = ry
+      positions[idx + 2] = rz
+      seeds[idx] = spd
+      seeds[idx + 1] = len
+      seeds[idx + 2] = ph
+      ends[i * 2 + k] = k // 0 = top of streak, 1 = bottom tip
+    }
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.BufferAttribute(positions, 3))
+  geo.setAttribute('aSeed', new T.BufferAttribute(seeds, 3))
+  geo.setAttribute('aEnd', new T.BufferAttribute(ends, 1))
+  geo.setDrawRange(0, Math.floor(maxCount * 0.65) * 2)
+
+  // Compile indoor roofed building mask checks directly into GLSL (zero CPU work per frame!)
+  const boxChecks = indoorBoxes
+    .map(
+      ([x0, x1, y0, y1, z0, z1]) =>
+        `if (p.x > ${x0.toFixed(2)} && p.x < ${x1.toFixed(2)} && p.y > ${y0.toFixed(2)} && p.y < ${y1.toFixed(2)} && p.z > ${z0.toFixed(2)} && p.z < ${z1.toFixed(2)}) inRoof = 1.0;`
+    )
+    .join('\n        ')
+
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uCenter: { value: new T.Vector3() },
+      uSpan: { value: span },
+      uHeight: { value: height },
+      uOpacity: { value: 0.24 }
+    },
+    vertexShader: `
+      attribute vec3 aSeed;
+      attribute float aEnd;
+      uniform float uTime;
+      uniform vec3 uCenter;
+      uniform float uSpan;
+      uniform float uHeight;
+      varying float vAlpha;
+      void main() {
+        vec3 p = position;
+        float speed = aSeed.x * 16.5;
+        float streakLen = aSeed.y;
+        p.x = mod(p.x - uCenter.x + uTime * 1.4, uSpan) - uSpan * 0.5 + uCenter.x;
+        p.y = mod(p.y - uCenter.y - uTime * speed, uHeight) - uHeight * 0.30 + uCenter.y;
+        p.z = mod(p.z - uCenter.z + uTime * 0.75, uSpan) - uSpan * 0.5 + uCenter.z;
+        // Extend streak tail downward along subtle rain slant
+        p.x += aEnd * 0.065 * streakLen;
+        p.y -= aEnd * streakLen;
+        p.z += aEnd * 0.035 * streakLen;
+        float inRoof = 0.0;
+        ${boxChecks}
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float dist = max(1.0, -mv.z);
+        float rangeFade = smoothstep(2.0, 5.5, dist) * (1.0 - smoothstep(22.0, 34.0, dist));
+        vAlpha = rangeFade * (1.0 - inRoof) * (0.45 + 0.55 * aEnd);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uOpacity;
+      varying float vAlpha;
+      void main() {
+        if (vAlpha < 0.01) discard;
+        gl_FragColor = vec4(0.76, 0.84, 0.85, vAlpha * uOpacity);
+      }
+    `
+  })
+  const lines = new T.LineSegments(geo, mat)
+  lines.frustumCulled = false
+  lines.renderOrder = 5
+  scene.add(lines)
+  return {
+    lines,
+    setQuality(level) {
+      const frac = level === 'low' ? 0.28 : level === 'high' ? 1.0 : 0.65
+      geo.setDrawRange(0, Math.floor(maxCount * frac) * 2)
+      mat.uniforms.uOpacity.value = level === 'low' ? 0.16 : level === 'high' ? 0.25 : 0.21
+    },
+    update(time, camPos) {
+      mat.uniforms.uTime.value = time % 1200
+      if (camPos) mat.uniforms.uCenter.value.copy(camPos)
+    }
+  }
 }
 
 // Slow-drifting valley mist layers positioned deep below playable elevation (never obscures combat).

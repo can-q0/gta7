@@ -15,6 +15,14 @@ import {
   nearAlpineBombSite,
   nearAlpinePlantedBomb
 } from '../../shared/alpine.js'
+import {
+  blackwater,
+  apcConvoyState,
+  blackwaterZoneAt,
+  isBlackwaterAttacker,
+  nearBlackwaterBombSite,
+  nearBlackwaterPlantedBomb
+} from '../../shared/blackwater.js'
 import { renderMapThumbnail } from './alpine-stats.js'
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
@@ -105,7 +113,7 @@ export function makeScreen() {
         <div id="ar-pulse" class="ar-pulse" title="Live active users and players in Port Calder Arena">
           <span class="ar-dot"></span><b id="ar-pulse-text">1 online</b>
         </div>
-        <select id="ar-quality" class="ar-quality-select" aria-label="Graphics quality" title="Graphics quality (snowfall, shadows, bloom)">
+        <select id="ar-quality" class="ar-quality-select" aria-label="Graphics quality" title="Graphics quality (rain, snow, shadows, bloom)">
           <option value="high">GFX: High</option>
           <option value="medium">GFX: Med</option>
           <option value="low">GFX: Low</option>
@@ -136,6 +144,7 @@ export function makeScreen() {
 
       <div class="ar-brief ar-hero">
         <div class="ar-map-choices" role="group" aria-label="Choose arena map">
+          <button type="button" data-map="blackwater" aria-pressed="false">Blackwater Dam</button>
           <button type="button" data-map="alpine" aria-pressed="false">Alpine Outpost</button>
           <button type="button" data-map="blacktop" aria-pressed="false">Blacktop</button>
           <button type="button" data-map="breakwater" aria-pressed="false">Breakwater</button>
@@ -707,14 +716,26 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     landing = s.map === 'breakwater',
     heliMap = s.map === 'blacktop',
     alpineMap = s.map === 'alpine',
+    bwMap = s.map === 'blackwater',
+    objMap = alpineMap || bwMap,
     maxHp = s.rules?.maxHp || 100,
     rank = rankForRp(me.rp)
   byId('swim-hint').hidden = !(me.hp && me.swimming && canWalk(s))
   const boat = landing ? boatState(s, now) : null
   const heli = heliMap ? s.heli : null
-  const bomb = heliMap || alpineMap ? s.bomb : null
-  const atk = heliMap ? isAttacker(s, me) : alpineMap ? isAlpineAttacker(s, me) : me.team === 0
-  const zoneInfo = alpineMap && me ? alpineZoneAt(me.x, me.y || 0, me.z) : null
+  const bomb = heliMap || objMap ? s.bomb : null
+  const atk = heliMap
+    ? isAttacker(s, me)
+    : alpineMap
+      ? isAlpineAttacker(s, me)
+      : bwMap
+        ? isBlackwaterAttacker(s, me)
+        : me.team === 0
+  const zoneInfo = alpineMap && me
+    ? alpineZoneAt(me.x, me.y || 0, me.z)
+    : bwMap && me
+      ? blackwaterZoneAt(me.x, me.y || 0, me.z)
+      : null
   const zoneEl = byId('zone-label')
   if (zoneEl) {
     zoneEl.textContent =
@@ -722,7 +743,11 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
         ? me.inCableCar
           ? 'CABLE CAR · TRANSIT'
           : `${zoneInfo.zone.toUpperCase()} · ${zoneInfo.level}`
-        : arenaMap(s.map).name
+        : bwMap && zoneInfo
+          ? me.inApc
+            ? 'ARMORED CONVOY · INBOUND'
+            : `${zoneInfo.zone.toUpperCase()} · ${zoneInfo.level}`
+          : arenaMap(s.map).name
   }
 
   // Vehicle HUD (Boat on Breakwater / Helicopter on Blacktop)
@@ -750,11 +775,11 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     bar.classList.toggle('is-crit', pct <= 25 || heli.destroyed)
   }
 
-  // Bomb Objective HUD (Blacktop & Alpine Outpost)
+  // Bomb Objective HUD (Blacktop, Alpine Outpost & Blackwater Dam)
   const bombHud = byId('bomb-hud')
   const plantingMe = !!(bomb && bomb.planterId === me.id && bomb.plantProgress > 0)
   const defusingMe = !!(bomb && bomb.defuserId === me.id && bomb.defuseProgress > 0)
-  const showBombHud = !!((heliMap || alpineMap) && bomb && (bomb.state === 'planted' || plantingMe || defusingMe))
+  const showBombHud = !!((heliMap || objMap) && bomb && (bomb.state === 'planted' || plantingMe || defusingMe))
   bombHud.hidden = !showBombHud
   if (showBombHud) {
     const bar = byId('bomb-bar')
@@ -773,15 +798,22 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     } else if (bomb.state === 'planted') {
       const left = Math.max(0, (bomb.detonateAt - now) / 1000)
       const pct = Math.max(0, Math.min(100, (left / 35) * 100))
-      const alpineSite = alpineMap ? alpine.sites.find((st) => st.id === bomb.siteId) : null
-      byId('bomb-label').textContent = alpineMap
-        ? `SITE ${bomb.siteId || 'A'} · ${(alpineSite?.name || 'OUTPOST').toUpperCase()} · C4 ARMED`
+      const objSite = alpineMap
+        ? alpine.sites.find((st) => st.id === bomb.siteId)
+        : bwMap
+          ? blackwater.sites.find((st) => st.id === bomb.siteId)
+          : null
+      const siteLvl = alpineMap
+        ? objSite?.id === 'A' ? 'L2' : 'L1'
+        : objSite?.id === 'A' ? 'L1' : 'L2'
+      byId('bomb-label').textContent = objMap
+        ? `SITE ${bomb.siteId || 'A'} · ${(objSite?.name || 'FACILITY').toUpperCase()} · C4 ARMED`
         : 'REACTOR CORE · C4 ARMED'
       byId('bomb-timer').textContent = left.toFixed(1) + 's'
-      byId('bomb-sub').textContent = alpineMap
+      byId('bomb-sub').textContent = objMap
         ? atk
           ? 'HOLD THE SITE UNTIL DETONATION!'
-          : `RUSH SITE ${bomb.siteId || 'A'} (${alpineSite?.id === 'A' ? 'L2' : 'L1'}) & HOLD E TO DETACH C4!`
+          : `RUSH SITE ${bomb.siteId || 'A'} (${siteLvl}) & HOLD E TO DETACH C4!`
         : heli?.extracted
           ? 'SQUAD EXTRACTED · DEFENDERS MUST DETACH!'
           : atk
@@ -810,13 +842,17 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
       ? nearBombSite(me, s)
       : canWalk(s) && alpineMap
         ? nearAlpineBombSite(me, s)
-        : null
+        : canWalk(s) && bwMap
+          ? nearBlackwaterBombSite(me, s)
+          : null
   const defuseHere =
     canWalk(s) && heliMap
       ? nearPlantedBomb(me, s)
       : canWalk(s) && alpineMap
         ? nearAlpinePlantedBomb(me, s)
-        : false
+        : canWalk(s) && bwMap
+          ? nearBlackwaterPlantedBomb(me, s)
+          : false
   const canHeliToggle = !!(heliMap && canWalk(s) && me.hp && nearHeli(me, s) && !siteHere && !defuseHere)
   const drivePrompt = byId('drive-prompt')
   const touchDrive = byId('touch-drive')
@@ -859,7 +895,7 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
       touchDrive.textContent = me.inHeli ? 'Exit' : 'Fly'
       touchDrive.classList.toggle('is-driving', !!me.inHeli)
     }
-  } else if (alpineMap) {
+  } else if (objMap) {
     const showPrompt = !!(canWalk(s) && me.hp && (siteHere || defuseHere))
     drivePrompt.hidden = !showPrompt
     if (showPrompt) {
@@ -896,20 +932,20 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   byId('round').textContent =
     (landing && s.phase === 'countdown'
       ? 'DOCKING · '
-      : alpineMap && s.phase === 'countdown'
+      : objMap && s.phase === 'countdown'
         ? 'ARRIVAL · '
         : 'ROUND ') +
     String(s.round).padStart(2, '0') +
-    (heliMap || alpineMap ? (atk ? ' · ATK' : ' · DEF') : '')
+    (heliMap || objMap ? (atk ? ' · ATK' : ' · DEF') : '')
   byId('mode-tag').textContent =
     s.mode === 'competitive' ? 'COMPETITIVE' : s.rivals ? 'RIVALS' : practice ? 'OFFLINE' : 'FRIENDLY'
   byId('time').textContent = canWalk(s)
     ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-    : alpineMap && s.phase === 'countdown'
+    : objMap && s.phase === 'countdown'
       ? `0:0${Math.min(9, seconds)}`
       : '—'
   byId('identity').textContent =
-    (heliMap || alpineMap ? (atk ? 'Attackers' : 'Defenders') : teams[me.team]) +
+    (heliMap || objMap ? (atk ? 'Attackers' : 'Defenders') : teams[me.team]) +
     '  /  ' +
     me.name +
     '  ·  ' +
@@ -989,7 +1025,20 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     !boat.driver &&
     s.arrival != null &&
     now - s.arrival < 3500
-  if (alpineMap && s.phase === 'countdown' && me.hp) {
+  if (bwMap && s.phase === 'countdown' && me.hp) {
+    const swapBanner = s.round > 1 && (s.round - 1) % blackwater.swapAfter === 0
+    const conv = apcConvoyState(s, now)
+    title = swapBanner
+      ? 'SWITCHING SIDES!'
+      : atk
+        ? conv.stopped
+          ? 'DOORS OPENING'
+          : 'ARMORED CONVOY INBOUND'
+        : 'DEFEND BLACKWATER DAM'
+    sub = atk
+      ? `Hydro Station BW-04 · Protected during transit · Live in ${Math.max(1, seconds)}s`
+      : `Guard Industrial Hall (Site A · L1) & Operations Building (Site B · L2) · Live in ${Math.max(1, seconds)}s`
+  } else if (alpineMap && s.phase === 'countdown' && me.hp) {
     const swapBanner = s.round > 1 && (s.round - 1) % alpine.swapAfter === 0
     const car = cableCarState(s, now)
     title = swapBanner
@@ -1057,7 +1106,7 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     title =
       s.winner < 0
         ? 'No point awarded'
-        : heliMap || alpineMap
+        : heliMap || objMap
           ? s.winner === (s.attackTeam ?? 0)
             ? 'Attackers win'
             : 'Defenders win'
@@ -1186,12 +1235,20 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
   if (!finished && s.map === 'alpine')
     byId('room-note').textContent +=
       ' Alpine Outpost (2,840m): First to 5 wins (sides switch after Round 4). Attackers arrive via twin industrial cable cars. Breach across 3 vertical levels — plant C4 at Command Center (Site A · L2) or Power Station (Site B · L1), or eliminate the opposing squad.'
+  if (!finished && s.map === 'blackwater')
+    byId('room-note').textContent +=
+      ' Blackwater Dam (Hydro Station BW-04): First to 5 wins (sides switch after Round 4). Attackers arrive by armored 6x6 APC convoy through the pine forest. Fight across 2 industrial levels — plant C4 at Industrial Hall (Site A · L1) or Operations Building (Site B · L2), or eliminate the opposing squad.'
 }
 
 export function showMapLoading(mapId) {
   const el = byId('loading')
   if (!el) return
   const meta = {
+    blackwater: {
+      eyebrow: 'HYDRO STATION BW-04 · ARMORED CONVOY · ATTACK & DEFEND',
+      title: 'BLACKWATER DAM',
+      desc: 'Armored 6x6 convoy arriving through the forested gorge. Fight across Industrial Hall (Site A · L1), Operations Building (Site B · L2), Maintenance Workshop, Central Courtyard & Panoramic Terrace.'
+    },
     alpine: {
       eyebrow: 'STATION K-2840 · ELEVATION 2,840M · ATTACK & DEFEND',
       title: 'ALPINE OUTPOST',
@@ -1325,7 +1382,13 @@ export function roomList(rooms, filter = '') {
       : 'No open rooms right now. Click + Create Room or Find Match.'
     return
   }
-  const mapTag = { blacktop: ['BT', 'is-bt'], breakwater: ['BW', 'is-bw'], drydock: ['DD', 'is-dd'] }
+  const mapTag = {
+    blackwater: ['BD', 'is-bd'],
+    alpine: ['AL', 'is-al'],
+    blacktop: ['BT', 'is-bt'],
+    breakwater: ['BW', 'is-bw'],
+    drydock: ['DD', 'is-dd']
+  }
   host.replaceChildren(
     ...filtered.slice(0, 6).map((room) => {
       const row = document.createElement('button'),

@@ -38,9 +38,18 @@ import {
   alpineFloorAt,
   cableCarState
 } from '../../shared/alpine.js'
+import {
+  blackwater,
+  APC_VEHICLES,
+  apcConvoyState,
+  apcWorldPoint,
+  blackwaterFloorAt,
+  forestRoadX
+} from '../../shared/blackwater.js'
 import { buildLanding } from './landing-yard.js'
 import { buildBlacktop } from './blacktop-yard.js'
 import { buildAlpine } from './alpine-yard.js'
+import { buildBlackwater } from './blackwater-yard.js'
 import { buildYard } from './yard.js'
 import { weapon, weaponPose } from './weapon-models.js'
 import { applyRankFinish, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
@@ -475,6 +484,7 @@ export class ArenaView {
       if (name === landing.id) update = buildLanding(scene, this.gl)
       else if (name === blacktop.id) update = buildBlacktop(scene, this.gl)
       else if (name === alpine.id) update = buildAlpine(scene, this.gl)
+      else if (name === blackwater.id) update = buildBlackwater(scene, this.gl)
       else update = buildYard(scene, this.gl)
       update?.setQuality?.(this.quality)
       this.environments.set(name, { scene, update })
@@ -491,7 +501,9 @@ export class ArenaView {
           ? 'blacktop'
           : name === alpine.id
             ? 'alpine'
-            : 'drydock'
+            : name === blackwater.id
+              ? 'blackwater'
+              : 'drydock'
     const hdrEnv = arenaEnvMap(this.gl, envPreset)
     if (hdrEnv) {
       this.handScene.environment = hdrEnv
@@ -641,7 +653,9 @@ export class ArenaView {
     const raid = this.map === landing.id
     const heliMap = this.map === blacktop.id
     const alpineMap = this.map === alpine.id
+    const bwMap = this.map === blackwater.id
     const alpineCar = alpineMap ? cableCarState(match, now) : null
+    const bwConvoy = bwMap ? apcConvoyState(match, now) : null
     const rawBoat = raid ? boatState(match, now) : null
     const rawHeli = heliMap ? match?.heli || null : null
     let boat = rawBoat
@@ -752,21 +766,37 @@ export class ArenaView {
       match?.phase === 'countdown' &&
       alpineCar
     )
-    // Clean 2-phase cable car arrival:
-    // Phase 1 (progress < cutT): open-air exterior aerial tracking shot well clear of cabins, pylons & cliff walls.
-    // Brief 260ms dark-frost cinema cut masks the transition (zero roof/wall clipping, zero Euler twist).
-    // Phase 2 (progress >= cutT): sway-synced first-person cabin ride-in with smooth weapon raise & door opening!
+    const bwCinematic = !!(
+      bwMap &&
+      subject &&
+      subject.inApc &&
+      match?.phase === 'countdown' &&
+      bwConvoy
+    )
+    // Clean 2-phase arrival cinematics (Alpine Cable Car & Blackwater Armored Convoy):
+    // Phase 1: open-air exterior tracking shot framing moving transport + landmark backdrop.
+    // Brief ~260ms cinema cut masks transition into Phase 2 interior cabin ride -> automatic doors -> seamless gameplay!
     const alpineCut = match?.round <= 1 ? 0.46 : 0.24
     const alpineCutHalf = match?.round <= 1 ? 0.036 : 0.055
     const alpineExterior = !!(alpineCinematic && alpineCar.progress < alpineCut)
     const alpineInterior = !!(alpineCinematic && alpineCar.progress >= alpineCut)
+
+    const bwCut = match?.round <= 1 ? 0.48 : 0.24
+    const bwCutHalf = match?.round <= 1 ? 0.036 : 0.055
+    const bwExterior = !!(bwCinematic && bwConvoy.progress < bwCut)
+    const bwInterior = !!(bwCinematic && bwConvoy.progress >= bwCut)
+
     const cinFadeRaw = alpineCinematic
       ? Math.max(0, 1 - Math.abs(alpineCar.progress - alpineCut) / alpineCutHalf)
-      : 0
+      : bwCinematic
+        ? Math.max(0, 1 - Math.abs(bwConvoy.progress - bwCut) / bwCutHalf)
+        : 0
     this.cinematicFade = cinFadeRaw * cinFadeRaw * (3 - 2 * cinFadeRaw)
     const alpineWeaponRaise = alpineInterior
       ? Math.max(0, Math.min(1, (alpineCar.progress - alpineCut) / 0.14))
-      : 1
+      : bwInterior
+        ? Math.max(0, Math.min(1, (bwConvoy.progress - 0.8) / 0.16))
+        : 1
     const vision = subject && subject.id === id,
       inHand =
         vision &&
@@ -774,7 +804,8 @@ export class ArenaView {
         !subject.driving &&
         !subject.piloting &&
         !subject.swimming &&
-        !alpineExterior
+        !alpineExterior &&
+        !bwExterior
     const k = 1 - Math.exp(-dt * 18)
     for (const a of this.avatars.values()) a.root.visible = a.shade.visible = false
     for (const p of match?.players || []) {
@@ -816,6 +847,15 @@ export class ArenaView {
         const cz = alpineCar.z + (p.cabinLz || 0)
         pos.set(cx, alpineCar.y, cz)
         motion.set(cx, alpineCar.y, cz)
+      } else if (bwMap && p.inApc && bwConvoy) {
+        const v = bwConvoy.vehicles[p.apcIndex || 0] || bwConvoy.vehicles[0]
+        const exitEase = bwConvoy.exitT * bwConvoy.exitT * (3 - 2 * bwConvoy.exitT)
+        const lz = (p.apcLz || 0.8) + (4.15 - (p.apcLz || 0.8)) * exitEase
+        const lx = (p.apcLx || 0) * (1 - exitEase * 0.18)
+        const pt = apcWorldPoint(v, lx, lz)
+        const py = (1 - exitEase) * (0.42 + v.bounce)
+        pos.set(pt.x, py, pt.z)
+        motion.set(pt.x, py, pt.z)
       } else if (manualRide) {
         const w = boatWorld(boat, motion.x, motion.z)
         pos.set(w.x, motion.y + deckLift(p, { x: motion.x, z: motion.z }), w.z)
@@ -833,7 +873,13 @@ export class ArenaView {
       a.owner = p.id
       a.round = match.round
       const targetYaw =
-        p.driving && boat ? boat.yaw || 0 : p.piloting && heli ? heli.yaw || 0 : p.yaw
+        p.driving && boat
+          ? boat.yaw || 0
+          : p.piloting && heli
+            ? heli.yaw || 0
+            : bwMap && p.inApc && bwConvoy
+              ? (bwConvoy.vehicles[p.apcIndex || 0] || bwConvoy.vehicles[0]).rearYaw
+              : p.yaw
       a.root.rotation.y += angleDelta(a.root.rotation.y, targetYaw) * (snap ? 1 : k)
       a.stride = reset ? 0 : a.stride + travel * 5.6
       const stroke = sea * 5.4 + p.slot * 0.75
@@ -879,22 +925,26 @@ export class ArenaView {
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y
       animateAction(prop, p, a.kick, now)
-      a.shade.visible = !p.swimming && !climbing && !p.inHeli && !p.inCableCar
+      a.shade.visible = !p.swimming && !climbing && !p.inHeli && !p.inCableCar && !p.inApc
       a.shade.rotation.set(
         -Math.PI / 2 + (riding ? hull.pitch : 0),
         0,
         riding ? hull.roll : 0,
         'ZXY'
       )
-      const alpineGroundY = alpineMap ? (alpineFloorAt(pos.x, pos.z, pos.y + 0.18)?.y ?? pos.y) : 0
+      const layeredGroundY = alpineMap
+        ? (alpineFloorAt(pos.x, pos.z, pos.y + 0.18)?.y ?? pos.y)
+        : bwMap
+          ? (blackwaterFloorAt(pos.x, pos.z, pos.y + 0.18)?.y ?? pos.y)
+          : 0
       a.shade.position.set(
         pos.x,
         p.riding
           ? landing.deckY + deckLift(p, manualRide ? { x: motion.x, z: motion.z } : null) + 0.012
           : raid && onTowerDeck(p)
             ? tower.h + 0.012
-            : alpineMap
-              ? alpineGroundY + 0.015
+            : alpineMap || bwMap
+              ? layeredGroundY + 0.015
               : 0.012,
         pos.z
       )
@@ -938,6 +988,27 @@ export class ArenaView {
           alpineCar.y + Math.cos(carSway) * eyeH,
           alpineCar.z + (subject.cabinLz || 0) + Math.sin(carSway * 0.45) * eyeH
         )
+      } else if (bwExterior) {
+        // Phase 1: Cinematic wet pine-forest tracking shot gliding cleanly along the winding road shoulder
+        // behind & alongside twin rolling 6x6 APCs, framing both vehicles & Blackwater Dam rising ahead!
+        const v1 = bwConvoy.vehicles[1]
+        const phase1T = Math.max(0, Math.min(1, bwConvoy.progress / Math.max(0.01, bwCut)))
+        const sideSign = (subject.apcIndex || 0) === 0 ? 1 : -1
+        const camZ = v1.z + 9.2 - phase1T * 1.8
+        const camX = forestRoadX(camZ) + sideSign * (4.8 - phase1T * 0.9)
+        const camY = 3.85 - phase1T * 0.45
+        this.cameraTarget.set(camX, camY, camZ)
+      } else if (bwInterior) {
+        // Phase 2: Interior armored troop bay ride synced to APC chassis vibration/suspension ->
+        // watches hydraulic rear double-doors swing open and steps smoothly onto wet Staging Courtyard!
+        const v = bwConvoy.vehicles[subject.apcIndex || 0] || bwConvoy.vehicles[0]
+        const exitEase = bwConvoy.exitT * bwConvoy.exitT * (3 - 2 * bwConvoy.exitT)
+        const lz = (subject.apcLz || 0.8) + (4.15 - (subject.apcLz || 0.8)) * exitEase
+        const lx = (subject.apcLx || 0) * (1 - exitEase * 0.18)
+        const pt = apcWorldPoint(v, lx, lz)
+        const vibY = (1 - exitEase) * v.bounce + (exitEase > 0.05 && exitEase < 0.95 ? Math.sin(exitEase * Math.PI * 4) * 0.035 : 0)
+        const seatedEye = 1.72 * (1 - exitEase) + eyeHeight(subject) * exitEase
+        this.cameraTarget.set(pt.x, seatedEye + vibY, pt.z)
       } else if (pilotingHeli) {
         // Elevated tactical 3rd-person chase camera behind the helicopter for clear landing & flight!
         const camYaw = vision ? yaw : heli.yaw || 0
@@ -979,6 +1050,19 @@ export class ArenaView {
         const bay = CABLE_BAYS[subject.cableBay || 0] || CABLE_BAYS[0]
         const phase1T = Math.max(0, Math.min(1, alpineCar.progress / Math.max(0.01, alpineCut)))
         this.eye.lookAt(bay.x * 0.28, alpineCar.y + 2.6 + phase1T * 0.8, alpineCar.z - 22)
+      } else if (bwExterior) {
+        // Pure lookAt framing both armored 6x6 APCs, wet pine road & the colossal Blackwater Dam emerging through mist!
+        const v0 = bwConvoy.vehicles[0]
+        const phase1T = Math.max(0, Math.min(1, bwConvoy.progress / Math.max(0.01, bwCut)))
+        this.eye.lookAt(v0.x * 0.55, 2.8 + phase1T * 3.8, v0.z - 26)
+      } else if (bwInterior) {
+        const v = bwConvoy.vehicles[subject.apcIndex || 0] || bwConvoy.vehicles[0]
+        const exitEase = bwConvoy.exitT * bwConvoy.exitT * (3 - 2 * bwConvoy.exitT)
+        // Track rear door heading smoothly through the courtyard curve, handing off 1:1 to player aim at live!
+        const lookOffset = vision ? angleDelta(subject.yaw || v.rearYaw, yaw) * 0.45 : 0
+        const camYaw = v.rearYaw + lookOffset * (0.4 + 0.6 * exitEase)
+        const camPitch = (vision ? pitch : subject.pitch) * (0.45 + 0.55 * exitEase) - v.pitch * 0.65 * (1 - exitEase)
+        this.eye.rotation.set(camPitch, camYaw, v.roll * 0.65 * (1 - exitEase), 'YXZ')
       } else if (pilotingHeli) {
         this.eye.lookAt(heli.x, (heli.y || 0) + 1.4, heli.z)
       } else {
@@ -1024,6 +1108,10 @@ export class ArenaView {
         // Dramatic alpine vista framing the cliffside Cable Station, twin cable cars, Observation Deck, Skybridge & 3,000m peaks
         this.eye.position.set(34 + driftX * 1.1, 14.5 + driftY * 1.2, 61 + driftZ * 0.9)
         this.eye.lookAt(-1.5, 5.2, 10)
+      } else if (bwMap) {
+        // Heroic misty morning vista framing parked armored APCs, brutalist Industrial Hall, wet Courtyard & enormous Blackwater Dam!
+        this.eye.position.set(14.5 + driftX * 1.1, 11.8 + driftY * 0.9, 43.5 + driftZ * 0.8)
+        this.eye.lookAt(-3.5, 8.2, -32)
       } else {
         // Sunlit container-yard vista clearing the South bay while framing dispatch cabin, cranes, ridges & clouds
         this.eye.position.set(15.2 + driftX * 0.85, 5.6 + driftY, 22.8 - driftZ * 0.6)
@@ -1324,7 +1412,53 @@ function planBackdrop(yard, w, h, hasPlayers) {
     c.textAlign = 'left'
     c.textBaseline = 'alphabetic'
   }
-  const step = yard === landing ? 6 : yard === blacktop ? 12 : yard === alpine ? 8 : 3
+  if (yard === blackwater) {
+    // Architectural Blackwater Dam blueprint: forested gorge, Dam North header, 5 distinct zones & Sites A/B
+    c.fillStyle = '#18241e'
+    c.fillRect(0, 0, w, h)
+    // Decorative Hydroelectric Dam & Gorge strip along top edge
+    c.fillStyle = '#2d4042'
+    c.fillRect(0, 0, w, Z(-29))
+    c.fillStyle = '#687374'
+    c.fillRect(X(-32), 2, 64 * scale, Math.max(3, Z(-29) - 5))
+    // Outdoor Courtyards & Panoramic Terrace
+    c.fillStyle = '#33423d'
+    c.fillRect(X(-9), Z(-16), 18 * scale, 34 * scale) // Central Courtyard
+    c.fillRect(X(-32), Z(-29), 34 * scale, 13 * scale) // Panoramic Terrace
+    c.fillStyle = '#2b3433'
+    c.fillRect(X(-21), Z(18), 42 * scale, 16 * scale) // Staging Courtyard
+    // Indoor Industrial Hall (W), Maintenance Workshop (E), Operations Building (NE) & Upper Crossover Bridge
+    c.fillStyle = '#475456'
+    c.fillRect(X(-32), Z(-16), 23 * scale, 34 * scale) // Industrial Hall
+    c.fillStyle = '#4e4c43'
+    c.fillRect(X(9), Z(-16), 23 * scale, 34 * scale) // Maintenance Workshop
+    c.fillStyle = '#53686c'
+    c.fillRect(X(2), Z(-29), 30 * scale, 13 * scale) // Operations Building
+    c.fillStyle = '#657c7d'
+    c.fillRect(X(-9), Z(-2), 18 * scale, 5 * scale) // Upper Crossover Bridge
+    // South forest approach road stub
+    c.fillStyle = '#242b2a'
+    c.fillRect(X(-4.5), Z(34), 9 * scale, h - Z(34))
+    // Objective Site A (Industrial Hall L1) & Site B (Operations L2)
+    for (const site of blackwater.sites) {
+      c.fillStyle = site.id === 'A' ? '#e3b34c38' : '#65d6c538'
+      c.beginPath()
+      c.arc(X(site.x), Z(site.z), site.radius * scale, 0, Math.PI * 2)
+      c.fill()
+      c.strokeStyle = site.id === 'A' ? '#e3b34ccc' : '#65d6c5cc'
+      c.lineWidth = 1.1
+      c.stroke()
+      c.fillStyle = '#ffffff'
+      c.font = 'bold 9px sans-serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText(site.id, X(site.x), Z(site.z))
+    }
+    c.textAlign = 'left'
+    c.textBaseline = 'alphabetic'
+  }
+  const step =
+    yard === landing ? 6 : yard === blacktop ? 12 : yard === alpine || yard === blackwater ? 8 : 3
   c.strokeStyle = '#adc0b81b'
   c.lineWidth = 1
   c.beginPath()
@@ -1340,12 +1474,12 @@ function planBackdrop(yard, w, h, hasPlayers) {
   c.strokeStyle = '#b6c4b999'
   c.strokeRect(X(minX), Z(minZ), (maxX - minX) * scale, (maxZ - minZ) * scale)
   for (const b of yard.covers) {
-    if (yard === alpine && (b.landmark === 'railing' || b.landmark === 'sill')) continue
+    if ((yard === alpine || yard === blackwater) && (b.landmark === 'railing' || b.landmark === 'sill')) continue
     c.fillStyle =
-      yard === alpine
-        ? b.landmark === 'generator' || b.landmark === 'console'
-          ? '#d69c54'
-          : '#25333f'
+      yard === alpine || yard === blackwater
+        ? b.landmark === 'generator' || b.landmark === 'turbine' || b.landmark === 'console'
+          ? '#c99c38'
+          : '#233034'
         : b.landmark === 'dispatch'
           ? '#dbc9a4'
           : b.landmark === 'bay'
@@ -1425,6 +1559,25 @@ export function drawPlan(canvas, match, me, now) {
       c.fill()
     }
   }
+  if (yard === blackwater) {
+    const conv = apcConvoyState(match, now ?? 0)
+    for (const [i, v] of conv.vehicles.entries()) {
+      const cx = X(v.x)
+      const cz = Z(Math.min(33.4, v.z))
+      c.save()
+      c.translate(cx, cz)
+      c.rotate(-v.yaw)
+      c.fillStyle = i === 0 ? '#c99c38' : '#739e79'
+      c.fillRect(-2.4, -4.4, 4.8, 8.8)
+      c.restore()
+    }
+    if (match?.bomb?.state === 'planted') {
+      c.fillStyle = '#ff4d3b'
+      c.beginPath()
+      c.arc(X(match.bomb.x), Z(match.bomb.z), 3.6, 0, Math.PI * 2)
+      c.fill()
+    }
+  }
   const markers = match?.players
     ? match.players.filter((p) => p.hp && p.team === me?.team)
     : yard === landing
@@ -1444,13 +1597,20 @@ export function drawPlan(canvas, match, me, now) {
               { x: -9.5, z: -27.5, y: 4, yaw: Math.PI, team: 1 },
               { x: 9.5, z: -27.5, y: 4, yaw: Math.PI, team: 1 }
             ]
-          : spawnLanes.flatMap((x) => [
-              { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },
-              { x, z: yard.z - 3.2, yaw: spawnHeading(x, 0), team: 0 }
-            ])
+          : yard === blackwater
+            ? [
+                { x: -11.4, z: 25.3, y: 0, yaw: -0.26, team: 0 },
+                { x: 11.4, z: 25.3, y: 0, yaw: 0.26, team: 0 },
+                { x: 18, z: -26.8, y: 4.2, yaw: Math.PI, team: 1 },
+                { x: 14.5, z: -25.5, y: 0, yaw: Math.PI, team: 1 }
+              ]
+            : spawnLanes.flatMap((x) => [
+                { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },
+                { x, z: yard.z - 3.2, yaw: spawnHeading(x, 0), team: 0 }
+              ])
   for (const p of markers) {
     const mx = X(p.x)
-    const mz = Z(Math.min(yard === alpine ? 33.4 : Infinity, p.z))
+    const mz = Z(Math.min(yard === alpine || yard === blackwater ? 33.4 : Infinity, p.z))
     c.save()
     c.translate(mx, mz)
     c.rotate(-p.yaw)
@@ -1463,7 +1623,7 @@ export function drawPlan(canvas, match, me, now) {
     c.closePath()
     c.fill()
     c.restore()
-    if (yard === alpine && me && p.id && p.id !== me.id && Math.abs((p.y || 0) - (me.y || 0)) > 1.8) {
+    if ((yard === alpine || yard === blackwater) && me && p.id && p.id !== me.id && Math.abs((p.y || 0) - (me.y || 0)) > 1.8) {
       c.fillStyle = '#ffffff'
       c.font = 'bold 8px sans-serif'
       c.fillText((p.y || 0) > (me.y || 0) ? '▲' : '▼', mx + 5, mz + 2)

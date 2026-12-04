@@ -257,6 +257,138 @@ export class ArenaAudio {
       0.1
     )
   }
+  blackwaterAmbience({ active = false, indoor = false, zone = '', apcSpeed = 0, inApc = false } = {}) {
+    const c = this.ctx
+    if (!active || this.muted || c?.state !== 'running') {
+      if (this.bwBed) {
+        const { rain, water, hum, engine, tires, rainGain, waterGain, humGain, engineGain, tireGain } = this.bwBed
+        const t = c ? c.currentTime : 0
+        rainGain.gain.setTargetAtTime(0, t, 0.06)
+        waterGain.gain.setTargetAtTime(0, t, 0.06)
+        humGain.gain.setTargetAtTime(0, t, 0.06)
+        engineGain.gain.setTargetAtTime(0, t, 0.06)
+        tireGain.gain.setTargetAtTime(0, t, 0.06)
+        try {
+          rain.stop(t + 0.25)
+          water.stop(t + 0.25)
+          hum.stop(t + 0.25)
+          engine.stop(t + 0.25)
+          tires.stop(t + 0.25)
+        } catch {}
+        this.bwBed = null
+      }
+      return
+    }
+    if (!this.bwBed) {
+      const len = Math.ceil(c.sampleRate * 2.0)
+      const buf = c.createBuffer(1, len, c.sampleRate)
+      const data = buf.getChannelData(0)
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1
+
+      // 1. Light morning rainfall hiss
+      const rain = c.createBufferSource()
+      rain.buffer = buf
+      rain.loop = true
+      const rainFilter = c.createBiquadFilter()
+      rainFilter.type = 'bandpass'
+      rainFilter.frequency.value = 3400
+      rainFilter.Q.value = 0.55
+      const rainGain = c.createGain()
+      rainGain.gain.value = 0
+      rain.connect(rainFilter).connect(rainGain).connect(c.destination)
+      rain.start()
+
+      // 2. Distant hydroelectric dam spillway & river roar + forest wind
+      const water = c.createBufferSource()
+      water.buffer = buf
+      water.loop = true
+      const waterFilter = c.createBiquadFilter()
+      waterFilter.type = 'lowpass'
+      waterFilter.frequency.value = 260
+      const waterGain = c.createGain()
+      waterGain.gain.value = 0
+      water.connect(waterFilter).connect(waterGain).connect(c.destination)
+      water.start()
+
+      // 3. Industrial turbine / ventilation mechanical interior hum
+      const hum = c.createOscillator()
+      hum.type = 'triangle'
+      hum.frequency.value = 56
+      const humFilter = c.createBiquadFilter()
+      humFilter.type = 'lowpass'
+      humFilter.frequency.value = 125
+      const humGain = c.createGain()
+      humGain.gain.value = 0
+      hum.connect(humFilter).connect(humGain).connect(c.destination)
+      hum.start()
+
+      // 4. Heavy diesel APC armored convoy engine & interior cabin vibration
+      const engine = c.createOscillator()
+      engine.type = 'sawtooth'
+      engine.frequency.value = 42
+      const engineFilter = c.createBiquadFilter()
+      engineFilter.type = 'lowpass'
+      engineFilter.frequency.value = 155
+      const engineGain = c.createGain()
+      engineGain.gain.value = 0
+      engine.connect(engineFilter).connect(engineGain).connect(c.destination)
+      engine.start()
+
+      // 5. Wet asphalt tire spray & suspension road hiss during convoy approach
+      const tires = c.createBufferSource()
+      tires.buffer = buf
+      tires.loop = true
+      const tireFilter = c.createBiquadFilter()
+      tireFilter.type = 'bandpass'
+      tireFilter.frequency.value = 1150
+      tireFilter.Q.value = 0.85
+      const tireGain = c.createGain()
+      tireGain.gain.value = 0
+      tires.connect(tireFilter).connect(tireGain).connect(c.destination)
+      tires.start()
+
+      this.bwBed = {
+        rain,
+        rainFilter,
+        rainGain,
+        water,
+        waterFilter,
+        waterGain,
+        hum,
+        humGain,
+        engine,
+        engineFilter,
+        engineGain,
+        tires,
+        tireGain
+      }
+    }
+    const t = c.currentTime
+    const breeze = 0.85 + 0.18 * Math.sin(t * 0.36) + 0.1 * Math.sin(t * 0.94)
+    const onTerrace = zone === 'Panoramic Terrace'
+    const inOps = zone === 'Operations Building'
+    this.bwBed.rainFilter.frequency.setTargetAtTime(indoor && !inApc ? 920 : inApc ? 1650 : 3500, t, 0.18)
+    this.bwBed.rainGain.gain.setTargetAtTime(indoor && !inApc ? 0.0025 : inApc ? 0.0085 : 0.014 * breeze, t, 0.2)
+    const waterLvl = onTerrace ? 0.022 : indoor && !inApc ? 0.004 : 0.013
+    this.bwBed.waterFilter.frequency.setTargetAtTime(onTerrace ? 360 : indoor ? 155 : 265, t, 0.2)
+    this.bwBed.waterGain.gain.setTargetAtTime(waterLvl * breeze, t, 0.2)
+    this.bwBed.hum.frequency.setTargetAtTime(inOps ? 72 : 56, t, 0.2)
+    this.bwBed.humGain.gain.setTargetAtTime(indoor && !inApc ? (inOps ? 0.006 : 0.0125) : 0.001, t, 0.22)
+
+    const apcNorm = Math.min(1, apcSpeed / 18)
+    this.bwBed.engine.frequency.setTargetAtTime(34 + apcNorm * 28 + Math.sin(t * 11) * 1.1, t, 0.07)
+    this.bwBed.engineFilter.frequency.setTargetAtTime(inApc ? 145 : 210, t, 0.1)
+    this.bwBed.engineGain.gain.setTargetAtTime(
+      apcNorm > 0.02 || inApc ? (inApc ? 0.024 : 0.011) * Math.max(0.32, apcNorm) : 0,
+      t,
+      0.08
+    )
+    this.bwBed.tireGain.gain.setTargetAtTime(
+      apcNorm > 0.04 ? (inApc ? 0.015 : 0.008) * apcNorm : 0,
+      t,
+      0.09
+    )
+  }
   footstep(surface = 'concrete') {
     const c = this.ctx
     if (this.muted || c?.state !== 'running') return
@@ -286,6 +418,33 @@ export class ArenaAudio {
       // Crisp crunchy snow footfall
       burst(0, 0.068, 2250, 0.8, 0.042)
       burst(0.024, 0.055, 1150, 1.1, 0.032)
+    } else if (surface === 'wet-concrete' || surface === 'wet-asphalt') {
+      // Damp rain-slick boot impact + subtle puddle splash hiss
+      burst(0, 0.042, 760, 1.1, 0.034)
+      burst(0.012, 0.058, 3600, 0.75, 0.028)
+      const osc = c.createOscillator(),
+        g = c.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(surface === 'wet-asphalt' ? 128 : 155, t)
+      osc.frequency.exponentialRampToValueAtTime(56, t + 0.048)
+      g.gain.setValueAtTime(0.026, t)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.052)
+      osc.connect(g).connect(c.destination)
+      osc.start(t)
+      osc.stop(t + 0.058)
+    } else if (surface === 'tile') {
+      // Crisp clean administrative Operations Building boot tap
+      burst(0, 0.034, 1480, 1.7, 0.032)
+      const osc = c.createOscillator(),
+        g = c.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(240, t)
+      osc.frequency.exponentialRampToValueAtTime(105, t + 0.038)
+      g.gain.setValueAtTime(0.024, t)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.042)
+      osc.connect(g).connect(c.destination)
+      osc.start(t)
+      osc.stop(t + 0.048)
     } else if (surface === 'metal' || surface === 'grate') {
       // Hollow metallic walkway clang
       burst(0, 0.048, 1550, 2.4, 0.036)
@@ -363,8 +522,8 @@ export class ArenaAudio {
     } else if (kind === 'harbor horn') {
       tone(0, 0.72, 132, 129, 0.115, 'sawtooth')
       tone(0.035, 0.79, 198, 194, 0.068, 'triangle')
-    } else if (kind === 'cable-door') {
-      // Pneumatic air-release hiss + heavy industrial steel latch click
+    } else if (kind === 'cable-door' || kind === 'apc-door') {
+      // Pneumatic air-release hiss + heavy armored steel latch & hydraulic hinge swing
       if (!this.noise) {
         this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
         const data = this.noise.getChannelData(0)
@@ -375,15 +534,15 @@ export class ArenaAudio {
         g = c.createGain()
       n.buffer = this.noise
       f.type = 'highpass'
-      f.frequency.setValueAtTime(2400, t)
+      f.frequency.setValueAtTime(kind === 'apc-door' ? 1850 : 2400, t)
       g.gain.setValueAtTime(0.001, t)
       g.gain.exponentialRampToValueAtTime(0.095, t + 0.025)
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24)
       n.connect(f).connect(g).connect(c.destination)
       n.start(t)
       n.stop(t + 0.24)
-      tone(0, 0.11, 210, 92, 0.11, 'triangle')
-      tone(0.18, 0.09, 320, 140, 0.075, 'sine')
+      tone(0, 0.12, kind === 'apc-door' ? 165 : 210, 74, 0.12, 'triangle')
+      tone(0.16, 0.11, kind === 'apc-door' ? 245 : 320, 118, 0.085, 'sine')
     } else if (kind === 'bomb-beep') {
       tone(0, 0.075, 1180, 1180, 0.09, 'square')
     } else if (kind === 'bomb-blast') {

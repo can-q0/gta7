@@ -267,6 +267,8 @@
   border-radius: 2px;
   text-transform: uppercase;
 }
+.ar-mtag.is-bd { background: rgba(114, 178, 128, 0.24); color: #b2e6bc; }
+.ar-mtag.is-al { background: rgba(130, 206, 245, 0.22); color: #bce6ff; }
 .ar-mtag.is-bt { background: rgba(255, 184, 117, 0.22); color: #ffce94; }
 .ar-mtag.is-bw { background: rgba(110, 210, 255, 0.2); color: #9ce0ff; }
 .ar-mtag.is-dd { background: rgba(140, 226, 208, 0.18); color: #a7ebdd; }

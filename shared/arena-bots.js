@@ -40,16 +40,32 @@ import {
   nearAlpineBombSite,
   nearAlpinePlantedBomb
 } from './alpine.js'
+import {
+  blackwater,
+  BLACKWATER_Y_GROUND,
+  BLACKWATER_Y_UPPER,
+  blackwaterCanStep,
+  blackwaterFloorAt,
+  blackwaterOpen,
+  isBlackwaterAttacker,
+  nearBlackwaterBombSite,
+  nearBlackwaterPlantedBomb
+} from './blackwater.js'
 import { angleDelta, clamp } from '../src/random.js'
 
+const isLayeredMap = (map) => map === alpine.id || map === blackwater.id
 const navFloor = (x, z, map, y = 0) =>
   map === alpine.id
     ? alpineOpen(x, z, y) && Math.abs((alpineFloorAt(x, z, y)?.y ?? -99) - y) < 0.3
-    : openFloor(x, z, map) &&
-      (map !== 'breakwater' || dryLand(x, z)) &&
-      (map !== 'blacktop' || onCompoundGround(x, z))
+    : map === blackwater.id
+      ? blackwaterOpen(x, z, y) && Math.abs((blackwaterFloorAt(x, z, y)?.y ?? -99) - y) < 0.3
+      : openFloor(x, z, map) &&
+        (map !== 'breakwater' || dryLand(x, z)) &&
+        (map !== 'blacktop' || onCompoundGround(x, z))
 function clearPath(a, b, map) {
-  if (map === alpine.id) {
+  if (isLayeredMap(map)) {
+    const canStep = map === alpine.id ? alpineCanStep : blackwaterCanStep
+    const floorAt = map === alpine.id ? alpineFloorAt : blackwaterFloorAt
     const ay = a.y ?? 0,
       by = b.y ?? ay
     const dx = b.x - a.x,
@@ -61,8 +77,8 @@ function clearPath(a, b, map) {
     for (let i = 1; i <= count; i++) {
       const px = a.x + (dx * i) / count
       const pz = a.z + (dz * i) / count
-      if (!alpineCanStep(px, pz, curY)) return false
-      const sup = alpineFloorAt(px, pz, curY)
+      if (!canStep(px, pz, curY)) return false
+      const sup = floorAt(px, pz, curY)
       if (!sup || Math.abs(sup.y - curY) > 0.72) return false
       curY = sup.y
     }
@@ -76,16 +92,15 @@ function clearPath(a, b, map) {
   return true
 }
 const grids = new Map()
-function alpineNavData() {
-  const levels = [ALPINE_Y_LOW, ALPINE_Y_MID, ALPINE_Y_HIGH]
+function layeredNavData(mapId, levels, ramps, minX, maxX, minZ, maxZ) {
   const grid = []
   const byKey = new Map()
   const keyOf = (x, lvl, z) => `${x},${lvl},${z}`
   for (let lvl = 0; lvl < levels.length; lvl++) {
     const y = levels[lvl]
-    for (let x = -33; x <= 33; x += 2) {
-      for (let z = -31; z <= 33; z += 2) {
-        if (navFloor(x, z, alpine.id, y)) {
+    for (let x = minX; x <= maxX; x += 2) {
+      for (let z = minZ; z <= maxZ; z += 2) {
+        if (navFloor(x, z, mapId, y)) {
           const n = { x, y, z, lvl, links: [] }
           grid.push(n)
           byKey.set(keyOf(x, lvl, z), n)
@@ -98,7 +113,7 @@ function alpineNavData() {
       for (const dz of [-2, 0, 2]) {
         if (!dx && !dz) continue
         const other = byKey.get(keyOf(n.x + dx, n.lvl, n.z + dz))
-        if (other && clearPath(n, other, alpine.id)) n.links.push(other)
+        if (other && clearPath(n, other, mapId)) n.links.push(other)
       }
     }
   }
@@ -113,20 +128,19 @@ function alpineNavData() {
     for (const n of grid) {
       if (Math.abs(n.y - targetY) > 0.35) continue
       const d = (n.x - pt.x) ** 2 + (n.z - pt.z) ** 2
-      if (d < bestD && d <= 20 && clearPath(pt, n, alpine.id)) {
+      if (d < bestD && d <= 20 && clearPath(pt, n, mapId)) {
         bestD = d
         best = n
       }
     }
     if (best) linkPair(pt, best)
-    // Link any adjacent reachable floor nodes within 3m for clean entry angles
     for (const n of grid) {
       if (Math.abs(n.y - targetY) > 0.35 || n === best) continue
       const d = (n.x - pt.x) ** 2 + (n.z - pt.z) ** 2
-      if (d <= 9 && clearPath(pt, n, alpine.id)) linkPair(pt, n)
+      if (d <= 9 && clearPath(pt, n, mapId)) linkPair(pt, n)
     }
   }
-  for (const r of alpine.ramps) {
+  for (const r of ramps) {
     const dir = Math.sign(r.highEnd - r.lowEnd) || 1
     const lowApproach = { x: r.x, y: r.yLow, z: r.lowEnd - dir * 1.1, links: [] }
     const lowEnd = { x: r.x, y: r.yLow, z: r.lowEnd, links: [] }
@@ -141,12 +155,25 @@ function alpineNavData() {
     connectToFloor(highEnd, r.yHigh)
     connectToFloor(highApproach, r.yHigh)
   }
-  return { grid, byPosition: byKey, startX: -33, startZ: -31, layered: true }
+  return { grid, byPosition: byKey, startX: minX, startZ: minZ, layered: true }
 }
 function navData(map) {
   if (grids.has(map)) return grids.get(map)
   if (map === alpine.id) {
-    const data = alpineNavData()
+    const data = layeredNavData(alpine.id, [ALPINE_Y_LOW, ALPINE_Y_MID, ALPINE_Y_HIGH], alpine.ramps, -33, 33, -31, 33)
+    grids.set(map, data)
+    return data
+  }
+  if (map === blackwater.id) {
+    const data = layeredNavData(
+      blackwater.id,
+      [BLACKWATER_Y_GROUND, BLACKWATER_Y_UPPER],
+      blackwater.ramps,
+      -31,
+      31,
+      -28,
+      33
+    )
     grids.set(map, data)
     return data
   }
@@ -280,6 +307,37 @@ function patrol(s, bot) {
   const lane = Math.floor(bot.slot / 2)
   const side = (lane + s.round) % 2 ? -1 : 1
   const front = bot.team ? 1 : -1
+  if (s.map === blackwater.id) {
+    const siteA = blackwater.sites[0]
+    const siteB = blackwater.sites[1]
+    const atk = isBlackwaterAttacker(s, bot)
+    if (atk) {
+      return lane % 2 === 0
+        ? [
+            point(-14.5, 14, BLACKWATER_Y_GROUND), // Industrial Hall South entry
+            point(siteA.x + 1.5, siteA.z, BLACKWATER_Y_GROUND), // Industrial Hall Site A
+            point(-14, -22, BLACKWATER_Y_GROUND), // Panoramic Terrace flank
+            point(siteB.x, siteB.z + 2.5, BLACKWATER_Y_UPPER) // Operations L2 Site B
+          ]
+        : [
+            point(14.5, 14, BLACKWATER_Y_GROUND), // Maintenance Workshop South entry
+            point(12, 0.5, BLACKWATER_Y_UPPER), // Maintenance L2 Pipe Gallery
+            point(0, 0.5, BLACKWATER_Y_UPPER), // Upper Crossover Bridge
+            point(siteB.x, siteB.z + 2.5, BLACKWATER_Y_UPPER)
+          ]
+    }
+    return lane % 2 === 0
+      ? [
+          point(18, -20, BLACKWATER_Y_UPPER), // Operations L2 Site B
+          point(-8, -18, BLACKWATER_Y_UPPER), // Panoramic Terrace L2 overlook
+          point(-11.5, 0, BLACKWATER_Y_UPPER) // Industrial Hall East Catwalk
+        ]
+      : [
+          point(-18, -1, BLACKWATER_Y_GROUND), // Industrial Hall Site A
+          point(0, -8, BLACKWATER_Y_GROUND), // Central Courtyard North
+          point(18, -10, BLACKWATER_Y_GROUND) // Maintenance Workshop North
+        ]
+  }
   if (s.map === alpine.id) {
     const siteA = alpine.sites[0]
     const siteB = alpine.sites[1]
@@ -721,17 +779,93 @@ export class ArenaBot {
     }
     return null
   }
+  blackwaterInput(s, bot, cmd, skill, level, now) {
+    this.blackwaterGoal = null
+    const bomb = s.bomb
+    if (!bomb || bot.inApc) return null
+    const atk = isBlackwaterAttacker(s, bot)
+    const aliveTeam = s.players
+      .filter((p) => p.team === bot.team && p.hp > 0)
+      .sort((a, b) => a.slot - b.slot)
+    const botIdx = aliveTeam.findIndex((p) => p.id === bot.id)
+    const targetSite = blackwater.sites[(s.round - 1) % blackwater.sites.length]
+
+    if (atk) {
+      if (bomb.state === 'carried') {
+        const inSite = nearBlackwaterBombSite(bot, s)
+        const planterBusy = bomb.planterId && bomb.planterId !== bot.id
+        if (inSite && !planterBusy) {
+          const threat = visibleContact(s, bot, this.target, now, false)
+          if (!threat || threat.range > 12 || bomb.planterId === bot.id) {
+            cmd.interact = true
+            cmd.forward = cmd.side = 0
+            return cmd
+          }
+        }
+        if (!inSite && !planterBusy && (botIdx === 0 || aliveTeam.length <= 2)) {
+          this.blackwaterGoal = point(
+            targetSite.id === 'A' ? targetSite.x + 1.4 : targetSite.x,
+            targetSite.id === 'A' ? targetSite.z : targetSite.z + 2.4,
+            targetSite.y
+          )
+        } else {
+          const flanks = [
+            point(-11.5, 1, BLACKWATER_Y_UPPER), // Industrial Hall L2 Catwalk
+            point(0, 0.5, BLACKWATER_Y_UPPER), // Upper Crossover Bridge
+            point(-14, -22, BLACKWATER_Y_GROUND), // Panoramic Terrace L1
+            point(20, -4, BLACKWATER_Y_GROUND) // Maintenance Workshop L1
+          ]
+          this.blackwaterGoal = flanks[(botIdx + s.round) % flanks.length]
+        }
+      } else if (bomb.state === 'planted') {
+        const hold =
+          bomb.siteId === 'A'
+            ? botIdx % 2 === 0
+              ? point(-11.5, -1, BLACKWATER_Y_UPPER)
+              : point(-17.5, -9, BLACKWATER_Y_GROUND)
+            : botIdx % 2 === 0
+              ? point(15, -20, BLACKWATER_Y_UPPER)
+              : point(23, -20, BLACKWATER_Y_UPPER)
+        this.blackwaterGoal = hold
+      }
+      return null
+    }
+
+    // Defenders: rotate across both floors to detach C4, or split coverage across Industrial Hall (A) & Operations (B)
+    if (bomb.state === 'planted') {
+      const fuseLeft = (bomb.detonateAt - now) / 1000
+      const defuserBusy = bomb.defuserId && bomb.defuserId !== bot.id
+      if (nearBlackwaterPlantedBomb(bot, s) && !defuserBusy) {
+        const threat = visibleContact(s, bot, this.target, now, false)
+        if (!threat || threat.range > 10 || fuseLeft < 7.5 || bomb.defuserId === bot.id) {
+          cmd.interact = true
+          cmd.forward = cmd.side = 0
+          return cmd
+        }
+      }
+      this.blackwaterGoal = point(bomb.x, bomb.z, bomb.y ?? 0)
+    } else {
+      const holds = [
+        point(-18, -1, BLACKWATER_Y_GROUND), // Industrial Hall Site A
+        point(18, -20, BLACKWATER_Y_UPPER), // Operations Building Site B
+        point(0, 0.5, BLACKWATER_Y_UPPER), // Upper Crossover Bridge mid control
+        point(20, -8, BLACKWATER_Y_GROUND) // Maintenance Workshop anchor
+      ]
+      this.blackwaterGoal = holds[botIdx % holds.length]
+    }
+    return null
+  }
   hear(origin, bot, now) {
     if (Math.hypot(origin[0] - bot.x, origin[2] - bot.z) > 38) return
     // A gunshot is an approximate area at the time of firing.
     const clue = { x: Math.round(origin[0] / 7) * 7, z: Math.round(origin[2] / 7) * 7, at: now }
     if (origin[1] < -1.2) clue.y = ALPINE_Y_LOW
-    else if (origin[1] >= 2.6) clue.y = ALPINE_Y_HIGH
+    else if (origin[1] >= 2.6) clue.y = origin[1] >= 4.1 ? BLACKWATER_Y_UPPER : ALPINE_Y_HIGH
     this.sound = clue
   }
   navigate(cmd, bot, goal, s, speed, now) {
     if (!goal) return
-    const is3D = s.map === alpine.id
+    const is3D = isLayeredMap(s.map)
     const movedGoal = !this.destination || (is3D ? distance3(this.destination, goal) : distance(this.destination, goal)) > 1.5
     if (movedGoal || now >= this.repath) {
       this.path = route(bot, goal, s.map)
@@ -790,6 +924,10 @@ export class ArenaBot {
     }
     if (s.map === alpine.id) {
       const early = this.alpineInput(s, bot, cmd, skill, level, now)
+      if (early) return early
+    }
+    if (s.map === blackwater.id) {
+      const early = this.blackwaterInput(s, bot, cmd, skill, level, now)
       if (early) return early
     }
     const onHarbor = s.map === landing.id
@@ -986,12 +1124,17 @@ export class ArenaBot {
           )
         : null
       const objGoal =
-        s.map === blacktop.id ? this.blacktopGoal : s.map === alpine.id ? this.alpineGoal : null
+        s.map === blacktop.id
+          ? this.blacktopGoal
+          : s.map === alpine.id
+            ? this.alpineGoal
+            : s.map === blackwater.id
+              ? this.blackwaterGoal
+              : null
       destination = clue || objGoal || rally || this.patrol[this.leg]
-      const closeEnough =
-        s.map === alpine.id
-          ? distance3(bot, destination) < 1.5
-          : distance(bot, destination) < 1.35
+      const closeEnough = isLayeredMap(s.map)
+        ? distance3(bot, destination) < 1.5
+        : distance(bot, destination) < 1.35
       if (closeEnough) {
         if (clue) look = heading(bot, clue) + Math.sin(phase * 2) * 0.85
         else if (!escort && !objGoal)

@@ -136,7 +136,8 @@ export class MapTelemetry {
     const avgSec = st.rounds ? Math.round(st.totalRoundSec / st.rounds) : 0
     const avgFps = st.fpsCount ? Math.round(st.fpsSum / st.fpsCount) : this.currentFps
     const topZone =
-      Object.entries(st.zones).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Skybridge'
+      Object.entries(st.zones).sort((a, b) => b[1] - a[1])[0]?.[0] ||
+      (mapId === 'blackwater' ? 'Industrial Hall' : 'Skybridge')
     return { ...st, atkPct, defPct: 100 - atkPct, avgSec, avgFps, topZone }
   }
 }
@@ -149,7 +150,116 @@ export function renderMapThumbnail(canvas, mapId) {
   const h = canvas.height
   c.clearRect(0, 0, w, h)
 
-  if (mapId === 'alpine') {
+  if (mapId === 'blackwater') {
+    // Moody early-morning overcast valley sky
+    const sky = c.createLinearGradient(0, 0, 0, h)
+    sky.addColorStop(0, '#222f35')
+    sky.addColorStop(0.55, '#55686b')
+    sky.addColorStop(1, '#8c9c9a')
+    c.fillStyle = sky
+    c.fillRect(0, 0, w, h)
+
+    // Distant forested mountain ridges framing the dam gorge
+    c.fillStyle = '#1f3326'
+    c.beginPath()
+    c.moveTo(0, h * 0.56)
+    c.lineTo(w * 0.16, h * 0.24)
+    c.lineTo(w * 0.34, h * 0.42)
+    c.lineTo(w * 0.66, h * 0.40)
+    c.lineTo(w * 0.84, h * 0.22)
+    c.lineTo(w, h * 0.48)
+    c.lineTo(w, h)
+    c.lineTo(0, h)
+    c.closePath()
+    c.fill()
+
+    // Enormous monumental curved concrete hydroelectric dam spanning center gorge!
+    c.fillStyle = '#6c7576'
+    c.beginPath()
+    c.moveTo(w * 0.22, h * 0.34)
+    c.lineTo(w * 0.78, h * 0.34)
+    c.lineTo(w * 0.86, h * 0.82)
+    c.lineTo(w * 0.14, h * 0.82)
+    c.closePath()
+    c.fill()
+    // Dark vertical concrete buttress ribs
+    c.fillStyle = '#474f52'
+    for (let i = 0; i < 7; i++) {
+      const rx = w * (0.25 + i * 0.082)
+      c.fillRect(rx, h * 0.34, w * 0.018, h * 0.48)
+    }
+    // Cascading whitewater spillway waterfalls plunging down dam center!
+    const spill = c.createLinearGradient(0, h * 0.36, 0, h * 0.84)
+    spill.addColorStop(0, '#c8d6d6dd')
+    spill.addColorStop(1, '#eef5f4ee')
+    c.fillStyle = spill
+    for (const sx of [0.38, 0.46, 0.54, 0.62]) {
+      c.fillRect(w * sx, h * 0.37, w * 0.044, h * 0.44)
+    }
+    // Warm crest floodlights & industrial gantry crane silhouette
+    c.fillStyle = '#c99c38'
+    c.fillRect(w * 0.31, h * 0.27, w * 0.06, h * 0.07)
+    c.fillStyle = '#ffbe68'
+    for (const fx of [0.27, 0.42, 0.58, 0.72]) {
+      c.fillRect(w * fx, h * 0.32, 3, 2)
+    }
+
+    // Atmospheric mist & deep dark pine silhouette foreground
+    const mist = c.createLinearGradient(0, h * 0.62, 0, h)
+    mist.addColorStop(0, '#8ba09e00')
+    mist.addColorStop(0.45, '#8ba09e88')
+    mist.addColorStop(1, '#19261fee')
+    c.fillStyle = mist
+    c.fillRect(0, h * 0.62, w, h * 0.38)
+
+    // Dark forested pine silhouettes framing left & right edges
+    c.fillStyle = '#15251b'
+    for (const [tx, th] of [
+      [0.05, 0.42],
+      [0.12, 0.36],
+      [0.19, 0.28],
+      [0.82, 0.3],
+      [0.89, 0.38],
+      [0.95, 0.45]
+    ]) {
+      c.beginPath()
+      c.moveTo(w * tx, h * (1 - th))
+      c.lineTo(w * (tx - 0.05), h)
+      c.lineTo(w * (tx + 0.05), h)
+      c.closePath()
+      c.fill()
+    }
+
+    // Wet asphalt road & armored 6x6 APC silhouette arriving at bottom center-left with headlights!
+    c.fillStyle = '#252c2d'
+    c.fillRect(w * 0.24, h * 0.78, w * 0.52, h * 0.22)
+    const ax = w * 0.34,
+      ay = h * 0.73
+    c.fillStyle = '#26342a'
+    c.fillRect(ax, ay, 30, 14)
+    c.fillStyle = '#c99c38'
+    c.fillRect(ax + 2, ay + 6, 24, 2.5)
+    c.fillStyle = '#fff0c8'
+    c.fillRect(ax + 27, ay + 4, 4, 3)
+    c.fillStyle = '#14191a'
+    for (const wx of [5, 14, 23]) {
+      c.beginPath()
+      c.arc(ax + wx, ay + 14, 3.2, 0, Math.PI * 2)
+      c.fill()
+    }
+
+    // Subtle diagonal morning rain streaks
+    c.strokeStyle = '#cfe0de48'
+    c.lineWidth = 1
+    c.beginPath()
+    for (let i = 0; i < 24; i++) {
+      const rx = ((i * 47 + 13) % 100) * 0.01 * w
+      const ry = ((i * 29 + 7) % 100) * 0.01 * h
+      c.moveTo(rx, ry)
+      c.lineTo(rx - 2, ry + 7)
+    }
+    c.stroke()
+  } else if (mapId === 'alpine') {
     // High-altitude crisp winter sky gradient
     const sky = c.createLinearGradient(0, 0, 0, h)
     sky.addColorStop(0, '#122c4f')
