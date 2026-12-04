@@ -39,7 +39,9 @@ import {
   nextRoundPurchase,
   WIN_SCORE,
   COMP_NO_BOT_MS,
-  COMP_FILL_GAPS_MS
+  COMP_FILL_GAPS_MS,
+  GRENADES,
+  GRENADE_TYPES
 } from '../../shared/arena.js'
 import {
   FINISHES,
@@ -264,7 +266,7 @@ export function makeScreen() {
       </div>
     </section>
     <section id="ar-hud" hidden aria-label="Match HUD">
-      <div class="ar-game-shade"></div><div id="ar-cinematic-fade" aria-hidden="true"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
+      <div class="ar-game-shade"></div><div id="ar-smoke-veil" aria-hidden="true"></div><div id="ar-flash" aria-hidden="true"></div><div id="ar-cinematic-fade" aria-hidden="true"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
       <div class="ar-radar"><div><span class="ar-led"></span><span id="ar-zone-label" data-map-name>Drydock</span></div><canvas id="ar-radar" width="175" height="160" aria-label="Teammate radar"></canvas></div>
       <div class="ar-match-clock"><div class="ar-team ar-ember"><small id="ar-ember-name">EMBER</small><b id="ar-ember-score">0</b></div>
         <div class="ar-time"><small id="ar-round">ROUND 01</small><b id="ar-time">01:15</b><em id="ar-mode-tag">FRIENDLY</em></div>
@@ -289,8 +291,14 @@ export function makeScreen() {
       <div id="ar-report-slot"></div>
       <div class="ar-health"><small id="ar-identity"></small><div><span>+</span><b id="ar-hp">100</b><small>HP</small></div>
         <i><b id="ar-hp-bar"></b></i></div>
+      <div id="ar-utility" class="ar-utility" role="group" aria-label="Tactical grenades">
+        ${GRENADE_TYPES.map((t) => {
+          const g = GRENADES[t]
+          return `<button type="button" id="ar-nade-${t}" data-arena="nade-${t}" class="ar-nade-pill is-${t}" title="${g.name} (${g.key})"><kbd>${g.key}</kbd>${icon(g.icon)}<span>${g.short}</span><b>${g.count}</b></button>`
+        }).join('')}
+      </div>
       <div class="ar-armory"><small id="ar-weapon"></small><div><i id="ar-gun-icon"></i><b id="ar-ammo"></b><span id="ar-reserve"></span></div><em id="ar-load-status"></em></div>
-      <div id="ar-bindings" class="ar-bindings">${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('C', 'Crouch')}</div>
+      <div id="ar-bindings" class="ar-bindings">${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('3–5 / G', 'Grenades')}${control('C', 'Crouch')}</div>
 
       <div class="ar-touch"><div id="ar-stick" aria-label="Move"><i></i></div>
         <div class="ar-touch-actions">
@@ -299,6 +307,9 @@ export function makeScreen() {
           <button data-arena="swap" aria-label="Switch gun">Swap</button>
           <button data-arena="reload" aria-label="Reload">Reload</button>
           <button data-arena="jump" aria-label="Jump">Jump</button>
+          <button data-arena="nade-smoke" aria-label="Throw Smoke Grenade">Smoke</button>
+          <button data-arena="nade-flash" aria-label="Throw Flash Grenade">Flash</button>
+          <button data-arena="nade-frag" aria-label="Throw Frag Bomb">Bomb</button>
           <button id="ar-touch-drive" data-arena="drive" aria-label="Drive or board vehicle" hidden>Drive</button>
           <button id="ar-touch-up" aria-label="Helicopter ascend" hidden>▲ Up</button>
           <button id="ar-touch-down" aria-label="Helicopter descend" hidden>▼ Down</button>
@@ -312,8 +323,8 @@ export function makeScreen() {
         <h2 id="ar-menu-title"></h2>
         <div id="ar-score-list" class="ar-roster" hidden></div>
         <div id="ar-keys" class="ar-keys">
-          ${control('WASD', 'Move')}${control('Mouse / arrows', 'Look')}${control('Click / F', 'Fire')}
-          ${control('Right click', 'Aim + click to fire')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('E', 'Drive / Board')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('M / N', 'Music / Next')}${control('Tab', 'Scoreboard')}
+          ${control('WASD', 'Move')}${control('Mouse / arrows', 'Look')}${control('Click / F', 'Fire / Throw')}
+          ${control('Right click', 'Aim / Lob grenade')}${control('3 / 4 / 5', 'Smoke / Flash / Bomb')}${control('G', 'Quick throw grenade')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('E', 'Drive / Board / Plant')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('M / N', 'Music / Next')}${control('Tab', 'Scoreboard')}
         </div>
         <div class="ar-pause-music">
           <button id="ar-pause-music" type="button" data-arena="music" class="ar-btn ar-secondary"></button>
@@ -711,7 +722,7 @@ export function renderRoster(el, s, id, stats = false, setup = false) {
   )
 }
 
-export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
+export function hud(s, me, now, spectating, practice, reticleId = 'cross', heldNade = null) {
   const teams = arenaMap(s.map).teams,
     landing = s.map === 'breakwater',
     heliMap = s.map === 'blacktop',
@@ -966,39 +977,58 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   byId('hp').textContent = me.hp
   byId('hp-bar').style.width = Math.min(100, Math.round((me.hp / maxHp) * 100)) + '%'
   byId('hud').style.setProperty('--team', colors[me.team])
+  const activeNade = heldNade && GRENADES[heldNade] && (me.nades?.[heldNade] || 0) > 0 ? GRENADES[heldNade] : null
+  const utilBar = byId('utility')
+  if (utilBar) {
+    const canThrowHud = !!(me.hp && !me.piloting && !me.driving && !me.swimming && !me.inApc && !me.inCableCar)
+    utilBar.hidden = !canThrowHud
+    for (const t of GRENADE_TYPES) {
+      const btn = byId('nade-' + t)
+      if (!btn) continue
+      const qty = me.nades?.[t] || 0
+      btn.classList.toggle('is-active', heldNade === t && qty > 0)
+      btn.classList.toggle('is-empty', qty <= 0)
+      btn.querySelector('b').textContent = String(qty)
+    }
+  }
   byId('weapon').textContent = me.piloting
     ? 'Flight controls'
     : me.driving
       ? 'Helm controls'
       : me.swimming
         ? 'Swimming'
-        : guns[equipped(me)].name
+        : activeNade
+          ? activeNade.name
+          : guns[equipped(me)].name
   const glyph = byId('gun-icon')
-  if (glyph.dataset.gun !== String(equipped(me))) {
-    glyph.dataset.gun = String(equipped(me))
-    glyph.innerHTML = icon(guns[equipped(me)].icon)
+  const iconKey = activeNade ? 'nade-' + activeNade.id : String(equipped(me))
+  if (glyph.dataset.gun !== iconKey) {
+    glyph.dataset.gun = iconKey
+    glyph.innerHTML = icon(activeNade ? activeNade.icon : guns[equipped(me)].icon)
   }
-  byId('ammo').textContent = me.mags[me.gun]
-  byId('reserve').textContent = '/ ' + me.reserves[me.gun]
+  byId('ammo').textContent = activeNade ? String(me.nades?.[activeNade.id] || 0) : me.mags[me.gun]
+  byId('reserve').textContent = activeNade ? 'READY' : '/ ' + me.reserves[me.gun]
   byId('load-status').textContent = me.piloting
     ? 'WASD · Space/C'
     : me.driving
       ? 'WASD to steer'
       : me.swimming
         ? 'Weapons unavailable'
-        : me.reloadAt
-          ? 'Reloading…'
-          : guns[equipped(me)].family === 'Sniper' &&
-              me.shotWeapon === equipped(me) &&
-              now < me.shotAt + guns[equipped(me)].delay
-            ? 'Cycling bolt…'
-            : !me.mags[me.gun]
-              ? me.reserves[me.gun]
-                ? 'Reload'
-                : 'Switch weapon'
-              : ''
+        : activeNade
+          ? 'LMB Throw · RMB Lob · 1/2 Gun'
+          : me.reloadAt
+            ? 'Reloading…'
+            : guns[equipped(me)].family === 'Sniper' &&
+                me.shotWeapon === equipped(me) &&
+                now < me.shotAt + guns[equipped(me)].delay
+              ? 'Cycling bolt…'
+              : !me.mags[me.gun]
+                ? me.reserves[me.gun]
+                  ? 'Reload'
+                  : 'Switch weapon'
+                : ''
   const bindings = byId('bindings')
-  const bindMode = me.piloting ? 'heli' : me.driving ? 'boat' : 'foot'
+  const bindMode = me.piloting ? 'heli' : me.driving ? 'boat' : activeNade ? 'nade' : 'foot'
   if (bindings && bindings.dataset.mode !== bindMode) {
     bindings.dataset.mode = bindMode
     bindings.innerHTML =
@@ -1006,7 +1036,9 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
         ? `${control('W / S', 'Fly')}${control('A / D', 'Turn')}${control('Space', 'Up')}${control('Shift / C / Q', 'Down')}${control('E', 'Exit')}`
         : bindMode === 'boat'
           ? `${control('W / S', 'Throttle')}${control('A / D', 'Steer')}${control('E / Space', 'Leave helm')}`
-          : `${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('C', 'Crouch')}`
+          : bindMode === 'nade'
+            ? `${control('LMB', 'Overhand throw')}${control('RMB', 'Underhand lob')}${control('3 / 4 / 5', 'Switch grenade')}${control('1 / 2', 'Back to gun')}`
+            : `${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('3–5 / G', 'Grenades')}${control('C', 'Crouch')}`
   }
   const ret = byId('reticle')
   for (const r of RETICLES) ret.classList.toggle('ar-ret-' + r.id, r.id === reticleId)

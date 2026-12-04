@@ -12,7 +12,8 @@ import {
   replaceBotForHuman,
   startMatch,
   selectPrimary,
-  removeFighter
+  removeFighter,
+  validGrenadeType
 } from '../shared/arena.js'
 import { rankForRp } from '../shared/ranking.js'
 import { ArenaBots } from '../shared/arena-bots.js'
@@ -37,6 +38,8 @@ function validInput(c) {
     (c.up === undefined || typeof c.up === 'boolean') &&
     (c.down === undefined || typeof c.down === 'boolean') &&
     (c.interact === undefined || typeof c.interact === 'boolean') &&
+    (c.throwNade === undefined || c.throwNade === null || validGrenadeType(c.throwNade)) &&
+    (c.lob === undefined || typeof c.lob === 'boolean') &&
     (c.gun === 0 || c.gun === 1)
   )
 }
@@ -205,10 +208,15 @@ export class ArenaRoom extends DurableObject {
         this.match.heli.extracted ||
         (!this.match.heli.pilot && this.match.heli.y > 0.05) ||
         bombActive)
+    const nadesActive = !!(this.match.grenades?.length || this.match.smokes?.length)
     const active =
       this.peers.size &&
       canWalk(this.match) &&
-      (this.match.players.some((p) => p.bot && p.hp) || boatMoving || heliActive || bombActive)
+      (this.match.players.some((p) => p.bot && p.hp) ||
+        boatMoving ||
+        heliActive ||
+        bombActive ||
+        nadesActive)
     if (!active) {
       clearTimeout(this.botTimer)
       this.botTimer = null
@@ -227,7 +235,7 @@ export class ArenaRoom extends DurableObject {
         this.botTime = Math.max(this.botTime, now - 4 * tickMs)
         while (this.botTime + tickMs <= now) {
           this.botTime += tickMs
-          advanceMatch(this.match, this.botTime)
+          advanceMatch(this.match, this.botTime, events)
           this.bots.step(this.match, this.botTime, events)
         }
         if (before !== this.match.phase) {
@@ -235,7 +243,11 @@ export class ArenaRoom extends DurableObject {
           this.save(now)
           this.reportToHub()
           this.ctx.waitUntil(this.schedule())
-        } else if (now - this.lastSave >= 2000 || events.some((e) => e.out)) this.save(now)
+        } else if (
+          now - this.lastSave >= 2000 ||
+          events.some((e) => e.out || e.hits?.some((h) => h.out))
+        )
+          this.save(now)
         this.frame(now, events)
       },
       Math.max(1, Math.ceil(this.botTime + 2 * tickMs - Date.now()))
@@ -252,11 +264,12 @@ export class ArenaRoom extends DurableObject {
       return
     }
     const before = this.match.phase,
-      beforeCount = this.match.players.length
-    advanceMatch(this.match, now)
+      beforeCount = this.match.players.length,
+      events = []
+    advanceMatch(this.match, now, events)
     if (before !== 'finished' && this.match.phase === 'finished') await this.settleIfNeeded(now)
     this.save(now)
-    this.frame(now)
+    this.frame(now, events)
     if (before !== this.match.phase || beforeCount !== this.match.players.length) this.reportToHub()
     await this.schedule()
   }
@@ -432,7 +445,7 @@ export class ArenaRoom extends DurableObject {
     const before = this.match.phase,
       beforeCount = this.match.players.length,
       events = []
-    advanceMatch(this.match, now)
+    advanceMatch(this.match, now, events)
     if (
       m?.t === 'loadout' &&
       m.round === this.match.round &&
@@ -480,7 +493,13 @@ export class ArenaRoom extends DurableObject {
     if (transition && this.match.phase === 'finished') {
       await this.settleIfNeeded(now)
     }
-    if (transition || rosterChanged || events.some((e) => e.out) || now - this.lastSave > 4000) this.save(now)
+    if (
+      transition ||
+      rosterChanged ||
+      events.some((e) => e.out || e.hits?.some((h) => h.out)) ||
+      now - this.lastSave > 4000
+    )
+      this.save(now)
     else if (!this.pendingSave) {
       // Flush the last batch even if every player stops sending input before hibernation.
       this.pendingSave = setTimeout(() => this.save(Date.now()), Math.max(500, 4000 - (now - this.lastSave)))

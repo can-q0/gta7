@@ -11,6 +11,8 @@ export class ArenaControls {
     this.cursorY = innerHeight / 2
     this.keys = new Set()
     this.gun = 0
+    this.nade = null
+    this.pendingThrow = null
     this.yaw = this.pitch = 0
     this.clear()
     window.addEventListener('keydown', (e) => this.key(e, true))
@@ -71,6 +73,17 @@ export class ArenaControls {
         e.sourceCapabilities?.firesTouchEvents
       )
         return
+      if (this.nade) {
+        if (e.button === 0) {
+          this.pendingThrow = { type: this.nade, lob: false }
+          this.nade = null
+          this.capture()
+        } else if (e.button === 2) {
+          this.pendingThrow = { type: this.nade, lob: true }
+          this.nade = null
+        }
+        return
+      }
       this.focus = !!(e.buttons & 2)
       if (e.button === 0) {
         this.fireDown = this.tap = true
@@ -140,6 +153,11 @@ export class ArenaControls {
     byId('fire').onpointerdown = (e) => {
       e.preventDefault()
       byId('fire').setPointerCapture(e.pointerId)
+      if (this.nade) {
+        this.pendingThrow = { type: this.nade, lob: false }
+        this.nade = null
+        return
+      }
       this.fireDown = this.tap = true
     }
     byId('fire').onlostpointercapture = () => {
@@ -209,6 +227,7 @@ export class ArenaControls {
     this.stickId = null
     this.crouchToggle = false
     this.forward = this.side = 0
+    this.pendingThrow = null
     this.fireDown =
       this.tap =
       this.reload =
@@ -265,7 +284,7 @@ export class ArenaControls {
     }
     if (
       this.game.overlay ||
-      !/^(Key[WASDFRCEQ]|Arrow(Up|Down|Left|Right)|Digit[12]|Space|ShiftLeft|ShiftRight)$/.test(
+      !/^(Key[WASDFRCEQG]|Arrow(Up|Down|Left|Right)|Digit[1-5]|Space|ShiftLeft|ShiftRight)$/.test(
         e.code
       )
     )
@@ -280,17 +299,56 @@ export class ArenaControls {
     this.keys.add(e.code)
     if (e.repeat) return
     this.game.audio.unlock()
-    if (e.code === 'KeyF') this.tap = true
-    if (e.code === 'KeyR') this.reload = true
+    if (e.code === 'KeyF') {
+      if (this.nade) {
+        this.pendingThrow = { type: this.nade, lob: false }
+        this.nade = null
+      } else this.tap = true
+    }
+    if (e.code === 'KeyR') {
+      this.nade = null
+      this.reload = true
+    }
     if (e.code === 'KeyE') this.drive = true
     if (e.code === 'Space') this.jump = true
-    if (e.code.startsWith('Digit')) this.gun = Number(e.code.slice(-1)) - 1
+    if (e.code === 'Digit1' || e.code === 'Digit2') {
+      this.nade = null
+      this.gun = Number(e.code.slice(-1)) - 1
+    }
+    if (e.code === 'Digit3') this.equipNade('smoke')
+    if (e.code === 'Digit4') this.equipNade('flash')
+    if (e.code === 'Digit5') this.equipNade('frag')
+    if (e.code === 'KeyG') this.quickThrow()
+  }
+  equipNade(type) {
+    const me = this.game.practice ? this.game.player : this.game.predicted || this.game.player
+    if (!me?.hp || (me.nades?.[type] || 0) <= 0) return
+    this.nade = this.nade === type ? null : type
+    if (this.nade) this.focus = false
+  }
+  quickThrow() {
+    const me = this.game.practice ? this.game.player : this.game.predicted || this.game.player
+    if (!me?.hp) return
+    if (this.nade && (me.nades?.[this.nade] || 0) > 0) {
+      this.pendingThrow = { type: this.nade, lob: false }
+      this.nade = null
+      return
+    }
+    const pick = ['frag', 'flash', 'smoke'].find((t) => (me.nades?.[t] || 0) > 0)
+    if (pick) {
+      this.pendingThrow = { type: pick, lob: false }
+      this.nade = null
+    }
   }
   command(round, seq) {
     const key = (code) => Number(this.keys.has(code))
     this.yaw += (key('ArrowLeft') - key('ArrowRight')) * STEP * 1.9
     this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))
     this.pitch = clamp(this.pitch + (key('ArrowUp') - key('ArrowDown')) * STEP * 1.35, -1.36, 1.36)
+    const me = this.game.practice ? this.game.player : this.game.predicted || this.game.player
+    if (this.nade && (!me?.hp || (me.nades?.[this.nade] || 0) <= 0)) this.nade = null
+    const throwReq = this.pendingThrow
+    const holdingNade = !!this.nade || !!throwReq
     const c = {
       seq,
       round,
@@ -299,11 +357,11 @@ export class ArenaControls {
       gun: this.gun,
       forward: clamp(this.forward + key('KeyW') - key('KeyS'), -1, 1),
       side: clamp(this.side + key('KeyD') - key('KeyA'), -1, 1),
-      focus: this.focus,
+      focus: holdingNade ? false : this.focus,
       crouch: this.crouchToggle || this.keys.has('KeyC'),
       jump: this.jump,
-      fire: this.fireDown || this.tap || !!key('KeyF'),
-      reload: this.reload,
+      fire: holdingNade ? false : this.fireDown || this.tap || !!key('KeyF'),
+      reload: holdingNade ? false : this.reload,
       drive: this.drive,
       up: this.upHold || this.keys.has('Space'),
       down:
@@ -312,9 +370,12 @@ export class ArenaControls {
         this.keys.has('KeyQ') ||
         this.keys.has('ShiftLeft') ||
         this.keys.has('ShiftRight'),
-      interact: this.interactHold || this.keys.has('KeyE')
+      interact: this.interactHold || this.keys.has('KeyE'),
+      throwNade: throwReq?.type || null,
+      lob: !!throwReq?.lob
     }
     this.tap = this.jump = this.reload = this.drive = false
+    this.pendingThrow = null
     return c
   }
 }

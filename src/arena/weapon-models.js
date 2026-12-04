@@ -1582,3 +1582,111 @@ export function weapon(parent, index, hands = false) {
   parent.add(instance)
   return instance
 }
+
+const nadeMaterials = {}
+function nadeMat(key, color, roughness, metalness, emissive = null, emissiveIntensity = 0) {
+  if (!nadeMaterials[key]) {
+    nadeMaterials[key] = new T.MeshStandardMaterial({
+      color,
+      roughness,
+      metalness,
+      envMapIntensity: 1.15,
+      ...(emissive ? { emissive: new T.Color(emissive), emissiveIntensity } : {})
+    })
+  }
+  return nadeMaterials[key]
+}
+
+// High-craft 3D tactical grenades: Smoke Canister, Stun Flashbang & Frag Bomb (view + world models)
+export function grenadeModel(parent, type = 'frag', hands = false) {
+  const key = `nade-${type}-${hands ? 'view' : 'world'}`
+  if (!prototypes.has(key)) {
+    const model = new T.Group()
+    const m = weaponFinishes()
+    const steel = nadeMat('steel', '#5b666b', 0.34, 0.82)
+    const darkMetal = nadeMat('darkMetal', '#262d31', 0.44, 0.72)
+    const brass = nadeMat('brass', '#d8b45a', 0.28, 0.88)
+
+    const body = group(model)
+    if (type === 'smoke') {
+      const canMat = nadeMat('smokeBody', '#384641', 0.56, 0.36)
+      const bandMat = nadeMat('smokeBand', '#4fd4c1', 0.4, 0.16, '#238577', 0.45)
+      // Cylindrical M18 tactical smoke canister
+      mesh(body, new T.CylinderGeometry(0.031, 0.031, 0.122, 16), canMat, 0, 0, 0)
+      mesh(body, new T.CylinderGeometry(0.0322, 0.0322, 0.022, 16), bandMat, 0, 0.024, 0)
+      mesh(body, new T.CylinderGeometry(0.0322, 0.0322, 0.01, 16), darkMetal, 0, -0.024, 0)
+      mesh(body, new T.CylinderGeometry(0.032, 0.032, 0.01, 16), steel, 0, 0.062, 0)
+      mesh(body, new T.CylinderGeometry(0.032, 0.032, 0.01, 16), steel, 0, -0.062, 0)
+      // Vent holes + fuse assembly
+      mesh(body, new T.CylinderGeometry(0.013, 0.015, 0.024, 12), steel, 0, 0.076, 0)
+    } else if (type === 'flash') {
+      const stunMat = nadeMat('flashBody', '#2a3136', 0.38, 0.72)
+      const bandMat = nadeMat('flashBand', '#9cecff', 0.28, 0.25, '#59d4ff', 0.85)
+      // Perforated M84 tactical stun canister
+      mesh(body, new T.CylinderGeometry(0.028, 0.028, 0.116, 12), stunMat, 0, 0, 0)
+      mesh(body, new T.CylinderGeometry(0.0294, 0.0294, 0.016, 12), bandMat, 0, 0.028, 0)
+      mesh(body, new T.CylinderGeometry(0.0294, 0.0294, 0.01, 12), bandMat, 0, -0.028, 0)
+      mesh(body, new T.CylinderGeometry(0.03, 0.03, 0.014, 12), steel, 0, 0.056, 0)
+      mesh(body, new T.CylinderGeometry(0.03, 0.03, 0.014, 12), steel, 0, -0.056, 0)
+      mesh(body, new T.CylinderGeometry(0.013, 0.014, 0.024, 12), steel, 0, 0.074, 0)
+    } else {
+      const fragMat = nadeMat('fragBody', '#313d2f', 0.58, 0.38)
+      const bandMat = nadeMat('fragBand', '#ff853d', 0.42, 0.14, '#c74810', 0.55)
+      // Classic M67 cast-iron fragmentation sphere with ribs & HE amber band
+      const orb = new T.Mesh(new T.SphereGeometry(0.038, 16, 12), fragMat)
+      orb.scale.set(1, 1.12, 1)
+      body.add(orb)
+      mesh(body, new T.TorusGeometry(0.0375, 0.0042, 8, 18), bandMat, 0, 0.01, 0).rotation.x = Math.PI / 2
+      mesh(body, new T.TorusGeometry(0.0355, 0.0032, 6, 16), darkMetal, 0, -0.014, 0).rotation.x = Math.PI / 2
+      mesh(body, new T.CylinderGeometry(0.015, 0.018, 0.028, 12), steel, 0, 0.052, 0)
+    }
+
+    // Spring-loaded safety spoon lever & brass pull-ring pin
+    const topY = type === 'frag' ? 0.062 : 0.084
+    pad(body, 0.026, topY - 0.036, 0, 0.008, 0.074, 0.016, darkMetal, 0.002).rotation.z = 0.12
+    pad(body, 0.014, topY, 0, 0.03, 0.01, 0.018, steel, 0.002)
+    const ring = mesh(body, new T.TorusGeometry(0.014, 0.0024, 8, 16), brass, -0.022, topY - 0.004, 0)
+    ring.rotation.y = Math.PI * 0.18
+
+    if (hands) {
+      // Tactical gloved right hand gripping the canister + left pin-pull hand!
+      const rHand = group(model, 0.032, -0.028, 0.026)
+      rHand.rotation.set(0.32, -0.22, 0.18)
+      ball(rHand, 0, 0, 0.015, 0.036, 0.044, 0.056, m.glove)
+      for (let i = 0; i < 4; i++) {
+        pad(rHand, -0.024, 0.026 - i * 0.017, -0.018, 0.036, 0.013, 0.024, m.glove, 0.004)
+      }
+      pad(rHand, -0.01, 0.038, 0.004, 0.016, 0.016, 0.042, m.glove, 0.005)
+      // Right forearm sleeve extending down-right off screen
+      const rArm = group(rHand, 0.024, -0.055, 0.145)
+      rArm.rotation.set(0.45, 0.12, -0.15)
+      mesh(rArm, new T.CylinderGeometry(0.044, 0.054, 0.28, 12), m.sleeve, 0, 0, 0).rotation.x = Math.PI / 2
+
+      // Left gloved hand poised near the brass pin ring!
+      const pinHand = group(model, -0.068, 0.024, 0.018)
+      pinHand.name = 'PinHand'
+      pinHand.rotation.set(0.18, 0.32, -0.24)
+      ball(pinHand, 0, 0, 0.016, 0.034, 0.04, 0.05, m.glove)
+      pad(pinHand, 0.026, 0.014, -0.01, 0.032, 0.013, 0.016, m.glove, 0.004)
+      pad(pinHand, 0.022, -0.004, -0.01, 0.03, 0.013, 0.016, m.glove, 0.004)
+      const lArm = group(pinHand, -0.048, -0.068, 0.155)
+      lArm.rotation.set(0.42, -0.28, 0.25)
+      mesh(lArm, new T.CylinderGeometry(0.042, 0.052, 0.28, 12), m.sleeve, 0, 0, 0).rotation.x = Math.PI / 2
+    } else {
+      // Scale up slightly for clear mid-air silhouette readability + subtle fuse beacon dot
+      body.scale.setScalar(1.45)
+      const pipCol = type === 'smoke' ? '#58e3cf' : type === 'flash' ? '#c2f6ff' : '#ff6b35'
+      const pip = new T.Mesh(
+        new T.SphereGeometry(0.024, 8, 6),
+        new T.MeshBasicMaterial({ color: new T.Color(pipCol).multiplyScalar(2.4) })
+      )
+      pip.position.set(0, topY * 1.45 + 0.018, 0)
+      model.add(pip)
+    }
+
+    prototypes.set(key, model)
+  }
+  const instance = prototypes.get(key).clone()
+  parent.add(instance)
+  return instance
+}

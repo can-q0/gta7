@@ -10,7 +10,12 @@ import {
   stanceScale,
   spawnLanes,
   spawnHeading,
-  guns
+  guns,
+  GRENADES,
+  flashIntensity,
+  insideSmokeAmount,
+  smokeOpacityAt,
+  smokeRadiusAt
 } from '../../shared/arena.js'
 import {
   BOAT_DRIVER_SEAT,
@@ -53,7 +58,7 @@ import { buildBlacktop } from './blacktop-yard.js'
 import { buildAlpine } from './alpine-yard.js'
 import { buildBlackwater } from './blackwater-yard.js'
 import { buildYard } from './yard.js'
-import { weapon, weaponPose } from './weapon-models.js'
+import { grenadeModel, weapon, weaponPose } from './weapon-models.js'
 import { applyRankFinish, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
 import { SUN_DIR, arenaEnvMap } from './atmosphere.js'
 
@@ -404,6 +409,15 @@ export class ArenaView {
     this.rig = group(this.handScene)
     this.rig.rotation.order = 'YXZ'
     this.weapons = []
+    this.nadeModels = {}
+    this.worldNades = new Map()
+    this.worldSmokes = new Map()
+    this.nadeBursts = []
+    this.nadeThrowAge = 9
+    this.nadeThrowType = null
+    this.shake = 0
+    this.flashOverlay = 0
+    this.smokeVeil = 0
     this.handScene.add(new T.HemisphereLight('#d4e7f7', '#8f8470', 1.05))
     const light = new T.DirectionalLight('#ffddb3', 2.45)
     light.position.copy(SUN_DIR).multiplyScalar(6)
@@ -520,7 +534,338 @@ export class ArenaView {
       t.puff?.removeFromParent()
     }
     if (this.traces) this.traces.length = this.pendingShots.length = 0
+    this.clearGrenadeVisuals()
     this.gl.shadowMap.needsUpdate = true
+  }
+  clearGrenadeVisuals() {
+    for (const item of this.worldNades?.values() || []) {
+      item.mesh.removeFromParent()
+    }
+    this.worldNades?.clear()
+    for (const sm of this.worldSmokes?.values() || []) {
+      sm.root.removeFromParent()
+      for (const p of sm.puffs) p.sprite.material.dispose()
+    }
+    this.worldSmokes?.clear()
+    for (const b of this.nadeBursts || []) {
+      b.root.removeFromParent()
+      for (const mat of b.mats) mat.dispose()
+    }
+    if (this.nadeBursts) this.nadeBursts.length = 0
+  }
+  triggerThrow(type) {
+    this.nadeThrowAge = 0
+    this.nadeThrowType = type || 'frag'
+  }
+  grenadeEffect(e) {
+    if (!e?.pos || !this.scene) return
+    const [x, y, z] = e.pos
+    if (e.kind === 'nade-frag') {
+      const root = group(this.scene, x, y, z)
+      const mats = []
+      const coreMat = new T.MeshBasicMaterial({
+        color: new T.Color('#fff4d0').multiplyScalar(2.8),
+        transparent: true,
+        opacity: 1,
+        depthWrite: false
+      })
+      mats.push(coreMat)
+      const core = new T.Mesh(new T.SphereGeometry(1, 14, 10), coreMat)
+      root.add(core)
+
+      const lobes = []
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + 0.25
+        const m = new T.MeshBasicMaterial({
+          color: new T.Color(i % 2 ? '#ff842b' : '#ff4624').multiplyScalar(2.0),
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false
+        })
+        mats.push(m)
+        const mesh = new T.Mesh(new T.IcosahedronGeometry(0.85, 1), m)
+        root.add(mesh)
+        lobes.push({ mesh, mat: m, a, r: 0.65 + (i % 3) * 0.35 })
+      }
+
+      const waveMat = new T.MeshBasicMaterial({
+        color: '#ffe0a8',
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        side: T.DoubleSide
+      })
+      mats.push(waveMat)
+      const wave = new T.Mesh(new T.RingGeometry(0.68, 1.0, 28), waveMat)
+      wave.rotation.x = -Math.PI / 2
+      wave.position.y = 0.08
+      root.add(wave)
+
+      const sparks = []
+      const sparkMat = new T.MeshBasicMaterial({
+        color: new T.Color('#ffd078').multiplyScalar(2.4),
+        transparent: true,
+        opacity: 1,
+        depthWrite: false
+      })
+      mats.push(sparkMat)
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.4
+        const spd = 6 + Math.random() * 10
+        const sp = new T.Mesh(sparkShape, sparkMat)
+        sp.scale.setScalar(1.4)
+        root.add(sp)
+        sparks.push({
+          mesh: sp,
+          vx: Math.cos(a) * spd,
+          vy: 3.5 + Math.random() * 6.5,
+          vz: Math.sin(a) * spd
+        })
+      }
+
+      const smokeMat = new T.SpriteMaterial({
+        map: blobTexture(),
+        color: '#343638',
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false
+      })
+      mats.push(smokeMat)
+      const smoke = new T.Sprite(smokeMat)
+      smoke.position.y = 0.6
+      smoke.scale.setScalar(1.8)
+      root.add(smoke)
+
+      const light = new T.PointLight('#ff8c38', 32, 22, 1.6)
+      light.position.y = 0.65
+      root.add(light)
+
+      this.nadeBursts.push({
+        kind: 'frag',
+        root,
+        mats,
+        core,
+        coreMat,
+        lobes,
+        wave,
+        waveMat,
+        sparks,
+        sparkMat,
+        smoke,
+        smokeMat,
+        light,
+        age: 0,
+        dur: 1.55
+      })
+
+      // Distance-scaled explosive camera trauma shake!
+      const dist = this.eye.position.distanceTo(root.position)
+      if (dist < 24) {
+        const amt = Math.pow(Math.max(0, 1 - dist / 24), 1.45)
+        this.shake = Math.min(1.1, Math.max(this.shake, amt * 1.05))
+      }
+    } else if (e.kind === 'nade-flash') {
+      const root = group(this.scene, x, y, z)
+      const mats = []
+      const coreMat = new T.MeshBasicMaterial({
+        color: new T.Color('#ffffff').multiplyScalar(3.6),
+        transparent: true,
+        opacity: 1,
+        depthWrite: false
+      })
+      mats.push(coreMat)
+      const core = new T.Mesh(new T.SphereGeometry(0.9, 12, 8), coreMat)
+      root.add(core)
+      const haloMat = new T.SpriteMaterial({
+        map: blobTexture(),
+        color: '#dff8ff',
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        blending: T.AdditiveBlending
+      })
+      mats.push(haloMat)
+      const halo = new T.Sprite(haloMat)
+      halo.scale.setScalar(5.5)
+      root.add(halo)
+      const light = new T.PointLight('#e8fbff', 36, 28, 1.4)
+      root.add(light)
+      this.nadeBursts.push({
+        kind: 'flash',
+        root,
+        mats,
+        core,
+        coreMat,
+        halo,
+        haloMat,
+        light,
+        age: 0,
+        dur: 0.42
+      })
+    } else if (e.kind === 'nade-smoke') {
+      const root = group(this.scene, x, y + 0.15, z)
+      const mats = []
+      const popMat = new T.SpriteMaterial({
+        map: blobTexture(),
+        color: '#c8dedb',
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false
+      })
+      mats.push(popMat)
+      const pop = new T.Sprite(popMat)
+      pop.scale.setScalar(1.4)
+      root.add(pop)
+      this.nadeBursts.push({
+        kind: 'smoke',
+        root,
+        mats,
+        pop,
+        popMat,
+        age: 0,
+        dur: 0.7
+      })
+    }
+  }
+  syncGrenades(match, now, dt, time) {
+    // 1. Flying & bouncing 3D grenade canisters
+    const activeNades = new Set()
+    const lerpK = 1 - Math.exp(-dt * 24)
+    for (const g of match?.grenades || []) {
+      activeNades.add(g.id)
+      let item = this.worldNades.get(g.id)
+      if (!item) {
+        const mesh = grenadeModel(this.scene, g.type, false)
+        mesh.position.set(g.x, g.y, g.z)
+        item = { mesh, type: g.type }
+        this.worldNades.set(g.id, item)
+      }
+      if (item.mesh.parent !== this.scene) this.scene.add(item.mesh)
+      item.mesh.position.x += (g.x - item.mesh.position.x) * lerpK
+      item.mesh.position.y += (g.y - item.mesh.position.y) * lerpK
+      item.mesh.position.z += (g.z - item.mesh.position.z) * lerpK
+      const spin = g.spin || 0
+      item.mesh.rotation.set(spin, spin * 0.65, spin * 0.42)
+    }
+    for (const [gid, item] of this.worldNades) {
+      if (!activeNades.has(gid)) {
+        item.mesh.removeFromParent()
+        this.worldNades.delete(gid)
+      }
+    }
+
+    // 2. Persistent volumetric billowing smoke clouds (blocks vision cleanly in 3D!)
+    const activeSmokes = new Set()
+    const puffLimit = this.quality === 'low' ? 11 : 18
+    for (const sm of match?.smokes || []) {
+      const r = smokeRadiusAt(sm, now)
+      const op = smokeOpacityAt(sm, now)
+      if (op <= 0.005) continue
+      activeSmokes.add(sm.id)
+      let cloud = this.worldSmokes.get(sm.id)
+      if (!cloud) {
+        const root = group(this.scene, sm.x, sm.y, sm.z)
+        const puffs = []
+        const count = 18
+        for (let i = 0; i < count; i++) {
+          const inner = i < 6
+          const ring = i < 6 ? 0.24 : i < 13 ? 0.56 : 0.78
+          const a = i * 2.39996 + (sm.id || 0) * 0.7 // golden-angle Fibonacci dome distribution
+          const elev = inner ? 0.34 + (i % 3) * 0.14 : 0.22 + ((i * 7) % 5) * 0.12
+          const col = inner ? '#7c8b8e' : i % 2 ? '#b0bec0' : '#96a6a8'
+          const mat = new T.SpriteMaterial({
+            map: blobTexture(),
+            color: col,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false
+          })
+          const sprite = new T.Sprite(mat)
+          sprite.renderOrder = inner ? 4 : 5
+          root.add(sprite)
+          puffs.push({
+            sprite,
+            inner,
+            ring,
+            a,
+            elev,
+            baseScale: inner ? 1.15 : 0.88 + (i % 3) * 0.16,
+            phase: i * 1.17 + (sm.id || 0) * 0.9
+          })
+        }
+        cloud = { root, puffs }
+        this.worldSmokes.set(sm.id, cloud)
+      }
+      if (cloud.root.parent !== this.scene) this.scene.add(cloud.root)
+      cloud.root.position.set(sm.x, sm.y, sm.z)
+      for (let i = 0; i < cloud.puffs.length; i++) {
+        const p = cloud.puffs[i]
+        p.sprite.visible = i < puffLimit
+        if (!p.sprite.visible) continue
+        const swirl = time * (p.inner ? 0.22 : 0.32) + p.phase
+        const rad = r * p.ring
+        p.sprite.position.set(
+          Math.cos(p.a + swirl * 0.22) * rad + Math.sin(swirl) * 0.28,
+          Math.max(0.55, r * p.elev + Math.sin(swirl * 0.85) * 0.24),
+          Math.sin(p.a + swirl * 0.22) * rad + Math.cos(swirl * 0.9) * 0.28
+        )
+        const s = Math.max(0.5, r * p.baseScale * (0.94 + 0.08 * Math.sin(swirl * 1.2)))
+        p.sprite.scale.set(s, s * 0.86, 1)
+        p.sprite.material.opacity = op * (p.inner ? 0.94 : 0.78)
+      }
+    }
+    for (const [sid, cloud] of this.worldSmokes) {
+      if (!activeSmokes.has(sid)) {
+        cloud.root.removeFromParent()
+        for (const p of cloud.puffs) p.sprite.material.dispose()
+        this.worldSmokes.delete(sid)
+      }
+    }
+
+    // 3. Transient detonation bursts (Frag explosion, Flash starburst, Smoke pop)
+    for (let i = this.nadeBursts.length - 1; i >= 0; i--) {
+      const b = this.nadeBursts[i]
+      b.age += dt
+      const f = Math.min(1, b.age / b.dur)
+      if (b.kind === 'frag') {
+        b.core.scale.setScalar(0.6 + Math.sin(Math.min(1, f * 3.8) * Math.PI * 0.5) * 3.6)
+        b.coreMat.opacity = Math.max(0, 1 - f * 2.9)
+        for (const l of b.lobes) {
+          const rad = (0.7 + f * 4.8) * l.r
+          l.mesh.position.set(Math.cos(l.a) * rad * 0.48, f * 2.8 + l.r * 0.65, Math.sin(l.a) * rad * 0.48)
+          l.mesh.scale.setScalar(0.75 + f * 2.6)
+          l.mat.opacity = Math.max(0, (1 - f * 1.25) * 0.88)
+        }
+        b.wave.scale.setScalar(0.8 + f * 11.5)
+        b.waveMat.opacity = Math.max(0, (1 - f * 1.7) * 0.75)
+        for (const sp of b.sparks) {
+          sp.vy -= 14 * dt
+          sp.mesh.position.x += sp.vx * dt
+          sp.mesh.position.y = Math.max(0.05, sp.mesh.position.y + sp.vy * dt)
+          sp.mesh.position.z += sp.vz * dt
+        }
+        b.sparkMat.opacity = Math.max(0, 1 - f * 1.55)
+        b.smoke.position.y += dt * 1.65
+        b.smoke.scale.setScalar(1.8 + f * 6.5)
+        b.smokeMat.opacity = Math.max(0, (1 - f) * 0.65)
+        b.light.intensity = Math.max(0, 32 * Math.pow(1 - Math.min(1, f * 3.2), 2))
+      } else if (b.kind === 'flash') {
+        b.core.scale.setScalar(0.5 + f * 4.2)
+        b.coreMat.opacity = Math.max(0, 1 - f * 1.6)
+        b.halo.scale.setScalar(4.0 + f * 10.5)
+        b.haloMat.opacity = Math.max(0, (1 - f) * 0.95)
+        b.light.intensity = Math.max(0, 36 * Math.pow(1 - f, 2.2))
+      } else if (b.kind === 'smoke') {
+        b.pop.position.y += dt * 1.4
+        b.pop.scale.setScalar(1.4 + f * 5.2)
+        b.popMat.opacity = Math.max(0, (1 - f) * 0.62)
+      }
+      if (b.age >= b.dur) {
+        b.root.removeFromParent()
+        for (const mat of b.mats) mat.dispose()
+        this.nadeBursts.splice(i, 1)
+      }
+    }
   }
   resize() {
     const w = innerWidth,
@@ -653,7 +998,7 @@ export class ArenaView {
       flight: Math.min(0.13, Math.max(0.055, distance / 360))
     })
   }
-  draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn }) {
+  draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn, heldNade = null }) {
     const raid = this.map === landing.id
     const heliMap = this.map === blacktop.id
     const alpineMap = this.map === alpine.id
@@ -968,7 +1313,10 @@ export class ArenaView {
     }
     this.flinch *= Math.exp(-dt * 13)
     this.kick *= Math.exp(-dt * 20)
-    this.focus += (Number(!!(inHand && focus)) - this.focus) * k
+    this.shake *= Math.exp(-dt * 7.5)
+    this.nadeThrowAge += dt
+    const adsFocus = !!(inHand && !heldNade && focus)
+    this.focus += (Number(adsFocus) - this.focus) * k
     const interiorFovBoost = bwInterior ? 6 * (1 - bwDoorEase) : 0
     const nextFov = subject
       ? 73 + interiorFovBoost - this.focus * (73 - guns[equipped(subject)].aimFov)
@@ -982,8 +1330,9 @@ export class ArenaView {
         yaw = onBoatTurn(boatRenderDyaw)
       }
       const climbing = !!(subject.towerLadder || subject.onLadder)
-      const walking = move && inHand && !subject.swimming && !climbing && !subject.inHeli
-      this.bob = walking ? (this.bob + dt * 10.5) % (Math.PI * 2) : this.bob
+      const moveAmt = typeof move === 'number' ? Math.max(0, Math.min(1, move)) : move ? 1 : 0
+      const walking = moveAmt > 0.05 && inHand && !subject.swimming && !climbing && !subject.inHeli
+      this.bob = walking ? (this.bob + dt * (5.2 + 5.3 * moveAmt)) % (Math.PI * 2) : this.bob
       const manualOnDeck = !!(raid && boat && boat.manual && subject.riding)
       const subjLoc = manualOnDeck ? riderLocal(subject) : null
       const subjWorld = manualOnDeck ? boatWorld(boat, subjLoc.x, subjLoc.z) : null
@@ -1045,7 +1394,7 @@ export class ArenaView {
           subject.y +
             deckLift(subject, subjLoc) +
             eyeHeight(subject) +
-            (walking ? Math.sin(this.bob * 2) * 0.016 : 0),
+            (walking ? Math.sin(this.bob * 2) * 0.016 * moveAmt : 0),
           (subjWorld ? subjWorld.z : displayedZ(subject)) - (subject.towerLadder ? 0.24 : 0)
         )
       }
@@ -1088,18 +1437,21 @@ export class ArenaView {
         const carRoll = alpineInterior
           ? alpineCar.sway * ((subject.cableBay || 0) === 0 ? 1 : -0.92) * 0.65
           : 0
+        const shakePitch = this.shake > 0.004 ? Math.sin(time * 54) * 0.042 * this.shake : 0
+        const shakeRoll = this.shake > 0.004 ? Math.cos(time * 47) * 0.055 * this.shake : 0
         this.eye.rotation.set(
-          vision
+          (vision
             ? pitch + heatAt(me, now) * guns[equipped(me)].climb + this.flinch * 0.012
             : watching
               ? this.eye.rotation.x + (subject.pitch - this.eye.rotation.x) * k
-              : subject.pitch,
+              : subject.pitch) + shakePitch,
           vision
             ? yaw
             : watching
               ? this.eye.rotation.y + angleDelta(this.eye.rotation.y, subject.yaw) * k
               : subject.yaw,
           (vision ? this.flinch * 0.016 : 0) +
+            shakeRoll +
             carRoll +
             (subject.riding && raid
               ? hull.roll * 0.48
@@ -1138,10 +1490,52 @@ export class ArenaView {
       }
     }
     const jumping = !!(inHand && isAirborne(me, match))
-    const walkingInHand = !!(inHand && move && !jumping && !me.swimming && !me.towerLadder && !me.onLadder)
+    const moveWeight = typeof move === 'number' ? Math.max(0, Math.min(1, move)) : move ? 1 : 0
+    const strideAmt =
+      inHand && !jumping && !me.swimming && !me.towerLadder && !me.onLadder ? moveWeight : 0
     this.airborne += (Number(jumping) - this.airborne) * (1 - Math.exp(-dt * 14))
-    this.moveSway += (Number(walkingInHand) - this.moveSway) * (1 - Math.exp(-dt * 12))
-    if (inHand) {
+    this.moveSway += (strideAmt - this.moveSway) * (1 - Math.exp(-dt * 12))
+    const throwingNow = this.nadeThrowAge < 0.24
+    const showNade = !!(inHand && (heldNade || throwingNow))
+    const activeNadeType = heldNade || this.nadeThrowType || 'frag'
+    if (showNade) {
+      const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
+      const strideSway = this.moveSway * (me.crouch ? 0.45 : 1)
+      const throwT = throwingNow ? Math.min(1, this.nadeThrowAge / 0.24) : 0
+      const flick = throwingNow ? Math.sin(throwT * Math.PI) : 0
+      this.rig.position.set(
+        0.165 * aspectScale + Math.cos(this.bob) * 0.01 * strideSway - flick * 0.07,
+        -0.135 + Math.sin(time * 2.1) * 0.004 + Math.abs(Math.sin(this.bob)) * 0.007 * strideSway + flick * 0.095 - (throwT > 0.5 ? (throwT - 0.5) * 0.24 : 0),
+        -0.37 - flick * 0.2
+      )
+      this.rig.rotation.set(
+        0.16 - flick * 0.85,
+        -0.14 + flick * 0.22,
+        0.08 + Math.sin(this.bob) * 0.025 * strideSway
+      )
+      for (const w of this.weapons) if (w) w.visible = false
+      if (!this.nadeModels[activeNadeType]) {
+        this.nadeModels[activeNadeType] = grenadeModel(this.rig, activeNadeType, true)
+      }
+      for (const [tKey, nMesh] of Object.entries(this.nadeModels)) {
+        nMesh.visible = tKey === activeNadeType
+        if (nMesh.visible) {
+          const pinHand = nMesh.getObjectByName('PinHand')
+          if (pinHand) {
+            pinHand.position.x = -0.068 - flick * 0.09
+            pinHand.position.y = 0.024 - flick * 0.06
+          }
+        }
+      }
+      this.flash.visible = false
+      this.muzzleSmoke.visible = false
+      this.muzzleLight.intensity = 0
+    } else if (inHand) {
+      for (const nMesh of Object.values(this.nadeModels)) nMesh.visible = false
+      const recoverT =
+        this.nadeThrowAge >= 0.24 && this.nadeThrowAge < 0.48
+          ? 1 - (this.nadeThrowAge - 0.24) / 0.24
+          : 0
       const g = guns[equipped(me)],
         reload = me.reloadAt ? Math.max(0, Math.min(1, (me.reloadAt - now) / g.reload)) : 0
       const dip = Math.sin(Math.PI * reload),
@@ -1150,7 +1544,7 @@ export class ArenaView {
       const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
       this.rig.position.set(
         carry[0] * weight * aspectScale,
-        carry[1] * weight - sight * this.focus - dip * 0.13,
+        carry[1] * weight - sight * this.focus - dip * 0.13 - recoverT * 0.18,
         carry[2] + this.kick * 0.047
       )
       const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
@@ -1161,7 +1555,7 @@ export class ArenaView {
         (1 - raiseEase) * 0.24 +
         Math.abs(Math.sin(this.bob)) * 0.006 * strideSway
       this.rig.rotation.set(
-        carryPitch * weight + this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42,
+        carryPitch * weight + this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42 - recoverT * 0.38,
         carryYaw * weight * aspectScale + dip * 0.35,
         -0.04 * weight - dip * 0.59
       )
@@ -1234,6 +1628,11 @@ export class ArenaView {
       this.muzzleLight.intensity = 0
     }
     this.eye.updateMatrixWorld()
+    this.syncGrenades(match, now, dt, time)
+    this.flashOverlay = subject ? flashIntensity(subject, now) : 0
+    this.smokeVeil = subject
+      ? insideSmokeAmount(match, this.eye.position.x, this.eye.position.y, this.eye.position.z, now)
+      : 0
     // Resolve shots only after this frame's camera, recoil and muzzle pose agree.
     for (const { e, local } of this.pendingShots)
       this.emitTracer(e, local && inHand && (e.weapon ?? e.gun) === equipped(me))
@@ -1284,6 +1683,7 @@ export class ArenaView {
 
     this.scoped = !!(
       inHand &&
+      !showNade &&
       (match.phase === 'live' || (raid && match.phase === 'countdown')) &&
       guns[equipped(me)].family === 'Sniper' &&
       this.focus > 0.93
@@ -1616,6 +2016,34 @@ export function drawPlan(canvas, match, me, now) {
       c.fillStyle = '#ff4d3b'
       c.beginPath()
       c.arc(X(match.bomb.x), Z(match.bomb.z), 3.6, 0, Math.PI * 2)
+      c.fill()
+    }
+  }
+  // Render active Smoke Clouds & flying Grenade pips on the tactical radar
+  if (match?.smokes?.length) {
+    for (const sm of match.smokes) {
+      const r = smokeRadiusAt(sm, now ?? 0)
+      const op = smokeOpacityAt(sm, now ?? 0)
+      if (r <= 0.2 || op <= 0.02) continue
+      c.save()
+      c.globalAlpha = Math.min(0.75, op * 0.68)
+      c.fillStyle = '#a8bebc'
+      c.beginPath()
+      c.arc(X(sm.x), Z(sm.z), r * scale, 0, Math.PI * 2)
+      c.fill()
+      c.strokeStyle = '#dff0ee'
+      c.lineWidth = 1
+      c.stroke()
+      c.restore()
+    }
+  }
+  if (match?.grenades?.length) {
+    for (const g of match.grenades) {
+      const gx = X(g.x)
+      const gz = Z(g.z)
+      c.fillStyle = GRENADES[g.type]?.color || '#ff8a47'
+      c.beginPath()
+      c.arc(gx, gz, 2.6, 0, Math.PI * 2)
       c.fill()
     }
   }

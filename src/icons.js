@@ -40,6 +40,12 @@ const paths = {
   shield: '<path d="m12 2 8 4v6c0 5-8 10-8 10S4 17 4 12V6z"/><path d="m8.5 11 2.5 2.5 4.5-5"/>',
   target:
     '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/>',
+  smoke:
+    '<path d="M7 18a4 4 0 0 1-.4-7.9A5.2 5.2 0 0 1 16.5 8a4.2 4.2 0 0 1 .7 8.3H7z"/><path d="M9 21h6m-4-3v3m2-3v3"/>',
+  flash:
+    '<path d="M12 2v4m0 12v4M2 12h4m12 0h4M4.9 4.9l2.9 2.9m8.4 8.4 2.9 2.9M19.1 4.9l-2.9 2.9m-8.4 8.4-2.9 2.9"/><circle cx="12" cy="12" r="3.4"/>',
+  frag:
+    '<ellipse cx="12" cy="14" rx="5.5" ry="6.5"/><path d="M9.5 7.5h5V5.2h-5zM14.5 5.6c2.2.2 3.6 1.5 3.8 4.4M7.2 12.2h9.6M7.2 15.8h9.6M12 7.5v13M8 5.2a1.6 1.6 0 1 1-1.6-1.6"/>',
 }
 export function icon(key, cls = '') {
   return (

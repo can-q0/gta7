@@ -16,6 +16,7 @@ import {
   damageAt,
   heatAt,
   isAirborne,
+  moveSpeedFactor,
   spreadAt,
   wallDistance,
   newMatch,
@@ -486,7 +487,7 @@ test('two WebSocket clients complete a scored round, a live joiner spawns next r
   )
   await expectRooms(base, [{ code, state: 'Running', players: 8 }])
   // Both players leave the protected bays through the outside lane.
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 58; i++) {
     for (const [guest, side, yaw] of [
       [a, -1, 0],
       [b, 1, Math.PI]
@@ -676,12 +677,14 @@ test('jumping and moving make aim significantly less predictable while standing 
       a.x = 0
       a.z = 12
       a.y = 0
+      a.vx = 0
       a.vy = 0
+      a.vz = 0
       a.heat = 0
       a.shotAt = 0
       a.nextShot = 0
       a.mags[0] = 24
-      setup()
+      setup(now)
       const events = []
       applyInput(s, a, { ...idle, round: s.round, yaw: 0, pitch: 0, fire: true, ...patch }, now, events)
       const shot = events.find((e) => e.origin && e.end)
@@ -697,11 +700,91 @@ test('jumping and moving make aim significantly less predictable while standing 
   }
 
   const stillMax = measureScatter({})
-  const moveMax = measureScatter({ side: 1 })
+  const moveMax = measureScatter({ side: 1 }, (t) => {
+    for (let k = 0; k < 8; k++) walk(a, { ...idle, round: s.round, yaw: 0, side: 1 }, s, t)
+  })
   const jumpMax = measureScatter({ jump: true }, () => {
     a.y = 0.65
     a.vy = 2.0
   })
   assert.ok(moveMax > stillMax + 0.02, `moving shots scatter wider (${moveMax.toFixed(3)} vs still ${stillMax.toFixed(3)})`)
   assert.ok(jumpMax > moveMax, `jumping shots scatter wider than moving (${jumpMax.toFixed(3)} vs ${moveMax.toFixed(3)})`)
+})
+
+test('WS and AD movement have grounded acceleration, calmer strafe speed, and damped ADAD reversals', () => {
+  const { s, a } = duel()
+  const reset = () => {
+    Object.assign(a, {
+      x: 0,
+      y: 0,
+      z: 12,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      turnLoad: 0,
+      lastSideDir: 0,
+      lastFwdDir: 0,
+      crouch: false
+    })
+  }
+
+  // 1. Acceleration ramps smoothly from rest rather than snapping instantly to top speed
+  reset()
+  walk(a, { ...idle, yaw: 0, side: 1 }, s, 1000)
+  const tick1Speed = Math.abs(a.vx)
+  assert.ok(tick1Speed > 0.3 && tick1Speed < 1.6, `first strafe tick accelerates smoothly (${tick1Speed.toFixed(2)} m/s)`)
+  for (let i = 0; i < 20; i++) walk(a, { ...idle, yaw: 0, side: 1 }, s, 1000 + i * 33)
+  const fullStrafe = Math.abs(a.vx)
+
+  // 2. Strafe (A/D) and backpedal (S) are calmer than forward (W)
+  reset()
+  for (let i = 0; i < 20; i++) walk(a, { ...idle, yaw: 0, forward: 1 }, s, 1000 + i * 33)
+  const fullForward = Math.abs(a.vz)
+
+  reset()
+  for (let i = 0; i < 20; i++) walk(a, { ...idle, yaw: 0, forward: -1 }, s, 1000 + i * 33)
+  const fullBack = Math.abs(a.vz)
+
+  assert.ok(fullForward > 5.0 && fullForward < 5.6, `forward speed is calm & brisk (${fullForward.toFixed(2)} m/s)`)
+  assert.ok(fullStrafe < fullForward * 0.82, `strafe (${fullStrafe.toFixed(2)}) is slower than forward (${fullForward.toFixed(2)})`)
+  assert.ok(fullBack < fullForward * 0.85, `backpedal (${fullBack.toFixed(2)}) is slower than forward (${fullForward.toFixed(2)})`)
+
+  // 3. Reversing A <-> D brakes momentum over multiple ticks instead of instant velocity flip
+  reset()
+  for (let i = 0; i < 18; i++) walk(a, { ...idle, yaw: 0, side: -1 }, s, 1000 + i * 33)
+  assert.ok(a.vx < -4.0)
+  walk(a, { ...idle, yaw: 0, side: 1 }, s, 2000)
+  assert.ok(a.vx < -2.2, `reversing D from full A brakes gradually (vx=${a.vx.toFixed(2)})`)
+  let ticksToZero = 1
+  while (a.vx < 0 && ticksToZero < 20) {
+    walk(a, { ...idle, yaw: 0, side: 1 }, s, 2000 + ticksToZero * 33)
+    ticksToZero++
+  }
+  assert.ok(ticksToZero >= 4 && ticksToZero <= 12, `A->D reversal takes grounded turnaround lag (${ticksToZero} ticks)`)
+
+  // 4. Rapid ADAD spam (switching every 4 ticks ~133ms) stays heavily damped without runaway drift
+  reset()
+  let maxSpamSpeed = 0
+  let minX = Infinity,
+    maxX = -Infinity
+  for (let i = 0; i < 60; i++) {
+    const side = Math.floor(i / 4) % 2 === 0 ? -1 : 1
+    walk(a, { ...idle, yaw: 0, side }, s, 3000 + i * 33)
+    if (i >= 16) {
+      maxSpamSpeed = Math.max(maxSpamSpeed, Math.abs(a.vx))
+      minX = Math.min(minX, a.x)
+      maxX = Math.max(maxX, a.x)
+    }
+  }
+  assert.ok(maxSpamSpeed < 1.5, `rapid ADAD spam speed is heavily damped (${maxSpamSpeed.toFixed(2)} m/s)`)
+  assert.ok(maxX - minX < 0.35, `rapid ADAD oscillation width stays tight (${(maxX - minX).toFixed(2)}m)`)
+
+  // 5. Releasing keys decelerates crisply to 0 and restores zero moving spread
+  reset()
+  for (let i = 0; i < 16; i++) walk(a, { ...idle, yaw: 0, side: 1 }, s, 4000 + i * 33)
+  assert.ok(moveSpeedFactor(a, s, false) > 0.75)
+  for (let i = 0; i < 14; i++) walk(a, { ...idle, yaw: 0, side: 0 }, s, 5000 + i * 33)
+  assert.equal(a.vx, 0)
+  assert.equal(a.vz, 0)
+  assert.equal(moveSpeedFactor(a, s, false), 0)
 })

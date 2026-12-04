@@ -8,7 +8,9 @@ import {
   deployed,
   guns,
   heatAt,
-  applyInput
+  applyInput,
+  flashIntensity,
+  smokeBlocksSight
 } from './arena.js'
 import {
   BOAT_HELM,
@@ -411,6 +413,7 @@ function clearSight(origin, x, y, z, map) {
   return range < 0.001 || wallDistance(origin, [dx / range, dy / range, dz / range], map) >= range
 }
 function visibleContact(s, bot, current, now, settled) {
+  if (flashIntensity(bot, now) > 0.42) return null
   let best = null,
     bestScore = Infinity
   const eye = [bot.x, bot.y + eyeHeight(bot), bot.z]
@@ -429,7 +432,8 @@ function visibleContact(s, bot, current, now, settled) {
       const y = p.y + eyeHeight(p) * height
       if (
         Math.abs(Math.atan2(y - eye[1], range) - bot.pitch) > 0.63 ||
-        !clearSight(eye, p.x, y, p.z, s.map)
+        !clearSight(eye, p.x, y, p.z, s.map) ||
+        smokeBlocksSight(s, eye, [p.x, y, p.z], now)
       )
         continue
       const score = range * (p.id === current ? 0.65 : 1)
@@ -897,6 +901,7 @@ export class ArenaBot {
       this.target = this.seen = this.sound = this.destination = this.cover = null
       this.nextCover = 0
       this.nextScan = 0
+      this.nextNadeAt = now + 3500 + (bot.slot % 4) * 900
       this.cachedContact = null
       this.ally = null
     }
@@ -914,6 +919,8 @@ export class ArenaBot {
       up: false,
       down: false,
       interact: false,
+      throwNade: null,
+      lob: false,
       gun: 0,
       yaw: bot.yaw,
       pitch: bot.pitch
@@ -1021,8 +1028,11 @@ export class ArenaBot {
       this.ally = { id: partner.id, x: partner.x, z: partner.z, at: moved ? now : -Infinity }
     }
     // Stagger full LOS visibility scans across bots (~10Hz) while tracking an active target's live coordinates at 30Hz.
+    const blinded = flashIntensity(bot, now) > 0.42
     let contact = null
-    if (now >= (this.nextScan || 0)) {
+    if (blinded) {
+      this.cachedContact = null
+    } else if (now >= (this.nextScan || 0)) {
       contact = visibleContact(
         s,
         bot,
@@ -1051,7 +1061,8 @@ export class ArenaBot {
         if (
           Math.abs(angleDelta(bot.yaw, yaw)) <= 0.95 &&
           Math.abs(Math.atan2(y - eye[1], range) - bot.pitch) <= 0.63 &&
-          clearSight(eye, liveTarget.x, y, liveTarget.z, s.map)
+          clearSight(eye, liveTarget.x, y, liveTarget.z, s.map) &&
+          !smokeBlocksSight(s, eye, [liveTarget.x, y, liveTarget.z], now)
         ) {
           contact = { id: liveTarget.id, x: liveTarget.x, y, z: liveTarget.z, range, yaw }
         }
@@ -1214,6 +1225,79 @@ export class ArenaBot {
       const dz = -cmd.forward * Math.cos(yaw) - cmd.side * Math.sin(yaw)
       if (!dryLand(bot.x + dx * 0.25, bot.z + dz * 0.25)) cmd.forward = cmd.side = 0
     }
+    // Tactical utility usage for medium & hard bots (smoke cover, flash breach, frag flush)
+    if (
+      !blinded &&
+      level !== 'easy' &&
+      s.phase === 'live' &&
+      now >= (this.nextNadeAt || 0) &&
+      now >= (bot.nextNadeAt || 0) &&
+      !bot.riding &&
+      !bot.swimming &&
+      !bot.inHeli &&
+      !bot.inCableCar &&
+      !bot.inApc &&
+      bot.nades
+    ) {
+      const mem = this.seen && now - this.seen.at < 2400 ? this.seen : null
+      const allyNear = (pt, r) =>
+        s.players.some(
+          (q) => q !== bot && q.hp > 0 && q.team === bot.team && distance(q, pt) < r
+        )
+      if (
+        !contact &&
+        mem &&
+        bot.nades.frag > 0 &&
+        distance(bot, mem) >= 7.5 &&
+        distance(bot, mem) <= 21 &&
+        !allyNear(mem, 6.5)
+      ) {
+        const aimYaw = heading(bot, mem)
+        if (Math.abs(angleDelta(bot.yaw, aimYaw)) < 0.45) {
+          cmd.yaw = aimYaw
+          cmd.pitch = clamp(0.18 + distance(bot, mem) * 0.012, 0.14, 0.48)
+          cmd.throwNade = 'frag'
+          cmd.fire = false
+          this.nextNadeAt = now + (level === 'hard' ? 6800 : 10500)
+        }
+      } else if (
+        bot.nades.smoke > 0 &&
+        ((contact && bot.hp < 58 && contact.range >= 9 && contact.range <= 26) ||
+          (s.bomb?.state === 'planted' && distance(bot, s.bomb) >= 7 && distance(bot, s.bomb) <= 18))
+      ) {
+        const tgt = contact || s.bomb
+        const aimYaw = heading(bot, tgt)
+        if (Math.abs(angleDelta(bot.yaw, aimYaw)) < 0.5) {
+          cmd.yaw = aimYaw
+          cmd.pitch = clamp(0.06 + distance(bot, tgt) * 0.008, 0.04, 0.34)
+          cmd.throwNade = 'smoke'
+          cmd.fire = false
+          this.nextNadeAt = now + (level === 'hard' ? 7500 : 11500)
+        }
+      } else if (
+        !contact &&
+        mem &&
+        bot.nades.flash > 0 &&
+        distance(bot, mem) >= 6.5 &&
+        distance(bot, mem) <= 17 &&
+        !allyNear(mem, 7.5)
+      ) {
+        const aimYaw = heading(bot, mem)
+        if (Math.abs(angleDelta(bot.yaw, aimYaw)) < 0.45) {
+          cmd.yaw = aimYaw
+          cmd.pitch = clamp(0.2 + distance(bot, mem) * 0.01, 0.16, 0.44)
+          cmd.throwNade = 'flash'
+          cmd.fire = false
+          this.nextNadeAt = now + (level === 'hard' ? 6800 : 10500)
+        }
+      }
+    }
+    if (blinded && !cmd.throwNade) {
+      cmd.forward = -0.65
+      cmd.side = Math.sin(phase * 3.1) * 0.75
+      cmd.fire = false
+      cmd.focus = false
+    }
     return cmd
   }
 }
@@ -1224,10 +1308,12 @@ export class ArenaBots {
   }
   listen(s, events, now) {
     for (const event of events) {
+      const origin = event.origin || (event.kind !== 'nade-bounce' ? event.pos : null)
+      if (!origin) continue
       const shooter = s.players.find((p) => p.id === event.id)
       for (const p of s.players)
         if (p.bot && p.hp && shooter && shooter.team !== p.team)
-          this.brains.get(p.id)?.hear(event.origin, p, now)
+          this.brains.get(p.id)?.hear(origin, p, now)
     }
   }
   step(s, now, events) {

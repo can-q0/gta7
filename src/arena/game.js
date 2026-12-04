@@ -15,6 +15,7 @@ import {
   selectPrimary,
   heatAt,
   isAirborne,
+  moveSpeedFactor,
   spreadAt,
   equipped,
   guns,
@@ -135,8 +136,17 @@ class ArenaGame {
     this.lastDetonatedRound = 0
     this.localShotCredits = 0
     this.localShotUntil = 0
+    this.localThrowCredits = 0
+    this.localThrowUntil = 0
     this.localNextShot = 0
     this.localTrigger = false
+    this.view.clearGrenadeVisuals()
+    const flashEl = byId('flash')
+    if (flashEl) flashEl.style.opacity = '0'
+    const smokeEl = byId('smoke-veil')
+    if (smokeEl) smokeEl.style.opacity = '0'
+    this.lastFlashOpacity = '0'
+    this.lastSmokeOpacity = '0'
     this.lastReticleGap = -1
     this.lastHurtOpacity = ''
     this.lastCinOpacity = ''
@@ -673,6 +683,18 @@ class ArenaGame {
     if (key === 'refresh') this.refreshRooms()
     if (key === 'aim') this.controls.focus = !this.controls.focus
     if (key === 'crouch') this.controls.crouchToggle = !this.controls.crouchToggle
+    if (key === 'nade-smoke' || key === 'nade-flash' || key === 'nade-frag') {
+      const t = key.slice(5)
+      if (matchMedia('(pointer:coarse)').matches) {
+        const me = this.practice ? this.player : this.predicted || this.player
+        if (me?.hp && (me.nades?.[t] || 0) > 0) {
+          this.controls.pendingThrow = { type: t, lob: false }
+          this.controls.nade = null
+        }
+      } else {
+        this.controls.equipNade(t)
+      }
+    }
   }
   async refreshRooms() {
     if (this.listing || location.protocol === 'file:' || this.match) return
@@ -713,8 +735,17 @@ class ArenaGame {
     this.audio.blackwaterAmbience({ active: false })
     this.localShotCredits = 0
     this.localShotUntil = 0
+    this.localThrowCredits = 0
+    this.localThrowUntil = 0
     this.localNextShot = 0
     this.localTrigger = false
+    this.view.clearGrenadeVisuals()
+    const flashEl = byId('flash')
+    if (flashEl) flashEl.style.opacity = '0'
+    const smokeEl = byId('smoke-veil')
+    if (smokeEl) smokeEl.style.opacity = '0'
+    this.lastFlashOpacity = '0'
+    this.lastSmokeOpacity = '0'
     this.code = this.id = ''
     this.practice = false
     this.soloTicket = null
@@ -918,7 +949,7 @@ class ArenaGame {
       ) {
         this.sync(phase, round)
       }
-      this.predicted = { ...p }
+      this.predicted = { ...p, ...(p.nades ? { nades: { ...p.nades } } : {}) }
       this.predictedBoat = this.match.boat ? { ...this.match.boat } : null
       this.predictedHeli = this.match.heli ? { ...this.match.heli } : null
       this.predictedBomb = this.match.bomb ? { ...this.match.bomb } : null
@@ -933,8 +964,12 @@ class ArenaGame {
                 ...(this.predictedBomb ? { bomb: this.predictedBomb } : {})
               }
             : this.match
-        for (const cmd of this.pending)
+        for (const cmd of this.pending) {
           walk(this.predicted, cmd, predMatch, Math.max(m.now, cmd.at))
+          if (cmd.throwNade && this.predicted.nades?.[cmd.throwNade] > 0) {
+            this.predicted.nades[cmd.throwNade]--
+          }
+        }
       }
       this.effects(m.events)
     }
@@ -996,6 +1031,7 @@ class ArenaGame {
     this.showMap(s.map)
     if (s.round !== oldRound || (!oldPhase && this.playing)) {
       this.controls.clear()
+      this.controls.nade = null
       this.marketOpen = false
       this.controls.yaw = me.yaw
       this.controls.pitch = me.pitch
@@ -1003,6 +1039,7 @@ class ArenaGame {
       this.batch = []
       this.pending = []
       this.localShotCredits = 0
+      this.localThrowCredits = 0
       this.localNextShot = 0
       this.localTrigger = false
       byId('feed').replaceChildren()
@@ -1091,8 +1128,119 @@ class ArenaGame {
   }
   effects(events) {
     if (performance.now() > this.localShotUntil) this.localShotCredits = 0
+    if (performance.now() > (this.localThrowUntil || 0)) this.localThrowCredits = 0
+    const pushFeed = (killerId, victimId, glyph) => {
+      const shooter = this.match.players.find((p) => p.id === killerId),
+        victim = this.match.players.find((p) => p.id === victimId)
+      if (!shooter || !victim) return
+      const row = document.createElement('div'),
+        a = document.createElement('span'),
+        b = document.createElement('span')
+      a.textContent = shooter.name
+      b.textContent = victim.name
+      a.style.color = colors[shooter.team]
+      b.style.color = colors[victim.team]
+      row.innerHTML = icon(glyph)
+      row.prepend(a)
+      row.append(b)
+      byId('feed').append(row)
+      setTimeout(() => row.remove(), 4500)
+    }
     for (const e of events || []) {
       const local = e.id === this.id
+      if (e.kind === 'nade-throw') {
+        let predictedThrow = false
+        if (local && !this.practice && this.localThrowCredits > 0) {
+          this.localThrowCredits--
+          predictedThrow = true
+        }
+        if (!predictedThrow) {
+          if (local) this.view.triggerThrow(e.type)
+          this.audio.play('nade-pin', !local)
+        }
+        continue
+      }
+      if (e.kind === 'nade-bounce') {
+        const me = this.practice ? this.player : this.predicted || this.player
+        const dist = me && e.pos ? Math.hypot(me.x - e.pos[0], (me.y || 0) - e.pos[1], me.z - e.pos[2]) : 0
+        if (dist < 28) this.audio.play('nade-bounce', dist > 7)
+        continue
+      }
+      if (e.kind === 'nade-smoke') {
+        this.view.grenadeEffect(e)
+        this.audio.play('nade-smoke', !local)
+        continue
+      }
+      if (e.kind === 'nade-flash') {
+        this.view.grenadeEffect(e)
+        const meHit = e.affected?.find((a) => a.id === this.id)
+        this.audio.play('nade-flash', !meHit && !local)
+        if (meHit) this.audio.flashTinnitus(meHit.strength)
+        if (local && e.affected?.some((a) => {
+          const t = this.match.players.find((p) => p.id === a.id)
+          return t && t.team !== this.player?.team && a.strength >= 0.45
+        })) {
+          this.hitUntil = performance.now() + 450
+          byId('hit-feedback').textContent = 'Enemy Flashed!'
+          byId('hit-feedback').classList.remove('head')
+          byId('hitmark').classList.remove('head')
+          this.audio.play('hit')
+        }
+        continue
+      }
+      if (e.kind === 'nade-frag') {
+        this.view.grenadeEffect(e)
+        this.audio.play('nade-frag', false)
+        if (e.boatHit && local) {
+          this.hitUntil = performance.now() + (e.boatSunk ? 900 : 420)
+          byId('hit-feedback').textContent = e.boatSunk
+            ? 'Boat sinking!'
+            : `Boat hull  ·  -${e.boatDamage}  (${e.boatHp} HP)`
+          byId('hit-feedback').classList.toggle('head', !!e.boatSunk)
+          byId('hitmark').classList.toggle('head', !!e.boatSunk)
+          this.audio.play(e.boatSunk ? 'head' : 'hit')
+        }
+        if (e.heliHit && local) {
+          this.hitUntil = performance.now() + (e.heliDestroyed ? 900 : 420)
+          byId('hit-feedback').textContent = e.heliDestroyed
+            ? 'Helicopter destroyed!'
+            : `Heli hull  ·  -${e.heliDamage}  (${e.heliHp} HP)`
+          byId('hit-feedback').classList.toggle('head', !!e.heliDestroyed)
+          byId('hitmark').classList.toggle('head', !!e.heliDestroyed)
+          this.audio.play(e.heliDestroyed ? 'bomb-blast' : 'hit')
+        }
+        for (const h of e.hits || []) {
+          if (local && h.hit !== this.id) {
+            this.hitUntil = performance.now() + (h.out ? 650 : 420)
+            byId('hit-feedback').textContent = ['Frag blast', h.damage, h.out ? 'Elimination' : '']
+              .filter(Boolean)
+              .join('  ·  ')
+            byId('hit-feedback').classList.toggle('head', !!h.out)
+            byId('hitmark').classList.toggle('head', !!h.out)
+            this.audio.play(h.out ? 'head' : 'hit')
+          }
+          if (h.hit === this.id) {
+            this.hurtUntil = performance.now() + 480
+            byId('damage-direction').style.setProperty(
+              '--angle',
+              { front: '0deg', right: '90deg', back: '180deg', left: '270deg' }[h.side] || '0deg'
+            )
+            this.receivedHits.push({ zone: 'body', damage: h.damage, side: h.side, x: 0, y: 1.1 })
+            this.audio.play('hurt')
+            if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+              this.view.flinch = 1
+              navigator.vibrate?.(45)
+            }
+            if (h.out)
+              drawReport(
+                this.receivedHits,
+                this.match.players.find((p) => p.id === e.id)?.name || 'Frag Bomb'
+              )
+          }
+          if (h.out) pushFeed(e.id, h.hit, 'frag')
+        }
+        continue
+      }
       let predictedAlready = false
       if (local && !this.practice && this.localShotCredits > 0) {
         this.localShotCredits--
@@ -1149,23 +1297,7 @@ class ArenaGame {
             this.match.players.find((p) => p.id === e.id)?.name || 'Opponent'
           )
       }
-      if (e.out) {
-        const shooter = this.match.players.find((p) => p.id === e.id),
-          victim = this.match.players.find((p) => p.id === e.hit)
-        if (!shooter || !victim) continue
-        const row = document.createElement('div'),
-          a = document.createElement('span'),
-          b = document.createElement('span')
-        a.textContent = shooter.name
-        b.textContent = victim.name
-        a.style.color = colors[shooter.team]
-        b.style.color = colors[victim.team]
-        row.innerHTML = icon(e.gun ? 'pulse' : 'ion')
-        row.prepend(a)
-        row.append(b)
-        byId('feed').append(row)
-        setTimeout(() => row.remove(), 4500)
-      }
+      if (e.out) pushFeed(e.id, e.hit, e.gun ? 'pulse' : 'ion')
     }
   }
   step() {
@@ -1175,7 +1307,7 @@ class ArenaGame {
     if (p.primaryLost) this.controls.gun = 1
     const cmd = this.controls.command(s.round, ++this.seq)
     if (this.marketOpen)
-      Object.assign(cmd, { forward: 0, side: 0, fire: false, jump: false, reload: false })
+      Object.assign(cmd, { forward: 0, side: 0, fire: false, jump: false, reload: false, throwNade: null })
     this.moving = !!(cmd.forward || cmd.side) && canWalk(s) && p.hp > 0
     this.moveMag =
       this.moving && !p.driving && !p.piloting && !p.swimming && !p.inCableCar && !p.inApc
@@ -1186,7 +1318,7 @@ class ArenaGame {
         round = s.round,
         events = []
       this.localTime += STEP * 1000
-      advanceMatch(s, this.now)
+      advanceMatch(s, this.now, events)
       applyInput(s, p, cmd, this.now, events)
       this.bots.listen(s, events, this.now)
       this.bots.step(s, this.now, events)
@@ -1227,9 +1359,33 @@ class ArenaGame {
           this.localNextShot = Math.max(this.localNextShot, pr.nextShot)
           this.localTrigger = false
         }
+        if (
+          cmd.throwNade &&
+          !pr.driving &&
+          !pr.piloting &&
+          !pr.swimming &&
+          !pr.inCableCar &&
+          !pr.inApc &&
+          !(predMatch.bomb && (predMatch.bomb.planterId === pr.id || predMatch.bomb.defuserId === pr.id)) &&
+          deployed(s, pr, cmd.at) &&
+          (pr.nades?.[cmd.throwNade] || 0) > 0 &&
+          cmd.at >= (pr.nextNadeAt || 0)
+        ) {
+          pr.nades = { ...pr.nades, [cmd.throwNade]: pr.nades[cmd.throwNade] - 1 }
+          pr.reloadAt = 0
+          pr.nextNadeAt = cmd.at + 680
+          pr.nextShot = Math.max(pr.nextShot || 0, cmd.at + 420)
+          this.localNextShot = Math.max(this.localNextShot, pr.nextShot)
+          this.view.triggerThrow(cmd.throwNade)
+          this.audio.play('nade-pin', false)
+          this.localThrowCredits = (this.localThrowCredits || 0) + 1
+          this.localThrowUntil = performance.now() + 1200
+          firedNow = true
+        }
         const index = equipped(pr),
           gear = guns[index]
         if (
+          !cmd.throwNade &&
           !pr.driving &&
           !pr.piloting &&
           !pr.swimming &&
@@ -1244,10 +1400,7 @@ class ArenaGame {
           firedNow = true
           const heat = heatAt(pr, cmd.at)
           const airborne = isAirborne(pr, predMatch)
-          const moveAmt =
-            !pr.driving && !pr.piloting && !pr.swimming && !pr.inCableCar && !pr.inApc
-              ? Math.min(1, Math.hypot(cmd.forward || 0, cmd.side || 0))
-              : 0
+          const moveAmt = moveSpeedFactor(pr, predMatch, cmd.focus)
           const angle = Math.random() * Math.PI * 2
           const radius =
             Math.sqrt(Math.random()) *
@@ -1449,7 +1602,7 @@ class ArenaGame {
         byId('hit-feedback').textContent = 'Fall damage · ' + me.fallHit.damage + ' HP'
         byId('hit-feedback').classList.remove('head')
       }
-      hud(displayMatch, me, now, spectating, this.practice, this.profile.loadout.reticle)
+      hud(displayMatch, me, now, spectating, this.practice, this.profile.loadout.reticle, this.controls.nade)
       byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
       byId('crouch').setAttribute('aria-pressed', String(!!me.crouch))
     }
@@ -1457,7 +1610,7 @@ class ArenaGame {
       const gear = guns[equipped(me)],
         heat = heatAt(me, now),
         airborne = isAirborne(me, displayMatch),
-        moving = this.overlay ? 0 : this.moveMag || 0
+        moving = this.overlay ? 0 : moveSpeedFactor(me, displayMatch, this.controls.focus)
       const spread = spreadAt(gear, heat, this.controls.focus, me.crouch, airborne, moving)
       const radius = Math.min(
         90,
@@ -1500,9 +1653,10 @@ class ArenaGame {
       pitch: this.controls.pitch,
       time: this.time,
       dt,
-      move: this.moving && !this.overlay,
+      move: this.overlay ? 0 : moveSpeedFactor(me, displayMatch, this.controls.focus),
       focus: this.controls.focus,
       now: renderNow,
+      heldNade: this.controls.nade,
       onBoatTurn: (dyaw) => {
         this.controls.yaw = Math.atan2(
           Math.sin(this.controls.yaw + dyaw),
@@ -1522,6 +1676,20 @@ class ArenaGame {
       this.lastCinOpacity = cinStr
       const cinFade = byId('cinematic-fade')
       if (cinFade) cinFade.style.opacity = cinStr
+    }
+    const flashVal = this.playing ? this.view.flashOverlay || 0 : 0
+    const flashStr = flashVal > 0.004 ? flashVal.toFixed(3) : '0'
+    if (flashStr !== this.lastFlashOpacity) {
+      this.lastFlashOpacity = flashStr
+      const flashEl = byId('flash')
+      if (flashEl) flashEl.style.opacity = flashStr
+    }
+    const smokeVal = this.playing ? this.view.smokeVeil || 0 : 0
+    const smokeStr = smokeVal > 0.004 ? (smokeVal * 0.94).toFixed(3) : '0'
+    if (smokeStr !== this.lastSmokeOpacity) {
+      this.lastSmokeOpacity = smokeStr
+      const smokeEl = byId('smoke-veil')
+      if (smokeEl) smokeEl.style.opacity = smokeStr
     }
   }
 }

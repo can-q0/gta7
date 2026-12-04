@@ -59,6 +59,31 @@ import {
   rankForRp,
   sanitizeRules
 } from './ranking.js'
+import {
+  GRENADES,
+  GRENADE_TYPES,
+  defaultGrenades,
+  flashIntensity,
+  insideSmokeAmount,
+  smokeBlocksSight,
+  smokeOpacityAt,
+  smokeRadiusAt,
+  stepGrenades,
+  throwGrenade,
+  validGrenadeType
+} from './grenades.js'
+
+export {
+  GRENADES,
+  GRENADE_TYPES,
+  defaultGrenades,
+  flashIntensity,
+  insideSmokeAmount,
+  smokeBlocksSight,
+  smokeOpacityAt,
+  smokeRadiusAt,
+  validGrenadeType
+}
 
 export const STEP = 1 / 30
 export const WIN_SCORE = 5
@@ -329,6 +354,43 @@ export const spreadAt = (gear, heat, focus, crouch, airborne = false, moving = 0
   }
   return base
 }
+const MOVE_SPEEDS = {
+  stand: { fwd: 5.45, back: 4.45, side: 4.25 },
+  focus: { fwd: 2.7, back: 2.35, side: 2.25 },
+  crouch: { fwd: 2.05, back: 1.9, side: 1.85 }
+}
+function smoothVel(v, target, accelRate, reverseRate, stopRate, dt) {
+  let rate = accelRate
+  if (Math.abs(target) < 0.02 || (v * target > 0 && Math.abs(target) < Math.abs(v))) {
+    rate = stopRate
+  } else if (v * target < -0.04) {
+    rate = reverseRate
+  }
+  const alpha = 1 - Math.exp(-Math.max(0.5, rate) * dt)
+  const next = v + (target - v) * alpha
+  if (Math.abs(target) < 0.02 && Math.abs(next) < 0.04) return 0
+  return next
+}
+export function moveSpeedFactor(p, s, focus = false) {
+  if (
+    !p ||
+    (s && !canWalk(s)) ||
+    p.driving ||
+    p.piloting ||
+    p.swimming ||
+    p.inHeli ||
+    p.inCableCar ||
+    p.inApc ||
+    p.towerLadder ||
+    p.onLadder
+  )
+    return 0
+  const speed = Math.hypot(p.vx || 0, p.vz || 0)
+  if (speed <= 0.32) return 0
+  const pace = guns[equipped(p)]?.pace ?? 1
+  const top = (p.crouch ? MOVE_SPEEDS.crouch.fwd : focus ? MOVE_SPEEDS.focus.fwd : 4.85) * pace
+  return clamp((speed - 0.32) / Math.max(0.4, top - 0.32), 0, 1)
+}
 export function damageAt(gear, distance, head) {
   const fraction = clamp((distance - gear.near) / (gear.far - gear.near), 0, 1)
   const body = gear.damage + fraction * (gear.farDamage - gear.damage)
@@ -409,6 +471,10 @@ export function newMatch(id, options = {}) {
     until: 0,
     winner: -1,
     settlement: null,
+    grenades: [],
+    smokes: [],
+    nadeSeq: 0,
+    nadeAt: 0,
     players: []
   }
 }
@@ -430,7 +496,12 @@ function spawn(p, s, now) {
     yaw: spawnHeading(x, p.team),
     pitch: -0.009,
     crouch: false,
+    vx: 0,
     vy: 0,
+    vz: 0,
+    turnLoad: 0,
+    lastSideDir: 0,
+    lastFwdDir: 0,
     hp: maxHp,
     gun: startGun,
     mags: [guns[p.primary ?? 0].mag, guns[1].mag],
@@ -441,6 +512,13 @@ function spawn(p, s, now) {
     reloadAt: 0,
     nextShot: 0,
     trigger: false,
+    nades: defaultGrenades(),
+    nextNadeAt: 0,
+    throwAt: 0,
+    throwType: null,
+    flashAt: 0,
+    flashUntil: 0,
+    flashPeak: 0,
     ...(s.map === landing.id
       ? {
           ...seaSpawn(p, s, now),
@@ -635,6 +713,9 @@ function beginRound(s, now) {
     s.sidesSwapped = false
   }
   s.winner = -1
+  s.grenades = []
+  s.smokes = []
+  s.nadeAt = now
   for (const p of s.players) spawn(p, s, now)
 }
 export function forceStart(s, now) {
@@ -938,11 +1019,82 @@ export function advanceCompetitiveFill(s, now) {
   return changed
 }
 
-export function advanceMatch(s, now) {
+function recordElimination(s, killer, victim) {
+  victim.deaths++
+  if (s.heli?.pilot === victim.id) {
+    s.heli.pilot = null
+    victim.piloting = false
+  }
+  victim.inHeli = false
+  if (s.bomb?.planterId === victim.id) {
+    s.bomb.planterId = null
+    s.bomb.plantProgress = 0
+  }
+  if (s.bomb?.defuserId === victim.id) {
+    s.bomb.defuserId = null
+    s.bomb.defuseProgress = 0
+  }
+  if (killer && victim.team !== killer.team) {
+    killer.frags++
+    killer.elimRpSum = (killer.elimRpSum || 0) + (victim.rp ?? DEFAULT_RP)
+    killer.elimCount = (killer.elimCount || 0) + 1
+  }
+}
+
+function floorYAt(mapId, x, z, curY = 0) {
+  if (mapId === alpine.id) {
+    const hit = alpineFloorAt(x, z, curY + 0.15)
+    return hit ? hit.y : ALPINE_Y_LOW
+  }
+  if (mapId === blackwater.id) {
+    const hit = blackwaterFloorAt(x, z, curY + 0.15)
+    return hit ? hit.y : BLACKWATER_Y_GROUND
+  }
+  if (mapId === landing.id) {
+    if (onTowerDeck({ x, y: curY, z })) return tower.h
+    return dryLand(x, z) ? 0 : landing.water
+  }
+  return 0
+}
+
+const nadeContext = {
+  arenaMap,
+  mapBoxes,
+  wallDistance,
+  lookVector,
+  eyeHeight,
+  deployed,
+  floorYAt,
+  damageBoat,
+  damageHeli,
+  onKill: recordElimination,
+  onSurvivors: checkSurvivors
+}
+
+export function advanceMatch(s, now, events = null) {
   if (s.map === landing.id && s.boat && (!s.boat.driver || s.boat.sinking || !s.boat.manual))
     stepBoat(s, now)
   if (s.map === blacktop.id && s.heli && (!s.heli.pilot || s.heli.destroyed || s.heli.extracted))
     stepHeli(s, now)
+  if (s.smokes?.length) {
+    s.smokes = s.smokes.filter((sm) => now < sm.endAt)
+  }
+  if (s.grenades?.length) {
+    const prevAt = s.nadeAt && s.nadeAt <= now ? s.nadeAt : now - STEP * 1000
+    const rawMs = Math.max(0, now - prevAt)
+    const totalMs = Math.min(3500, rawMs)
+    if (totalMs > 0.5) {
+      const steps = Math.max(1, Math.min(105, Math.ceil(totalMs / (STEP * 1000))))
+      const sliceMs = totalMs / steps
+      const sliceDt = sliceMs / 1000
+      for (let i = 1; i <= steps; i++) {
+        stepGrenades(s, i === steps ? now : prevAt + sliceMs * i, sliceDt, nadeContext, events)
+      }
+    } else {
+      stepGrenades(s, now, 0, nadeContext, events)
+    }
+  }
+  s.nadeAt = now
   const boat = s.map === landing.id ? boatState(s, now) : null
   for (const p of s.players) {
     if (s.map === landing.id && p.hp) {
@@ -1022,73 +1174,153 @@ export function advanceMatch(s, now) {
     endRound(s, totals[0] === totals[1] ? -1 : Number(totals[1] > totals[0]), now)
   }
 }
-export const deployed = (s, p, now) =>
-  !(
+export function deployed(s, p, now) {
+  return !(
     s?.map === landing.id &&
     s.phase === 'countdown' &&
     p.team === 1 &&
     now < s.arrival - landing.approach + landing.defenderDelay
   )
+}
 export function walk(p, cmd, s, now) {
-  if (!deployed(s, p, now)) return
+  if (!deployed(s, p, now)) {
+    p.vx = 0
+    p.vz = 0
+    p.turnLoad = 0
+    p.lastSideDir = 0
+    p.lastFwdDir = 0
+    return
+  }
   p.crouch = !!cmd.crouch && !p.swimming
-  const f = cmd.forward,
-    r = cmd.side,
-    scale =
-      (STEP * guns[equipped(p)].pace * (p.crouch ? 2.15 : cmd.focus ? 3 : 5.8)) /
-      Math.max(1, Math.hypot(f, r))
+  const pace = guns[equipped(p)].pace
+  const profile = p.crouch ? MOVE_SPEEDS.crouch : cmd.focus ? MOVE_SPEEDS.focus : MOVE_SPEEDS.stand
+  const f = clamp(cmd.forward || 0, -1, 1)
+  const r = clamp(cmd.side || 0, -1, 1)
+  const mag = Math.hypot(f, r)
+  const nf = mag > 1 ? f / mag : f
+  const nr = mag > 1 ? r / mag : r
   const sin = Math.sin(cmd.yaw),
     cos = Math.cos(cmd.yaw)
-  if (s?.map === landing.id)
-    return moveLanding(
-      p,
-      s,
-      cmd,
-      now,
-      (r * cos - f * sin) * scale,
-      (-f * cos - r * sin) * scale,
-      STEP,
-      openFloor
-    )
-  if (s?.map === blacktop.id)
-    return moveBlacktop(
-      p,
-      s,
-      cmd,
-      now,
-      (r * cos - f * sin) * scale,
-      (-f * cos - r * sin) * scale,
-      STEP,
-      openFloor
-    )
-  if (s?.map === alpine.id)
-    return moveAlpine(
-      p,
-      s,
-      cmd,
-      now,
-      (r * cos - f * sin) * scale,
-      (-f * cos - r * sin) * scale,
+  const fx = -sin,
+    fz = -cos,
+    rx = cos,
+    rz = -sin
+  const nonFoot = !!(
+    p.swimming ||
+    p.driving ||
+    p.piloting ||
+    p.inHeli ||
+    p.inCableCar ||
+    p.inApc ||
+    p.towerLadder ||
+    p.onLadder
+  )
+  let dx, dz
+  if (nonFoot) {
+    p.vx = 0
+    p.vz = 0
+    p.turnLoad = 0
+    p.lastSideDir = 0
+    p.lastFwdDir = 0
+    const tFwd = nf * (nf >= 0 ? profile.fwd : profile.back) * pace
+    const tSide = nr * profile.side * pace
+    dx = (fx * tFwd + rx * tSide) * STEP
+    dz = (fz * tFwd + rz * tSide) * STEP
+  } else {
+    const airborne = isAirborne(p, s)
+    const curVx = p.vx || 0
+    const curVz = p.vz || 0
+    const vFwd = curVx * fx + curVz * fz
+    const vSide = curVx * rx + curVz * rz
+    let turnLoad = Math.max(0, (p.turnLoad || 0) - STEP * 1.45)
+    const sideDir = Math.abs(nr) > 0.15 ? Math.sign(nr) : 0
+    const fwdDir = Math.abs(nf) > 0.15 ? Math.sign(nf) : 0
+    if (sideDir !== 0) {
+      if (p.lastSideDir && sideDir === -p.lastSideDir) turnLoad = Math.min(1, turnLoad + 0.48)
+      p.lastSideDir = sideDir
+    } else if (Math.abs(vSide) < 0.25 && turnLoad < 0.05) {
+      p.lastSideDir = 0
+    }
+    if (fwdDir !== 0) {
+      if (p.lastFwdDir && fwdDir === -p.lastFwdDir) turnLoad = Math.min(1, turnLoad + 0.42)
+      p.lastFwdDir = fwdDir
+    } else if (Math.abs(vFwd) < 0.25 && turnLoad < 0.05) {
+      p.lastFwdDir = 0
+    }
+    p.turnLoad = turnLoad
+    const speedScale = 1 - 0.5 * turnLoad
+    const rateScale = 1 - 0.55 * turnLoad
+    const tFwd = nf * (nf >= 0 ? profile.fwd : profile.back) * pace * speedScale
+    const tSide = nr * profile.side * pace * speedScale
+    const nextFwd = smoothVel(
+      vFwd,
+      tFwd,
+      (airborne ? 6.5 : 11.5 * rateScale) * pace,
+      (airborne ? 4.5 : 8.2 * rateScale) * pace,
+      airborne ? 1.6 : 15.0 * pace,
       STEP
     )
-  if (s?.map === blackwater.id)
-    return moveBlackwater(
-      p,
-      s,
-      cmd,
-      now,
-      (r * cos - f * sin) * scale,
-      (-f * cos - r * sin) * scale,
+    const nextSide = smoothVel(
+      vSide,
+      tSide,
+      (airborne ? 5.8 : 9.5 * rateScale) * pace,
+      (airborne ? 4.2 : 7.2 * rateScale) * pace,
+      airborne ? 1.6 : 14.5 * pace,
       STEP
     )
-  const x = p.x + (r * cos - f * sin) * scale
-  const z = p.z + (-f * cos - r * sin) * scale
-  if (openFloor(x, p.z)) p.x = x
-  if (openFloor(p.x, z)) p.z = z
-  if (cmd.jump && !p.y && !p.crouch) p.vy = 5.1
-  p.vy -= 15 * STEP
-  p.y = Math.max(0, p.y + p.vy * STEP)
-  if (!p.y) p.vy = 0
+    p.vx = fx * nextFwd + rx * nextSide
+    p.vz = fz * nextFwd + rz * nextSide
+    if (Math.hypot(p.vx, p.vz) < 0.04 && mag < 0.01) {
+      p.vx = 0
+      p.vz = 0
+    }
+    dx = p.vx * STEP
+    dz = p.vz * STEP
+  }
+  const prevX = p.x,
+    prevZ = p.z
+  const wasRiding = !!p.riding
+  if (s?.map === landing.id) {
+    moveLanding(p, s, cmd, now, dx, dz, STEP, openFloor)
+  } else if (s?.map === blacktop.id) {
+    moveBlacktop(p, s, cmd, now, dx, dz, STEP, openFloor)
+  } else if (s?.map === alpine.id) {
+    moveAlpine(p, s, cmd, now, dx, dz, STEP)
+  } else if (s?.map === blackwater.id) {
+    moveBlackwater(p, s, cmd, now, dx, dz, STEP)
+  } else {
+    const x = p.x + dx
+    const z = p.z + dz
+    if (openFloor(x, p.z)) p.x = x
+    if (openFloor(p.x, z)) p.z = z
+    if (cmd.jump && !p.y && !p.crouch) p.vy = 5.1
+    p.vy -= 15 * STEP
+    p.y = Math.max(0, p.y + p.vy * STEP)
+    if (!p.y) p.vy = 0
+  }
+  const busyBomb =
+    (s?.map === blacktop.id || s?.map === alpine.id || s?.map === blackwater.id) &&
+    (s.bomb?.planterId === p.id || s.bomb?.defuserId === p.id)
+  if (
+    p.swimming ||
+    p.driving ||
+    p.piloting ||
+    p.inHeli ||
+    p.inCableCar ||
+    p.inApc ||
+    p.towerLadder ||
+    p.onLadder ||
+    busyBomb
+  ) {
+    p.vx = 0
+    p.vz = 0
+    p.turnLoad = 0
+    p.lastSideDir = 0
+    p.lastFwdDir = 0
+  } else if (!wasRiding && !p.riding && !nonFoot) {
+    if (Math.abs(dx) > 1e-4 && Math.abs(p.x - prevX) < Math.abs(dx) * 0.25) p.vx = 0
+    if (Math.abs(dz) > 1e-4 && Math.abs(p.z - prevZ) < Math.abs(dz) * 0.25) p.vz = 0
+  }
 }
 export function lookVector(yaw, pitch) {
   const h = Math.cos(pitch)
@@ -1293,10 +1525,7 @@ function shoot(s, p, cmd, now, events) {
     gear = guns[index],
     heat = heatAt(p, now),
     airborne = isAirborne(p, s),
-    moving =
-      canWalk(s) && !p.driving && !p.piloting && !p.swimming && !p.inCableCar && !p.inApc
-        ? Math.min(1, Math.hypot(cmd.forward || 0, cmd.side || 0))
-        : 0
+    moving = moveSpeedFactor(p, s, cmd.focus)
   const angle = Math.random() * Math.PI * 2
   const radius = Math.sqrt(Math.random()) * spreadAt(gear, heat, cmd.focus, p.crouch, airborne, moving)
   const dir = lookVector(
@@ -1373,25 +1602,7 @@ function shoot(s, p, cmd, now, events) {
     impact.damage = Math.min(target.hp, damage)
     target.hp -= impact.damage
     if (!target.hp) {
-      target.deaths++
-      if (s.heli?.pilot === target.id) {
-        s.heli.pilot = null
-        target.piloting = false
-      }
-      target.inHeli = false
-      if (s.bomb?.planterId === target.id) {
-        s.bomb.planterId = null
-        s.bomb.plantProgress = 0
-      }
-      if (s.bomb?.defuserId === target.id) {
-        s.bomb.defuserId = null
-        s.bomb.defuseProgress = 0
-      }
-      if (target.team !== p.team) {
-        p.frags++
-        p.elimRpSum = (p.elimRpSum || 0) + (target.rp ?? DEFAULT_RP)
-        p.elimCount = (p.elimCount || 0) + 1
-      }
+      recordElimination(s, p, target)
     }
   }
   events.push({
@@ -1443,6 +1654,12 @@ export function applyInput(s, p, cmd, now, events) {
     (s.bomb?.planterId === p.id || s.bomb?.defuserId === p.id)
   )
     return
+  if (cmd.throwNade && validGrenadeType(cmd.throwNade)) {
+    if (throwGrenade(s, p, cmd.throwNade, !!cmd.lob, now, nadeContext, events)) {
+      p.trigger = false
+      return
+    }
+  }
   const gear = guns[equipped(p)]
   if (
     (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&

@@ -548,11 +548,107 @@ export class ArenaAudio {
     } else if (kind === 'bomb-blast') {
       tone(0, 0.95, 115, 24, 0.34, 'sawtooth')
       tone(0.04, 0.72, 72, 18, 0.28, 'triangle')
+    } else if (kind === 'nade-pin') {
+      // Crisp metallic safety pin pull + spoon click
+      tone(0, 0.045, 2650, 3400, 0.075, 'triangle')
+      tone(0.055, 0.04, 1820, 1150, 0.065, 'sine')
+    } else if (kind === 'nade-bounce') {
+      // Metallic canister bounce clink
+      tone(0, 0.042, 1640, 920, 0.085, 'triangle')
+      tone(0.015, 0.032, 2420, 1480, 0.045, 'sine')
+    } else if (kind === 'nade-smoke') {
+      // Pressurized smoke canister pop + rushing hiss
+      if (!this.noise) {
+        this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
+        const data = this.noise.getChannelData(0)
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      }
+      tone(0, 0.14, 240, 72, 0.14, 'triangle')
+      for (let i = 0; i < 4; i++) {
+        const n = c.createBufferSource(),
+          f = c.createBiquadFilter(),
+          g = c.createGain(),
+          at = t + i * 0.18
+        n.buffer = this.noise
+        f.type = 'bandpass'
+        f.frequency.setValueAtTime(2200 - i * 280, at)
+        f.Q.value = 0.7
+        g.gain.setValueAtTime(0.001, at)
+        g.gain.exponentialRampToValueAtTime(0.11 * level * (1 - i * 0.16), at + 0.03)
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.23)
+        n.connect(f).connect(g).connect(c.destination)
+        n.start(at)
+        n.stop(at + 0.24)
+      }
+    } else if (kind === 'nade-flash') {
+      // High-SPL percussive stun bang
+      if (!this.noise) {
+        this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
+        const data = this.noise.getChannelData(0)
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      }
+      const n = c.createBufferSource(),
+        f = c.createBiquadFilter(),
+        g = c.createGain()
+      n.buffer = this.noise
+      f.type = 'highpass'
+      f.frequency.setValueAtTime(1400, t)
+      g.gain.setValueAtTime(0.38 * level, t)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22)
+      n.connect(f).connect(g).connect(c.destination)
+      n.start(t)
+      n.stop(t + 0.23)
+      tone(0, 0.18, 920, 140, 0.24, 'sawtooth')
+    } else if (kind === 'nade-frag') {
+      // Deep concussive frag blast + shrapnel crackle
+      if (!this.noise) {
+        this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
+        const data = this.noise.getChannelData(0)
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      }
+      tone(0, 0.72, 138, 24, 0.36, 'sawtooth')
+      tone(0.02, 0.56, 86, 20, 0.3, 'triangle')
+      for (let i = 0; i < 2; i++) {
+        const n = c.createBufferSource(),
+          f = c.createBiquadFilter(),
+          g = c.createGain(),
+          at = t + i * 0.12
+        n.buffer = this.noise
+        f.type = 'lowpass'
+        f.frequency.setValueAtTime(i === 0 ? 1850 : 950, at)
+        f.frequency.exponentialRampToValueAtTime(220, at + 0.23)
+        g.gain.setValueAtTime(0.32 * level * (1 - i * 0.4), at)
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.23)
+        n.connect(f).connect(g).connect(c.destination)
+        n.start(at)
+        n.stop(at + 0.24)
+      }
     } else if (kind === 'head') {
       tone(0, 0.09, 1280, 1760, 0.12)
       tone(0.042, 0.12, 1890, 2350, 0.075)
     } else if (kind === 'hit') tone(0, 0.085, 770, 1030, 0.11)
     else if (kind === 'hurt') tone(0, 0.16, 126, 46, 0.19, 'triangle')
     else tone(0, 0.14, 530, 745, 0.1)
+  }
+  flashTinnitus(strength = 0.8) {
+    const c = this.ctx
+    if (this.muted || c?.state !== 'running' || strength < 0.25) return
+    const t = c.currentTime
+    const dur = 0.8 + strength * 1.9
+    const osc = c.createOscillator(),
+      gain = c.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(3450, t)
+    osc.frequency.exponentialRampToValueAtTime(2850, t + dur)
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.exponentialRampToValueAtTime(0.048 * strength, t + 0.04)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    osc.connect(gain).connect(c.destination)
+    osc.onended = () => {
+      osc.disconnect()
+      gain.disconnect()
+    }
+    osc.start(t)
+    osc.stop(t + dur + 0.02)
   }
 }
