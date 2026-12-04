@@ -515,10 +515,14 @@ export function alpineSnowPaving() {
         vec3 snowCol = mix(snowBlue, snowLit, smoothstep(0.28, 0.74, sMacro * 0.7 + sFine.r * 0.3));
         vec3 concreteCol = vec3(0.24, 0.27, 0.30) * (0.86 + 0.28 * sGrain);
 
-        // Expansion slab seams on cleared concrete paths
+        // Expansion slab seams on cleared concrete paths (screen-space fwidth anti-aliased -> zero shimmer!)
         vec2 cGrid = abs(fract(sp / 4.0 + 0.5) - 0.5) * 4.0;
-        float cSeam = 1.0 - smoothstep(0.015, 0.045, min(cGrid.x, cGrid.y));
-        concreteCol *= (1.0 - cSeam * 0.34);
+        vec2 cFw = max(fwidth(sp), vec2(0.012));
+        float cDistFade = 1.0 - smoothstep(14.0, 42.0, length(cameraPosition - dockPoint));
+        float cSeamX = 1.0 - smoothstep(0.016, 0.032 + cFw.x * 1.4, cGrid.x);
+        float cSeamY = 1.0 - smoothstep(0.016, 0.032 + cFw.y * 1.4, cGrid.y);
+        float cSeam = max(cSeamX, cSeamY) * cDistFade;
+        concreteCol *= (1.0 - cSeam * 0.30);
 
         // Compressed snowy boot-tread rim between snow and cleared concrete
         float slush = smoothstep(0.18, 0.55, cleared) * (1.0 - smoothstep(0.55, 0.88, cleared));
@@ -611,8 +615,10 @@ export function alpineArchitecturalPBR(material, { snowCap = true, localSpace = 
       float apGrain = texture2D(aggregate, apTile * 0.68).r - 0.5;
       float apMacro = texture2D(aggregate, apTile * 0.12 + vec2(0.23, 0.41)).r - 0.5;
       float apStreak = texture2D(aggregate, apTile * vec2(0.52, 0.075)).r - 0.5;
-      // Subtle concrete formwork horizontal joints on vertical concrete surfaces
-      float apForm = ${isMetal ? '0.0' : 'step(apAxis.y, 0.5) * (1.0 - smoothstep(0.015, 0.045, abs(fract(dockPoint.y / 1.45) - 0.5) * 1.45)) * 0.14'};
+      // Subtle concrete formwork horizontal joints on vertical concrete surfaces (fwidth anti-aliased!)
+      float apDist = length(cameraPosition - dockPoint);
+      float apFormFw = max(fwidth(dockPoint.y), 0.01);
+      float apForm = ${isMetal ? '0.0' : 'step(apAxis.y, 0.5) * (1.0 - smoothstep(0.018, 0.036 + apFormFw * 1.5, abs(fract(dockPoint.y / 1.45) - 0.5) * 1.45)) * (1.0 - smoothstep(14.0, 40.0, apDist)) * 0.13'};
       // Vertical contact darkening near each floor tier (-3.6, 0.0, 4.0)
       float dTier = min(abs(dockPoint.y + 3.6), min(abs(dockPoint.y), abs(dockPoint.y - 4.0)));
       float apBaseAO = (1.0 - smoothstep(0.0, 0.58, dTier)) * step(apAxis.y, 0.6);
@@ -665,13 +671,25 @@ export function alpineGrateFloor() {
     {
       pigment: `
         vec2 gp = dockPoint.xz;
-        vec2 gCell = abs(fract(gp * 6.0) - 0.5);
-        float bar = max(1.0 - smoothstep(0.08, 0.14, gCell.x), 1.0 - smoothstep(0.08, 0.14, gCell.y));
+        float gDist = length(cameraPosition - dockPoint);
+        // Anti-aliased grating grid using fwidth() + analytical distance fade (zero Moire shimmer!)
+        vec2 gUv = gp * 4.5;
+        vec2 gCell = abs(fract(gUv) - 0.5);
+        vec2 gFw = max(fwidth(gUv), vec2(0.02));
+        float barX = 1.0 - smoothstep(0.09, 0.14 + gFw.x * 1.35, gCell.x);
+        float barY = 1.0 - smoothstep(0.09, 0.14 + gFw.y * 1.35, gCell.y);
+        float gFade = 1.0 - smoothstep(7.0, 22.0, gDist);
+        float bar = mix(0.36, max(barX, barY), gFade);
+
         vec2 gPanel = abs(fract(gp / 2.0 + 0.5) - 0.5) * 2.0;
-        float seam = 1.0 - smoothstep(0.015, 0.04, min(gPanel.x, gPanel.y));
+        vec2 gPFw = max(fwidth(gp), vec2(0.012));
+        float seamX = 1.0 - smoothstep(0.016, 0.032 + gPFw.x * 1.35, gPanel.x);
+        float seamY = 1.0 - smoothstep(0.016, 0.032 + gPFw.y * 1.35, gPanel.y);
+        float seam = max(seamX, seamY) * (1.0 - smoothstep(14.0, 38.0, gDist));
+
         float wear = texture2D(aggregate, gp * 0.35).r;
-        vec3 col = mix(vec3(0.11, 0.135, 0.16), vec3(0.32, 0.37, 0.41), bar * 0.72 + 0.28);
-        col *= (0.85 + 0.3 * wear) * (1.0 - seam * 0.38);
+        vec3 col = mix(vec3(0.13, 0.155, 0.18), vec3(0.32, 0.37, 0.41), bar * 0.68 + 0.30);
+        col *= (0.86 + 0.28 * wear) * (1.0 - seam * 0.34);
         diffuseColor.rgb = col;
       `,
       roughness: `
@@ -687,11 +705,14 @@ export function alpineWindowGlass() {
   return new T.MeshStandardMaterial({
     color: '#9ec4d9',
     metalness: 0.22,
-    roughness: 0.07,
+    roughness: 0.08,
     transparent: true,
     opacity: 0.22,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
     side: T.DoubleSide,
-    envMapIntensity: 1.75
+    envMapIntensity: 1.65
   })
 }

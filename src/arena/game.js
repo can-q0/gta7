@@ -1419,6 +1419,11 @@ class ArenaGame {
       }
     })
     byId('scope').hidden = !this.view.scoped
+    const cinFade = byId('cinematic-fade')
+    if (cinFade) {
+      const a = this.view.cinematicFade || 0
+      cinFade.style.opacity = a > 0.004 ? a.toFixed(3) : '0'
+    }
   }
 }
 

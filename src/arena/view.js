@@ -369,8 +369,9 @@ export class ArenaView {
     this.frameIndex = 0
 
     this.environments = new Map()
-    this.eye = new T.PerspectiveCamera(69, 1, 0.18, 950)
+    this.eye = new T.PerspectiveCamera(69, 1, 0.22, 950)
     this.cameraTarget = new T.Vector3()
+    this.cinematicFade = 0
     this.eye.rotation.order = 'YXZ'
     this.handScene = new T.Scene()
     this.handEye = new T.PerspectiveCamera(54, 1, 0.018, 5)
@@ -728,10 +729,20 @@ export class ArenaView {
       match?.phase === 'countdown' &&
       alpineCar
     )
-    const alpineCinBlend = alpineCinematic
-      ? match.round <= 1
-        ? Math.max(0, Math.min(1, (alpineCar.progress - 0.56) / 0.24))
-        : Math.max(0, Math.min(1, (alpineCar.progress - 0.28) / 0.26))
+    // Clean 2-phase cable car arrival:
+    // Phase 1 (progress < cutT): open-air exterior aerial tracking shot well clear of cabins, pylons & cliff walls.
+    // Brief 260ms dark-frost cinema cut masks the transition (zero roof/wall clipping, zero Euler twist).
+    // Phase 2 (progress >= cutT): sway-synced first-person cabin ride-in with smooth weapon raise & door opening!
+    const alpineCut = match?.round <= 1 ? 0.46 : 0.24
+    const alpineCutHalf = match?.round <= 1 ? 0.036 : 0.055
+    const alpineExterior = !!(alpineCinematic && alpineCar.progress < alpineCut)
+    const alpineInterior = !!(alpineCinematic && alpineCar.progress >= alpineCut)
+    const cinFadeRaw = alpineCinematic
+      ? Math.max(0, 1 - Math.abs(alpineCar.progress - alpineCut) / alpineCutHalf)
+      : 0
+    this.cinematicFade = cinFadeRaw * cinFadeRaw * (3 - 2 * cinFadeRaw)
+    const alpineWeaponRaise = alpineInterior
+      ? Math.max(0, Math.min(1, (alpineCar.progress - alpineCut) / 0.14))
       : 1
     const vision = subject && subject.id === id,
       inHand =
@@ -740,7 +751,7 @@ export class ArenaView {
         !subject.driving &&
         !subject.piloting &&
         !subject.swimming &&
-        (!alpineCinematic || alpineCinBlend > 0.86)
+        !alpineExterior
     const k = 1 - Math.exp(-dt * 18)
     for (const a of this.avatars.values()) a.root.visible = a.shade.visible = false
     for (const p of match?.players || []) {
@@ -804,8 +815,12 @@ export class ArenaView {
       a.stride = reset ? 0 : a.stride + travel * 5.6
       const stroke = sea * 5.4 + p.slot * 0.75
       const steer = p.driving && boat ? boat.steer || 0 : 0
-      a.pivot.rotation.x = p.driving || p.piloting ? 0.08 : swimLean(p)
-      a.pivot.rotation.z = p.driving ? -steer * 0.09 : 0
+      const pCarSway =
+        alpineMap && p.inCableCar && alpineCar
+          ? alpineCar.sway * ((p.cableBay || 0) === 0 ? 1 : -0.92)
+          : 0
+      a.pivot.rotation.x = p.driving || p.piloting ? 0.08 : pCarSway ? pCarSway * 0.45 : swimLean(p)
+      a.pivot.rotation.z = p.driving ? -steer * 0.09 : pCarSway * 0.85
       for (const [i, joint] of a.shoulders.entries()) {
         if (p.driving || p.piloting) {
           // Animated driving/piloting posture: both arms reach forward to grip controls.
@@ -881,24 +896,24 @@ export class ArenaView {
       const subjWorld = manualOnDeck ? boatWorld(boat, subjLoc.x, subjLoc.z) : null
       const pilotingHeli = !!(heliMap && heli && subject.inHeli && subject.piloting)
       const ridingHeli = !!(heliMap && heli && subject.inHeli && !subject.piloting)
-      if (alpineCinematic) {
-        // Dramatic alpine cable car arrival cinematic:
-        // Sweeps past both moving industrial cabins suspended over the glacial valley & peaks,
-        // then glides seamlessly into the player's first-person eye inside the cabin as doors open!
+      if (alpineExterior) {
+        // Phase 1: Unobstructed open-air mountain tracking shot framing both ascending cabins & the cliffside outpost
         const bay = CABLE_BAYS[subject.cableBay || 0] || CABLE_BAYS[0]
-        const fpX = bay.x + (subject.cabinLx || 0)
-        const fpY = alpineCar.y + eyeHeight(subject)
-        const fpZ = alpineCar.z + (subject.cabinLz || 0)
         const sideSign = bay.x < 0 ? -1 : 1
-        const prog = alpineCar.progress
-        const extX = bay.x + sideSign * (11.5 - prog * 5.2)
-        const extY = alpineCar.y + 5.6 - prog * 2.1
-        const extZ = alpineCar.z + 11.8 - prog * 4.2
-        const smooth = alpineCinBlend * alpineCinBlend * (3 - 2 * alpineCinBlend)
+        const phase1T = Math.max(0, Math.min(1, alpineCar.progress / Math.max(0.01, alpineCut)))
+        const extX = bay.x + sideSign * (12.5 - phase1T * 3.8)
+        const extY = alpineCar.y + 5.2 - phase1T * 1.4
+        const extZ = alpineCar.z + 13.5 - phase1T * 3.5
+        this.cameraTarget.set(extX, extY, extZ)
+      } else if (alpineInterior) {
+        // Phase 2: Exact first-person cabin eye synced to cable car suspension sway
+        const bay = CABLE_BAYS[subject.cableBay || 0] || CABLE_BAYS[0]
+        const carSway = alpineCar.sway * ((subject.cableBay || 0) === 0 ? 1 : -0.92)
+        const eyeH = eyeHeight(subject)
         this.cameraTarget.set(
-          extX + (fpX - extX) * smooth,
-          extY + (fpY - extY) * smooth,
-          extZ + (fpZ - extZ) * smooth
+          bay.x + (subject.cabinLx || 0) - Math.sin(carSway) * eyeH,
+          alpineCar.y + Math.cos(carSway) * eyeH,
+          alpineCar.z + (subject.cabinLz || 0) + Math.sin(carSway * 0.45) * eyeH
         )
       } else if (pilotingHeli) {
         // Elevated tactical 3rd-person chase camera behind the helicopter for clear landing & flight!
@@ -936,25 +951,17 @@ export class ArenaView {
       this.cameraDeckZ = subject.riding && !manualOnDeck ? center : null
       this.cameraOwner = subject.id
       this.cameraRound = match.round
-      if (alpineCinematic && alpineCinBlend < 0.99) {
-        // Smoothly sweep gaze from the approaching cliffside Alpine Outpost into the player's first-person look
+      if (alpineExterior) {
+        // Pure lookAt framing both ascending cabins, overhead cables & the illuminated cliffside outpost ahead
         const bay = CABLE_BAYS[subject.cableBay || 0] || CABLE_BAYS[0]
-        const smooth = alpineCinBlend * alpineCinBlend * (3 - 2 * alpineCinBlend)
-        this.eye.lookAt(
-          bay.x * (0.3 + 0.7 * smooth),
-          alpineCar.y + 3.2 - smooth * 1.4,
-          alpineCar.z - 28
-        )
-        if (smooth > 0.05) {
-          const targetYaw = vision ? yaw : subject.yaw
-          const targetPitch = vision ? pitch : subject.pitch
-          this.eye.rotation.y += angleDelta(this.eye.rotation.y, targetYaw) * smooth
-          this.eye.rotation.x += (targetPitch - this.eye.rotation.x) * smooth
-          this.eye.rotation.z = alpineCar.sway * 0.45 * smooth
-        }
+        const phase1T = Math.max(0, Math.min(1, alpineCar.progress / Math.max(0.01, alpineCut)))
+        this.eye.lookAt(bay.x * 0.28, alpineCar.y + 2.6 + phase1T * 0.8, alpineCar.z - 22)
       } else if (pilotingHeli) {
         this.eye.lookAt(heli.x, (heli.y || 0) + 1.4, heli.z)
       } else {
+        const carRoll = alpineInterior
+          ? alpineCar.sway * ((subject.cableBay || 0) === 0 ? 1 : -0.92) * 0.65
+          : 0
         this.eye.rotation.set(
           vision
             ? pitch + heatAt(me, now) * guns[equipped(me)].climb + this.flinch * 0.012
@@ -967,6 +974,7 @@ export class ArenaView {
               ? this.eye.rotation.y + angleDelta(this.eye.rotation.y, subject.yaw) * k
               : subject.yaw,
           (vision ? this.flinch * 0.016 : 0) +
+            carRoll +
             (subject.riding && raid
               ? hull.roll * 0.48
               : subject.swimming
@@ -1010,10 +1018,11 @@ export class ArenaView {
         carry[1] * weight - sight * this.focus - dip * 0.13,
         carry[2] + this.kick * 0.047
       )
+      const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
       this.rig.position.x += (move ? Math.cos(this.bob) * 0.008 : 0) * weight
-      this.rig.position.y += Math.sin(time * 1.6) * 0.0018
+      this.rig.position.y += Math.sin(time * 1.6) * 0.0018 - (1 - raiseEase) * 0.24
       this.rig.rotation.set(
-        this.kick * 0.077 - dip * 0.45,
+        this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42,
         carryYaw * weight + dip * 0.35,
         -0.04 * weight - dip * 0.59
       )

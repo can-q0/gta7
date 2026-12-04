@@ -104,31 +104,31 @@ export function alpineStaircase(parent, r) {
     const f = (i + 0.5) / steps
     const sy = r.yLow + (r.yHigh - r.yLow) * f
     const sz = r.lowEnd + spanZ * f
-    // Solid tread & riser block
-    box(g, r.x, sy - stepH * 0.5, sz, r.w - 0.16, stepH + 0.08, Math.abs(stepZ) + 0.06, treadMat)
-    // Anti-slip brushed aluminum / safety yellow leading edge strip
+    // Solid tread & riser block (exact non-overlapping Z depth & Y height -> zero side-face z-fighting)
+    box(g, r.x, sy - stepH * 0.5, sz, r.w - 0.16, stepH, Math.abs(stepZ), treadMat)
+    // Anti-slip brushed aluminum / safety yellow leading edge strip strictly above tread top
     box(
       g,
       r.x,
-      sy + 0.008,
-      sz - Math.sign(spanZ) * Math.abs(stepZ) * 0.42,
-      r.w - 0.22,
-      0.025,
+      sy + 0.014,
+      sz - Math.sign(spanZ) * Math.abs(stepZ) * 0.4,
+      r.w - 0.28,
+      0.024,
       0.075,
       i === 0 || i === steps - 1 ? ALPINE_PALETTE.safetyAmber : ALPINE_PALETTE.steelLight
     )
   }
   // Twin structural steel stringer beams & tubular safety handrails along both edges
   for (const side of [-1, 1]) {
-    const sx = r.x + side * (r.w / 2 - 0.07)
-    rod(g, [sx, r.yLow - 0.16, r.lowEnd], [sx, r.yHigh - 0.16, r.highEnd], 0.11, ALPINE_PALETTE.steelDark, 6)
+    const sx = r.x + side * (r.w / 2 - 0.06)
+    rod(g, [sx, r.yLow - 0.16, r.lowEnd], [sx, r.yHigh - 0.16, r.highEnd], 0.1, ALPINE_PALETTE.steelDark, 6)
     rod(g, [sx, r.yLow + 0.96, r.lowEnd], [sx, r.yHigh + 0.96, r.highEnd], 0.036, ALPINE_PALETTE.steelLight, 6)
     rod(g, [sx, r.yLow + 0.52, r.lowEnd], [sx, r.yHigh + 0.52, r.highEnd], 0.024, ALPINE_PALETTE.steelMid, 6)
     for (let k = 0; k <= 3; k++) {
       const f = k / 3
       const py = r.yLow + (r.yHigh - r.yLow) * f
       const pz = r.lowEnd + spanZ * f
-      box(g, sx, py + 0.48, pz, 0.06, 0.98, 0.06, ALPINE_PALETTE.steelDark)
+      box(g, sx, py + 0.48, pz, 0.055, 0.94, 0.055, ALPINE_PALETTE.steelDark)
     }
   }
   return g
@@ -143,24 +143,28 @@ export function alpineRailing(parent, b, glassMat = null) {
   const baseY = b.y0
   // Concrete/steel kick curb
   box(g, b.x, baseY + 0.14, b.z, b.w, 0.28, b.d, ALPINE_PALETTE.concreteDark)
-  // Top handrail & mid rail
-  box(g, b.x, b.y1 - 0.04, b.z, isX ? len : 0.09, 0.08, isX ? 0.09 : len, ALPINE_PALETTE.steelDark)
-  box(g, b.x, baseY + h * 0.55, b.z, isX ? len : 0.055, 0.05, isX ? 0.055 : len, ALPINE_PALETTE.steelLight)
-  // Vertical stanchion posts every ~2.2m
+  // Top handrail & mid rail (non-coplanar widths vs posts -> zero corner z-fighting)
+  box(g, b.x, b.y1 - 0.04, b.z, isX ? len : 0.11, 0.08, isX ? 0.11 : len, ALPINE_PALETTE.steelDark)
+  box(g, b.x, baseY + h * 0.55, b.z, isX ? len - 0.14 : 0.045, 0.045, isX ? 0.045 : len - 0.14, ALPINE_PALETTE.steelLight)
+  // Vertical stanchion posts cleanly between kick curb top (baseY+0.28) and top rail bottom (b.y1-0.08)
+  const postH = Math.max(0.1, h - 0.36)
+  const postY = baseY + 0.28 + postH / 2
   const count = Math.max(2, Math.round(len / 2.2))
   for (let i = 0; i <= count; i++) {
     const t = -0.5 + i / count
     const px = isX ? b.x + t * (len - 0.16) : b.x
     const pz = isX ? b.z : b.z + t * (len - 0.16)
-    box(g, px, baseY + h / 2, pz, 0.085, h, 0.085, ALPINE_PALETTE.steelDark)
+    box(g, px, postY, pz, 0.075, postH, 0.075, ALPINE_PALETTE.steelDark)
   }
-  // Frosted windbreak glass panel on exterior observation rails
+  // Single-plane frosted windbreak glass panel on exterior observation rails (no 2-wall box flicker!)
   if (glassMat && h > 0.85) {
     const pane = new T.Mesh(
-      new T.BoxGeometry(isX ? Math.max(0.2, len - 0.18) : 0.04, h - 0.36, isX ? 0.04 : Math.max(0.2, len - 0.18)),
+      new T.PlaneGeometry(Math.max(0.2, len - 0.2), postH - 0.02),
       glassMat
     )
-    pane.position.set(b.x, baseY + 0.28 + (h - 0.36) / 2, b.z)
+    pane.position.set(b.x, postY, b.z)
+    if (!isX) pane.rotation.y = Math.PI / 2
+    pane.renderOrder = 3
     parent.parent?.add ? g.userData.glassPane = pane : null
     return { g, pane }
   }
@@ -171,46 +175,46 @@ export function alpineRailing(parent, b, glassMat = null) {
 export function alpineDoorFrame(parent, x, y, z, width, height, rotY = 0, accent = ALPINE_PALETTE.warmSoft) {
   const g = group(parent, x, y, z)
   g.rotation.y = rotY
-  const thick = 0.72
+  const thick = 0.74
   box(g, -width / 2 - 0.14, height / 2, 0, 0.28, height, thick, ALPINE_PALETTE.steelDark)
   box(g, width / 2 + 0.14, height / 2, 0, 0.28, height, thick, ALPINE_PALETTE.steelDark)
   box(g, 0, height + 0.16, 0, width + 0.56, 0.32, thick + 0.08, ALPINE_PALETTE.steelMid)
-  box(g, 0, height + 0.04, thick / 2 + 0.05, width * 0.6, 0.075, 0.06, accent)
-  box(g, 0, height + 0.04, -thick / 2 - 0.05, width * 0.6, 0.075, 0.06, accent)
+  // Status bars cleanly proud of header faces (header spans ±(thick/2+0.04))
+  box(g, 0, height + 0.16, thick / 2 + 0.075, width * 0.6, 0.075, 0.04, accent)
+  box(g, 0, height + 0.16, -thick / 2 - 0.075, width * 0.6, 0.075, 0.04, accent)
   return g
 }
 
-// Reusable panoramic window glazing strip with vertical dark-steel structural mullions
+// Reusable panoramic window glazing strip with single-plane glass & non-penetrating structural mullions
 export function alpineWindowStrip(glassGroup, frameGroup, x, y0, y1, z, len, axis = 'x', glassMat = alpineWindowGlass()) {
   const h = y1 - y0
   const cy = (y0 + y1) / 2
   const isX = axis === 'x'
-  const pane = new T.Mesh(
-    new T.BoxGeometry(isX ? len : 0.05, h, isX ? 0.05 : len),
-    glassMat
-  )
+  const pane = new T.Mesh(new T.PlaneGeometry(len, h - 0.02), glassMat)
   pane.position.set(x, cy, z)
+  if (!isX) pane.rotation.y = Math.PI / 2
+  pane.renderOrder = 3
   glassGroup.add(pane)
-  // Mullions every ~3.4m
+  // Mullions every ~3.4m (strictly inside y0..y1 so they never z-fight into sills or lintels)
   const bays = Math.max(2, Math.round(len / 3.4))
   for (let i = 0; i <= bays; i++) {
     const t = -0.5 + i / bays
-    const mx = isX ? x + t * len : x
-    const mz = isX ? z : z + t * len
-    box(frameGroup, mx, cy, mz, isX ? 0.11 : 0.18, h + 0.06, isX ? 0.18 : 0.11, ALPINE_PALETTE.steelDark)
+    const mx = isX ? x + t * (len - 0.14) : x
+    const mz = isX ? z : z + t * (len - 0.14)
+    box(frameGroup, mx, cy, mz, isX ? 0.12 : 0.2, h - 0.02, isX ? 0.2 : 0.12, ALPINE_PALETTE.steelDark)
   }
-  // Horizontal transom bar
-  box(frameGroup, x, y0 + h * 0.72, z, isX ? len : 0.12, 0.08, isX ? 0.12 : len, ALPINE_PALETTE.steelDark)
+  // Narrower horizontal transom bar (non-coplanar width vs mullions)
+  box(frameGroup, x, y0 + h * 0.72, z, isX ? len - 0.04 : 0.11, 0.075, isX ? 0.11 : len - 0.04, ALPINE_PALETTE.steelDark)
 }
 
 // Reusable military-research server rack matching solid dimensions
 export function alpineServerRack(parent, b) {
   const g = group(parent)
   const h = b.y1 - b.y0
-  const cy = b.y0 + h / 2
-  box(g, b.x, cy, b.z, b.w - 0.06, h, b.d - 0.06, ALPINE_PALETTE.steelDark)
+  const bodyH = Math.max(0.2, h - 0.16)
+  box(g, b.x, b.y0 + bodyH / 2, b.z, b.w - 0.08, bodyH, b.d - 0.08, ALPINE_PALETTE.steelDark)
   box(g, b.x, b.y1 - 0.08, b.z, b.w, 0.16, b.d, ALPINE_PALETTE.steelMid)
-  // Vertical blade bay dividers + glowing telemetry indicator LEDs
+  // Vertical blade bay dividers + glowing telemetry indicator LEDs cleanly proud of cabinet faces
   const alongZ = b.d >= b.w
   const count = Math.max(2, Math.round((alongZ ? b.d : b.w) / 1.15))
   for (let i = 0; i < count; i++) {
@@ -218,8 +222,8 @@ export function alpineServerRack(parent, b) {
     const rx = alongZ ? b.x : b.x + t * (b.w - 0.25)
     const rz = alongZ ? b.z + t * (b.d - 0.25) : b.z
     for (const side of [-1, 1]) {
-      const ox = alongZ ? side * (b.w / 2 - 0.01) : 0
-      const oz = alongZ ? 0 : side * (b.d / 2 - 0.01)
+      const ox = alongZ ? side * (b.w / 2 - 0.005) : 0
+      const oz = alongZ ? 0 : side * (b.d / 2 - 0.005)
       box(
         g,
         rx + ox,
@@ -249,17 +253,18 @@ export function alpineServerRack(parent, b) {
 export function alpineConsole(parent, b) {
   const g = group(parent)
   const h = b.y1 - b.y0
-  // Desk pedestal base & cantilevered work surface
-  box(g, b.x, b.y0 + h * 0.36, b.z, b.w - 0.24, h * 0.72, b.d - 0.24, ALPINE_PALETTE.steelDark)
-  box(g, b.x, b.y0 + h * 0.78, b.z, b.w, 0.14, b.d, ALPINE_PALETTE.steelMid)
-  // Top angled monitor array
+  // Desk pedestal base & cantilevered work surface (cleanly stacked in Y)
+  const baseH = h * 0.7
+  box(g, b.x, b.y0 + baseH / 2, b.z, b.w - 0.24, baseH, b.d - 0.24, ALPINE_PALETTE.steelDark)
+  box(g, b.x, b.y0 + baseH + 0.07, b.z, b.w, 0.14, b.d, ALPINE_PALETTE.steelMid)
+  // Top angled monitor array cleanly proud of bezel
   const count = Math.max(2, Math.round(b.w / 1.15))
   for (let i = 0; i < count; i++) {
     const t = -0.5 + (i + 0.5) / count
     const mx = b.x + t * (b.w - 0.55)
     box(g, mx, b.y0 + h * 0.94, b.z, 0.78, 0.34, 0.09, ALPINE_PALETTE.hazardDark)
-    box(g, mx, b.y0 + h * 0.95, b.z + 0.055, 0.68, 0.24, 0.025, i % 2 ? ALPINE_PALETTE.cyanScreen : ALPINE_PALETTE.amberScreen)
-    box(g, mx, b.y0 + h * 0.95, b.z - 0.055, 0.68, 0.24, 0.025, ALPINE_PALETTE.cyanScreen)
+    box(g, mx, b.y0 + h * 0.95, b.z + 0.062, 0.68, 0.24, 0.025, i % 2 ? ALPINE_PALETTE.cyanScreen : ALPINE_PALETTE.amberScreen)
+    box(g, mx, b.y0 + h * 0.95, b.z - 0.062, 0.68, 0.24, 0.025, ALPINE_PALETTE.cyanScreen)
   }
   return g
 }
@@ -268,19 +273,19 @@ export function alpineConsole(parent, b) {
 export function alpineMonitorWall(parent, b) {
   const g = group(parent)
   const h = b.y1 - b.y0
-  box(g, b.x, b.y0 + h / 2, b.z, b.w, h, b.d - 0.1, ALPINE_PALETTE.steelDark)
-  // 3 large illuminated alpine topography & telemetry screens on south face
+  box(g, b.x, b.y0 + h / 2, b.z, b.w, h, b.d - 0.14, ALPINE_PALETTE.steelDark)
+  // 3 large illuminated alpine topography & telemetry screens strictly proud on south face
   for (let i = -1; i <= 1; i++) {
     const sx = b.x + i * (b.w * 0.3)
-    box(g, sx, b.y0 + h * 0.58, b.z + b.d / 2 - 0.02, b.w * 0.26, h * 0.52, 0.05, ALPINE_PALETTE.hazardDark)
+    box(g, sx, b.y0 + h * 0.58, b.z + b.d / 2 - 0.045, b.w * 0.26, h * 0.52, 0.045, ALPINE_PALETTE.hazardDark)
     box(
       g,
       sx,
       b.y0 + h * 0.58,
-      b.z + b.d / 2 + 0.02,
+      b.z + b.d / 2 + 0.005,
       b.w * 0.23,
       h * 0.44,
-      0.025,
+      0.03,
       i === 0 ? ALPINE_PALETTE.amberScreen : ALPINE_PALETTE.cyanScreen
     )
   }
@@ -328,20 +333,21 @@ export function alpineCrate(parent, b, exterior = false) {
   const g = group(parent)
   const h = b.y1 - b.y0
   const cy = b.y0 + h / 2
+  const innerH = Math.max(0.2, h - 0.32)
   const bodyMat = (Math.abs(Math.round(b.x + b.z)) % 2 === 0) ? ALPINE_PALETTE.crateSlate : ALPINE_PALETTE.crateOlive
-  box(g, b.x, cy, b.z, b.w - 0.08, h - 0.04, b.d - 0.08, bodyMat)
-  // Corner bumper ribs & top lid rim
-  box(g, b.x, b.y1 - 0.09, b.z, b.w, 0.16, b.d, ALPINE_PALETTE.steelDark)
-  box(g, b.x, b.y0 + 0.09, b.z, b.w, 0.16, b.d, ALPINE_PALETTE.steelDark)
+  // Cleanly stacked non-coplanar crate: bottom rim (y0..y0+0.16), core + corner posts (innerH), top rim (y1-0.16..y1)
+  box(g, b.x, b.y0 + 0.08, b.z, b.w, 0.16, b.d, ALPINE_PALETTE.steelDark)
+  box(g, b.x, b.y1 - 0.08, b.z, b.w, 0.16, b.d, ALPINE_PALETTE.steelDark)
+  box(g, b.x, cy, b.z, b.w - 0.16, innerH, b.d - 0.16, bodyMat)
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      box(g, b.x + sx * (b.w / 2 - 0.07), cy, b.z + sz * (b.d / 2 - 0.07), 0.14, h, 0.14, ALPINE_PALETTE.steelDark)
+      box(g, b.x + sx * (b.w / 2 - 0.07), cy, b.z + sz * (b.d / 2 - 0.07), 0.14, innerH, 0.14, ALPINE_PALETTE.steelDark)
     }
   }
-  // Safety latch stencil band
-  box(g, b.x, cy + h * 0.12, b.z, b.w + 0.01, 0.12, b.d * 0.24, ALPINE_PALETTE.safetyAmber)
+  // Safety latch stencil band clearly proud of recessed core between corner posts
+  box(g, b.x, cy + innerH * 0.14, b.z, b.w - 0.08, 0.12, b.d * 0.28, ALPINE_PALETTE.safetyAmber)
   if (exterior) {
-    box(g, b.x, b.y1 + 0.05, b.z, b.w * 0.9, 0.1, b.d * 0.88, ALPINE_PALETTE.snow)
+    box(g, b.x, b.y1 + 0.055, b.z, b.w * 0.88, 0.11, b.d * 0.86, ALPINE_PALETTE.snow)
   }
   return g
 }
@@ -358,18 +364,18 @@ export function alpineSnowcat(parent, b) {
       wheel.rotation.z = Math.PI / 2
     }
   }
-  // Chassis deck & rear insulated equipment bed
+  // Chassis deck & rear insulated equipment bed (cleanly non-overlapping Y stacks)
   box(g, b.x, b.y0 + 0.96, b.z, b.w - 0.22, 0.44, b.d - 0.16, ALPINE_PALETTE.steelDark)
-  box(g, b.x, b.y0 + 1.56, b.z + 1.15, b.w - 0.32, 0.92, b.d * 0.5, ALPINE_PALETTE.safetyAmber)
-  box(g, b.x, b.y0 + 2.06, b.z + 1.15, b.w - 0.26, 0.14, b.d * 0.52, ALPINE_PALETTE.snow)
-  // Forward armored alpine cab + roof lightbar + snow plow blade
-  box(g, b.x, b.y0 + 1.72, b.z - 1.35, b.w - 0.36, 1.24, 2.25, ALPINE_PALETTE.steelMid)
-  box(g, b.x, b.y0 + 1.88, b.z - 2.48, b.w - 0.64, 0.56, 0.08, neon('#92bfd4', 0.55))
-  box(g, b.x, b.y0 + 2.38, b.z - 1.35, b.w - 0.3, 0.12, 2.3, ALPINE_PALETTE.snow)
+  box(g, b.x, b.y0 + 1.64, b.z + 1.15, b.w - 0.32, 0.92, b.d * 0.5, ALPINE_PALETTE.safetyAmber)
+  box(g, b.x, b.y0 + 2.17, b.z + 1.15, b.w - 0.26, 0.14, b.d * 0.52, ALPINE_PALETTE.snow)
+  // Forward armored alpine cab + windshield + snow cap
+  box(g, b.x, b.y0 + 1.8, b.z - 1.35, b.w - 0.36, 1.24, 2.25, ALPINE_PALETTE.steelMid)
+  box(g, b.x, b.y0 + 1.96, b.z - 2.52, b.w - 0.64, 0.56, 0.06, neon('#92bfd4', 0.55))
+  box(g, b.x, b.y0 + 2.48, b.z - 1.35, b.w - 0.3, 0.12, 2.3, ALPINE_PALETTE.snow)
   // Front amber plow blade & LED headlights
   box(g, b.x, b.y0 + 0.58, b.z - b.d / 2 + 0.08, b.w + 0.12, 0.78, 0.22, ALPINE_PALETTE.safetyAmber)
   for (const s of [-0.85, 0.85]) {
-    box(g, b.x + s, b.y0 + 1.22, b.z - b.d / 2 + 0.18, 0.32, 0.16, 0.08, ALPINE_PALETTE.warmGlow)
+    box(g, b.x + s, b.y0 + 1.24, b.z - b.d / 2 + 0.18, 0.32, 0.16, 0.08, ALPINE_PALETTE.warmGlow)
   }
   return g
 }
@@ -465,59 +471,61 @@ export function alpineCableCar(scene, label = 'K-01', accentHex = '#e69635') {
 
   // Floor deck with anti-slip steel tread & underside bumper rails
   box(hull, 0, -0.09, 0, 3.65, 0.18, 4.7, ALPINE_PALETTE.steelDark)
-  box(hull, 0, 0.02, 0, 3.35, 0.05, 4.35, ALPINE_PALETTE.steelMid)
-  // Heavy corner structural steel exoskeleton posts & upper roof frame
+  box(hull, 0, 0.025, 0, 3.32, 0.05, 4.3, ALPINE_PALETTE.steelMid)
+  // Side armored skirts (y: 0..1.04), window mullions cleanly between skirt & fascia (y: 1.04..2.61), upper fascia (y: 2.61..2.94)
   for (const sx of [-1.72, 1.72]) {
+    const signX = Math.sign(sx)
     for (const sz of [-2.22, -0.75, 0.75, 2.22]) {
-      box(hull, sx, 1.48, sz, 0.16, 2.96, 0.16, ALPINE_PALETTE.steelDark)
+      box(hull, sx, 1.825, sz, 0.16, 1.57, 0.16, ALPINE_PALETTE.steelDark)
     }
-    // Lower armored side skirt panels (waist high y=0..1.02 -> huge panoramic windows above!)
-    box(hull, sx, 0.52, 0, 0.14, 1.04, 4.55, ALPINE_PALETTE.cladding)
-    box(hull, sx * 1.02, 0.88, 0, 0.08, 0.18, 4.42, accentMat)
+    // Lower armored side skirt panels (waist high y=0..1.04 -> huge panoramic windows above!)
+    box(hull, sx, 0.52, 0, 0.14, 1.04, 4.58, ALPINE_PALETTE.cladding)
+    // Exterior accent livery band cleanly proud of side cladding (no coplanar face!)
+    box(hull, sx + signX * 0.1, 0.88, 0, 0.05, 0.18, 4.44, accentMat)
     // Interior fold-down bench along both side walls
     box(hull, sx * 0.81, 0.48, 0.25, 0.44, 0.09, 3.2, ALPINE_PALETTE.steelMid)
     // Upper structural fascia + overhead grab rail inside cabin
-    box(hull, sx, 2.78, 0, 0.18, 0.34, 4.65, ALPINE_PALETTE.steelDark)
+    box(hull, sx, 2.775, 0, 0.18, 0.33, 4.62, ALPINE_PALETTE.steelDark)
     rod(hull, [sx * 0.62, 2.48, -1.85], [sx * 0.62, 2.48, 1.85], 0.028, ALPINE_PALETTE.steelLight, 6)
   }
-  // Rear cabin bulkhead (z = +2.22) with panoramic rear valley window
-  box(hull, 0, 0.52, 2.22, 3.55, 1.04, 0.16, ALPINE_PALETTE.cladding)
-  box(hull, 0, 0.88, 2.27, 3.45, 0.18, 0.08, accentMat)
-  box(hull, 0, 2.78, 2.22, 3.6, 0.34, 0.18, ALPINE_PALETTE.steelDark)
-  // Front door header & side jambs (z = -2.22; central 2.5m wide doorway opens cleanly!)
-  box(hull, -1.5, 1.48, -2.22, 0.58, 2.96, 0.18, ALPINE_PALETTE.cladding)
-  box(hull, 1.5, 1.48, -2.22, 0.58, 2.96, 0.18, ALPINE_PALETTE.cladding)
-  box(hull, 0, 2.78, -2.22, 3.65, 0.38, 0.22, ALPINE_PALETTE.steelDark)
-  // Warm interior ceiling LED strip + external front approach floodlamps
-  box(hull, 0, 2.94, 0, 3.74, 0.22, 4.82, ALPINE_PALETTE.steelMid)
-  box(hull, 0, 3.08, 0, 3.2, 0.1, 4.2, ALPINE_PALETTE.snow)
-  box(hull, 0, 2.8, 0, 0.22, 0.06, 3.4, ALPINE_PALETTE.warmSoft)
+  // Rear cabin bulkhead (z = +2.22, width stops at ±1.64 cleanly between side skirts!)
+  box(hull, 0, 0.52, 2.22, 3.28, 1.04, 0.16, ALPINE_PALETTE.cladding)
+  box(hull, 0, 0.88, 2.33, 3.24, 0.18, 0.05, accentMat)
+  box(hull, 0, 2.775, 2.22, 3.26, 0.33, 0.18, ALPINE_PALETTE.steelDark)
+  // Front door header & side jambs (z = -2.22, width cleanly inside ±1.64; central 2.2m doorway!)
+  box(hull, -1.36, 1.305, -2.22, 0.54, 2.61, 0.16, ALPINE_PALETTE.cladding)
+  box(hull, 1.36, 1.305, -2.22, 0.54, 2.61, 0.16, ALPINE_PALETTE.cladding)
+  box(hull, 0, 2.775, -2.22, 3.26, 0.33, 0.2, ALPINE_PALETTE.steelDark)
+  // Roof deck (y: 2.94..3.16), snow cap strictly on top, warm interior ceiling LED strip & floodlamps
+  box(hull, 0, 3.05, 0, 3.74, 0.22, 4.82, ALPINE_PALETTE.steelMid)
+  box(hull, 0, 3.21, 0, 3.16, 0.1, 4.18, ALPINE_PALETTE.snow)
+  box(hull, 0, 2.91, 0, 0.22, 0.06, 3.4, ALPINE_PALETTE.warmSoft)
   for (const sx of [-1.25, 1.25]) {
-    box(hull, sx, 2.78, -2.35, 0.32, 0.14, 0.08, ALPINE_PALETTE.warmGlow)
-    box(hull, sx, 2.78, 2.35, 0.24, 0.12, 0.08, ALPINE_PALETTE.redBeacon)
+    box(hull, sx, 2.78, -2.38, 0.32, 0.14, 0.08, ALPINE_PALETTE.warmGlow)
+    box(hull, sx, 2.78, 2.38, 0.24, 0.12, 0.08, ALPINE_PALETTE.redBeacon)
   }
 
   // Heavy industrial steel suspension hanger arm & 8-wheel overhead track-cable bogie!
-  box(hull, 0, 3.16, 0, 0.9, 0.34, 1.35, ALPINE_PALETTE.steelDark)
+  box(hull, 0, 3.33, 0, 0.9, 0.34, 1.35, ALPINE_PALETTE.steelDark)
   for (const sz of [-0.45, 0.45]) {
-    rod(hull, [0, 3.2, sz], [0, 5.45, sz * 1.15], 0.14, ALPINE_PALETTE.steelDark, 8)
+    rod(hull, [0, 3.36, sz], [0, 5.45, sz * 1.15], 0.14, ALPINE_PALETTE.steelDark, 8)
   }
-  rod(hull, [-0.35, 3.2, 0], [0, 5.4, 0], 0.09, ALPINE_PALETTE.steelMid, 6)
-  rod(hull, [0.35, 3.2, 0], [0, 5.4, 0], 0.09, ALPINE_PALETTE.steelMid, 6)
+  rod(hull, [-0.35, 3.36, 0], [0, 5.4, 0], 0.09, ALPINE_PALETTE.steelMid, 6)
+  rod(hull, [0.35, 3.36, 0], [0, 5.4, 0], 0.09, ALPINE_PALETTE.steelMid, 6)
   // Articulated overhead track bogie beam + 6 steel roller sheaves riding the twin cables at y = 5.75
   box(hull, 0, 5.55, 0, 0.48, 0.44, 3.85, accentMat)
   for (let k = -1.45; k <= 1.45; k += 0.58) {
     const wheel = cylinder(hull, 0, 5.74, k, 0.38, 0.56, ALPINE_PALETTE.steelLight, 1, 10)
     wheel.rotation.z = Math.PI / 2
   }
-  // Cabin side identification placard
+  // Cabin side identification placard (cleanly proud of outer cladding at x = ±1.84)
   alpineSignPanel(hull, {
     code: label,
     title: 'HELVETIA LIFT',
     sub: 'MAX LOAD 12,000 KG',
     accent: accentHex,
-    x: -1.81,
-    y: 0.48,
+    x: -1.84,
+    y: 0.46,
     z: 0,
     w: 2.1,
     h: 0.44,
@@ -528,8 +536,8 @@ export function alpineCableCar(scene, label = 'K-01', accentHex = '#e69635') {
     title: 'HELVETIA LIFT',
     sub: 'MAX LOAD 12,000 KG',
     accent: accentHex,
-    x: 1.81,
-    y: 0.48,
+    x: 1.84,
+    y: 0.46,
     z: 0,
     w: 2.1,
     h: 0.44,
@@ -545,27 +553,31 @@ export function alpineCableCar(scene, label = 'K-01', accentHex = '#e69635') {
     }
   })
 
-  // Large clear panoramic cabin glass panes (side + rear)
+  // Large clear single-plane panoramic cabin glass panes (zero 2-wall transparent sorting flicker!)
   for (const sx of [-1.72, 1.72]) {
-    const pane = new T.Mesh(new T.BoxGeometry(0.04, 1.56, 4.35), glassMat)
-    pane.position.set(sx, 1.82, 0)
+    const pane = new T.Mesh(new T.PlaneGeometry(4.32, 1.54), glassMat)
+    pane.position.set(sx, 1.825, 0)
+    pane.rotation.y = Math.PI / 2
+    pane.renderOrder = 3
     swayGroup.add(pane)
   }
-  const rearPane = new T.Mesh(new T.BoxGeometry(3.35, 1.56, 0.04), glassMat)
-  rearPane.position.set(0, 1.82, 2.22)
+  const rearPane = new T.Mesh(new T.PlaneGeometry(3.26, 1.54), glassMat)
+  rearPane.position.set(0, 1.825, 2.22)
+  rearPane.renderOrder = 3
   swayGroup.add(rearPane)
 
-  // Animated twin pneumatic sliding front doors (slide outward along X when doorOpen: 0 -> 1!)
+  // Animated twin pneumatic sliding front doors mounted on exterior pocket rail (z = -2.36 -> zero z-fight when open!)
   const doorMat = new T.MeshStandardMaterial({ color: '#2b3640', roughness: 0.42, metalness: 0.65 })
   const stripeMat = new T.MeshStandardMaterial({ color: accentHex, roughness: 0.48, metalness: 0.16 })
   const makeDoor = (side) => {
-    const d = group(swayGroup, side * 0.62, 1.32, -2.22)
-    box(d, 0, -0.78, 0, 1.22, 1.0, 0.1, doorMat)
-    box(d, 0, -0.42, -0.055, 1.18, 0.14, 0.02, stripeMat)
-    box(d, 0, 1.14, 0, 1.22, 0.22, 0.1, doorMat)
-    box(d, side * 0.56, 0.18, 0, 0.1, 2.42, 0.11, doorMat)
-    const dGlass = new T.Mesh(new T.BoxGeometry(1.06, 1.32, 0.04), glassMat)
-    dGlass.position.set(0, 0.38, 0)
+    const d = group(swayGroup, side * 0.56, 1.32, -2.36)
+    box(d, 0, -0.78, 0, 1.1, 1.0, 0.08, doorMat)
+    box(d, 0, -0.42, -0.055, 1.04, 0.14, 0.025, stripeMat)
+    box(d, 0, 1.14, 0, 1.1, 0.22, 0.08, doorMat)
+    box(d, side * 0.5, 0.36, 0, 0.09, 1.34, 0.09, doorMat)
+    const dGlass = new T.Mesh(new T.PlaneGeometry(0.96, 1.3), glassMat)
+    dGlass.position.set(-side * 0.04, 0.36, 0)
+    dGlass.renderOrder = 3
     d.add(dGlass)
     return d
   }
@@ -580,8 +592,8 @@ export function alpineCableCar(scene, label = 'K-01', accentHex = '#e69635') {
       swayGroup.rotation.z = sway
       swayGroup.rotation.x = sway * 0.45
       const slide = Math.max(0, Math.min(1, doorOpen)) * 1.08
-      doorLeft.position.x = -0.62 - slide
-      doorRight.position.x = 0.62 + slide
+      doorLeft.position.x = -0.56 - slide
+      doorRight.position.x = 0.56 + slide
     }
   }
 }
@@ -614,6 +626,7 @@ export function alpineIcicleClusters(scene, strips = []) {
     envMapIntensity: 1.5
   })
   const inst = new T.InstancedMesh(geo, mat, positions.length)
+  inst.renderOrder = 4
   const dummy = new T.Object3D()
   positions.forEach((p, i) => {
     dummy.position.set(p.x, p.y, p.z)

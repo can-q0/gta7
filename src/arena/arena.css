@@ -404,6 +404,14 @@
 #ar-reticle.ar-ads i, #ar-reticle.ar-ads b { display: none; }
 #ar-hitmark { color: #ffb66c; font: 600 37px/1 Barlow,sans-serif; }
 #ar-hurt { box-shadow: inset 0 0 11vh #cd572caf; opacity: 0; }
+#ar-cinematic-fade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, #121c24 0%, #091016 100%);
+  opacity: 0;
+  will-change: opacity;
+}
 .ar-announcer { position: absolute; left: 50%; top: 29%; transform: translate(-50%,-50%); text-align: center; text-shadow: 0 2px 12px #172028; white-space: nowrap; }
 .ar-announcer small { display: inline-block; background: #162225c9; padding: 4px 8px; }
 .ar-announcer strong { display: block; font-size: clamp(32px, 4.3vw, 64px); }

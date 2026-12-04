@@ -255,7 +255,7 @@ export function makeScreen() {
       </div>
     </section>
     <section id="ar-hud" hidden aria-label="Match HUD">
-      <div class="ar-game-shade"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
+      <div class="ar-game-shade"></div><div id="ar-cinematic-fade" aria-hidden="true"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
       <div class="ar-radar"><div><span class="ar-led"></span><span id="ar-zone-label" data-map-name>Drydock</span></div><canvas id="ar-radar" width="175" height="160" aria-label="Teammate radar"></canvas></div>
       <div class="ar-match-clock"><div class="ar-team ar-ember"><small id="ar-ember-name">EMBER</small><b id="ar-ember-score">0</b></div>
         <div class="ar-time"><small id="ar-round">ROUND 01</small><b id="ar-time">01:15</b><em id="ar-mode-tag">FRIENDLY</em></div>

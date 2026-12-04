@@ -67,8 +67,8 @@ function alpineLighting(scene, gl) {
   sun.position.copy(SUN_DIR).multiplyScalar(92)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
-  sun.shadow.bias = -0.0004
-  sun.shadow.normalBias = 0.02
+  sun.shadow.bias = -0.00055
+  sun.shadow.normalBias = 0.018
   const extent = 54
   Object.assign(sun.shadow.camera, {
     left: -extent,
@@ -286,17 +286,17 @@ export function buildAlpine(scene, gl) {
   // ============================================================================
   // 1. CLIFF PLINTH & 360° 3,000M ALPINE MOUNTAIN RANGE PANORAMA
   // ============================================================================
-  // Massive rocky alpine peak plinth supporting the entire outpost above the deep glacial valley
+  // Massive rocky alpine peak plinth supporting the entire outpost (strictly disjoint non-overlapping blocks!)
   const cliffRockMat = solid('#45515c')
   const cliffDarkMat = solid('#323c45')
-  // Main bedrock base strictly below Maintenance Level (top = -3.85m)
-  box(staticArch, 0, -26, -2, 74, 44.3, 76, cliffRockMat)
-  // South cliff face directly underneath Cable Station (z: 20.4..37.6, top = 3.62m below L2 deck)
-  box(staticArch, 0, -20.2, 29.0, 68, 47.6, 17.2, cliffRockMat)
-  // Outer rocky cliff skirts cleanly outside the playable perimeter walls
-  box(staticArch, -45, -24.2, -2, 20.8, 48, 78, cliffDarkMat)
-  box(staticArch, 45, -25.2, -4, 20.8, 50, 76, cliffDarkMat)
-  box(staticArch, 0, -24.2, -44.2, 96, 48, 22.8, cliffRockMat)
+  // Main bedrock base strictly beneath Maintenance floor slabs (y: -48..-4.0, x: -34.6..34.6, z: -32.6..20.8)
+  box(staticArch, 0, -26.0, -5.9, 69.2, 44.0, 53.4, cliffRockMat)
+  // South cliff face directly underneath Cable Station (z: 20.8..37.6 strictly south of retaining walls, top = 3.60m below L2 slab)
+  box(staticArch, 0, -22.2, 29.2, 69.2, 51.6, 16.8, cliffRockMat)
+  // Outer rocky cliff skirts cleanly partitioned outside ±34.6 in X and -32.6 in Z (zero overlap with each other or walls!)
+  box(staticArch, -45.0, -24.2, 2.5, 20.8, 47.6, 70.2, cliffDarkMat)
+  box(staticArch, 45.0, -24.2, 2.5, 20.8, 47.6, 70.2, cliffDarkMat)
+  box(staticArch, 0, -24.2, -44.0, 110.8, 47.6, 22.8, cliffRockMat)
   // Deep snowy glacial valley floor far below (y = -88m)
   const valleyFloor = new T.Mesh(
     new T.PlaneGeometry(920, 920),
@@ -326,9 +326,11 @@ export function buildAlpine(scene, gl) {
   ]
   for (const pk of peaks) createAlpinePeak(scene, pk)
 
-  // Drifting valley fog layers far below playable height (never blocks gameplay!)
+  // Drifting valley fog layers far below playable height with deterministic transparent renderOrder
   const valleyFogHigh = createValleyFog(scene, { y: -26, size: 620, color: '#c8dae6', opacity: 0.32 })
   const valleyFogLow = createValleyFog(scene, { y: -48, size: 780, color: '#adc4d6', opacity: 0.42 })
+  valleyFogLow.mesh.renderOrder = 1
+  valleyFogHigh.mesh.renderOrder = 2
 
   // ============================================================================
   // 2. WALKABLE FLOOR DECKS (1:1 WITH alpine.floors) & 10 STAIRCASES
@@ -376,27 +378,27 @@ export function buildAlpine(scene, gl) {
     } else if (b.kind === 'snowcat') {
       alpineSnowcat(staticArch, b)
     } else if (b.kind === 'roof') {
-      // Dark architectural standing-seam alpine steel roof + realistic snow blanket cap
+      // Dark architectural standing-seam alpine steel roof + inset snow blanket cleanly between parapets!
       box(staticArch, b.x, cy, b.z, b.w, h, b.d, P.cladding)
-      box(staticArch, b.x, b.y1 + 0.12, b.z, b.w - 0.3, 0.24, b.d - 0.3, P.snow)
-      // Perimeter roof parapet trim
-      box(staticArch, b.x, b.y1 + 0.16, b.z - b.d / 2 + 0.15, b.w, 0.32, 0.28, P.steelDark)
-      box(staticArch, b.x, b.y1 + 0.16, b.z + b.d / 2 - 0.15, b.w, 0.32, 0.28, P.steelDark)
+      box(staticArch, b.x, b.y1 + 0.12, b.z, Math.max(0.4, b.w - 0.3), 0.24, Math.max(0.4, b.d - 0.7), P.snow)
+      // Perimeter roof parapet trim strictly clear of inset snow cap
+      box(staticArch, b.x, b.y1 + 0.16, b.z - b.d / 2 + 0.14, b.w, 0.32, 0.26, P.steelDark)
+      box(staticArch, b.x, b.y1 + 0.16, b.z + b.d / 2 - 0.14, b.w, 0.32, 0.26, P.steelDark)
     } else if (b.kind === 'switchgear' || b.kind === 'equipment' || b.kind === 'workbench') {
       box(staticArch, b.x, cy, b.z, b.w, h, b.d, P.steelMid)
-      box(staticArch, b.x, b.y1 - 0.08, b.z, b.w + 0.04, 0.16, b.d + 0.04, P.steelDark)
-      box(staticArch, b.x, b.y0 + 0.3, b.z, b.w + 0.02, 0.12, b.d + 0.02, P.safetyAmber)
+      box(staticArch, b.x, b.y1 + 0.06, b.z, b.w + 0.06, 0.12, b.d + 0.06, P.steelDark)
+      box(staticArch, b.x, b.y0 + 0.3, b.z, b.w + 0.06, 0.12, b.d + 0.06, P.safetyAmber)
     } else if (b.kind === 'barrier') {
       box(staticArch, b.x, cy, b.z, b.w, h, b.d, b.paint === 'steel' ? P.steelMid : P.concreteLight)
-      box(staticArch, b.x, b.y1 - 0.1, b.z, b.w + 0.02, 0.12, b.d + 0.02, P.safetyAmber)
+      box(staticArch, b.x, b.y1 - 0.16, b.z, b.w + 0.06, 0.12, b.d + 0.06, P.safetyAmber)
       if (b.zone === 'Central Courtyard' || b.zone === 'Observation Deck') {
-        box(staticArch, b.x, b.y1 + 0.05, b.z, b.w * 0.88, 0.1, b.d * 0.82, P.snow)
+        box(staticArch, b.x, b.y1 + 0.055, b.z, b.w * 0.86, 0.11, b.d * 0.8, P.snow)
       }
     } else if (b.kind === 'baffle') {
       // Cable Station departure board baffle
       box(staticArch, b.x, cy, b.z, b.w, h, b.d, P.steelDark)
-      box(staticArch, b.x, b.y0 + 1.85, b.z + b.d / 2 + 0.04, b.w - 0.45, 0.88, 0.04, P.amberScreen)
-      box(staticArch, b.x, b.y0 + 1.85, b.z - b.d / 2 - 0.04, b.w - 0.45, 0.88, 0.04, P.cyanScreen)
+      box(staticArch, b.x, b.y0 + 1.85, b.z + b.d / 2 + 0.05, b.w - 0.45, 0.88, 0.04, P.amberScreen)
+      box(staticArch, b.x, b.y0 + 1.85, b.z - b.d / 2 - 0.05, b.w - 0.45, 0.88, 0.04, P.cyanScreen)
     } else if (b.kind === 'towerBase') {
       box(staticArch, b.x, cy, b.z, b.w, h, b.d, P.concrete)
       box(staticArch, b.x, b.y1 + 0.08, b.z, b.w + 0.2, 0.16, b.d + 0.2, P.steelDark)
@@ -412,44 +414,40 @@ export function buildAlpine(scene, gl) {
           ? P.concreteDark
           : P.concrete
       box(staticArch, b.x, cy, b.z, b.w, h, b.d, wallMat)
-      // Subtle architectural fascia band on major concrete walls
-      if (b.kind === 'wall' && h >= 3.0 && b.zone !== 'Maintenance Level') {
-        box(staticArch, b.x, b.y1 - 0.14, b.z, b.w + 0.06, 0.22, b.d + 0.06, P.steelDark)
-      }
     }
   }
 
   // ============================================================================
   // 4. PANORAMIC WINDOWS, SKYBRIDGE TRUSSES, INDUSTRIAL DOORS & PIPES
   // ============================================================================
-  // Skybridge panoramic windows + exterior structural diagonal steel trusses
-  alpineWindowStrip(glassGroup, staticArch, 0, 5.02, 6.65, 7.9, 35.6, 'x', glassMat)
-  alpineWindowStrip(glassGroup, staticArch, -10.6, 5.02, 6.65, 2.1, 14.4, 'x', glassMat)
-  alpineWindowStrip(glassGroup, staticArch, 10.6, 5.02, 6.65, 2.1, 14.4, 'x', glassMat)
-  alpineWindowStrip(glassGroup, staticArch, -3.1, 5.02, 6.65, -5, 13.6, 'z', glassMat)
-  alpineWindowStrip(glassGroup, staticArch, 3.1, 5.02, 6.65, -5, 13.6, 'z', glassMat)
-  // Exposed diagonal steel bridge trusses under & alongside the Skybridge
+  // Skybridge panoramic windows + exterior structural diagonal steel trusses (aligned to cleaned sills/lintels)
+  alpineWindowStrip(glassGroup, staticArch, 0, 5.02, 6.65, 7.86, 34.6, 'x', glassMat)
+  alpineWindowStrip(glassGroup, staticArch, -10.32, 5.02, 6.65, 2.14, 14.0, 'x', glassMat)
+  alpineWindowStrip(glassGroup, staticArch, 10.32, 5.02, 6.65, 2.14, 14.0, 'x', glassMat)
+  alpineWindowStrip(glassGroup, staticArch, -3.1, 5.02, 6.65, -4.85, 13.5, 'z', glassMat)
+  alpineWindowStrip(glassGroup, staticArch, 3.1, 5.02, 6.65, -4.85, 13.5, 'z', glassMat)
+  // Exposed diagonal steel bridge trusses cleanly outside Skybridge glazing
   for (let x = -16; x < 16; x += 4) {
-    for (const z of [2.05, 7.95]) {
-      rod(staticArch, [x, 3.7, z], [x + 4, 7.25, z], 0.08, P.steelDark, 5)
+    for (const z of [1.88, 8.12]) {
+      rod(staticArch, [x, 4.05, z], [x + 4, 7.15, z], 0.065, P.steelDark, 5)
     }
   }
 
-  // Command Center L2 panoramic North & South glass curtain walls (mountain vista!)
-  alpineWindowStrip(glassGroup, staticArch, -14, 5.05, 6.9, -32.2, 6.8, 'x', glassMat)
-  alpineWindowStrip(glassGroup, staticArch, 0, 5.05, 6.9, -32.2, 18.4, 'x', glassMat)
-  alpineWindowStrip(glassGroup, staticArch, 14, 5.05, 6.9, -32.2, 6.8, 'x', glassMat)
-  alpineWindowStrip(glassGroup, staticArch, -10.6, 5.05, 6.75, -12, 14.4, 'x', glassMat)
-  alpineWindowStrip(glassGroup, staticArch, 10.6, 5.05, 6.75, -12, 14.4, 'x', glassMat)
-  alpineWindowStrip(glassGroup, staticArch, 18.2, 5.1, 6.9, -14, 3.8, 'z', glassMat)
+  // Command Center L2 panoramic North, South & East glass curtain walls (mountain vista!)
+  alpineWindowStrip(glassGroup, staticArch, -14.35, 5.05, 6.9, -32.3, 7.1, 'x', glassMat)
+  alpineWindowStrip(glassGroup, staticArch, 0, 5.05, 6.9, -32.3, 18.4, 'x', glassMat)
+  alpineWindowStrip(glassGroup, staticArch, 14.35, 5.05, 6.9, -32.3, 7.1, 'x', glassMat)
+  alpineWindowStrip(glassGroup, staticArch, -10.32, 5.05, 6.75, -12.0, 13.9, 'x', glassMat)
+  alpineWindowStrip(glassGroup, staticArch, 10.62, 5.05, 6.75, -12.0, 14.5, 'x', glassMat)
+  alpineWindowStrip(glassGroup, staticArch, 18.3, 5.1, 6.9, -14.15, 3.5, 'z', glassMat)
 
-  // Industrial airlock doorway surrounds at major indoor/outdoor transitions
-  alpineDoorFrame(staticArch, 0, 0, -12, 10, 3.55, 0, P.cyanScreen) // Command L1 South main entrance
-  alpineDoorFrame(staticArch, 0, 4.0, -12, 6.2, 3.1, 0, P.cyanScreen) // Skybridge -> Command L2 entrance
-  alpineDoorFrame(staticArch, -23, 0, 11, 4.0, 3.4, 0, P.warmSoft) // Power Station South entrance
-  alpineDoorFrame(staticArch, -18, 0, -1.5, 5.0, 3.4, Math.PI / 2, P.warmSoft) // Power Station East entrance
-  alpineDoorFrame(staticArch, -27, 0, -14, 4.0, 3.4, 0, P.warmSoft) // Power Station North entrance
-  alpineDoorFrame(staticArch, -18, 4.0, -14, 4.0, 3.2, Math.PI / 2, P.cyanScreen) // West Catwalk -> Command L2
+  // Industrial airlock doorway surrounds cleanly aligned to walls & terminating flush beneath L2 slabs
+  alpineDoorFrame(staticArch, 0, 0, -12.0, 10.0, 3.34, 0, P.cyanScreen) // Command L1 South main entrance
+  alpineDoorFrame(staticArch, 0, 4.0, -12.0, 5.64, 2.88, 0, P.cyanScreen) // Skybridge -> Command L2 entrance
+  alpineDoorFrame(staticArch, -23, 0, 11.3, 4.0, 3.4, 0, P.warmSoft) // Power Station South entrance
+  alpineDoorFrame(staticArch, -17.7, 0, -1.5, 5.0, 3.34, Math.PI / 2, P.warmSoft) // Power Station East entrance
+  alpineDoorFrame(staticArch, -27, 0, -14.3, 4.0, 3.4, 0, P.warmSoft) // Power Station North entrance
+  alpineDoorFrame(staticArch, -18.0, 4.0, -15.0, 1.9, 3.2, Math.PI / 2, P.cyanScreen) // West Catwalk -> Command L2
   alpineDoorFrame(staticArch, 0, 4.0, 20.2, 6.0, 3.5, 0, P.warmSoft) // Cable Station Center Grand Exit
   alpineDoorFrame(staticArch, -20, 4.0, 20.2, 4.0, 3.5, 0, P.warmSoft) // Cable Station West Exit
 
@@ -463,26 +461,26 @@ export function buildAlpine(scene, gl) {
     rod(staticArch, [px, -1.05, -13.5], [px, -1.05, 9.5], 0.1, P.pipeBlue, 6)
   }
 
-  // Cable Station bay safety markings (yellow hazard strips around Bays 01 & 02)
+  // Cable Station bay safety markings (non-overlapping corners, lifted cleanly above concrete deck)
   for (const bay of CABLE_BAYS) {
-    box(staticArch, bay.x, ALPINE_Y_HIGH + 0.015, 26.6, 4.6, 0.03, 0.35, P.safetyAmber)
-    box(staticArch, bay.x - 2.3, ALPINE_Y_HIGH + 0.015, 29.5, 0.25, 0.03, 5.8, P.safetyAmber)
-    box(staticArch, bay.x + 2.3, ALPINE_Y_HIGH + 0.015, 29.5, 0.25, 0.03, 5.8, P.safetyAmber)
+    box(staticArch, bay.x, ALPINE_Y_HIGH + 0.02, 26.775, 4.85, 0.04, 0.35, P.safetyAmber)
+    box(staticArch, bay.x - 2.3, ALPINE_Y_HIGH + 0.02, 29.675, 0.25, 0.04, 5.45, P.safetyAmber)
+    box(staticArch, bay.x + 2.3, ALPINE_Y_HIGH + 0.02, 29.675, 0.25, 0.04, 5.45, P.safetyAmber)
   }
 
   // ============================================================================
   // 5. FICTIONAL FACILITY BRANDING & SECTOR SIGNAGE (HELVETIA RESEARCH CORP · K-2840)
   // ============================================================================
   const signs = [
-    { code: 'K-2840', title: 'HELVETIA ALPINE OUTPOST', sub: 'ELEV 2,840M · RESEARCH SECTOR', accent: '#ff9f43', x: 0, y: 7.45, z: -11.65, w: 6.8, h: 1.1, rotY: 0 },
-    { code: 'S-01', title: 'CABLE STATION', sub: 'BAYS K-01 / K-02 · LVL +01', accent: '#ff9f43', x: 0, y: 7.6, z: 20.6, w: 4.8, h: 0.9, rotY: 0 },
-    { code: 'S-01', title: 'CABLE TERMINAL', sub: 'VALLEY TRANSIT · LVL +01', accent: '#ff9f43', x: 0, y: 7.6, z: 19.8, w: 4.8, h: 0.9, rotY: Math.PI },
-    { code: 'S-02', title: 'COMMAND CENTER · SITE A', sub: 'OPERATIONS DECK · LVL +01', accent: '#6ce0f5', x: 0, y: 7.45, z: -12.35, w: 4.6, h: 0.85, rotY: Math.PI },
-    { code: 'S-03', title: 'POWER STATION · SITE B', sub: 'TURBINE HALL · LVL 00', accent: '#ff9f43', x: -17.6, y: 3.1, z: -6.5, w: 3.8, h: 0.78, rotY: Math.PI / 2 },
+    { code: 'K-2840', title: 'HELVETIA ALPINE OUTPOST', sub: 'ELEV 2,840M · RESEARCH SECTOR', accent: '#ff9f43', x: 0, y: 8.45, z: -11.32, w: 6.8, h: 1.05, rotY: 0 },
+    { code: 'S-01', title: 'CABLE STATION', sub: 'BAYS K-01 / K-02 · LVL +01', accent: '#ff9f43', x: 0, y: 8.35, z: 20.58, w: 4.8, h: 0.9, rotY: 0 },
+    { code: 'S-01', title: 'CABLE TERMINAL', sub: 'VALLEY TRANSIT · LVL +01', accent: '#ff9f43', x: 0, y: 8.35, z: 19.78, w: 4.8, h: 0.9, rotY: Math.PI },
+    { code: 'S-02', title: 'COMMAND CENTER · SITE A', sub: 'OPERATIONS DECK · LVL +01', accent: '#6ce0f5', x: 0, y: 7.75, z: -12.38, w: 4.6, h: 0.82, rotY: Math.PI },
+    { code: 'S-03', title: 'POWER STATION · SITE B', sub: 'TURBINE HALL · LVL 00', accent: '#ff9f43', x: -17.32, y: 3.1, z: -6.5, w: 3.8, h: 0.78, rotY: Math.PI / 2 },
     { code: 'S-04', title: 'OBSERVATION DECK', sub: 'EAST OVERLOOK · LVL +01', accent: '#6ce0f5', x: 26.5, y: 5.7, z: 12.88, w: 3.4, h: 0.68, rotY: 0 },
-    { code: 'S-05', title: 'SKYBRIDGE', sub: 'CONNECTOR A-B · LVL +01', accent: '#6ce0f5', x: 0, y: 6.9, z: 8.12, w: 3.6, h: 0.65, rotY: 0 },
+    { code: 'S-05', title: 'SKYBRIDGE', sub: 'CONNECTOR A-B · LVL +01', accent: '#6ce0f5', x: 0, y: 6.92, z: 8.08, w: 3.6, h: 0.65, rotY: 0 },
     { code: 'S-06', title: 'COMMS TOWER', sub: 'RELAY ARRAY · LVL 00', accent: '#ff9f43', x: 29.5, y: 2.1, z: -8.32, w: 3.2, h: 0.65, rotY: 0 },
-    { code: 'S-07', title: 'MAINTENANCE LEVEL', sub: 'SERVICE SUB-LEVEL · LVL -01', accent: '#ff8a3d', x: 0, y: -1.1, z: -13.9, w: 4.2, h: 0.78, rotY: 0 }
+    { code: 'S-07', title: 'MAINTENANCE LEVEL', sub: 'SERVICE SUB-LEVEL · LVL -01', accent: '#ff8a3d', x: 1.5, y: -1.1, z: -13.92, w: 4.2, h: 0.78, rotY: 0 }
   ]
   for (const cfg of signs) alpineSignPanel(scene, cfg)
 
@@ -493,11 +491,15 @@ export function buildAlpine(scene, gl) {
       transparent: true,
       opacity: 0.45,
       side: T.DoubleSide,
-      depthWrite: false
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
     })
     const ring = new T.Mesh(new T.RingGeometry(site.radius - 0.16, site.radius, 36), ringMat)
     ring.rotation.x = -Math.PI / 2
-    ring.position.set(site.x, site.y + 0.025, site.z)
+    ring.position.set(site.x, site.y + 0.03, site.z)
+    ring.renderOrder = 2
     scene.add(ring)
   }
 
@@ -586,6 +588,7 @@ export function buildAlpine(scene, gl) {
   const carEast = alpineCableCar(scene, 'K-02', '#4da8c4')
   const cars = [carWest, carEast]
   const snowfall = createSnowfall(scene, 1800)
+  snowfall.points.renderOrder = 5
   const bombVfx = buildAlpineBombVisuals(scene)
   let blastStart = -1
   let blastRound = -1

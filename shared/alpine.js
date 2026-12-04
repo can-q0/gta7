@@ -122,8 +122,8 @@ alpine.floors = [
   // --- LEVEL 2 (y = 4.0) : UPPER ALPINE DECK ---
   // Cable Station main platform (x: -22..22, z: 20..34)
   floor(0, 27, 44, 14, ALPINE_Y_HIGH, 'concrete', 'Cable Station', true),
-  // East upper connector walkway (Cable Station -> Observation Deck, x: 18..24, z: 18..20.5)
-  floor(21, 19.25, 6, 2.5, ALPINE_Y_HIGH, 'metal', 'Observation Deck', false),
+  // East upper connector walkway (Cable Station -> Observation Deck, x: 18..24, z: 18..20)
+  floor(21, 19, 6, 2, ALPINE_Y_HIGH, 'metal', 'Observation Deck', false),
   // Observation Deck cantilevered balcony (x: 18..34, z: 2..18)
   floor(26, 10, 16, 16, ALPINE_Y_HIGH, 'snow', 'Observation Deck', false),
   // Skybridge main E-W enclosed span (x: -18..18, z: 2..8)
@@ -134,8 +134,8 @@ alpine.floors = [
   floor(-20, -3, 4, 22, ALPINE_Y_HIGH, 'grate', 'Power Station', true),
   // Power Station Upper Gallery Mezzanine Landing above Stair #3 (x: -26..-22, z: -2..8)
   floor(-24, 3, 4, 10, ALPINE_Y_HIGH, 'grate', 'Power Station', true),
-  // West Command Exterior Catwalk (x: -22..-18, z: -18..-12)
-  floor(-20, -15, 4, 6, ALPINE_Y_HIGH, 'metal', 'Command Center', false),
+  // West Command Exterior Catwalk (x: -22..-18, z: -18..-14)
+  floor(-20, -16, 4, 4, ALPINE_Y_HIGH, 'metal', 'Command Center', false),
   // Command Center Floor 2 Operations Deck (with two stairwell cutouts at x:-17..-13 & 13..17, z:-24..-16)
   floor(0, -22, 26, 20, ALPINE_Y_HIGH, 'concrete', 'Command Center', true),
   floor(-15.5, -28, 5, 8, ALPINE_Y_HIGH, 'concrete', 'Command Center', true),
@@ -175,12 +175,12 @@ alpine.floors = [
   // --- LEVEL 0 (y = -3.6) : MAINTENANCE LEVEL ---
   // Central Maintenance Workshop (x: -10..10, z: -14..10)
   floor(0, -2, 20, 24, ALPINE_Y_LOW, 'concrete', 'Maintenance Level', true),
-  // North Maintenance Landing beneath Command Center (x: -10..-4, z: -17..-13)
-  floor(-7, -15, 6, 4, ALPINE_Y_LOW, 'concrete', 'Maintenance Level', true),
-  // West Power Service Tunnel (x: -32..-8, z: -3..3)
-  floor(-20, 0, 24, 6, ALPINE_Y_LOW, 'grate', 'Maintenance Level', true),
-  // East Comms Cable Tunnel (x: 9..27, z: -5..1)
-  floor(18, -2, 18, 6, ALPINE_Y_LOW, 'grate', 'Maintenance Level', true)
+  // North Maintenance Landing beneath Command Center (x: -10..-4, z: -17..-14)
+  floor(-7, -15.5, 6, 3, ALPINE_Y_LOW, 'concrete', 'Maintenance Level', true),
+  // West Power Service Tunnel (x: -32..-10, z: -3..3)
+  floor(-21, 0, 22, 6, ALPINE_Y_LOW, 'grate', 'Maintenance Level', true),
+  // East Comms Cable Tunnel (x: 10..27, z: -5..1)
+  floor(18.5, -2, 17, 6, ALPINE_Y_LOW, 'grate', 'Maintenance Level', true)
 ]
 
 // ============================================================================
@@ -218,64 +218,64 @@ alpine.ramps = [
 // ============================================================================
 alpine.solids = [
   // --- STRUCTURAL FLOOR/CEILING SLABS (block vertical gunfire between floors!) ---
-  // L2 Slabs (y: 3.65 .. 4.0)
-  solid(0, 3.65, 4.0, 27, 44, 14, 'slab', 'concrete', 'Cable Station'),
-  solid(21, 3.65, 4.0, 19.25, 6, 2.5, 'slab', 'steel', 'Observation Deck'),
-  solid(26, 3.65, 4.0, 10, 16, 16, 'slab', 'concrete', 'Observation Deck'),
-  solid(0, 3.65, 4.0, 5, 36, 6, 'slab', 'steel', 'Skybridge'),
-  solid(0, 3.65, 4.0, -5, 6.4, 14, 'slab', 'steel', 'Skybridge'),
-  solid(-20, 3.65, 4.0, -3, 4, 22, 'slab', 'steel', 'Power Station'),
-  solid(-24, 3.65, 4.0, 3, 4, 10, 'slab', 'steel', 'Power Station'),
-  solid(-20, 3.65, 4.0, -15, 4, 6, 'slab', 'steel', 'Command Center'),
-  solid(0, 3.65, 4.0, -22, 26, 20, 'slab', 'concrete', 'Command Center'),
-  solid(-15.5, 3.65, 4.0, -28, 5, 8, 'slab', 'concrete', 'Command Center'),
-  solid(15.5, 3.65, 4.0, -28, 5, 8, 'slab', 'concrete', 'Command Center'),
-  solid(-15.5, 3.65, 4.0, -14, 5, 4, 'slab', 'concrete', 'Command Center'),
-  solid(15.5, 3.65, 4.0, -14, 5, 4, 'slab', 'concrete', 'Command Center'),
+  // L2 Slabs (y: 3.66 .. 4.0)
+  solid(0, 3.66, 4.0, 27, 44, 14, 'slab', 'concrete', 'Cable Station'),
+  solid(21, 3.66, 4.0, 19, 6, 2, 'slab', 'steel', 'Observation Deck'),
+  solid(26, 3.66, 4.0, 10, 16, 16, 'slab', 'concrete', 'Observation Deck'),
+  solid(0, 3.66, 4.0, 5, 36, 6, 'slab', 'steel', 'Skybridge'),
+  solid(0, 3.66, 4.0, -5, 6.4, 14, 'slab', 'steel', 'Skybridge'),
+  solid(-20, 3.66, 4.0, -3, 4, 22, 'slab', 'steel', 'Power Station'),
+  solid(-24, 3.66, 4.0, 3, 4, 10, 'slab', 'steel', 'Power Station'),
+  solid(-20, 3.66, 4.0, -16, 4, 4, 'slab', 'steel', 'Command Center'),
+  solid(0, 3.66, 4.0, -22, 26, 20, 'slab', 'concrete', 'Command Center'),
+  solid(-15.5, 3.66, 4.0, -28, 5, 8, 'slab', 'concrete', 'Command Center'),
+  solid(15.5, 3.66, 4.0, -28, 5, 8, 'slab', 'concrete', 'Command Center'),
+  solid(-15.5, 3.66, 4.0, -14, 5, 4, 'slab', 'concrete', 'Command Center'),
+  solid(15.5, 3.66, 4.0, -14, 5, 4, 'slab', 'concrete', 'Command Center'),
 
-  // L1 Slabs above Maintenance (y: -0.35 .. 0.0)
-  solid(-6, -0.35, 0.0, 4, 24, 32, 'slab', 'concrete', 'Central Courtyard'),
-  solid(14, -0.35, 0.0, 4, 8, 32, 'slab', 'concrete', 'Central Courtyard'),
-  solid(8, -0.35, 0.0, -1, 4, 22, 'slab', 'concrete', 'Central Courtyard'),
-  solid(8, -0.35, 0.0, 19, 4, 2, 'slab', 'concrete', 'Central Courtyard'),
-  solid(-23, -0.35, 0.0, -1.5, 10, 25, 'slab', 'concrete', 'Power Station'),
-  solid(-33, -0.35, 0.0, -1.5, 2, 25, 'slab', 'concrete', 'Power Station'),
-  solid(-30, -0.35, 0.0, -6.5, 4, 15, 'slab', 'concrete', 'Power Station'),
-  solid(-30, -0.35, 0.0, 10, 4, 2, 'slab', 'concrete', 'Power Station'),
-  solid(20, -0.35, 0.0, 1, 4, 34, 'slab', 'concrete', 'Communications Tower'),
-  solid(30, -0.35, 0.0, 1, 8, 34, 'slab', 'concrete', 'Communications Tower'),
-  solid(24, -0.35, 0.0, 7, 4, 22, 'slab', 'concrete', 'Communications Tower'),
-  solid(24, -0.35, 0.0, -14, 4, 4, 'slab', 'concrete', 'Communications Tower'),
-  solid(6.5, -0.35, 0.0, -22, 23, 20, 'slab', 'concrete', 'Command Center'),
-  solid(-13.5, -0.35, 0.0, -22, 9, 20, 'slab', 'concrete', 'Command Center'),
-  solid(-7, -0.35, 0.0, -28, 4, 8, 'slab', 'concrete', 'Command Center'),
-  solid(-7, -0.35, 0.0, -14, 4, 4, 'slab', 'concrete', 'Command Center'),
+  // L1 Slabs above Maintenance (y: -0.34 .. 0.0)
+  solid(-6, -0.34, 0.0, 4, 24, 32, 'slab', 'concrete', 'Central Courtyard'),
+  solid(14, -0.34, 0.0, 4, 8, 32, 'slab', 'concrete', 'Central Courtyard'),
+  solid(8, -0.34, 0.0, -1, 4, 22, 'slab', 'concrete', 'Central Courtyard'),
+  solid(8, -0.34, 0.0, 19, 4, 2, 'slab', 'concrete', 'Central Courtyard'),
+  solid(-23, -0.34, 0.0, -1.5, 10, 25, 'slab', 'concrete', 'Power Station'),
+  solid(-33, -0.34, 0.0, -1.5, 2, 25, 'slab', 'concrete', 'Power Station'),
+  solid(-30, -0.34, 0.0, -6.5, 4, 15, 'slab', 'concrete', 'Power Station'),
+  solid(-30, -0.34, 0.0, 10, 4, 2, 'slab', 'concrete', 'Power Station'),
+  solid(20, -0.34, 0.0, 1, 4, 34, 'slab', 'concrete', 'Communications Tower'),
+  solid(30, -0.34, 0.0, 1, 8, 34, 'slab', 'concrete', 'Communications Tower'),
+  solid(24, -0.34, 0.0, 7, 4, 22, 'slab', 'concrete', 'Communications Tower'),
+  solid(24, -0.34, 0.0, -14, 4, 4, 'slab', 'concrete', 'Communications Tower'),
+  solid(6.5, -0.34, 0.0, -22, 23, 20, 'slab', 'concrete', 'Command Center'),
+  solid(-13.5, -0.34, 0.0, -22, 9, 20, 'slab', 'concrete', 'Command Center'),
+  solid(-7, -0.34, 0.0, -28, 4, 8, 'slab', 'concrete', 'Command Center'),
+  solid(-7, -0.34, 0.0, -14, 4, 4, 'slab', 'concrete', 'Command Center'),
 
-  // Roofs (seal buildings overhead)
+  // Roofs (seal buildings overhead, cleanly non-overlapping with walls & adjacent roofs)
   solid(0, 9.4, 9.9, 27, 44.6, 14.6, 'roof', 'steel', 'Cable Station'),
-  solid(0, 8.2, 8.7, -22, 36.8, 20.6, 'roof', 'steel', 'Command Center'),
-  solid(-26, 7.6, 8.1, -1.5, 16.6, 25.6, 'roof', 'steel', 'Power Station'),
-  solid(0, 7.2, 7.55, 5, 36, 6.4, 'roof', 'steel', 'Skybridge'),
-  solid(0, 7.2, 7.55, -5, 6.8, 14, 'roof', 'steel', 'Skybridge'),
+  solid(0, 8.2, 8.7, -22, 37.2, 21.2, 'roof', 'steel', 'Command Center'),
+  solid(-26.3, 7.6, 8.1, -1.5, 16.6, 25.0, 'roof', 'steel', 'Power Station'),
+  solid(0, 7.2, 7.55, 5, 34.8, 6.0, 'roof', 'steel', 'Skybridge'),
+  solid(0, 7.2, 7.55, -4.85, 6.4, 13.7, 'roof', 'steel', 'Skybridge'),
 
-  // --- CLIFF RETAINING WALL UNDER CABLE STATION (z = 20, y = 0..4) ---
-  solid(-28, 0, 4.0, 20.3, 12, 0.8, 'wall', 'concrete', 'Cable Station'), // West of West Stair
-  solid(-10.5, 0, 4.0, 20.3, 15, 0.8, 'wall', 'concrete', 'Cable Station'), // Between West & Center Stairs
-  solid(10.5, 0, 4.0, 20.3, 15, 0.8, 'wall', 'concrete', 'Cable Station'), // East of Center Stair
-  solid(26, 0, 4.0, 18.4, 16, 0.8, 'wall', 'concrete', 'Observation Deck'), // South wall of East Undercroft
+  // --- CLIFF RETAINING WALL UNDER CABLE STATION (z = 20.4, y = 0..3.66 cleanly beneath L2 deck) ---
+  solid(-28, 0, 3.66, 20.4, 12, 0.8, 'wall', 'concrete', 'Cable Station'), // West of West Stair
+  solid(-10.5, 0, 3.66, 20.4, 15, 0.8, 'wall', 'concrete', 'Cable Station'), // Between West & Center Stairs
+  solid(10.5, 0, 3.66, 20.4, 15, 0.8, 'wall', 'concrete', 'Cable Station'), // East of Center Stair
+  solid(26, 0, 3.66, 18.4, 16, 0.8, 'wall', 'concrete', 'Observation Deck'), // South wall of East Undercroft
 
   // --- CABLE STATION PERIMETER & INTERIOR (L2, y = 4.0..9.4) ---
-  // West & East terminal walls (East leaves opening z: 18..22 for Observation Deck walkway!)
-  solid(-22.2, 4.0, 9.4, 27, 0.6, 14.4, 'wall', 'concrete', 'Cable Station'),
-  solid(22.2, 4.0, 9.4, 28, 0.6, 12.2, 'wall', 'concrete', 'Cable Station'),
-  // South cliff panoramic wall (solid waist sill y=4..5.1 + bay dividers; cable car bays open below lintel)
-  solid(0, 4.0, 9.4, 33.8, 7.6, 0.6, 'wall', 'concrete', 'Cable Station'), // Central pier between Bay 01 & 02
-  solid(-16.4, 4.0, 9.4, 33.8, 11.2, 0.6, 'wall', 'concrete', 'Cable Station'),
-  solid(16.4, 4.0, 9.4, 33.8, 11.2, 0.6, 'wall', 'concrete', 'Cable Station'),
+  // West & East terminal walls (non-overlapping with South wall z: 33.5..34.1 & North wall z: 19.9..20.5)
+  solid(-22.3, 4.0, 9.4, 27, 0.6, 13.0, 'wall', 'concrete', 'Cable Station'),
+  solid(22.3, 4.0, 9.4, 27.75, 0.6, 11.5, 'wall', 'concrete', 'Cable Station'),
+  // South cliff panoramic wall (z = 33.8, d = 0.6 -> z: 33.5..34.1)
+  solid(0, 4.0, 9.4, 33.8, 7.6, 0.6, 'wall', 'concrete', 'Cable Station'),
+  solid(-16.7, 4.0, 9.4, 33.8, 11.8, 0.6, 'wall', 'concrete', 'Cable Station'),
+  solid(16.7, 4.0, 9.4, 33.8, 11.8, 0.6, 'wall', 'concrete', 'Cable Station'),
   // South safety rail behind docked cable cars
   solid(-7.5, 4.0, 5.2, 32.8, 6.2, 0.4, 'railing', 'steel', 'Cable Station'),
   solid(7.5, 4.0, 5.2, 32.8, 6.2, 0.4, 'railing', 'steel', 'Cable Station'),
-  // North facade of Cable Station along z = 20 (3 clean exits: West x:-22..-18, Center x:-3..3, East x:18..22)
+  // North facade of Cable Station along z = 20.2 (3 exits: West x:-22..-18, Center x:-3..3, East x:18..22)
   solid(-10.5, 4.0, 9.4, 20.2, 15, 0.6, 'wall', 'concrete', 'Cable Station'),
   solid(10.5, 4.0, 9.4, 20.2, 15, 0.6, 'wall', 'concrete', 'Cable Station'),
   // Cable Station central control booth, arrival baffle & baggage cover (breaks long station sightlines)
@@ -283,16 +283,16 @@ alpine.solids = [
   solid(0, 4.0, 6.8, 21.4, 3.0, 0.6, 'baffle', 'concrete', 'Cable Station'),
   solid(-14.2, 4.0, 5.4, 24.5, 2.6, 1.4, 'crate', 'crate', 'Cable Station'),
   solid(14.2, 4.0, 5.4, 24.5, 2.6, 1.4, 'crate', 'crate', 'Cable Station'),
-  // East upper connector safety railings (x: 18..24, z: 18..20.5)
-  solid(18.1, 4.0, 5.15, 19.25, 0.25, 2.5, 'railing', 'steel', 'Observation Deck'),
-  solid(23.9, 4.0, 5.15, 19.25, 0.25, 2.5, 'railing', 'steel', 'Observation Deck'),
+  // East upper connector safety railings (x: 18..24, z: 18..19.9 cleanly between Observation & Cable Station)
+  solid(18.12, 4.0, 5.15, 18.95, 0.24, 1.9, 'railing', 'steel', 'Observation Deck'),
+  solid(23.88, 4.0, 5.15, 18.95, 0.24, 1.9, 'railing', 'steel', 'Observation Deck'),
 
   // --- OBSERVATION DECK (L2, x: 18..34, z: 2..18, y = 4.0) ---
-  // Reinforced panoramic edge railings (East cliff drop x=34, South edge z=18, North edge except stair x=28..32)
+  // Non-overlapping edge railings (East rail spans full z: 2..18; South & North stop cleanly at x = 33.7)
   solid(33.85, 4.0, 5.2, 10, 0.3, 16, 'railing', 'steel', 'Observation Deck'),
-  solid(29, 4.0, 5.2, 17.85, 10, 0.3, 'railing', 'steel', 'Observation Deck'),
+  solid(28.85, 4.0, 5.2, 17.85, 9.7, 0.3, 'railing', 'steel', 'Observation Deck'),
   solid(23, 4.0, 5.2, 2.15, 10, 0.3, 'railing', 'steel', 'Observation Deck'),
-  solid(33, 4.0, 5.2, 2.15, 2, 0.3, 'railing', 'steel', 'Observation Deck'),
+  solid(32.85, 4.0, 5.2, 2.15, 1.7, 0.3, 'railing', 'steel', 'Observation Deck'),
   // West edge facing Central Plaza (leaves x=18, z=2..8 open into Skybridge!)
   solid(18.15, 4.0, 5.15, 13, 0.3, 10, 'railing', 'steel', 'Observation Deck'),
   // Tactical cover on Observation Deck (weather monitoring shelter & equipment cases)
@@ -301,138 +301,135 @@ alpine.solids = [
   solid(30.5, 4.0, 5.4, 6.2, 1.8, 2.2, 'crate', 'crate', 'Observation Deck'),
 
   // --- SKYBRIDGE (L2, y = 4.0..7.2) ---
-  // Waist-high solid sills (y=4..5.05) + upper window lintels (y=6.6..7.2) -> clear glass windows at y=5.05..6.6!
-  // South side of Main E-W Skybridge (z = 7.9, x: -18..18)
-  solid(0, 4.0, 5.02, 7.9, 36, 0.28, 'sill', 'steel', 'Skybridge'),
-  solid(0, 6.65, 7.2, 7.9, 36, 0.28, 'lintel', 'steel', 'Skybridge'),
-  // North side of Main E-W Skybridge (z = 2.1, split around North Spur x: -3.2..3.2)
-  solid(-10.6, 4.0, 5.02, 2.1, 14.8, 0.28, 'sill', 'steel', 'Skybridge'),
-  solid(-10.6, 6.65, 7.2, 2.1, 14.8, 0.28, 'lintel', 'steel', 'Skybridge'),
-  solid(10.6, 4.0, 5.02, 2.1, 14.8, 0.28, 'sill', 'steel', 'Skybridge'),
-  solid(10.6, 6.65, 7.2, 2.1, 14.8, 0.28, 'lintel', 'steel', 'Skybridge'),
-  // Skybridge North Spur side walls (x = ±3.1, z: -12..2)
-  solid(-3.1, 4.0, 5.02, -5, 0.28, 14, 'sill', 'steel', 'Skybridge'),
-  solid(-3.1, 6.65, 7.2, -5, 0.28, 14, 'lintel', 'steel', 'Skybridge'),
-  solid(3.1, 4.0, 5.02, -5, 0.28, 14, 'sill', 'steel', 'Skybridge'),
-  solid(3.1, 6.65, 7.2, -5, 0.28, 14, 'lintel', 'steel', 'Skybridge'),
-  // Skybridge structural steel support columns & interior low cover crates
-  solid(-9, 4.0, 7.2, 7.8, 0.55, 0.55, 'pillar', 'steel', 'Skybridge'),
-  solid(9, 4.0, 7.2, 7.8, 0.55, 0.55, 'pillar', 'steel', 'Skybridge'),
-  solid(-9, 4.0, 7.2, 2.2, 0.55, 0.55, 'pillar', 'steel', 'Skybridge'),
-  solid(9, 4.0, 7.2, 2.2, 0.55, 0.55, 'pillar', 'steel', 'Skybridge'),
-  solid(-9, 0, 3.65, 5, 0.9, 0.9, 'pillar', 'concrete', 'Central Courtyard'), // Skybridge ground support pier W
-  solid(9, 0, 3.65, 5, 0.9, 0.9, 'pillar', 'concrete', 'Central Courtyard'), // Skybridge ground support pier E
+  // Waist-high solid sills (y=4..5.02) + upper window lintels (y=6.65..7.2) -> clear glass windows at y=5.02..6.65!
+  // South side of Main E-W Skybridge (z = 7.86, d = 0.28 -> z: 7.72..8.0, x: -17.4..17.4)
+  solid(0, 4.0, 5.02, 7.86, 34.8, 0.28, 'sill', 'steel', 'Skybridge'),
+  solid(0, 6.65, 7.2, 7.86, 34.8, 0.28, 'lintel', 'steel', 'Skybridge'),
+  // North side of Main E-W Skybridge (z = 2.14, d = 0.28 -> z: 2.0..2.28, split around North Spur x: -3.24..3.24)
+  solid(-10.32, 4.0, 5.02, 2.14, 14.16, 0.28, 'sill', 'steel', 'Skybridge'),
+  solid(-10.32, 6.65, 7.2, 2.14, 14.16, 0.28, 'lintel', 'steel', 'Skybridge'),
+  solid(10.32, 4.0, 5.02, 2.14, 14.16, 0.28, 'sill', 'steel', 'Skybridge'),
+  solid(10.32, 6.65, 7.2, 2.14, 14.16, 0.28, 'lintel', 'steel', 'Skybridge'),
+  // Skybridge North Spur side walls (x = ±3.1, z: -11.7..2.0 -> cleanly between Command South & Main Skybridge!)
+  solid(-3.1, 4.0, 5.02, -4.85, 0.28, 13.7, 'sill', 'steel', 'Skybridge'),
+  solid(-3.1, 6.65, 7.2, -4.85, 0.28, 13.7, 'lintel', 'steel', 'Skybridge'),
+  solid(3.1, 4.0, 5.02, -4.85, 0.28, 13.7, 'sill', 'steel', 'Skybridge'),
+  solid(3.1, 6.65, 7.2, -4.85, 0.28, 13.7, 'lintel', 'steel', 'Skybridge'),
+  // Skybridge exterior structural steel exo-columns (cleanly outside z=8.0 & z=2.0 -> zero sill/lintel overlap!)
+  solid(-9, 4.0, 7.2, 8.22, 0.44, 0.4, 'pillar', 'steel', 'Skybridge'),
+  solid(9, 4.0, 7.2, 8.22, 0.44, 0.4, 'pillar', 'steel', 'Skybridge'),
+  solid(-9, 4.0, 7.2, 1.78, 0.44, 0.4, 'pillar', 'steel', 'Skybridge'),
+  solid(9, 4.0, 7.2, 1.78, 0.44, 0.4, 'pillar', 'steel', 'Skybridge'),
+  solid(-9, 0, 3.66, 5, 0.9, 0.9, 'pillar', 'concrete', 'Central Courtyard'), // Skybridge ground support pier W
+  solid(9, 0, 3.66, 5, 0.9, 0.9, 'pillar', 'concrete', 'Central Courtyard'), // Skybridge ground support pier E
   solid(-11.5, 4.0, 5.25, 5.4, 2.0, 1.3, 'crate', 'crate', 'Skybridge'),
   solid(11.5, 4.0, 5.25, 4.6, 2.0, 1.3, 'crate', 'crate', 'Skybridge'),
   solid(0, 4.0, 5.3, 5.8, 2.8, 1.1, 'barrier', 'steel', 'Skybridge'),
 
   // --- POWER STATION (WEST BUILDING, x: -34..-18, z: -14..11, y = 0..7.6) ---
-  // West exterior cliff wall (x = -34)
-  solid(-34.2, 0, 7.6, -1.5, 0.6, 25.4, 'wall', 'concrete', 'Power Station'),
-  // South wall (z = 11) with wide 4m doorway at x: -25..-21
-  solid(-29.5, 0, 7.6, 11, 9, 0.6, 'wall', 'concrete', 'Power Station'),
-  solid(-19.5, 0, 7.6, 11, 3, 0.6, 'wall', 'concrete', 'Power Station'),
-  // North wall (z = -14) with 4m ground doorway at x: -29..-25 and L2 catwalk doorway at x: -22..-18
-  solid(-31.5, 0, 7.6, -14, 5, 0.6, 'wall', 'concrete', 'Power Station'),
-  solid(-23.5, 0, 7.6, -14, 3, 0.6, 'wall', 'concrete', 'Power Station'),
-  solid(-20, 0, 3.65, -14, 4, 0.6, 'wall', 'concrete', 'Power Station'),
-  // East wall facing Courtyard (x = -18) with ground doorway at z: -4..1 and L2 Skybridge opening at z: 2..8
-  solid(-18, 0, 7.6, -9, 0.6, 10, 'wall', 'concrete', 'Power Station'),
-  solid(-18, 4.0, 7.6, -1.5, 0.6, 5, 'wall', 'concrete', 'Power Station'),
-  solid(-18, 0, 3.65, 6, 0.6, 10, 'wall', 'concrete', 'Power Station'),
-  solid(-18, 4.0, 7.6, 9.5, 0.6, 3, 'wall', 'concrete', 'Power Station'),
+  // West exterior cliff wall (x = -34.3, w = 0.6 -> x: -34.6..-34.0 cleanly outside floor slabs!)
+  solid(-34.3, 0, 7.6, -1.5, 0.6, 25.0, 'wall', 'concrete', 'Power Station'),
+  // South wall (z = 11.3, d = 0.6 -> z: 11.0..11.6) with wide 4m doorway at x: -25..-21
+  solid(-29.5, 0, 7.6, 11.3, 9, 0.6, 'wall', 'concrete', 'Power Station'),
+  solid(-19.5, 0, 7.6, 11.3, 3, 0.6, 'wall', 'concrete', 'Power Station'),
+  // North wall (z = -14.3, d = 0.6 -> z: -14.6..-14.0) with 4m ground doorway at x: -29..-25 and L2 doorway at x: -22..-18
+  solid(-31.5, 0, 7.6, -14.3, 5, 0.6, 'wall', 'concrete', 'Power Station'),
+  solid(-23.5, 0, 7.6, -14.3, 3, 0.6, 'wall', 'concrete', 'Power Station'),
+  solid(-20, 0, 3.66, -14.3, 4, 0.6, 'wall', 'concrete', 'Power Station'),
+  // East wall facing Courtyard (x = -17.7, w = 0.6 -> x: -18.0..-17.4 cleanly outside Power & Command L2 slabs!)
+  solid(-17.7, 0, 3.66, -13.0, 0.6, 2.0, 'wall', 'concrete', 'Power Station'),
+  solid(-17.7, 4.0, 7.6, -13.0, 0.6, 2.0, 'wall', 'concrete', 'Power Station'),
+  solid(-17.7, 0, 7.6, -8.0, 0.6, 8.0, 'wall', 'concrete', 'Power Station'),
+  solid(-17.7, 4.0, 7.6, -1.5, 0.6, 5, 'wall', 'concrete', 'Power Station'),
+  solid(-17.7, 0, 3.66, 6, 0.6, 10, 'wall', 'concrete', 'Power Station'),
+  solid(-17.7, 4.0, 7.6, 9.5, 0.6, 3, 'wall', 'concrete', 'Power Station'),
   // Power Station Upper Gallery interior safety railing (overlooking Site B generators!)
   solid(-25.85, 4.0, 5.15, 3, 0.25, 10, 'railing', 'steel', 'Power Station'),
   solid(-21.85, 4.0, 5.15, -8, 0.25, 12, 'railing', 'steel', 'Power Station'),
-  // West Command Exterior Catwalk west safety railing (x = -22, z: -18..-12)
-  solid(-22.1, 4.0, 5.15, -15, 0.25, 6, 'railing', 'steel', 'Command Center'),
+  // West Command Exterior Catwalk west safety railing (x = -22.1, z: -18..-14.6)
+  solid(-22.1, 4.0, 5.15, -16.3, 0.25, 3.4, 'railing', 'steel', 'Command Center'),
   // Power Station Interior Machinery & Site B Cover
   solid(-31.6, 0, 2.4, -7.2, 3.2, 4.8, 'generator', 'steel', 'Power Station'), // Twin Alpine Diesel-Electric Turbine 1
-  solid(-31.6, 0, 2.4, -0.4, 3.2, 3.2, 'generator', 'steel', 'Power Station'), // Turbine 2 (right beside Site B!)
+  solid(-31.6, 0, 2.4, -1.1, 3.2, 3.0, 'generator', 'steel', 'Power Station'), // Turbine 2 (clean clearance from Maint rail!)
   solid(-25.2, 0, 2.2, 5.5, 2.6, 1.8, 'switchgear', 'steel', 'Power Station'), // High-voltage electrical cabinet
   solid(-21.5, 0, 1.4, -1.5, 1.8, 2.8, 'crate', 'crate', 'Power Station'), // Equipment pallet
 
   // --- COMMAND CENTER (NORTH FLAGSHIP, x: -18..18, z: -32..-12, L1 + L2) ---
-  // North wall (z = -32): older concrete lower, panoramic upper window sills (y=4..5.05 + header 6.9..8.2)
-  solid(0, 0, 5.05, -32.2, 36.6, 0.6, 'wall', 'concrete', 'Command Center'),
-  solid(0, 6.9, 8.2, -32.2, 36.6, 0.6, 'lintel', 'steel', 'Command Center'),
-  solid(-10, 5.05, 6.9, -32.2, 1.4, 0.6, 'pillar', 'steel', 'Command Center'),
-  solid(10, 5.05, 6.9, -32.2, 1.4, 0.6, 'pillar', 'steel', 'Command Center'),
-  // West wall (x = -18): Ground doorway z: -16..-12, L2 West Catwalk doorway z: -16..-12
-  solid(-18.2, 0, 8.2, -24, 0.6, 16, 'wall', 'concrete', 'Command Center'),
-  // East wall (x = 18): Ground doorway z: -16..-12, solid upper wall with high window
-  solid(18.2, 0, 8.2, -24, 0.6, 16, 'wall', 'concrete', 'Command Center'),
-  solid(18.2, 4.0, 5.1, -14, 0.6, 4, 'sill', 'steel', 'Command Center'),
-  solid(18.2, 6.9, 8.2, -14, 0.6, 4, 'lintel', 'steel', 'Command Center'),
-  // South Facade wall (z = -12):
-  //   Ground L1: wide central lobby double entrance x: -5..5, plus flanking concrete walls
-  solid(-11.5, 0, 4.0, -12, 13, 0.6, 'wall', 'concrete', 'Command Center'),
-  solid(11.5, 0, 4.0, -12, 13, 0.6, 'wall', 'concrete', 'Command Center'),
-  //   Upper L2: Skybridge North Spur entrance x: -3.2..3.2 open; flanking modern glass-curtain sills + lintels
-  solid(-10.6, 4.0, 5.05, -12, 14.8, 0.5, 'sill', 'steel', 'Command Center'),
-  solid(-10.6, 6.75, 8.2, -12, 14.8, 0.5, 'lintel', 'steel', 'Command Center'),
-  solid(10.6, 4.0, 5.05, -12, 14.8, 0.5, 'sill', 'steel', 'Command Center'),
-  solid(10.6, 6.75, 8.2, -12, 14.8, 0.5, 'lintel', 'steel', 'Command Center'),
+  // North wall (z = -32.3, d = 0.6 -> z: -32.6..-32.0, cleanly outside L2 slab!)
+  solid(0, 0, 5.05, -32.3, 36.0, 0.6, 'wall', 'concrete', 'Command Center'),
+  solid(0, 6.9, 8.2, -32.3, 36.0, 0.6, 'lintel', 'steel', 'Command Center'),
+  solid(-10, 5.05, 6.9, -32.3, 1.4, 0.6, 'pillar', 'steel', 'Command Center'),
+  solid(10, 5.05, 6.9, -32.3, 1.4, 0.6, 'pillar', 'steel', 'Command Center'),
+  // West & East walls (x = ±18.3, w = 0.6 -> cleanly outside L2 slab, West catwalk & North wall corners!)
+  solid(-18.3, 0, 8.2, -25.3, 0.6, 14.6, 'wall', 'concrete', 'Command Center'),
+  solid(-18.3, 0, 3.66, -17.0, 0.6, 2.0, 'wall', 'concrete', 'Command Center'),
+  solid(-18.3, 4.0, 8.2, -17.0, 0.6, 2.0, 'wall', 'concrete', 'Command Center'),
+  solid(18.3, 0, 8.2, -24.3, 0.6, 16.6, 'wall', 'concrete', 'Command Center'),
+  solid(18.3, 4.0, 5.1, -14.15, 0.6, 3.7, 'sill', 'steel', 'Command Center'),
+  solid(18.3, 6.9, 8.2, -14.15, 0.6, 3.7, 'lintel', 'steel', 'Command Center'),
+  // South Facade wall (z = -12.0, d = 0.6 -> terminates cleanly at y=3.66 under L2 slab & x=-17.4 at Power East corner!)
+  solid(-11.2, 0, 3.66, -12, 12.4, 0.6, 'wall', 'concrete', 'Command Center'),
+  solid(11.5, 0, 3.66, -12, 13, 0.6, 'wall', 'concrete', 'Command Center'),
+  //   Upper L2: Skybridge North Spur entrance x: -3.24..3.24 open; modern glass-curtain sills + lintels
+  solid(-10.32, 4.0, 5.05, -12, 14.16, 0.5, 'sill', 'steel', 'Command Center'),
+  solid(-10.32, 6.75, 8.2, -12, 14.16, 0.5, 'lintel', 'steel', 'Command Center'),
+  solid(10.62, 4.0, 5.05, -12, 14.76, 0.5, 'sill', 'steel', 'Command Center'),
+  solid(10.62, 6.75, 8.2, -12, 14.76, 0.5, 'lintel', 'steel', 'Command Center'),
   // Command L1 Interior Details & Cover (Server Hall + Security Desk)
-  solid(0, 0, 1.35, -16.5, 5.2, 1.6, 'console', 'steel', 'Command Center'), // Reception security desk
-  solid(5.5, 0, 2.5, -24.5, 1.6, 5.6, 'server', 'steel', 'Command Center'), // Server rack aisle E
-  solid(9.8, 0, 2.5, -24.5, 1.6, 5.6, 'server', 'steel', 'Command Center'), // Server rack aisle E2
-  solid(-1.5, 0, 2.5, -26.5, 4.2, 1.8, 'server', 'steel', 'Command Center'), // North mainframe block
+  solid(0, 0, 1.35, -16.5, 5.2, 1.6, 'console', 'steel', 'Command Center'),
+  solid(5.5, 0, 2.5, -24.5, 1.6, 5.6, 'server', 'steel', 'Command Center'),
+  solid(9.8, 0, 2.5, -24.5, 1.6, 5.6, 'server', 'steel', 'Command Center'),
+  solid(-1.5, 0, 2.5, -26.5, 4.2, 1.8, 'server', 'steel', 'Command Center'),
   // Command L2 Interior Details & Site A Tactical Cover (x=0, z=-22, y=4.0)
-  solid(0, 4.0, 5.3, -22, 3.6, 2.2, 'console', 'steel', 'Command Center'), // Central Operations Tactical Table (Site A!)
-  solid(-6.6, 4.0, 6.5, -21, 1.6, 5.2, 'server', 'steel', 'Command Center'), // West ops server bank (blocks cross-room snipes)
-  solid(6.6, 4.0, 6.5, -21, 1.6, 5.2, 'server', 'steel', 'Command Center'), // East ops server bank
-  solid(-5.2, 4.0, 5.35, -15.4, 3.4, 1.2, 'barrier', 'steel', 'Command Center'), // South-West desk cover
-  solid(5.2, 4.0, 5.35, -15.4, 3.4, 1.2, 'barrier', 'steel', 'Command Center'), // South-East desk cover
-  solid(0, 4.0, 6.6, -28.6, 7.6, 1.4, 'monitorWall', 'steel', 'Command Center'), // Rear wide tactical wall display
-  // Command L2 Stairwell Guardrails (prevent falling sideways into stairwell holes x:-17..-13 & 13..17, z:-24..-16)
-  solid(-12.9, 4.0, 5.15, -20, 0.22, 8.2, 'railing', 'steel', 'Command Center'),
-  solid(12.9, 4.0, 5.15, -20, 0.22, 8.2, 'railing', 'steel', 'Command Center'),
-  solid(-15, 4.0, 5.15, -15.9, 4.2, 0.22, 'railing', 'steel', 'Command Center'),
-  solid(15, 4.0, 5.15, -15.9, 4.2, 0.22, 'railing', 'steel', 'Command Center'),
+  solid(0, 4.0, 5.3, -22, 3.6, 2.2, 'console', 'steel', 'Command Center'),
+  solid(-6.6, 4.0, 6.5, -21, 1.6, 5.2, 'server', 'steel', 'Command Center'),
+  solid(6.6, 4.0, 6.5, -21, 1.6, 5.2, 'server', 'steel', 'Command Center'),
+  solid(-5.2, 4.0, 5.35, -15.4, 3.4, 1.2, 'barrier', 'steel', 'Command Center'),
+  solid(5.2, 4.0, 5.35, -15.4, 3.4, 1.2, 'barrier', 'steel', 'Command Center'),
+  solid(0, 4.0, 6.6, -28.6, 7.6, 1.4, 'monitorWall', 'steel', 'Command Center'),
+  // Command L2 Stairwell Guardrails (clean non-overlapping corners!)
+  solid(-12.9, 4.0, 5.15, -20.11, 0.22, 8.0, 'railing', 'steel', 'Command Center'),
+  solid(12.9, 4.0, 5.15, -20.11, 0.22, 8.0, 'railing', 'steel', 'Command Center'),
+  solid(-15, 4.0, 5.15, -15.9, 4.4, 0.22, 'railing', 'steel', 'Command Center'),
+  solid(15, 4.0, 5.15, -15.9, 4.4, 0.22, 'railing', 'steel', 'Command Center'),
 
   // --- COMMUNICATIONS TOWER & EAST RELAY YARD (L1, x: 18..34, z: -16..18) ---
-  // Communications Tower concrete pedestal & relay equipment house (tower rises from x=29.5, z=-10.5)
   solid(29.5, 0, 2.8, -10.5, 4.2, 4.2, 'towerBase', 'concrete', 'Communications Tower'),
-  solid(20.6, 0, 2.4, 9.5, 3.4, 5.2, 'switchgear', 'steel', 'Communications Tower'), // Undercroft relay bunker block
+  solid(20.6, 0, 2.4, 9.5, 3.4, 5.2, 'switchgear', 'steel', 'Communications Tower'),
   solid(28.5, 0, 1.5, 11, 2.8, 2.2, 'crate', 'crate', 'Communications Tower'),
   solid(20.5, 0, 1.4, -1.5, 2.4, 1.6, 'barrier', 'concrete', 'Communications Tower'),
-  // East perimeter cliff fence / wall (x = 34, z: -16..18) & North perimeter wall (z = -16, x: 18..34)
-  solid(34.2, 0, 4.0, 1, 0.6, 34.4, 'wall', 'concrete', 'Communications Tower'),
-  solid(26, 0, 3.4, -16.2, 16.4, 0.6, 'wall', 'concrete', 'Communications Tower'),
+  // East perimeter cliff wall (x = 34.3, y: 0..3.66) & North perimeter wall (z = -16.3, x: 18.6..34.0)
+  solid(34.3, 0, 3.66, 1, 0.6, 35.2, 'wall', 'concrete', 'Communications Tower'),
+  solid(26.3, 0, 3.4, -16.3, 15.4, 0.6, 'wall', 'concrete', 'Communications Tower'),
 
-  // --- WEST EXTERIOR PERIMETER WALLS (keep players cleanly inside playable compound) ---
-  solid(-34.2, 0, 3.4, 15.5, 0.6, 9.4, 'wall', 'concrete', 'Power Station'),
-  solid(-34.2, 0, 3.4, -16, 0.6, 4.4, 'wall', 'concrete', 'Power Station'),
-  solid(-26, 0, 3.4, -18.2, 16.4, 0.6, 'wall', 'concrete', 'Power Station'),
+  // --- WEST EXTERIOR PERIMETER WALLS (clean non-overlapping corners outside x=-34!) ---
+  solid(-34.3, 0, 3.4, 15.8, 0.6, 8.4, 'wall', 'concrete', 'Power Station'),
+  solid(-34.3, 0, 3.4, -16.4, 0.6, 4.2, 'wall', 'concrete', 'Power Station'),
+  solid(-26.3, 0, 3.4, -18.2, 15.4, 0.6, 'wall', 'concrete', 'Power Station'),
 
   // --- CENTRAL SNOW COURTYARD TACTICAL COVER (L1, y = 0.0) ---
-  // Tracked Alpine Snowcat / Utility Transport parked off-center (iconic outdoor cover!)
   solid(-8.8, 0, 2.45, -3.2, 3.2, 6.2, 'snowcat', 'steel', 'Central Courtyard'),
-  // Geothermal heat-exchanger / snow-dusted equipment cluster
   solid(7.6, 0, 2.1, -5.5, 4.4, 2.8, 'equipment', 'steel', 'Central Courtyard'),
-  // Concrete blast barriers flanking the Grand Stair landing (protect attackers & defenders equally)
   solid(-6.2, 0, 1.4, 11.2, 4.2, 1.3, 'barrier', 'concrete', 'Central Courtyard'),
   solid(1.2, 0, 1.35, 6.2, 3.6, 1.3, 'barrier', 'concrete', 'Central Courtyard'),
   solid(13.8, 0, 1.5, 11.5, 2.6, 2.6, 'crate', 'crate', 'Central Courtyard'),
   solid(-13.2, 0, 1.65, 12.2, 2.6, 2.8, 'crate', 'crate', 'Central Courtyard'),
   solid(-1.5, 0, 1.45, -7.2, 3.8, 1.4, 'barrier', 'concrete', 'Central Courtyard'),
 
-  // --- MAINTENANCE LEVEL PERIMETER WALLS & INTERIOR COVER (B1, y = -3.6..-0.35) ---
-  // Outer subterranean bedrock/concrete retaining walls sealing Maintenance cleanly
-  solid(0, -3.6, -0.35, 10.3, 20.6, 0.6, 'wall', 'concrete', 'Maintenance Level'), // South wall (except South Stair x:6..10!)
-  solid(-20, -3.6, -0.35, 3.3, 24, 0.6, 'wall', 'concrete', 'Maintenance Level'), // West tunnel S wall (gap x:-32..-28 at z:1..3)
-  solid(-20, -3.6, -0.35, -3.3, 24, 0.6, 'wall', 'concrete', 'Maintenance Level'), // West tunnel N wall
-  solid(-32.3, -3.6, -0.35, 0, 0.6, 6.6, 'wall', 'concrete', 'Maintenance Level'), // West tunnel end cap
-  solid(18, -3.6, -0.35, 1.3, 18, 0.6, 'wall', 'concrete', 'Maintenance Level'), // East tunnel S wall
-  solid(18, -3.6, -0.35, -5.3, 18, 0.6, 'wall', 'concrete', 'Maintenance Level'), // East tunnel N wall
-  solid(27.3, -3.6, -0.35, -2, 0.6, 6.6, 'wall', 'concrete', 'Maintenance Level'), // East tunnel end cap
-  solid(-10.3, -3.6, -0.35, 6.6, 0.6, 7.2, 'wall', 'concrete', 'Maintenance Level'), // Central W wall S of W tunnel
-  solid(-10.3, -3.6, -0.35, -10.2, 0.6, 14.2, 'wall', 'concrete', 'Maintenance Level'), // Central W wall N of W tunnel
-  solid(10.3, -3.6, -0.35, 5.8, 0.6, 9, 'wall', 'concrete', 'Maintenance Level'), // Central E wall S of E tunnel
-  solid(10.3, -3.6, -0.35, -9.6, 0.6, 9.4, 'wall', 'concrete', 'Maintenance Level'), // Central E wall N of E tunnel
-  solid(3.2, -3.6, -0.35, -14.3, 14.2, 0.6, 'wall', 'concrete', 'Maintenance Level'), // Central N wall E of North Landing
-  solid(-7, -3.6, -0.35, -17.3, 6.6, 0.6, 'wall', 'concrete', 'Maintenance Level'), // North landing back cap (below North Stair)
+  // --- MAINTENANCE LEVEL PERIMETER WALLS & INTERIOR COVER (B1, y = -3.6..-0.35, zero corner overlap!) ---
+  solid(-2.3, -3.6, -0.35, 10.3, 16.6, 0.6, 'wall', 'concrete', 'Maintenance Level'), // South wall (x: -10.6..6.0)
+  solid(-19.3, -3.6, -0.35, 3.3, 17.4, 0.6, 'wall', 'concrete', 'Maintenance Level'), // West tunnel S (x: -28..-10.6)
+  solid(-21.3, -3.6, -0.35, -3.3, 21.4, 0.6, 'wall', 'concrete', 'Maintenance Level'), // West tunnel N (x: -32..-10.6)
+  solid(-32.3, -3.6, -0.35, 0, 0.6, 7.2, 'wall', 'concrete', 'Maintenance Level'), // West tunnel end cap
+  solid(18.8, -3.6, -0.35, 1.3, 16.4, 0.6, 'wall', 'concrete', 'Maintenance Level'), // East tunnel S (x: 10.6..27)
+  solid(16.3, -3.6, -0.35, -5.3, 11.4, 0.6, 'wall', 'concrete', 'Maintenance Level'), // East tunnel N (x: 10.6..22)
+  solid(27.3, -3.6, -0.35, -2, 0.6, 7.2, 'wall', 'concrete', 'Maintenance Level'), // East tunnel end cap
+  solid(-10.3, -3.6, -0.35, 6.5, 0.6, 7.0, 'wall', 'concrete', 'Maintenance Level'), // Central W wall S (z: 3.0..10.0)
+  solid(-10.3, -3.6, -0.35, -10.0, 0.6, 14.0, 'wall', 'concrete', 'Maintenance Level'), // Central W wall N (z: -17..-3)
+  solid(10.3, -3.6, -0.35, 5.65, 0.6, 9.3, 'wall', 'concrete', 'Maintenance Level'), // Central E wall S (z: 1.0..10.3)
+  solid(10.3, -3.6, -0.35, -9.8, 0.6, 9.6, 'wall', 'concrete', 'Maintenance Level'), // Central E wall N (z: -14.6..-5)
+  solid(3.0, -3.6, -0.35, -14.3, 14.0, 0.6, 'wall', 'concrete', 'Maintenance Level'), // Central N wall (x: -4..10)
+  solid(-7.0, -3.6, -0.35, -17.3, 6.0, 0.6, 'wall', 'concrete', 'Maintenance Level'), // North landing back cap (x: -10..-4)
   // Maintenance Workshop interior machinery, pillars & crates
   solid(-3.2, -3.6, -0.35, -3.5, 1.2, 1.2, 'pillar', 'concrete', 'Maintenance Level'),
   solid(3.2, -3.6, -0.35, -3.5, 1.2, 1.2, 'pillar', 'concrete', 'Maintenance Level'),
@@ -442,48 +439,19 @@ alpine.solids = [
   solid(-18, -3.6, -2.2, -1.6, 2.4, 1.4, 'crate', 'crate', 'Maintenance Level'),
   solid(16, -3.6, -2.2, -0.6, 2.4, 1.4, 'crate', 'crate', 'Maintenance Level'),
 
-  // --- MAINTENANCE STAIRWELL SAFETY RAILINGS ON L1 (prevent accidental sideways drop) ---
-  // South Maint Stair (x: 6..10, z: 10..18 -> open at z=18)
+  // --- MAINTENANCE STAIRWELL SAFETY RAILINGS ON L1 (clean non-overlapping corners!) ---
   solid(5.88, 0, 1.08, 14, 0.24, 8, 'railing', 'steel', 'Central Courtyard'),
   solid(10.12, 0, 1.08, 14, 0.24, 8, 'railing', 'steel', 'Central Courtyard'),
-  solid(8, 0, 1.08, 9.88, 4.4, 0.24, 'railing', 'steel', 'Central Courtyard'),
-  // West Maint Stair (x: -32..-28, z: 1..9 -> open at z=9)
+  solid(8, 0, 1.08, 9.88, 4.0, 0.24, 'railing', 'steel', 'Central Courtyard'),
   solid(-27.88, 0, 1.08, 5, 0.24, 8, 'railing', 'steel', 'Power Station'),
-  solid(-30, 0, 1.08, 0.88, 4.2, 0.24, 'railing', 'steel', 'Power Station'),
-  // North Maint Stair (x: -9..-5, z: -24..-16 -> open at z=-24)
+  solid(-30, 0, 1.08, 0.88, 4.0, 0.24, 'railing', 'steel', 'Power Station'),
   solid(-9.12, 0, 1.08, -20, 0.24, 8, 'railing', 'steel', 'Command Center'),
   solid(-4.88, 0, 1.08, -20, 0.24, 8, 'railing', 'steel', 'Command Center'),
-  solid(-7, 0, 1.08, -15.88, 4.4, 0.24, 'railing', 'steel', 'Command Center'),
-  // East Maint Stair (x: 22..26, z: -12..-4 -> open at z=-12)
+  solid(-7, 0, 1.08, -15.88, 4.0, 0.24, 'railing', 'steel', 'Command Center'),
   solid(21.88, 0, 1.08, -8, 0.24, 8, 'railing', 'steel', 'Communications Tower'),
   solid(26.12, 0, 1.08, -8, 0.24, 8, 'railing', 'steel', 'Communications Tower'),
-  solid(24, 0, 1.08, -3.88, 4.4, 0.24, 'railing', 'steel', 'Communications Tower')
+  solid(24, 0, 1.08, -3.88, 4.0, 0.24, 'railing', 'steel', 'Communications Tower')
 ]
-
-// Remove the South Maintenance wall segment where South Stair enters (x: 6..10, z: 10.3)
-// Replace single solid(0, ..., 10.3, 20.6) with clean West segment (x: -10..6) so Stair #7 is wide open!
-{
-  const idx = alpine.solids.findIndex(
-    (s) => s.zone === 'Maintenance Level' && Math.abs(s.z - 10.3) < 0.05 && s.w > 20
-  )
-  if (idx >= 0) {
-    alpine.solids.splice(idx, 1, solid(-2, -3.6, -0.35, 10.3, 16.4, 0.6, 'wall', 'concrete', 'Maintenance Level'))
-  }
-  // Same for West tunnel South wall (gap at x: -32..-28 for Stair #8!)
-  const wIdx = alpine.solids.findIndex(
-    (s) => s.zone === 'Maintenance Level' && Math.abs(s.z - 3.3) < 0.05 && s.x === -20
-  )
-  if (wIdx >= 0) {
-    alpine.solids.splice(wIdx, 1, solid(-19, -3.6, -0.35, 3.3, 18.2, 0.6, 'wall', 'concrete', 'Maintenance Level'))
-  }
-  // Same for East tunnel North wall (gap at x: 22..26 for Stair #10!)
-  const eIdx = alpine.solids.findIndex(
-    (s) => s.zone === 'Maintenance Level' && Math.abs(s.z + 5.3) < 0.05 && s.x === 18
-  )
-  if (eIdx >= 0) {
-    alpine.solids.splice(eIdx, 1, solid(16, -3.6, -0.35, -5.3, 12.2, 0.6, 'wall', 'concrete', 'Maintenance Level'))
-  }
-}
 
 // Legacy `covers` summary array (used for UI counts & minimap outline compatibility)
 alpine.covers = alpine.solids

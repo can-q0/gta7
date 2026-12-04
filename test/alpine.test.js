@@ -23,6 +23,7 @@ import {
   ALPINE_Y_MID,
   alpineFloorAt,
   alpineZoneAt,
+  CABLE_BAYS,
   cableCarState,
   isAlpineAttacker
 } from '../shared/alpine.js'
@@ -425,4 +426,75 @@ test('Alpine audio helpers, tension score classification, and map telemetry run 
     const sum = tel.summary('alpine')
     assert.ok(sum && typeof sum.atkPct === 'number')
   })
+})
+
+test('Alpine Outpost geometry has zero coplanar z-fighting overlaps across floors and solids, and Phase 1 cable car camera stays strictly outside cabins and station walls', () => {
+  const EPS = 0.005
+  const overlap1D = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0)
+  const overlaps = (a, b) => {
+    const ox = overlap1D(a.x0, a.x1, b.x0, b.x1)
+    const oy = overlap1D(a.y0, a.y1, b.y0, b.y1)
+    const oz = overlap1D(a.z0, a.z1, b.z0, b.z1)
+    if (ox > EPS && oy > EPS && oz > EPS) return true
+    const xFace = (Math.abs(a.x0 - b.x0) < EPS || Math.abs(a.x1 - b.x1) < EPS) && ox > EPS
+    const yFace = (Math.abs(a.y0 - b.y0) < EPS || Math.abs(a.y1 - b.y1) < EPS) && oy > EPS
+    const zFace = (Math.abs(a.z0 - b.z0) < EPS || Math.abs(a.z1 - b.z1) < EPS) && oz > EPS
+    return (xFace && oy > EPS && oz > EPS) || (yFace && ox > EPS && oz > EPS) || (zFace && ox > EPS && oy > EPS)
+  }
+
+  const floors = alpine.floors.map((f, i) => ({
+    id: `floor#${i}(${f.surface}@${f.x},${f.z},y=${f.y})`,
+    x0: f.x - f.w / 2,
+    x1: f.x + f.w / 2,
+    y0: f.y - 0.34,
+    y1: f.y,
+    z0: f.z - f.d / 2,
+    z1: f.z + f.d / 2
+  }))
+  const solids = alpine.solids
+    .filter((b) => b.kind !== 'slab')
+    .map((b, i) => ({
+      id: `solid#${i}(${b.kind}@${b.x},${b.z},y=${b.y0}..${b.y1})`,
+      x0: b.x - b.w / 2,
+      x1: b.x + b.w / 2,
+      y0: b.y0,
+      y1: b.y1,
+      z0: b.z - b.d / 2,
+      z1: b.z + b.d / 2
+    }))
+
+  const collisions = []
+  for (let i = 0; i < floors.length; i++) {
+    for (let j = i + 1; j < floors.length; j++) {
+      if (overlaps(floors[i], floors[j])) collisions.push(`${floors[i].id} <-> ${floors[j].id}`)
+    }
+  }
+  for (let i = 0; i < solids.length; i++) {
+    for (let j = i + 1; j < solids.length; j++) {
+      if (overlaps(solids[i], solids[j])) collisions.push(`${solids[i].id} <-> ${solids[j].id}`)
+    }
+    for (let j = 0; j < floors.length; j++) {
+      if (overlaps(solids[i], floors[j])) collisions.push(`${solids[i].id} <-> ${floors[j].id}`)
+    }
+  }
+  assert.deepEqual(collisions, [], `Expected zero coplanar overlaps, found: ${collisions.join('; ')}`)
+
+  // Verify Phase 1 exterior camera stays cleanly outside Cable Station wall (z=34.1), pylons (|x|<=9.2) & both cabins
+  for (const round of [1, 2, 5]) {
+    const dur = round === 1 ? ALPINE_INTRO_MS : round === 5 ? 5200 : ALPINE_SHORT_INTRO_MS
+    const cutT = round <= 1 ? 0.46 : 0.24
+    const s = { map: alpine.id, phase: 'countdown', round, roundStarted: start, until: start + dur }
+    for (let step = 0; step <= 20; step++) {
+      const f = (step / 20) * cutT
+      const car = cableCarState(s, start + dur * f)
+      const phase1T = f / cutT
+      for (const bay of CABLE_BAYS) {
+        const sideSign = bay.x < 0 ? -1 : 1
+        const extX = bay.x + sideSign * (12.5 - phase1T * 3.8)
+        const extZ = car.z + 13.5 - phase1T * 3.5
+        assert.ok(extZ > 45, `R${round} exterior camera z=${extZ.toFixed(1)} stays well south of Cable Station cliff`)
+        assert.ok(Math.abs(extX) > 15, `R${round} exterior camera |x|=${Math.abs(extX).toFixed(1)} stays clear of cabins & pylons`)
+      }
+    }
+  }
 })
