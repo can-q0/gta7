@@ -677,11 +677,14 @@ export function buildLanding(scene, gl) {
   for (let x = landing.eastShore + 6; x < landing.maxX; x += 12) seaBuoy(x, landing.minZ)
   box(p, 0, 1.8, landing.minZ - 0.3, quay.w + 1, 3.6, 0.64, stone)
   sign(p, 'BREAKWATER   /   NORTH GATE', 0, 2.3, landing.minZ + 0.06, 10, 0.82, '#38474a', 0, options)
-  const hall = group(p, 22, 0, -24)
+  // Solid North industrial quay behind the North boundary (z < -65.65) supporting backdrop warehouses, containers & Turbine Hall
+  box(p, 16, -2.0, -78.65, 162, 4.0, 26, stone)
+  const hall = group(p, 61.2, 0, -47.0)
+  hall.rotation.y = Math.PI / 2
   turbineHall(hall)
   crane(p, -51, -7, 1.15, -0.24)
   crane(p, -56, -52, 1.25, 0.34)
-  box(p, -56, -1.39, 9, 18, 2.85, 75, stone)
+  box(p, -56, -1.39, -9.575, 18, 2.85, 112.15, stone)
   // Weathered coastal rip-rap boulders reinforcing the breakwater jetty
   const randRock = seeded(771)
   const boulderMat = solid('#6b6c63')
