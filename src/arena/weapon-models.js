@@ -5,15 +5,15 @@ import { weaponFinishes } from './weapon-finishes.js'
 
 const prototypes = new Map()
 export const weaponPose = [
-  { yaw: 0.265, muzzle: [0, 0.019, -0.526], sight: 0.116, carry: [0.217, -0.169, -0.579] },
-  { yaw: 0.25, muzzle: [0, 0.033, -0.186], sight: 0.073, carry: [0.164, -0.129, -0.52] },
-  { yaw: 0.31, muzzle: [0, 0.02, -0.34], sight: 0.087, carry: [0.19, -0.15, -0.55] },
-  { yaw: 0.235, muzzle: [0, 0.019, -0.68], sight: 0.116, carry: [0.22, -0.168, -0.6] },
-  { yaw: 0.36, muzzle: [0, 0.02, -0.405], sight: 0.12, carry: [0.198, -0.146, -0.55] },
-  { yaw: 0.285, muzzle: [0, 0.019, -0.595], sight: 0.116, carry: [0.224, -0.174, -0.58] },
-  { yaw: 0.32, muzzle: [0, 0.019, -0.526], sight: 0.067, carry: [0.207, -0.153, -0.56] },
-  { yaw: 0.235, muzzle: [0, 0.025, -0.66], sight: 0.121, carry: [0.213, -0.155, -0.57] },
-  { yaw: 0.25, muzzle: [0, 0.025, -0.79], sight: 0.135, carry: [0.225, -0.174, -0.58] }
+  { yaw: 0.019, pitch: 0.013, muzzle: [0, 0.019, -0.526], sight: 0.116, carry: [0.217, -0.169, -0.579] },
+  { yaw: 0.014, pitch: 0.008, muzzle: [0, 0.033, -0.186], sight: 0.073, carry: [0.164, -0.129, -0.52] },
+  { yaw: 0.017, pitch: 0.011, muzzle: [0, 0.02, -0.34], sight: 0.087, carry: [0.19, -0.15, -0.55] },
+  { yaw: 0.019, pitch: 0.013, muzzle: [0, 0.019, -0.68], sight: 0.116, carry: [0.22, -0.168, -0.6] },
+  { yaw: 0.017, pitch: 0.011, muzzle: [0, 0.02, -0.405], sight: 0.12, carry: [0.198, -0.146, -0.55] },
+  { yaw: 0.02, pitch: 0.014, muzzle: [0, 0.019, -0.595], sight: 0.116, carry: [0.224, -0.174, -0.58] },
+  { yaw: 0.018, pitch: 0.012, muzzle: [0, 0.019, -0.526], sight: 0.067, carry: [0.207, -0.153, -0.56] },
+  { yaw: 0.019, pitch: 0.011, muzzle: [0, 0.025, -0.66], sight: 0.121, carry: [0.213, -0.155, -0.57] },
+  { yaw: 0.02, pitch: 0.013, muzzle: [0, 0.025, -0.79], sight: 0.135, carry: [0.225, -0.174, -0.58] }
 ]
 
 function mesh(parent, geometry, finish, x = 0, y = 0, z = 0) {

@@ -391,6 +391,7 @@ export class ArenaView {
     this.handScene = new T.Scene()
     this.handEye = new T.PerspectiveCamera(54, 1, 0.018, 5)
     this.rig = group(this.handScene)
+    this.rig.rotation.order = 'YXZ'
     this.weapons = []
     this.handScene.add(new T.HemisphereLight('#d4e7f7', '#8f8470', 1.05))
     const light = new T.DirectionalLight('#ffddb3', 2.45)
@@ -552,6 +553,7 @@ export class ArenaView {
   emitTracer(e, local) {
     const model = e.weapon ?? e.gun
     const start = new T.Vector3(...e.origin)
+    const end = new T.Vector3(...e.end)
     if (local) {
       this.rig.updateWorldMatrix(true, false)
       start.fromArray(weaponPose[model].muzzle).applyMatrix4(this.rig.matrixWorld)
@@ -560,6 +562,13 @@ export class ArenaView {
         this.handEye.projectionMatrix.elements[5] / this.eye.projectionMatrix.elements[5]
       start.x *= fovScale
       start.y *= fovScale
+      // Guard point-blank shots where the wall/target is closer than the barrel tip so tracers never fire backwards!
+      const invEye = this.eye.matrixWorld.clone().invert()
+      const endLocal = end.clone().applyMatrix4(invEye)
+      if (endLocal.z > start.z - 0.18) {
+        if (endLocal.z > -0.22) start.set(start.x * 0.25, start.y * 0.25, -0.05)
+        else start.z = endLocal.z + 0.14
+      }
       start.applyMatrix4(this.eye.matrixWorld)
     } else {
       const avatar = [...this.avatars.values()].find((a) => a.owner === e.id && a.root.visible)
@@ -570,7 +579,6 @@ export class ArenaView {
         avatar.kick = 1
       }
     }
-    const end = new T.Vector3(...e.end)
     const delta = end.clone().sub(start),
       distance = delta.length()
     if (distance < 0.01) return
@@ -1027,9 +1035,10 @@ export class ArenaView {
         reload = me.reloadAt ? Math.max(0, Math.min(1, (me.reloadAt - now) / g.reload)) : 0
       const dip = Math.sin(Math.PI * reload),
         weight = 1 - this.focus
-      const { carry, sight, muzzle, yaw: carryYaw } = weaponPose[equipped(me)]
+      const { carry, sight, muzzle, yaw: carryYaw, pitch: carryPitch = 0 } = weaponPose[equipped(me)]
+      const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
       this.rig.position.set(
-        carry[0] * weight * Math.min(1, this.handEye.aspect / 1.4),
+        carry[0] * weight * aspectScale,
         carry[1] * weight - sight * this.focus - dip * 0.13,
         carry[2] + this.kick * 0.047
       )
@@ -1037,8 +1046,8 @@ export class ArenaView {
       this.rig.position.x += (move ? Math.cos(this.bob) * 0.008 : 0) * weight
       this.rig.position.y += Math.sin(time * 1.6) * 0.0018 - (1 - raiseEase) * 0.24
       this.rig.rotation.set(
-        this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42,
-        carryYaw * weight + dip * 0.35,
+        carryPitch * weight + this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42,
+        carryYaw * weight * aspectScale + dip * 0.35,
         -0.04 * weight - dip * 0.59
       )
       const wasMissing = !this.weapons[equipped(me)]
