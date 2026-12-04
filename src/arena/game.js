@@ -14,6 +14,7 @@ import {
   newMatch,
   selectPrimary,
   heatAt,
+  isAirborne,
   spreadAt,
   equipped,
   guns,
@@ -1176,6 +1177,10 @@ class ArenaGame {
     if (this.marketOpen)
       Object.assign(cmd, { forward: 0, side: 0, fire: false, jump: false, reload: false })
     this.moving = !!(cmd.forward || cmd.side) && canWalk(s) && p.hp > 0
+    this.moveMag =
+      this.moving && !p.driving && !p.piloting && !p.swimming && !p.inCableCar && !p.inApc
+        ? Math.min(1, Math.hypot(cmd.forward || 0, cmd.side || 0))
+        : 0
     if (this.practice) {
       const prev = s.phase,
         round = s.round,
@@ -1237,7 +1242,20 @@ class ArenaGame {
           cmd.at >= Math.max(pr.nextShot || 0, this.localNextShot)
         ) {
           firedNow = true
-          const dir = lookVector(cmd.yaw, cmd.pitch)
+          const heat = heatAt(pr, cmd.at)
+          const airborne = isAirborne(pr, predMatch)
+          const moveAmt =
+            !pr.driving && !pr.piloting && !pr.swimming && !pr.inCableCar && !pr.inApc
+              ? Math.min(1, Math.hypot(cmd.forward || 0, cmd.side || 0))
+              : 0
+          const angle = Math.random() * Math.PI * 2
+          const radius =
+            Math.sqrt(Math.random()) *
+            spreadAt(gear, heat, cmd.focus, pr.crouch, airborne, moveAmt)
+          const dir = lookVector(
+            cmd.yaw + Math.cos(angle) * radius,
+            cmd.pitch + heat * gear.climb + Math.sin(angle) * radius
+          )
           const eye = [pr.x, pr.y + eyeHeight(pr), pr.z]
           const dist = wallDistance(eye, dir, s.map)
           const end = [eye[0] + dir[0] * dist, eye[1] + dir[1] * dist, eye[2] + dir[2] * dist]
@@ -1250,7 +1268,7 @@ class ArenaGame {
           pr.shotAt = cmd.at
           pr.shotWeapon = index
           pr.nextShot = cmd.at + gear.delay
-          pr.heat = Math.min(1, heatAt(pr, cmd.at) + gear.bloom)
+          pr.heat = Math.min(1, heat + gear.bloom * (airborne ? 1.25 : moveAmt > 0 ? 1.1 : 1))
           this.localNextShot = pr.nextShot
           this.localShotCredits++
           this.localShotUntil = performance.now() + 1200
@@ -1432,14 +1450,15 @@ class ArenaGame {
         byId('hit-feedback').classList.remove('head')
       }
       hud(displayMatch, me, now, spectating, this.practice, this.profile.loadout.reticle)
-      byId('reticle').classList.toggle('ar-ads', this.controls.focus)
       byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
       byId('crouch').setAttribute('aria-pressed', String(!!me.crouch))
     }
     if (this.playing && me) {
       const gear = guns[equipped(me)],
-        heat = heatAt(me, now)
-      const spread = spreadAt(gear, heat, this.controls.focus, me.crouch)
+        heat = heatAt(me, now),
+        airborne = isAirborne(me, displayMatch),
+        moving = this.overlay ? 0 : this.moveMag || 0
+      const spread = spreadAt(gear, heat, this.controls.focus, me.crouch, airborne, moving)
       const radius = Math.min(
         90,
         (Math.tan(spread) * innerHeight) / (2 * Math.tan((this.view.eye.fov * Math.PI) / 360))
@@ -1449,7 +1468,8 @@ class ArenaGame {
         this.lastReticleGap = rounded
         byId('reticle').style.setProperty('--gap', rounded + 'px')
       }
-      byId('reticle').classList.toggle('bloom', heat > 0.02)
+      byId('reticle').classList.toggle('ar-ads', this.controls.focus && !airborne && moving <= 0.05)
+      byId('reticle').classList.toggle('bloom', heat > 0.02 || airborne || moving > 0.05)
     }
     const hitHidden = t >= this.hitUntil
     if (hitHidden !== this.lastHitHidden) {

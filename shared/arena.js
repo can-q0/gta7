@@ -2,6 +2,8 @@
 import {
   landing,
   tower,
+  dryLand,
+  onTowerDeck,
   boatZ,
   boatState,
   boatLocal,
@@ -28,6 +30,7 @@ import {
 import {
   alpine,
   ALPINE_Y_LOW,
+  alpineFloorAt,
   alpineIntroDuration,
   alpineOpen,
   alpineRayBoxes,
@@ -38,6 +41,7 @@ import {
 import {
   blackwater,
   BLACKWATER_Y_GROUND,
+  blackwaterFloorAt,
   blackwaterIntroDuration,
   blackwaterOpen,
   blackwaterRayBoxes,
@@ -280,8 +284,51 @@ export function selectPrimary(s, p, index) {
 export function heatAt(p, now) {
   return Math.max(0, (p.heat || 0) - Math.max(0, now - (p.shotAt ?? now) - 130) * 0.0019)
 }
-export const spreadAt = (gear, heat, focus, crouch) =>
-  gear.spread * heat * (focus ? 0.63 : 1) * (crouch ? 0.8 : 1)
+const MOVE_SPREAD = {
+  Sidearm: 0.032,
+  SMG: 0.036,
+  'Main rifle': 0.058,
+  'Semi-auto': 0.068,
+  Sniper: 0.115
+}
+const JUMP_SPREAD = {
+  Sidearm: 0.068,
+  SMG: 0.074,
+  'Main rifle': 0.105,
+  'Semi-auto': 0.118,
+  Sniper: 0.165
+}
+export function isAirborne(p, s) {
+  if (!p || p.swimming || p.towerLadder || p.onLadder || p.inHeli || p.inCableCar || p.inApc)
+    return false
+  const py = p.y || 0
+  let floorY = 0
+  if (s?.map === alpine.id) {
+    const hit = alpineFloorAt(p.x, p.z, py + 0.08)
+    floorY = hit ? hit.y : -Infinity
+  } else if (s?.map === blackwater.id) {
+    const hit = blackwaterFloorAt(p.x, p.z, py + 0.08)
+    floorY = hit ? hit.y : -Infinity
+  } else if (s?.map === landing.id) {
+    floorY = onTowerDeck(p) ? tower.h : dryLand(p.x, p.z) ? 0 : p.riding ? landing.deckY : -Infinity
+  }
+  return py > floorY + 0.08 || Math.abs(p.vy || 0) > 0.35
+}
+export const spreadAt = (gear, heat, focus, crouch, airborne = false, moving = 0) => {
+  const base = gear.spread * heat * (focus ? 0.63 : 1) * (crouch ? 0.8 : 1)
+  const moveAmt = typeof moving === 'number' ? clamp(moving, 0, 1) : moving ? 1 : 0
+  const strideScale = crouch ? 0.42 : focus ? 0.58 : 1
+  const movePenalty =
+    moveAmt > 0 ? (MOVE_SPREAD[gear.family] ?? 0.058) * moveAmt * strideScale : 0
+  if (airborne) {
+    const jumpFloor = JUMP_SPREAD[gear.family] ?? 0.105
+    return (jumpFloor + movePenalty * 0.35 + gear.spread * heat * 1.45) * (focus ? 0.85 : 1)
+  }
+  if (movePenalty > 0) {
+    return movePenalty + base * (1 + 0.35 * moveAmt * strideScale)
+  }
+  return base
+}
 export function damageAt(gear, distance, head) {
   const fraction = clamp((distance - gear.near) / (gear.far - gear.near), 0, 1)
   const body = gear.damage + fraction * (gear.farDamage - gear.damage)
@@ -1244,9 +1291,14 @@ function heliImpact(s, origin, dir, limit) {
 function shoot(s, p, cmd, now, events) {
   const index = equipped(p),
     gear = guns[index],
-    heat = heatAt(p, now)
+    heat = heatAt(p, now),
+    airborne = isAirborne(p, s),
+    moving =
+      canWalk(s) && !p.driving && !p.piloting && !p.swimming && !p.inCableCar && !p.inApc
+        ? Math.min(1, Math.hypot(cmd.forward || 0, cmd.side || 0))
+        : 0
   const angle = Math.random() * Math.PI * 2
-  const radius = Math.sqrt(Math.random()) * spreadAt(gear, heat, cmd.focus, p.crouch)
+  const radius = Math.sqrt(Math.random()) * spreadAt(gear, heat, cmd.focus, p.crouch, airborne, moving)
   const dir = lookVector(
     p.yaw + Math.cos(angle) * radius,
     p.pitch + heat * gear.climb + Math.sin(angle) * radius
@@ -1306,7 +1358,7 @@ function shoot(s, p, cmd, now, events) {
       end = origin.map((v, i) => v + shotDir[i] * hDist)
     }
   }
-  p.heat = Math.min(1, heat + gear.bloom)
+  p.heat = Math.min(1, heat + gear.bloom * (airborne ? 1.25 : moving > 0 ? 1.1 : 1))
   p.shotAt = now
   p.shotWeapon = index
   p.mags[p.gun]--

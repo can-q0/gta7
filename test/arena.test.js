@@ -15,6 +15,8 @@ import {
   selectPrimary,
   damageAt,
   heatAt,
+  isAirborne,
+  spreadAt,
   wallDistance,
   newMatch,
   openFloor,
@@ -630,4 +632,76 @@ test('two guests see the same server-driven bots, lobby counts and live difficul
       [1, 'hard']
     ]
   )
+})
+
+test('jumping and moving make aim significantly less predictable while standing still stays crisp', () => {
+  const rifle = guns[0]
+  const smg = guns[2]
+  const sniper = guns[8]
+
+  // First-shot spread: 0 standing still, substantial when moving, largest when jumping
+  assert.equal(spreadAt(rifle, 0, false, false, false, 0), 0)
+  assert.equal(spreadAt(sniper, 0, true, false, false, 0), 0)
+
+  const rifleMove = spreadAt(rifle, 0, false, false, false, 1)
+  const rifleCrouchMove = spreadAt(rifle, 0, false, true, false, 1)
+  const rifleAdsMove = spreadAt(rifle, 0, true, false, false, 1)
+  const rifleJump = spreadAt(rifle, 0, false, false, true, 0)
+  const sniperMove = spreadAt(sniper, 0, false, false, false, 1)
+  const sniperJump = spreadAt(sniper, 0, true, false, true, 0)
+  const smgMove = spreadAt(smg, 0, false, false, false, 1)
+
+  assert.ok(rifleMove > 0.04, 'running with rifle introduces wide spread')
+  assert.ok(rifleCrouchMove > 0 && rifleCrouchMove < rifleMove, 'crouch-walking reduces movement spread vs running')
+  assert.ok(rifleAdsMove > 0 && rifleAdsMove < rifleMove, 'ADS-walking is still inaccurate vs standing still')
+  assert.ok(rifleJump > rifleMove * 1.5, 'jumping is even more unpredictable than running')
+  assert.ok(sniperMove > rifleMove && sniperJump > rifleJump, 'snipers suffer heavier move and jump penalties')
+  assert.ok(smgMove > 0 && smgMove < rifleMove, 'SMGs remain tighter on the move than rifles')
+
+  // Multi-floor & apex airborne detection across maps
+  assert.equal(isAirborne({ x: 0, y: 0, z: 0, vy: 0 }, { map: 'drydock' }), false)
+  assert.equal(isAirborne({ x: 0, y: 0.85, z: 0, vy: 0 }, { map: 'drydock' }), true, 'jump apex counts as airborne')
+  assert.equal(isAirborne({ x: 0, y: 4.0, z: 23, vy: 0 }, { map: 'alpine' }), false, 'standing on Alpine L2 is grounded')
+  assert.equal(isAirborne({ x: 0, y: 4.75, z: 23, vy: 0 }, { map: 'alpine' }), true, 'jumping on Alpine L2 is airborne')
+  assert.equal(isAirborne({ x: -14, y: 15, z: -60, vy: 0 }, { map: 'breakwater' }), false, 'Breakwater tower roof is grounded')
+  assert.equal(isAirborne({ x: -14, y: 15.6, z: -60, vy: 0 }, { map: 'breakwater' }), true, 'jumping on Breakwater tower is airborne')
+
+  // End-to-end simulation: shots fired while moving or jumping scatter off the exact aim centerline
+  const { s, a } = duel()
+  const measureScatter = (patch, setup = () => {}) => {
+    const offsets = []
+    let now = s.until + 2000
+    for (let i = 0; i < 18; i++) {
+      now += 1500
+      a.x = 0
+      a.z = 12
+      a.y = 0
+      a.vy = 0
+      a.heat = 0
+      a.shotAt = 0
+      a.nextShot = 0
+      a.mags[0] = 24
+      setup()
+      const events = []
+      applyInput(s, a, { ...idle, round: s.round, yaw: 0, pitch: 0, fire: true, ...patch }, now, events)
+      const shot = events.find((e) => e.origin && e.end)
+      assert.ok(shot)
+      const dx = shot.end[0] - shot.origin[0]
+      const dz = shot.end[2] - shot.origin[2]
+      const dist = Math.hypot(dx, shot.end[1] - shot.origin[1], dz)
+      // Angle away from pure -Z forward direction
+      const lat = Math.hypot(dx, shot.end[1] - shot.origin[1]) / Math.max(0.001, dist)
+      offsets.push(lat)
+    }
+    return Math.max(...offsets)
+  }
+
+  const stillMax = measureScatter({})
+  const moveMax = measureScatter({ side: 1 })
+  const jumpMax = measureScatter({ jump: true }, () => {
+    a.y = 0.65
+    a.vy = 2.0
+  })
+  assert.ok(moveMax > stillMax + 0.02, `moving shots scatter wider (${moveMax.toFixed(3)} vs still ${stillMax.toFixed(3)})`)
+  assert.ok(jumpMax > moveMax, `jumping shots scatter wider than moving (${jumpMax.toFixed(3)} vs ${moveMax.toFixed(3)})`)
 })

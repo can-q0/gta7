@@ -5,6 +5,7 @@ import {
   arenaMap,
   equipped,
   heatAt,
+  isAirborne,
   eyeHeight,
   stanceScale,
   spawnLanes,
@@ -453,6 +454,8 @@ export class ArenaView {
     this.flinch = 0
     this.focus = 0
     this.bob = 0
+    this.airborne = 0
+    this.moveSway = 0
     this.finishId = 'steel'
     this.quality = 'high'
     try {
@@ -1134,6 +1137,10 @@ export class ArenaView {
         this.eye.lookAt(-5.0, 4.4, -7)
       }
     }
+    const jumping = !!(inHand && isAirborne(me, match))
+    const walkingInHand = !!(inHand && move && !jumping && !me.swimming && !me.towerLadder && !me.onLadder)
+    this.airborne += (Number(jumping) - this.airborne) * (1 - Math.exp(-dt * 14))
+    this.moveSway += (Number(walkingInHand) - this.moveSway) * (1 - Math.exp(-dt * 12))
     if (inHand) {
       const g = guns[equipped(me)],
         reload = me.reloadAt ? Math.max(0, Math.min(1, (me.reloadAt - now) / g.reload)) : 0
@@ -1147,13 +1154,31 @@ export class ArenaView {
         carry[2] + this.kick * 0.047
       )
       const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
-      this.rig.position.x += (move ? Math.cos(this.bob) * 0.008 : 0) * weight
-      this.rig.position.y += Math.sin(time * 1.6) * 0.0018 - (1 - raiseEase) * 0.24
+      const strideSway = this.moveSway * (me.crouch ? 0.45 : 1) * (0.35 + 0.65 * weight)
+      this.rig.position.x += Math.cos(this.bob) * 0.011 * strideSway
+      this.rig.position.y +=
+        Math.sin(time * 1.6) * 0.0018 -
+        (1 - raiseEase) * 0.24 +
+        Math.abs(Math.sin(this.bob)) * 0.006 * strideSway
       this.rig.rotation.set(
         carryPitch * weight + this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42,
         carryYaw * weight * aspectScale + dip * 0.35,
         -0.04 * weight - dip * 0.59
       )
+      if (strideSway > 0.002) {
+        this.rig.rotation.x += Math.sin(this.bob * 2) * 0.011 * strideSway
+        this.rig.rotation.y += Math.cos(this.bob) * 0.016 * strideSway
+        this.rig.rotation.z += Math.sin(this.bob) * 0.022 * strideSway
+      }
+      if (this.airborne > 0.002) {
+        const airAmt = this.airborne * (0.55 + 0.45 * weight)
+        const airVy = Math.max(-1, Math.min(1, (me.vy || 0) / 5.4))
+        this.rig.position.x += Math.sin(time * 9.2) * 0.014 * airAmt
+        this.rig.position.y += (-0.018 * airVy + Math.cos(time * 11.4) * 0.012) * airAmt
+        this.rig.rotation.x += (-0.055 * airVy + Math.sin(time * 8.6) * 0.032) * airAmt
+        this.rig.rotation.y += Math.cos(time * 7.8) * 0.038 * airAmt
+        this.rig.rotation.z += (-0.07 + Math.sin(time * 6.5) * 0.045) * airAmt
+      }
       const wasMissing = !this.weapons[equipped(me)]
       const model = modelFor(this.weapons, this.rig, equipped(me), true)
       if (wasMissing) applyRankFinish(this.finishId)
