@@ -140,6 +140,16 @@ export const SKY_PRESETS = {
     fogHex: '#c9c6b8',
     fogDensity: 0.00175,
     cloudCover: 0.48
+  },
+  alpine: {
+    zenith: '#133157',
+    mid: '#527c9f',
+    horizon: '#cedee8',
+    ground: '#4a5c6b',
+    sunTint: '#ffe3bd',
+    fogHex: '#b9cbd8',
+    fogDensity: 0.00185,
+    cloudCover: 0.42
   }
 }
 
@@ -271,6 +281,236 @@ export function createCoastalRidge(
   mesh.rotation.y = yaw
   parent.add(mesh)
   return mesh
+}
+
+// Sculpted 3D jagged high-altitude snow-capped alpine peaks (2,500–3,000m scale)
+export function createAlpinePeak(
+  parent,
+  {
+    x = 0,
+    y = -70,
+    z = 0,
+    width = 240,
+    depth = 160,
+    height = 145,
+    yaw = 0,
+    seed = 2840,
+    snowLine = 0.24
+  } = {}
+) {
+  const rand = seeded(seed)
+  const segX = 44
+  const segZ = 24
+  const geo = new T.PlaneGeometry(width, depth, segX, segZ)
+  geo.rotateX(-Math.PI / 2)
+  const pos = geo.attributes.position
+  const p1 = rand() * 10
+  const p2 = rand() * 10
+  const p3 = rand() * 10
+
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i)
+    const pz = pos.getZ(i)
+    const nx = px / (width * 0.5)
+    const nz = pz / (depth * 0.5)
+    const edgeX = Math.max(0, 1 - nx * nx * 0.96)
+    const edgeZ = Math.max(0, 1 - nz * nz * 0.96)
+    const env = Math.pow(edgeX, 0.75) * Math.pow(edgeZ, 0.78)
+    // Sharp pyramidal alpine ridges (1 - |sin| creates authentic glacial arêtes)
+    const r1 = 1 - Math.abs(Math.sin(nx * 2.8 + nz * 1.1 + p1))
+    const r2 = 1 - Math.abs(Math.sin(nx * 6.4 - nz * 3.2 + p2))
+    const r3 = 1 - Math.abs(Math.cos(nx * 12.2 + nz * 7.8 + p3))
+    const spire = Math.pow(0.42 + 0.42 * r1 + 0.22 * r2 + 0.1 * r3, 1.38)
+    const h = env * height * spire
+    pos.setY(i, h)
+  }
+  geo.computeVertexNormals()
+
+  const norm = geo.attributes.normal
+  const colors = new Float32Array(pos.count * 3)
+  const cGranite = new T.Color('#39434d')
+  const cSlate = new T.Color('#53606c')
+  const cSnow = new T.Color('#e8f1f7')
+  const cSnowShade = new T.Color('#9db4c7')
+  const tmp = new T.Color()
+
+  for (let i = 0; i < pos.count; i++) {
+    const py = pos.getY(i)
+    const ny = norm.getY(i)
+    const nx = norm.getX(i)
+    const hFrac = Math.max(0, Math.min(1, py / Math.max(1, height)))
+    // Snow clings to flatter ledges & upper summits; sheer cliff walls expose dark alpine granite
+    const snowMask = Math.max(
+      0,
+      Math.min(1, (ny - 0.54) * 3.4 + (hFrac - snowLine) * 1.65)
+    )
+    const rockCol = tmp.copy(cGranite).lerp(cSlate, Math.min(1, hFrac * 0.7 + (rand() - 0.5) * 0.12))
+    const sunFace = Math.max(0, Math.min(1, 0.5 + (nx * -0.55 + ny * 0.45)))
+    const snowCol = new T.Color().copy(cSnowShade).lerp(cSnow, sunFace)
+    rockCol.lerp(snowCol, snowMask)
+    const valleyFade = 0.74 + 0.28 * Math.min(1, hFrac * 1.6)
+    rockCol.multiplyScalar(valleyFade)
+    colors[i * 3] = rockCol.r
+    colors[i * 3 + 1] = rockCol.g
+    colors[i * 3 + 2] = rockCol.b
+  }
+  geo.setAttribute('color', new T.BufferAttribute(colors, 3))
+
+  const mat = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.88,
+    metalness: 0.03,
+    envMapIntensity: 0.62
+  })
+  const mesh = new T.Mesh(geo, mat)
+  mesh.position.set(x, y, z)
+  mesh.rotation.y = yaw
+  parent.add(mesh)
+  return mesh
+}
+
+// Slow-drifting valley mist layers positioned deep below playable elevation (never obscures combat).
+export function createValleyFog(scene, { y = -26, size = 560, color = '#c4d6e3', opacity = 0.34 } = {}) {
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new T.Color(color) },
+      uOpacity: { value: opacity }
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorld;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorld = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      varying vec3 vWorld;
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0.0, a = 0.5;
+        for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.02; a *= 0.5; }
+        return v;
+      }
+      void main() {
+        vec2 uv = vWorld.xz * 0.0085 + vec2(uTime * 0.014, -uTime * 0.009);
+        float cloud = fbm(uv) * 0.65 + fbm(uv * 2.1 - vec2(uTime * 0.02, 0.0)) * 0.35;
+        float edge = 1.0 - smoothstep(0.28, 0.5, length(vUv - 0.5));
+        float alpha = smoothstep(0.32, 0.78, cloud) * edge * uOpacity;
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(uColor, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `
+  })
+  const mesh = new T.Mesh(new T.PlaneGeometry(size, size), mat)
+  mesh.rotation.x = -Math.PI / 2
+  mesh.position.set(0, y, 36)
+  mesh.renderOrder = 1
+  scene.add(mesh)
+  return {
+    mesh,
+    mat,
+    update(time) {
+      mat.uniforms.uTime.value = time
+    }
+  }
+}
+
+// Lightweight single-draw-call GPU snowfall wrapped around the active camera with adjustable quality.
+export function createSnowfall(scene, maxCount = 1800) {
+  const rand = seeded(2845)
+  const positions = new Float32Array(maxCount * 3)
+  const seeds = new Float32Array(maxCount * 3)
+  const span = 56
+  const height = 28
+  for (let i = 0; i < maxCount; i++) {
+    positions[i * 3] = (rand() - 0.5) * span
+    positions[i * 3 + 1] = rand() * height
+    positions[i * 3 + 2] = (rand() - 0.5) * span
+    seeds[i * 3] = 0.55 + rand() * 0.9
+    seeds[i * 3 + 1] = rand() * Math.PI * 2
+    seeds[i * 3 + 2] = 0.65 + rand() * 0.85
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.BufferAttribute(positions, 3))
+  geo.setAttribute('aSeed', new T.BufferAttribute(seeds, 3))
+  geo.setDrawRange(0, Math.floor(maxCount * 0.62))
+
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uCenter: { value: new T.Vector3() },
+      uSpan: { value: span },
+      uHeight: { value: height },
+      uOpacity: { value: 0.42 }
+    },
+    vertexShader: `
+      attribute vec3 aSeed;
+      uniform float uTime;
+      uniform vec3 uCenter;
+      uniform float uSpan;
+      uniform float uHeight;
+      varying float vAlpha;
+      void main() {
+        vec3 p = position;
+        float speed = aSeed.x * 2.1;
+        float phase = aSeed.y;
+        p.x = mod(p.x - uCenter.x + uTime * 1.45 + sin(uTime * 0.9 + phase) * 0.9, uSpan) - uSpan * 0.5 + uCenter.x;
+        p.y = mod(p.y - uCenter.y - uTime * speed, uHeight) - uHeight * 0.35 + uCenter.y;
+        p.z = mod(p.z - uCenter.z + uTime * 0.55 + cos(uTime * 0.75 + phase) * 0.7, uSpan) - uSpan * 0.5 + uCenter.z;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float dist = max(1.0, -mv.z);
+        vAlpha = smoothstep(2.4, 6.5, dist) * (1.0 - smoothstep(24.0, 36.0, dist));
+        gl_PointSize = clamp((28.0 * aSeed.z) / dist, 1.1, 4.2);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uOpacity;
+      varying float vAlpha;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float soft = smoothstep(0.5, 0.08, d);
+        gl_FragColor = vec4(0.92, 0.96, 1.0, soft * vAlpha * uOpacity);
+      }
+    `
+  })
+  const points = new T.Points(geo, mat)
+  points.frustumCulled = false
+  points.renderOrder = 4
+  scene.add(points)
+  return {
+    points,
+    setQuality(level) {
+      const frac = level === 'low' ? 0.28 : level === 'high' ? 1.0 : 0.62
+      geo.setDrawRange(0, Math.floor(maxCount * frac))
+      mat.uniforms.uOpacity.value = level === 'low' ? 0.3 : level === 'high' ? 0.46 : 0.4
+    },
+    update(time, camPos) {
+      mat.uniforms.uTime.value = time
+      if (camPos) mat.uniforms.uCenter.value.copy(camPos)
+    }
+  }
 }
 
 // Subtle gliding coastal seabirds circling high above harbor maps.

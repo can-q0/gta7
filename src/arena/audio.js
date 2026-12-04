@@ -164,6 +164,156 @@ export class ArenaAudio {
     this.rotor.lfo.frequency.setTargetAtTime(8 + rpm * 10, t, 0.08)
     this.rotor.gain.gain.setTargetAtTime((aboard ? 0.024 : 0.012) * rpm, t, 0.1)
   }
+  alpineAmbience({ active = false, indoor = false, cableSpeed = 0, inCableCar = false } = {}) {
+    const c = this.ctx
+    if (!active || this.muted || c?.state !== 'running') {
+      if (this.alpineBed) {
+        const { wind, hvac, cable, windGain, hvacGain, cableGain } = this.alpineBed
+        const t = c ? c.currentTime : 0
+        windGain.gain.setTargetAtTime(0, t, 0.06)
+        hvacGain.gain.setTargetAtTime(0, t, 0.06)
+        cableGain.gain.setTargetAtTime(0, t, 0.06)
+        try {
+          wind.stop(t + 0.25)
+          hvac.stop(t + 0.25)
+          cable.stop(t + 0.25)
+        } catch {}
+        this.alpineBed = null
+      }
+      return
+    }
+    if (!this.alpineBed) {
+      // 2-second seamless noise buffer for high-altitude mountain wind
+      const len = Math.ceil(c.sampleRate * 2.0)
+      const buf = c.createBuffer(1, len, c.sampleRate)
+      const data = buf.getChannelData(0)
+      let prev = 0
+      for (let i = 0; i < len; i++) {
+        prev = prev * 0.92 + (Math.random() * 2 - 1) * 0.08
+        data[i] = prev * 3.5
+      }
+      const wind = c.createBufferSource()
+      wind.buffer = buf
+      wind.loop = true
+      const windFilter = c.createBiquadFilter()
+      windFilter.type = 'bandpass'
+      windFilter.frequency.value = 420
+      windFilter.Q.value = 1.6
+      const windGain = c.createGain()
+      windGain.gain.value = 0
+      wind.connect(windFilter).connect(windGain).connect(c.destination)
+      wind.start()
+
+      // Subtle interior facility HVAC & electrical transformer hum
+      const hvac = c.createOscillator()
+      hvac.type = 'triangle'
+      hvac.frequency.value = 64
+      const hvacFilter = c.createBiquadFilter()
+      hvacFilter.type = 'lowpass'
+      hvacFilter.frequency.value = 130
+      const hvacGain = c.createGain()
+      hvacGain.gain.value = 0
+      hvac.connect(hvacFilter).connect(hvacGain).connect(c.destination)
+      hvac.start()
+
+      // Industrial cable car haul wire & pulley rumble during ascent
+      const cable = c.createOscillator()
+      cable.type = 'sawtooth'
+      cable.frequency.value = 46
+      const cableFilter = c.createBiquadFilter()
+      cableFilter.type = 'bandpass'
+      cableFilter.frequency.value = 155
+      cableFilter.Q.value = 2.2
+      const cableGain = c.createGain()
+      cableGain.gain.value = 0
+      cable.connect(cableFilter).connect(cableGain).connect(c.destination)
+      cable.start()
+
+      this.alpineBed = {
+        wind,
+        windFilter,
+        windGain,
+        hvac,
+        hvacGain,
+        cable,
+        cableGain
+      }
+    }
+    const t = c.currentTime
+    const gust = 0.8 + 0.25 * Math.sin(t * 0.42) + 0.15 * Math.sin(t * 1.13)
+    const windLevel = indoor && !inCableCar ? 0.004 : inCableCar ? 0.022 : 0.017
+    this.alpineBed.windFilter.frequency.setTargetAtTime(
+      indoor && !inCableCar ? 230 : 410 + gust * 140,
+      t,
+      0.18
+    )
+    this.alpineBed.windGain.gain.setTargetAtTime(windLevel * gust, t, 0.2)
+    this.alpineBed.hvacGain.gain.setTargetAtTime(indoor && !inCableCar ? 0.011 : 0.001, t, 0.22)
+    const cableNorm = Math.min(1, cableSpeed / 12)
+    this.alpineBed.cable.frequency.setTargetAtTime(34 + cableNorm * 24 + Math.sin(t * 6.5) * 1.2, t, 0.08)
+    this.alpineBed.cableGain.gain.setTargetAtTime(
+      cableNorm > 0.03 ? (inCableCar ? 0.022 : 0.007) * cableNorm : 0,
+      t,
+      0.1
+    )
+  }
+  footstep(surface = 'concrete') {
+    const c = this.ctx
+    if (this.muted || c?.state !== 'running') return
+    if (!this.noise) {
+      this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
+      const data = this.noise.getChannelData(0)
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+    }
+    const t = c.currentTime
+    const burst = (offset, length, hz, q, amount) => {
+      const n = c.createBufferSource(),
+        f = c.createBiquadFilter(),
+        g = c.createGain(),
+        at = t + offset
+      n.buffer = this.noise
+      f.type = 'bandpass'
+      f.frequency.setValueAtTime(hz, at)
+      f.Q.value = q
+      g.gain.setValueAtTime(0.0001, at)
+      g.gain.exponentialRampToValueAtTime(amount, at + 0.004)
+      g.gain.exponentialRampToValueAtTime(0.0001, at + length)
+      n.connect(f).connect(g).connect(c.destination)
+      n.start(at)
+      n.stop(at + length + 0.005)
+    }
+    if (surface === 'snow') {
+      // Crisp crunchy snow footfall
+      burst(0, 0.068, 2250, 0.8, 0.042)
+      burst(0.024, 0.055, 1150, 1.1, 0.032)
+    } else if (surface === 'metal' || surface === 'grate') {
+      // Hollow metallic walkway clang
+      burst(0, 0.048, 1550, 2.4, 0.036)
+      const osc = c.createOscillator(),
+        g = c.createGain()
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(surface === 'grate' ? 420 : 320, t)
+      osc.frequency.exponentialRampToValueAtTime(160, t + 0.06)
+      g.gain.setValueAtTime(0.028, t)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.065)
+      osc.connect(g).connect(c.destination)
+      osc.start(t)
+      osc.stop(t + 0.07)
+    } else {
+      // Solid indoor concrete boot step
+      burst(0, 0.042, 680, 1.2, 0.036)
+      const osc = c.createOscillator(),
+        g = c.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(145, t)
+      osc.frequency.exponentialRampToValueAtTime(58, t + 0.05)
+      g.gain.setValueAtTime(0.032, t)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055)
+      osc.connect(g).connect(c.destination)
+      osc.start(t)
+      osc.stop(t + 0.06)
+    }
+  }
   play(kind, remote = false) {
     const c = this.ctx
     if (this.muted || c?.state !== 'running') return
@@ -213,6 +363,27 @@ export class ArenaAudio {
     } else if (kind === 'harbor horn') {
       tone(0, 0.72, 132, 129, 0.115, 'sawtooth')
       tone(0.035, 0.79, 198, 194, 0.068, 'triangle')
+    } else if (kind === 'cable-door') {
+      // Pneumatic air-release hiss + heavy industrial steel latch click
+      if (!this.noise) {
+        this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
+        const data = this.noise.getChannelData(0)
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      }
+      const n = c.createBufferSource(),
+        f = c.createBiquadFilter(),
+        g = c.createGain()
+      n.buffer = this.noise
+      f.type = 'highpass'
+      f.frequency.setValueAtTime(2400, t)
+      g.gain.setValueAtTime(0.001, t)
+      g.gain.exponentialRampToValueAtTime(0.095, t + 0.025)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24)
+      n.connect(f).connect(g).connect(c.destination)
+      n.start(t)
+      n.stop(t + 0.24)
+      tone(0, 0.11, 210, 92, 0.11, 'triangle')
+      tone(0.18, 0.09, 320, 140, 0.075, 'sine')
     } else if (kind === 'bomb-beep') {
       tone(0, 0.075, 1180, 1180, 0.09, 'square')
     } else if (kind === 'bomb-blast') {

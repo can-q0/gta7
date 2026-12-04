@@ -7,6 +7,15 @@ import {
   nearHeli,
   nearPlantedBomb
 } from '../../shared/blacktop.js'
+import {
+  alpine,
+  alpineZoneAt,
+  cableCarState,
+  isAlpineAttacker,
+  nearAlpineBombSite,
+  nearAlpinePlantedBomb
+} from '../../shared/alpine.js'
+import { renderMapThumbnail } from './alpine-stats.js'
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
 import { capacity } from '../../shared/network.js'
@@ -96,6 +105,11 @@ export function makeScreen() {
         <div id="ar-pulse" class="ar-pulse" title="Live active users and players in Port Calder Arena">
           <span class="ar-dot"></span><b id="ar-pulse-text">1 online</b>
         </div>
+        <select id="ar-quality" class="ar-quality-select" aria-label="Graphics quality" title="Graphics quality (snowfall, shadows, bloom)">
+          <option value="high">GFX: High</option>
+          <option value="medium">GFX: Med</option>
+          <option value="low">GFX: Low</option>
+        </select>
         <div class="ar-music-pill">
           <button id="ar-music" type="button" data-arena="music" aria-label="Toggle tension music" title="Toggle tension music (M)"></button>
           <button id="ar-music-next" type="button" data-arena="music-next" aria-label="Next tension track" title="Next track (N)">${icon('next')}</button>
@@ -122,12 +136,20 @@ export function makeScreen() {
 
       <div class="ar-brief ar-hero">
         <div class="ar-map-choices" role="group" aria-label="Choose arena map">
+          <button type="button" data-map="alpine" aria-pressed="false">Alpine Outpost</button>
           <button type="button" data-map="blacktop" aria-pressed="false">Blacktop</button>
           <button type="button" data-map="breakwater" aria-pressed="false">Breakwater</button>
           <button type="button" data-map="drydock" aria-pressed="true">Drydock</button>
         </div>
         <h1 id="ar-map-title">DRYDOCK</h1>
-        <p id="ar-map-rules">${rules}</p>
+        <div class="ar-map-card ar-glass">
+          <canvas id="ar-map-thumb" width="144" height="76" aria-hidden="true"></canvas>
+          <div class="ar-map-card-meta">
+            <small id="ar-map-badge">PORT CALDER · CONTAINER QUAY</small>
+            <p id="ar-map-rules">${rules}</p>
+            <span id="ar-map-telemetry" class="ar-map-telemetry"></span>
+          </div>
+        </div>
 
         <div class="ar-mode-tabs" role="tablist" aria-label="Arena game modes">
           <button id="ar-tab-comp" type="button" role="tab" aria-selected="true" data-arena="mode-competitive" class="ar-mode-tab is-active">Competitive · Ranked</button>
@@ -234,7 +256,7 @@ export function makeScreen() {
     </section>
     <section id="ar-hud" hidden aria-label="Match HUD">
       <div class="ar-game-shade"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
-      <div class="ar-radar"><div><span class="ar-led"></span><span data-map-name>Drydock</span></div><canvas id="ar-radar" width="175" height="160" aria-label="Teammate radar"></canvas></div>
+      <div class="ar-radar"><div><span class="ar-led"></span><span id="ar-zone-label" data-map-name>Drydock</span></div><canvas id="ar-radar" width="175" height="160" aria-label="Teammate radar"></canvas></div>
       <div class="ar-match-clock"><div class="ar-team ar-ember"><small id="ar-ember-name">EMBER</small><b id="ar-ember-score">0</b></div>
         <div class="ar-time"><small id="ar-round">ROUND 01</small><b id="ar-time">01:15</b><em id="ar-mode-tag">FRIENDLY</em></div>
         <div class="ar-team ar-tide"><b id="ar-tide-score">0</b><small id="ar-tide-name">TIDE</small></div></div>
@@ -287,7 +309,13 @@ export function makeScreen() {
         <div class="ar-pause-music">
           <button id="ar-pause-music" type="button" data-arena="music" class="ar-btn ar-secondary"></button>
           <button type="button" data-arena="music-next" class="ar-btn ar-secondary" aria-label="Next tension track">${icon('next')} Next track</button>
+          <select id="ar-pause-quality" class="ar-select-inline ar-pause-q" aria-label="Graphics quality">
+            <option value="high">Graphics: High</option>
+            <option value="medium">Graphics: Medium</option>
+            <option value="low">Graphics: Low (Max FPS)</option>
+          </select>
         </div>
+        <div id="ar-pause-telemetry" class="ar-pause-telemetry" hidden></div>
         <label id="ar-live-bots" class="ar-bot-level" hidden>Difficulty for all bots <select id="ar-live-level"><option value="" disabled>Mixed</option>${levelOptions}</select></label>
         <p id="ar-pause-note"></p>
         <div class="ar-actions">${act('resume', 'Resume', 'ar-primary', 'play')}${act('market', 'Market · B', 'ar-secondary')}${act('leave', 'Leave match', 'ar-secondary')}</div>
@@ -320,6 +348,17 @@ export function makeScreen() {
           <div id="ar-history-list" class="ar-history-list"></div>
         </div>
       </section>
+    </div>
+    <div id="ar-loading" class="ar-loading" hidden aria-live="polite">
+      <div class="ar-loading-card">
+        <canvas id="ar-loading-thumb" width="320" height="150" aria-hidden="true"></canvas>
+        <div class="ar-loading-body">
+          <small id="ar-loading-eyebrow">DEPLOYING TO SECTOR</small>
+          <h2 id="ar-loading-title">ALPINE OUTPOST</h2>
+          <p id="ar-loading-desc"></p>
+          <div class="ar-loading-bar"><i></i></div>
+        </div>
+      </div>
     </div>`
   const report = document.createElement('aside')
   report.id = 'ar-report'
@@ -667,13 +706,24 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   const teams = arenaMap(s.map).teams,
     landing = s.map === 'breakwater',
     heliMap = s.map === 'blacktop',
+    alpineMap = s.map === 'alpine',
     maxHp = s.rules?.maxHp || 100,
     rank = rankForRp(me.rp)
   byId('swim-hint').hidden = !(me.hp && me.swimming && canWalk(s))
   const boat = landing ? boatState(s, now) : null
   const heli = heliMap ? s.heli : null
-  const bomb = heliMap ? s.bomb : null
-  const atk = heliMap ? isAttacker(s, me) : me.team === 0
+  const bomb = heliMap || alpineMap ? s.bomb : null
+  const atk = heliMap ? isAttacker(s, me) : alpineMap ? isAlpineAttacker(s, me) : me.team === 0
+  const zoneInfo = alpineMap && me ? alpineZoneAt(me.x, me.y || 0, me.z) : null
+  const zoneEl = byId('zone-label')
+  if (zoneEl) {
+    zoneEl.textContent =
+      alpineMap && zoneInfo
+        ? me.inCableCar
+          ? 'CABLE CAR · TRANSIT'
+          : `${zoneInfo.zone.toUpperCase()} · ${zoneInfo.level}`
+        : arenaMap(s.map).name
+  }
 
   // Vehicle HUD (Boat on Breakwater / Helicopter on Blacktop)
   const boatHud = byId('boat-hud')
@@ -700,22 +750,22 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     bar.classList.toggle('is-crit', pct <= 25 || heli.destroyed)
   }
 
-  // Bomb Objective HUD (Blacktop)
+  // Bomb Objective HUD (Blacktop & Alpine Outpost)
   const bombHud = byId('bomb-hud')
   const plantingMe = !!(bomb && bomb.planterId === me.id && bomb.plantProgress > 0)
   const defusingMe = !!(bomb && bomb.defuserId === me.id && bomb.defuseProgress > 0)
-  const showBombHud = !!(heliMap && bomb && (bomb.state === 'planted' || plantingMe || defusingMe))
+  const showBombHud = !!((heliMap || alpineMap) && bomb && (bomb.state === 'planted' || plantingMe || defusingMe))
   bombHud.hidden = !showBombHud
   if (showBombHud) {
     const bar = byId('bomb-bar')
     if (plantingMe) {
-      byId('bomb-label').textContent = 'PLANTING BOMB…'
+      byId('bomb-label').textContent = 'PLANTING C4…'
       byId('bomb-timer').textContent = `${Math.round(bomb.plantProgress * 100)}%`
       byId('bomb-sub').textContent = 'Hold E to finish planting'
       bar.style.width = `${Math.round(bomb.plantProgress * 100)}%`
       bar.className = 'is-plant'
     } else if (defusingMe) {
-      byId('bomb-label').textContent = 'DETACHING BOMB…'
+      byId('bomb-label').textContent = 'DETACHING C4…'
       byId('bomb-timer').textContent = `${Math.round(bomb.defuseProgress * 100)}%`
       byId('bomb-sub').textContent = 'Hold E to detach'
       bar.style.width = `${Math.round(bomb.defuseProgress * 100)}%`
@@ -723,13 +773,20 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     } else if (bomb.state === 'planted') {
       const left = Math.max(0, (bomb.detonateAt - now) / 1000)
       const pct = Math.max(0, Math.min(100, (left / 35) * 100))
-      byId('bomb-label').textContent = 'REACTOR CORE · C4 ARMED'
+      const alpineSite = alpineMap ? alpine.sites.find((st) => st.id === bomb.siteId) : null
+      byId('bomb-label').textContent = alpineMap
+        ? `SITE ${bomb.siteId || 'A'} · ${(alpineSite?.name || 'OUTPOST').toUpperCase()} · C4 ARMED`
+        : 'REACTOR CORE · C4 ARMED'
       byId('bomb-timer').textContent = left.toFixed(1) + 's'
-      byId('bomb-sub').textContent = heli?.extracted
-        ? 'SQUAD EXTRACTED · DEFENDERS MUST DETACH!'
-        : atk
-          ? 'BOARD HELICOPTER & FLY OUTSIDE THE COMPOUND PERIMETER!'
-          : 'RUSH REACTOR CORE & HOLD E TO DETACH C4!'
+      byId('bomb-sub').textContent = alpineMap
+        ? atk
+          ? 'HOLD THE SITE UNTIL DETONATION!'
+          : `RUSH SITE ${bomb.siteId || 'A'} (${alpineSite?.id === 'A' ? 'L2' : 'L1'}) & HOLD E TO DETACH C4!`
+        : heli?.extracted
+          ? 'SQUAD EXTRACTED · DEFENDERS MUST DETACH!'
+          : atk
+            ? 'BOARD HELICOPTER & FLY OUTSIDE THE COMPOUND PERIMETER!'
+            : 'RUSH REACTOR CORE & HOLD E TO DETACH C4!'
       bar.style.width = `${pct}%`
       bar.className = left < 8 ? 'is-crit' : 'is-armed'
     }
@@ -748,8 +805,18 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     !boat.driver &&
     !canDriveBoat
   )
-  const siteHere = heliMap && canWalk(s) ? nearBombSite(me, s) : null
-  const defuseHere = heliMap && canWalk(s) ? nearPlantedBomb(me, s) : false
+  const siteHere =
+    canWalk(s) && heliMap
+      ? nearBombSite(me, s)
+      : canWalk(s) && alpineMap
+        ? nearAlpineBombSite(me, s)
+        : null
+  const defuseHere =
+    canWalk(s) && heliMap
+      ? nearPlantedBomb(me, s)
+      : canWalk(s) && alpineMap
+        ? nearAlpinePlantedBomb(me, s)
+        : false
   const canHeliToggle = !!(heliMap && canWalk(s) && me.hp && nearHeli(me, s) && !siteHere && !defuseHere)
   const drivePrompt = byId('drive-prompt')
   const touchDrive = byId('touch-drive')
@@ -792,6 +859,16 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
       touchDrive.textContent = me.inHeli ? 'Exit' : 'Fly'
       touchDrive.classList.toggle('is-driving', !!me.inHeli)
     }
+  } else if (alpineMap) {
+    const showPrompt = !!(canWalk(s) && me.hp && (siteHere || defuseHere))
+    drivePrompt.hidden = !showPrompt
+    if (showPrompt) {
+      drivePrompt.classList.remove('is-driving', 'is-hint')
+      drivePrompt.textContent = siteHere
+        ? `Hold E · Plant C4 at Site ${siteHere.id} (${siteHere.name})`
+        : 'Hold E · Detach C4'
+    }
+    if (touchDrive) touchDrive.hidden = true
   } else {
     drivePrompt.hidden = !(canDriveBoat || showHelmHint)
     if (canDriveBoat) {
@@ -817,16 +894,22 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
   byId('ember-score').textContent = s.score[0]
   byId('tide-score').textContent = s.score[1]
   byId('round').textContent =
-    (landing && s.phase === 'countdown' ? 'DOCKING · ' : 'ROUND ') +
+    (landing && s.phase === 'countdown'
+      ? 'DOCKING · '
+      : alpineMap && s.phase === 'countdown'
+        ? 'ARRIVAL · '
+        : 'ROUND ') +
     String(s.round).padStart(2, '0') +
-    (heliMap ? (atk ? ' · ATK' : ' · DEF') : '')
+    (heliMap || alpineMap ? (atk ? ' · ATK' : ' · DEF') : '')
   byId('mode-tag').textContent =
     s.mode === 'competitive' ? 'COMPETITIVE' : s.rivals ? 'RIVALS' : practice ? 'OFFLINE' : 'FRIENDLY'
   byId('time').textContent = canWalk(s)
     ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-    : '—'
+    : alpineMap && s.phase === 'countdown'
+      ? `0:0${Math.min(9, seconds)}`
+      : '—'
   byId('identity').textContent =
-    (heliMap ? (atk ? 'Attackers' : 'Defenders') : teams[me.team]) +
+    (heliMap || alpineMap ? (atk ? 'Attackers' : 'Defenders') : teams[me.team]) +
     '  /  ' +
     me.name +
     '  ·  ' +
@@ -906,7 +989,20 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     !boat.driver &&
     s.arrival != null &&
     now - s.arrival < 3500
-  if (heliMap && s.phase === 'countdown' && me.hp) {
+  if (alpineMap && s.phase === 'countdown' && me.hp) {
+    const swapBanner = s.round > 1 && (s.round - 1) % alpine.swapAfter === 0
+    const car = cableCarState(s, now)
+    title = swapBanner
+      ? 'SWITCHING SIDES!'
+      : atk
+        ? car.docked
+          ? 'DOORS OPENING'
+          : 'CABLE CAR INBOUND'
+        : 'DEFEND ALPINE OUTPOST'
+    sub = atk
+      ? `Station K-2840 · 2,840m · Protected during transit · Live in ${Math.max(1, seconds)}s`
+      : `Guard Command Center (Site A · L2) & Power Station (Site B · L1) · Live in ${Math.max(1, seconds)}s`
+  } else if (heliMap && s.phase === 'countdown' && me.hp) {
     const swapBanner = s.round > 1 && (s.round - 1) % blacktop.swapAfter === 0
     title = swapBanner
       ? 'SWITCHING SIDES!'
@@ -961,7 +1057,11 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross') {
     title =
       s.winner < 0
         ? 'No point awarded'
-        : (heliMap ? (s.winner === (s.attackTeam ?? 0) ? 'Attackers win' : 'Defenders win') : teams[s.winner] + (landing ? ' win' : ' wins'))
+        : heliMap || alpineMap
+          ? s.winner === (s.attackTeam ?? 0)
+            ? 'Attackers win'
+            : 'Defenders win'
+          : teams[s.winner] + (landing ? ' win' : ' wins')
     sub = (s.roundReason ? s.roundReason + '  ·  ' : '') + 'Next round in ' + seconds
   } else if (!me.hp) {
     title = spectating ? 'Watching ' + spectating.name : 'Spectating'
@@ -1083,6 +1183,54 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
   if (!finished && s.map === 'blacktop')
     byId('room-note').textContent +=
       ' Blacktop: First to 5 wins (sides switch after Round 4). Fly with WASD + Space (Up) / Shift, C, or Q (Down), land anywhere open, plant at the Reactor Core, and fly out before detonation.'
+  if (!finished && s.map === 'alpine')
+    byId('room-note').textContent +=
+      ' Alpine Outpost (2,840m): First to 5 wins (sides switch after Round 4). Attackers arrive via twin industrial cable cars. Breach across 3 vertical levels — plant C4 at Command Center (Site A · L2) or Power Station (Site B · L1), or eliminate the opposing squad.'
+}
+
+export function showMapLoading(mapId) {
+  const el = byId('loading')
+  if (!el) return
+  const meta = {
+    alpine: {
+      eyebrow: 'STATION K-2840 · ELEVATION 2,840M · ATTACK & DEFEND',
+      title: 'ALPINE OUTPOST',
+      desc: 'Twin industrial cable cars ascending to Cable Station. Control Skybridge (L2), Maintenance Level (B1), Command Center (Site A) & Power Station (Site B).'
+    },
+    blacktop: {
+      eyebrow: 'DESERT AIRBASE · HELICOPTER ASSAULT',
+      title: 'BLACKTOP',
+      desc: 'Insert by helicopter, plant C4 at the central Reactor Core, and extract past the compound perimeter.'
+    },
+    breakwater: {
+      eyebrow: 'COASTAL HARBOR · AMPHIBIOUS RAID',
+      title: 'BREAKWATER',
+      desc: 'Storm the piers by assault boat or defend the harbor approaches and watchtower.'
+    },
+    drydock: {
+      eyebrow: 'PORT CALDER · CONTAINER QUAY',
+      title: 'DRYDOCK',
+      desc: 'Tight tactical lane elimination across stacked freight bays.'
+    }
+  }[mapId] || {
+    eyebrow: 'PORT CALDER ARENA',
+    title: arenaMap(mapId).name.toUpperCase(),
+    desc: ''
+  }
+  byId('loading-eyebrow').textContent = meta.eyebrow
+  byId('loading-title').textContent = meta.title
+  byId('loading-desc').textContent = meta.desc
+  renderMapThumbnail(byId('loading-thumb'), mapId)
+  el.hidden = false
+  el.classList.remove('is-leaving')
+  clearTimeout(el._timer)
+  el._timer = setTimeout(() => {
+    el.classList.add('is-leaving')
+    setTimeout(() => {
+      el.hidden = true
+      el.classList.remove('is-leaving')
+    }, 320)
+  }, 1100)
 }
 
 export function drawReport(hits, shooter) {

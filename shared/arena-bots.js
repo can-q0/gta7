@@ -28,13 +28,46 @@ import {
   nearPlantedBomb,
   onCompoundGround
 } from './blacktop.js'
+import {
+  alpine,
+  ALPINE_Y_HIGH,
+  ALPINE_Y_LOW,
+  ALPINE_Y_MID,
+  alpineCanStep,
+  alpineFloorAt,
+  alpineOpen,
+  isAlpineAttacker,
+  nearAlpineBombSite,
+  nearAlpinePlantedBomb
+} from './alpine.js'
 import { angleDelta, clamp } from '../src/random.js'
 
-const navFloor = (x, z, map) =>
-  openFloor(x, z, map) &&
-  (map !== 'breakwater' || dryLand(x, z)) &&
-  (map !== 'blacktop' || onCompoundGround(x, z))
+const navFloor = (x, z, map, y = 0) =>
+  map === alpine.id
+    ? alpineOpen(x, z, y) && Math.abs((alpineFloorAt(x, z, y)?.y ?? -99) - y) < 0.3
+    : openFloor(x, z, map) &&
+      (map !== 'breakwater' || dryLand(x, z)) &&
+      (map !== 'blacktop' || onCompoundGround(x, z))
 function clearPath(a, b, map) {
+  if (map === alpine.id) {
+    const ay = a.y ?? 0,
+      by = b.y ?? ay
+    const dx = b.x - a.x,
+      dz = b.z - a.z
+    const dist = Math.hypot(dx, dz)
+    if (Math.abs(by - ay) > 0.85 && dist > 6) return false
+    const count = Math.max(1, Math.ceil(dist / 0.35))
+    let curY = ay
+    for (let i = 1; i <= count; i++) {
+      const px = a.x + (dx * i) / count
+      const pz = a.z + (dz * i) / count
+      if (!alpineCanStep(px, pz, curY)) return false
+      const sup = alpineFloorAt(px, pz, curY)
+      if (!sup || Math.abs(sup.y - curY) > 0.72) return false
+      curY = sup.y
+    }
+    return Math.abs(curY - by) <= 0.85
+  }
   const dx = b.x - a.x,
     dz = b.z - a.z
   const count = Math.ceil(Math.hypot(dx, dz) / 0.3)
@@ -43,8 +76,80 @@ function clearPath(a, b, map) {
   return true
 }
 const grids = new Map()
+function alpineNavData() {
+  const levels = [ALPINE_Y_LOW, ALPINE_Y_MID, ALPINE_Y_HIGH]
+  const grid = []
+  const byKey = new Map()
+  const keyOf = (x, lvl, z) => `${x},${lvl},${z}`
+  for (let lvl = 0; lvl < levels.length; lvl++) {
+    const y = levels[lvl]
+    for (let x = -33; x <= 33; x += 2) {
+      for (let z = -31; z <= 33; z += 2) {
+        if (navFloor(x, z, alpine.id, y)) {
+          const n = { x, y, z, lvl, links: [] }
+          grid.push(n)
+          byKey.set(keyOf(x, lvl, z), n)
+        }
+      }
+    }
+  }
+  for (const n of grid) {
+    for (const dx of [-2, 0, 2]) {
+      for (const dz of [-2, 0, 2]) {
+        if (!dx && !dz) continue
+        const other = byKey.get(keyOf(n.x + dx, n.lvl, n.z + dz))
+        if (other && clearPath(n, other, alpine.id)) n.links.push(other)
+      }
+    }
+  }
+  const linkPair = (a, b) => {
+    if (!a || !b || a === b) return
+    if (!a.links.includes(b)) a.links.push(b)
+    if (!b.links.includes(a)) b.links.push(a)
+  }
+  const connectToFloor = (pt, targetY) => {
+    let best = null,
+      bestD = Infinity
+    for (const n of grid) {
+      if (Math.abs(n.y - targetY) > 0.35) continue
+      const d = (n.x - pt.x) ** 2 + (n.z - pt.z) ** 2
+      if (d < bestD && d <= 20 && clearPath(pt, n, alpine.id)) {
+        bestD = d
+        best = n
+      }
+    }
+    if (best) linkPair(pt, best)
+    // Link any adjacent reachable floor nodes within 3m for clean entry angles
+    for (const n of grid) {
+      if (Math.abs(n.y - targetY) > 0.35 || n === best) continue
+      const d = (n.x - pt.x) ** 2 + (n.z - pt.z) ** 2
+      if (d <= 9 && clearPath(pt, n, alpine.id)) linkPair(pt, n)
+    }
+  }
+  for (const r of alpine.ramps) {
+    const dir = Math.sign(r.highEnd - r.lowEnd) || 1
+    const lowApproach = { x: r.x, y: r.yLow, z: r.lowEnd - dir * 1.1, links: [] }
+    const lowEnd = { x: r.x, y: r.yLow, z: r.lowEnd, links: [] }
+    const mid = { x: r.x, y: (r.yLow + r.yHigh) / 2, z: (r.lowEnd + r.highEnd) / 2, links: [] }
+    const highEnd = { x: r.x, y: r.yHigh, z: r.highEnd, links: [] }
+    const highApproach = { x: r.x, y: r.yHigh, z: r.highEnd + dir * 1.1, links: [] }
+    const chain = [lowApproach, lowEnd, mid, highEnd, highApproach]
+    for (let i = 0; i < chain.length - 1; i++) linkPair(chain[i], chain[i + 1])
+    for (const n of chain) grid.push(n)
+    connectToFloor(lowApproach, r.yLow)
+    connectToFloor(lowEnd, r.yLow)
+    connectToFloor(highEnd, r.yHigh)
+    connectToFloor(highApproach, r.yHigh)
+  }
+  return { grid, byPosition: byKey, startX: -33, startZ: -31, layered: true }
+}
 function navData(map) {
   if (grids.has(map)) return grids.get(map)
+  if (map === alpine.id) {
+    const data = alpineNavData()
+    grids.set(map, data)
+    return data
+  }
   const yard = arenaMap(map),
     grid = [],
     byPosition = new Map(),
@@ -70,7 +175,19 @@ function navData(map) {
   return data
 }
 function localGridNodes(p, radius, map) {
-  const { byPosition, startX, startZ } = navData(map)
+  const data = navData(map)
+  if (data.layered) {
+    const py = p.y ?? 0
+    const r2 = radius * radius
+    const out = []
+    for (const n of data.grid) {
+      if (Math.abs((n.y ?? 0) - py) > 1.45) continue
+      const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2
+      if (d <= r2) out.push(n)
+    }
+    return out
+  }
+  const { byPosition, startX, startZ } = data
   const gx = startX + Math.round((p.x - startX) / 2) * 2
   const gz = startZ + Math.round((p.z - startZ) / 2) * 2
   const span = Math.ceil(radius / 2) * 2
@@ -83,13 +200,14 @@ function localGridNodes(p, radius, map) {
   return out
 }
 function route(start, goal, map) {
-  const { grid } = navData(map)
-  if (!navFloor(goal.x, goal.z, map)) {
+  const { grid, layered } = navData(map)
+  const gy = goal.y ?? 0
+  if (!navFloor(goal.x, goal.z, map, gy)) {
     let nearest = null,
       best = Infinity
     const pool = localGridNodes(goal, 10, map)
     for (const n of pool.length ? pool : grid) {
-      const d = (n.x - goal.x) ** 2 + (n.z - goal.z) ** 2
+      const d = (n.x - goal.x) ** 2 + (n.z - goal.z) ** 2 + ((n.y ?? 0) - gy) ** 2 * 9
       if (d < best) {
         best = d
         nearest = n
@@ -102,11 +220,21 @@ function route(start, goal, map) {
   const nearest = (p) => {
     let best = null,
       bestD = Infinity
-    for (const n of localGridNodes(p, 6, map)) {
-      const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2
-      if (d <= 36 && d < bestD && clearPath(p, n, map)) {
+    const py = p.y ?? 0
+    for (const n of localGridNodes(p, layered ? 8 : 6, map)) {
+      const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2 + ((n.y ?? 0) - py) ** 2 * 6
+      if (d <= (layered ? 64 : 36) && d < bestD && clearPath(p, n, map)) {
         bestD = d
         best = n
+      }
+    }
+    if (!best && layered) {
+      for (const n of grid) {
+        const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2 + ((n.y ?? 0) - py) ** 2 * 9
+        if (d < bestD) {
+          bestD = d
+          best = n
+        }
       }
     }
     return best
@@ -124,7 +252,7 @@ function route(start, goal, map) {
       }
   }
   if (!prev.has(b)) return []
-  const path = [{ x: goal.x, z: goal.z }]
+  const path = [{ x: goal.x, y: goal.y ?? b.y ?? 0, z: goal.z }]
   for (let n = b; n; n = prev.get(n)) path.push(n)
   return path.reverse()
 }
@@ -144,13 +272,44 @@ const skills = {
 }
 const heading = (a, b) => -Math.atan2(b.x - a.x, a.z - b.z)
 const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z)
-const point = (x, z) => ({ x, z })
+const distance3 = (a, b) => Math.hypot(b.x - a.x, (b.y ?? 0) - (a.y ?? 0), b.z - a.z)
+const point = (x, z, y = 0) => ({ x, y, z })
 
 // Patrol landmarks come from the map. Squadmates take different lanes.
 function patrol(s, bot) {
   const lane = Math.floor(bot.slot / 2)
   const side = (lane + s.round) % 2 ? -1 : 1
   const front = bot.team ? 1 : -1
+  if (s.map === alpine.id) {
+    const siteA = alpine.sites[0]
+    const siteB = alpine.sites[1]
+    const atk = isAlpineAttacker(s, bot)
+    if (atk) {
+      return lane % 2 === 0
+        ? [
+            point(25, 10, ALPINE_Y_HIGH), // Observation Deck L2
+            point(0, 5, ALPINE_Y_HIGH), // Skybridge L2
+            point(siteA.x, siteA.z + 2, ALPINE_Y_HIGH) // Command L2 Site A
+          ]
+        : [
+            point(-20, 14, ALPINE_Y_MID), // Cable West Courtyard L1
+            point(siteB.x + 2, siteB.z, ALPINE_Y_MID), // Power Station Site B
+            point(0, -4, ALPINE_Y_LOW), // Maintenance Workshop B1
+            point(siteA.x, siteA.z + 2, ALPINE_Y_HIGH)
+          ]
+    }
+    return lane % 2 === 0
+      ? [
+          point(side * 4, -18, ALPINE_Y_HIGH), // Command Center L2
+          point(0, 4, ALPINE_Y_HIGH), // Skybridge overlook
+          point(24, 9, ALPINE_Y_HIGH) // Observation Deck
+        ]
+      : [
+          point(-24, -4, ALPINE_Y_MID), // Power Station L1
+          point(0, -4, ALPINE_Y_LOW), // Maintenance B1 flank
+          point(6, 4, ALPINE_Y_MID) // Central Courtyard
+        ]
+  }
   if (s.map === blacktop.id) {
     const core = blacktop.sites[0]
     return isAttacker(s, bot)
@@ -230,7 +389,7 @@ function nearbyCover(bot, threat, map) {
   for (const n of localGridNodes(bot, 8, map)) {
     const d = (bot.x - n.x) ** 2 + (bot.z - n.z) ** 2
     if (d < 1 || d >= nearest || !clearPath(bot, n, map)) continue
-    if (!clearSight([threat.x, threat.y, threat.z], n.x, 1.4, n.z, map)) {
+    if (!clearSight([threat.x, threat.y, threat.z], n.x, (n.y ?? 0) + 1.4, n.z, map)) {
       best = n
       nearest = d
     }
@@ -488,21 +647,108 @@ export class ArenaBot {
     }
     return null
   }
+  alpineInput(s, bot, cmd, skill, level, now) {
+    this.alpineGoal = null
+    const bomb = s.bomb
+    if (!bomb || bot.inCableCar) return null
+    const atk = isAlpineAttacker(s, bot)
+    const aliveTeam = s.players
+      .filter((p) => p.team === bot.team && p.hp > 0)
+      .sort((a, b) => a.slot - b.slot)
+    const botIdx = aliveTeam.findIndex((p) => p.id === bot.id)
+    const targetSite = alpine.sites[(s.round - 1) % alpine.sites.length]
+
+    if (atk) {
+      if (bomb.state === 'carried') {
+        const inSite = nearAlpineBombSite(bot, s)
+        const planterBusy = bomb.planterId && bomb.planterId !== bot.id
+        if (inSite && !planterBusy) {
+          const threat = visibleContact(s, bot, this.target, now, false)
+          if (!threat || threat.range > 12 || bomb.planterId === bot.id) {
+            cmd.interact = true
+            cmd.forward = cmd.side = 0
+            return cmd
+          }
+        }
+        // First attacker bot pushes to plant; squadmates flank vertically via Skybridge/Maintenance/Courtyard
+        if (!inSite && !planterBusy && (botIdx === 0 || aliveTeam.length <= 2)) {
+          this.alpineGoal = point(targetSite.x, targetSite.z + 2.4, targetSite.y)
+        } else {
+          const flanks = [
+            point(0, 5, ALPINE_Y_HIGH), // Skybridge
+            point(25, 8, ALPINE_Y_HIGH), // Observation Deck
+            point(0, -2, ALPINE_Y_LOW), // Maintenance Level
+            point(-24, 4, ALPINE_Y_MID) // Power Station entry
+          ]
+          this.alpineGoal = flanks[(botIdx + s.round) % flanks.length]
+        }
+      } else if (bomb.state === 'planted') {
+        // Hold vertical crossfire near planted C4
+        const hold =
+          bomb.siteId === 'A'
+            ? botIdx % 2 === 0
+              ? point(-4, -17, ALPINE_Y_HIGH)
+              : point(4, -17, ALPINE_Y_HIGH)
+            : botIdx % 2 === 0
+              ? point(-24, -1, ALPINE_Y_MID)
+              : point(-20, 2, ALPINE_Y_HIGH)
+        this.alpineGoal = hold
+      }
+      return null
+    }
+
+    // Defenders: rotate across floors to detach C4, or split coverage across Site A (L2) & Site B (L1)
+    if (bomb.state === 'planted') {
+      const fuseLeft = (bomb.detonateAt - now) / 1000
+      const defuserBusy = bomb.defuserId && bomb.defuserId !== bot.id
+      if (nearAlpinePlantedBomb(bot, s) && !defuserBusy) {
+        const threat = visibleContact(s, bot, this.target, now, false)
+        if (!threat || threat.range > 10 || fuseLeft < 7.5 || bomb.defuserId === bot.id) {
+          cmd.interact = true
+          cmd.forward = cmd.side = 0
+          return cmd
+        }
+      }
+      this.alpineGoal = point(bomb.x, bomb.z, bomb.y ?? 0)
+    } else {
+      const holds = [
+        point(-4, -18, ALPINE_Y_HIGH), // Command L2 Site A
+        point(-26, -4, ALPINE_Y_MID), // Power Station L1 Site B
+        point(3, 5, ALPINE_Y_HIGH), // Skybridge mid control
+        point(0, -2, ALPINE_Y_LOW) // Maintenance Level anchor
+      ]
+      this.alpineGoal = holds[botIdx % holds.length]
+    }
+    return null
+  }
   hear(origin, bot, now) {
     if (Math.hypot(origin[0] - bot.x, origin[2] - bot.z) > 38) return
     // A gunshot is an approximate area at the time of firing.
-    this.sound = { x: Math.round(origin[0] / 7) * 7, z: Math.round(origin[2] / 7) * 7, at: now }
+    const clue = { x: Math.round(origin[0] / 7) * 7, z: Math.round(origin[2] / 7) * 7, at: now }
+    if (origin[1] < -1.2) clue.y = ALPINE_Y_LOW
+    else if (origin[1] >= 2.6) clue.y = ALPINE_Y_HIGH
+    this.sound = clue
   }
   navigate(cmd, bot, goal, s, speed, now) {
     if (!goal) return
-    if (!this.destination || distance(this.destination, goal) > 1.5 || now >= this.repath) {
+    const is3D = s.map === alpine.id
+    const movedGoal = !this.destination || (is3D ? distance3(this.destination, goal) : distance(this.destination, goal)) > 1.5
+    if (movedGoal || now >= this.repath) {
       this.path = route(bot, goal, s.map)
-      this.destination = point(goal.x, goal.z)
+      this.destination = point(goal.x, goal.z, goal.y ?? 0)
       this.repath = now + 1600
     }
     while (this.path.length > 1 && clearPath(bot, this.path[1], s.map)) this.path.shift()
     const next = this.path[0]
-    if (!next || distance(next, bot) < 0.3) return
+    if (!next) return
+    const reach = is3D ? distance3(next, bot) : distance(next, bot)
+    if (reach < 0.45) {
+      this.path.shift()
+      const after = this.path[0]
+      if (!after) return
+      steer(cmd, bot, after, speed)
+      return heading(bot, after)
+    }
     steer(cmd, bot, next, speed)
     return heading(bot, next)
   }
@@ -540,6 +786,10 @@ export class ArenaBot {
     if (!canWalk(s) || !bot.hp || !deployed(s, bot, now)) return cmd
     if (s.map === blacktop.id) {
       const early = this.blacktopInput(s, bot, cmd, skill, level, now)
+      if (early) return early
+    }
+    if (s.map === alpine.id) {
+      const early = this.alpineInput(s, bot, cmd, skill, level, now)
       if (early) return early
     }
     const onHarbor = s.map === landing.id
@@ -731,16 +981,22 @@ export class ArenaBot {
       const rally = escort
         ? point(
             partner.x + flank * Math.cos(partner.yaw),
-            partner.z - flank * Math.sin(partner.yaw)
+            partner.z - flank * Math.sin(partner.yaw),
+            partner.y ?? 0
           )
         : null
-      destination = clue || (s.map === blacktop.id && this.blacktopGoal) || rally || this.patrol[this.leg]
-      if (distance(bot, destination) < 1.35) {
+      const objGoal =
+        s.map === blacktop.id ? this.blacktopGoal : s.map === alpine.id ? this.alpineGoal : null
+      destination = clue || objGoal || rally || this.patrol[this.leg]
+      const closeEnough =
+        s.map === alpine.id
+          ? distance3(bot, destination) < 1.5
+          : distance(bot, destination) < 1.35
+      if (closeEnough) {
         if (clue) look = heading(bot, clue) + Math.sin(phase * 2) * 0.85
-        else if (!escort && !(s.map === blacktop.id && this.blacktopGoal))
+        else if (!escort && !objGoal)
           this.leg = (this.leg + 1) % this.patrol.length
-        destination =
-          clue || escort || (s.map === blacktop.id && this.blacktopGoal) ? null : this.patrol[this.leg]
+        destination = clue || escort || objGoal ? null : this.patrol[this.leg]
       }
     }
     cmd.reload = bot.mags[cmd.gun] === 0 || (!contact && bot.mags[cmd.gun] < gun.mag * 0.55)

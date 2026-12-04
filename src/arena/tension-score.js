@@ -89,7 +89,7 @@ export function classifyTension(match, me, now, playing) {
   if (match.phase === 'result' || match.phase === 'finished') {
     return { mode: 'result', urgency: 0.2, cue: null }
   }
-  const bomb = match.map === 'blacktop' ? match.bomb : null
+  const bomb = match.map === 'blacktop' || match.map === 'alpine' ? match.bomb : null
   if (bomb?.state === 'planted') {
     const left = Math.max(0, ((bomb.detonateAt || now) - now) / 1000)
     const urgency = Math.min(1, Math.max(0.35, 1 - left / 35))
@@ -100,7 +100,7 @@ export function classifyTension(match, me, now, playing) {
     }
   }
   if (match.phase === 'countdown') {
-    return { mode: 'approach', urgency: 0.3, cue: 'infil' }
+    return { mode: 'approach', urgency: match.map === 'alpine' ? 0.36 : 0.3, cue: 'infil' }
   }
   if (match.phase === 'live') {
     // Check if local player is still airborne in helicopter or inbound on boat

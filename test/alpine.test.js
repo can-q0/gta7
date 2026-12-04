@@ -1,0 +1,428 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  STEP,
+  addFighter,
+  advanceMatch,
+  applyInput,
+  configureSquads,
+  newMatch,
+  openFloor,
+  startMatch,
+  wallDistance
+} from '../shared/arena.js'
+import {
+  alpine,
+  ALPINE_BOMB_DEFUSE_MS,
+  ALPINE_BOMB_FUSE_MS,
+  ALPINE_BOMB_PLANT_MS,
+  ALPINE_INTRO_MS,
+  ALPINE_SHORT_INTRO_MS,
+  ALPINE_Y_HIGH,
+  ALPINE_Y_LOW,
+  ALPINE_Y_MID,
+  alpineFloorAt,
+  alpineZoneAt,
+  cableCarState,
+  isAlpineAttacker
+} from '../shared/alpine.js'
+import { ArenaBots } from '../shared/arena-bots.js'
+import { ArenaAudio } from '../src/arena/audio.js'
+import { classifyTension } from '../src/arena/tension-score.js'
+import { MapTelemetry } from '../src/arena/alpine-stats.js'
+import { localRooms } from '../scripts/rooms-local.mjs'
+
+const tick = STEP * 1000
+const start = 2000
+
+function stepCmd(s, p, at, change = {}, events = []) {
+  applyInput(
+    s,
+    p,
+    {
+      round: s.round,
+      forward: 0,
+      side: 0,
+      yaw: p.yaw,
+      pitch: 0,
+      gun: 0,
+      fire: false,
+      reload: false,
+      focus: false,
+      jump: false,
+      drive: false,
+      up: false,
+      down: false,
+      interact: false,
+      ...change
+    },
+    at,
+    events
+  )
+}
+
+function setupLive(size = 8, options = {}) {
+  const s = newMatch(alpine.id, options)
+  for (let i = 0; i < size; i++) addFighter(s, 'p' + i)
+  startMatch(s, s.players[0], start)
+  const liveAt = s.until
+  advanceMatch(s, liveAt)
+  assert.equal(s.phase, 'live')
+  return { s, now: liveAt }
+}
+
+test('Alpine Outpost cable car arrival lasts 7s on Round 1, shortens on Round 2+, protects players during arrival, and opens doors seamlessly at live', () => {
+  const s = newMatch(alpine.id)
+  for (let i = 0; i < 8; i++) addFighter(s, 'p' + i)
+  startMatch(s, s.players[0], start)
+
+  assert.equal(s.phase, 'countdown')
+  assert.equal(s.until - start, ALPINE_INTRO_MS, 'Round 1 full intro lasts 7.0 seconds')
+  const attackers = s.players.filter((p) => isAlpineAttacker(s, p))
+  const defenders = s.players.filter((p) => !isAlpineAttacker(s, p))
+  assert.equal(attackers.length, 4)
+  assert.equal(defenders.length, 4)
+  assert.ok(attackers.every((p) => p.inCableCar), 'all attackers begin inside the cable cars')
+  assert.ok(defenders.every((p) => !p.inCableCar), 'defenders begin inside the outpost')
+
+  // Mid-arrival: cable cars glide up from the deep mountain valley and nobody can shoot or take damage
+  const mid = start + 3500
+  advanceMatch(s, mid)
+  const carMid = cableCarState(s, mid)
+  assert.ok(carMid.z > 32 && carMid.z < 105, 'cable car travels up from valley')
+  assert.ok(carMid.y < ALPINE_Y_HIGH, 'cable car climbs in altitude toward station')
+  assert.equal(carMid.doorOpen, 0, 'cabin doors stay sealed while suspended over the valley')
+
+  const events = []
+  stepCmd(s, attackers[0], mid, { forward: 1, fire: true }, events)
+  stepCmd(s, defenders[0], mid, { forward: 1, fire: true }, events)
+  assert.equal(events.length, 0, 'weapons disabled / players protected during cable car arrival')
+  assert.ok(s.players.every((p) => p.hp === 100))
+
+  // Just before live: cable car is docked and pneumatic doors are opening
+  const doorAt = s.until - 250
+  advanceMatch(s, doorAt)
+  const carDoor = cableCarState(s, doorAt)
+  assert.equal(carDoor.docked, true, 'cable car docks cleanly before doors open')
+  assert.ok(carDoor.doorOpen > 0.5, 'automatic cabin doors open as countdown ends')
+
+  // Exact transition into live: attackers stand seamlessly on Cable Station deck (y = 4.0)
+  const liveAt = s.until
+  advanceMatch(s, liveAt)
+  assert.equal(s.phase, 'live')
+  assert.ok(attackers.every((p) => !p.inCableCar), 'attackers seamlessly exit arrival lock')
+  for (const p of s.players) {
+    assert.equal(
+      openFloor(p.x, p.z, alpine.id, p.y),
+      true,
+      `spawn (${p.x}, ${p.y}, ${p.z}) must be unobstructed`
+    )
+    const sup = alpineFloorAt(p.x, p.z, p.y)
+    assert.ok(sup && Math.abs(sup.y - p.y) < 0.05, `spawn (${p.x}, ${p.y}, ${p.z}) stands on solid deck`)
+  }
+
+  // Eliminate defenders -> transition to Round 2 -> shortened arrival animation!
+  for (const d of defenders) d.hp = 0
+  advanceMatch(s, liveAt + tick)
+  assert.equal(s.phase, 'result')
+  const r2Start = s.until
+  advanceMatch(s, r2Start)
+  assert.equal(s.round, 2)
+  assert.equal(s.phase, 'countdown')
+  assert.ok(
+    Math.abs(s.until - r2Start - ALPINE_SHORT_INTRO_MS) < 1e-6,
+    'Round 2 uses shortened 4.2s cable car arrival animation'
+  )
+})
+
+test('Alpine Outpost spawns have zero opposing spawn-to-spawn sightlines and every landmark zone is distinct', () => {
+  const { s } = setupLive(8)
+  const attackers = s.players.filter((p) => isAlpineAttacker(s, p))
+  const defenders = s.players.filter((p) => !isAlpineAttacker(s, p))
+  for (const a of attackers) {
+    for (const d of defenders) {
+      const origin = [a.x, a.y + 1.56, a.z]
+      const dx = d.x - a.x,
+        dy = d.y + 1.56 - origin[1],
+        dz = d.z - a.z
+      const dist = Math.hypot(dx, dy, dz)
+      const hit = wallDistance(origin, [dx / dist, dy / dist, dz / dist], alpine.id)
+      assert.ok(hit < dist, `expected solid cover between attacker (${a.x},${a.y},${a.z}) and defender (${d.x},${d.y},${d.z})`)
+    }
+  }
+
+  // Verify all 7 iconic named landmarks exist and return accurate zones, levels, and footstep surfaces
+  const samples = [
+    [0, ALPINE_Y_HIGH, 23, 'Cable Station', 'L2', 'concrete', true],
+    [0, ALPINE_Y_HIGH, -22, 'Command Center', 'L2', 'concrete', true],
+    [25, ALPINE_Y_HIGH, 9, 'Observation Deck', 'L2', 'snow', false],
+    [0, ALPINE_Y_HIGH, 5, 'Skybridge', 'L2', 'metal', true],
+    [-29.5, ALPINE_Y_MID, -3, 'Power Station', 'L1', 'concrete', true],
+    [28, ALPINE_Y_MID, -2, 'Communications Tower', 'L1', 'snow', false],
+    [0, ALPINE_Y_LOW, -2, 'Maintenance Level', 'B1', 'concrete', true]
+  ]
+  for (const [x, y, z, zone, level, surface, indoor] of samples) {
+    const info = alpineZoneAt(x, y, z)
+    assert.equal(info.zone, zone)
+    assert.equal(info.level, level)
+    assert.equal(info.surface, surface)
+    assert.equal(info.indoor, indoor)
+  }
+})
+
+test('Alpine Outpost 3D verticality lets players walk smoothly across all 3 tiers (L2 -> L1 -> B1 -> L1 -> L2) and blocks vertical fire through floor slabs', () => {
+  const { s, now: t0 } = setupLive(2)
+  const p = s.players[0]
+  let now = t0
+
+  // 1. Walk North out of Cable Station (L2, y=4.0) straight down the Center Grand Staircase to Central Courtyard (L1, y=0.0)
+  p.x = 2.0
+  p.y = ALPINE_Y_HIGH
+  p.z = 21.5
+  p.yaw = 0 // -Z (North)
+  for (let i = 0; i < 75; i++) {
+    now += tick
+    stepCmd(s, p, now, { forward: 1, yaw: 0 })
+  }
+  assert.ok(p.z < 11.5, `walked down Grand Staircase onto Central Courtyard (z=${p.z.toFixed(2)})`)
+  assert.ok(Math.abs(p.y - ALPINE_Y_MID) < 0.05, `landed cleanly at Ground L1 y=0 (got ${p.y})`)
+
+  // 2. Walk down South Maintenance Stair (x=8, z: 18 -> 10) from L1 (y=0.0) into Maintenance Level (B1, y=-3.6)
+  p.x = 8
+  p.y = ALPINE_Y_MID
+  p.z = 18.8
+  for (let i = 0; i < 65; i++) {
+    now += tick
+    stepCmd(s, p, now, { forward: 1, yaw: 0 })
+  }
+  assert.ok(p.z < 10.2, `walked down South Maintenance Stair (z=${p.z.toFixed(2)})`)
+  assert.ok(Math.abs(p.y - ALPINE_Y_LOW) < 0.05, `reached Maintenance Level B1 y=-3.6 (got ${p.y})`)
+
+  // 3. Walk up Command West Interior Stair (x=-15, z: -16 -> -24) from L1 (y=0.0) to Command Center L2 (y=4.0)
+  p.x = -15
+  p.y = ALPINE_Y_MID
+  p.z = -15.0
+  for (let i = 0; i < 65; i++) {
+    now += tick
+    stepCmd(s, p, now, { forward: 1, yaw: 0 })
+  }
+  assert.ok(p.z < -23.8, `climbed Command West Stair (z=${p.z.toFixed(2)})`)
+  assert.ok(Math.abs(p.y - ALPINE_Y_HIGH) < 0.05, `reached Command Center L2 y=4.0 (got ${p.y})`)
+
+  // 4. Verify floor slabs block vertical bullets between floors (Skybridge floor blocks L2 -> L1 shot)
+  const hitDown = wallDistance([0, ALPINE_Y_HIGH + 1.56, 5], [0, -1, 0], alpine.id)
+  assert.ok(hitDown > 1.4 && hitDown < 1.7, `Skybridge deck blocks downward shot cleanly (${hitDown.toFixed(2)}m)`)
+  // Ground slab above Maintenance blocks L1 -> B1 shot
+  const hitMaint = wallDistance([0, 1.56, 0], [0, -1, 0], alpine.id)
+  assert.ok(hitMaint > 1.4 && hitMaint < 1.7, `Ground floor slab seals Maintenance ceiling (${hitMaint.toFixed(2)}m)`)
+
+  // 5. Verify perimeter cliff boundaries strictly prevent wandering off into decorative mountains
+  p.x = 33.4
+  p.y = ALPINE_Y_HIGH
+  p.z = 10
+  for (let i = 0; i < 20; i++) {
+    now += tick
+    stepCmd(s, p, now, { side: 1, yaw: 0 })
+  }
+  assert.ok(p.x < 33.7, 'Observation Deck cliff railing keeps players safely inside playable bounds')
+})
+
+test('Alpine Outpost preserves competitive Attack & Defend rules: plant A/B, detach, elimination, and Round 5 side swap', () => {
+  const { s, now: t0 } = setupLive(4, { mode: 'competitive' })
+  let now = t0
+  const atk = s.players.find((p) => isAlpineAttacker(s, p))
+  const def = s.players.find((p) => !isAlpineAttacker(s, p))
+
+  // Plant C4 at Site A (Command Center L2, y = 4.0)
+  const siteA = alpine.sites[0]
+  atk.x = siteA.x
+  atk.y = siteA.y
+  atk.z = siteA.z + 2.2
+  for (let i = 0; i < Math.ceil(ALPINE_BOMB_PLANT_MS / tick) + 3; i++) {
+    now += tick
+    advanceMatch(s, now)
+    stepCmd(s, atk, now, { interact: true })
+  }
+  assert.equal(s.bomb.state, 'planted')
+  assert.equal(s.bomb.siteId, 'A')
+  assert.equal(s.bomb.y, ALPINE_Y_HIGH)
+
+  // Defender detaches C4 -> Defenders score +1!
+  def.x = s.bomb.x
+  def.y = s.bomb.y
+  def.z = s.bomb.z
+  for (let i = 0; i < Math.ceil(ALPINE_BOMB_DEFUSE_MS / tick) + 3; i++) {
+    now += tick
+    stepCmd(s, def, now, { interact: true })
+    advanceMatch(s, now)
+  }
+  assert.equal(s.bomb.state, 'defused')
+  assert.equal(s.phase, 'result')
+  assert.equal(s.winner, 1)
+  assert.deepEqual(s.score, [0, 1])
+
+  // Fast-forward Rounds 2, 3, 4 -> verify Round 5 swaps Attackers & Defenders!
+  for (let r = 2; r <= 4; r++) {
+    now = s.until + tick
+    advanceMatch(s, now) // countdown
+    now = s.until + tick
+    advanceMatch(s, now) // live
+    assert.equal(s.round, r)
+    assert.equal(s.attackTeam, 0)
+    // Attackers win by planting & detonating on Site B (Power Station L1)
+    s.bomb.state = 'planted'
+    s.bomb.siteId = 'B'
+    s.bomb.detonateAt = now
+    now += tick
+    advanceMatch(s, now)
+    assert.equal(s.phase, 'result')
+    assert.equal(s.winner, 0)
+  }
+
+  now = s.until + tick
+  advanceMatch(s, now)
+  assert.equal(s.round, 5)
+  assert.equal(s.sidesSwapped, true, 'sides swap cleanly after Round 4')
+  assert.equal(s.attackTeam, 1, 'Team 1 rides the cable cars as Attackers on Round 5')
+  assert.ok(
+    s.players.filter((p) => p.team === 1).every((p) => p.inCableCar),
+    'new Attackers spawn inside the cable cars after side swap'
+  )
+})
+
+test('Alpine Outpost 3D multi-floor AI bots navigate out of Cable Station across stairs to plant at Site A (L2) and Site B (L1), and defender bots rotate to detach', () => {
+  // 1. All-bot Attackers leave Cable Station (L2), traverse stairs/Skybridge, and plant C4 at Site A (L2)
+  {
+    const s = newMatch(alpine.id),
+      host = addFighter(s, 'host'),
+      ai = new ArenaBots()
+    s.hostId = host.id
+    configureSquads(s, host, { t: 'team', team: 1 }, start)
+    for (const level of ['hard', 'medium'])
+      configureSquads(s, host, { t: 'addBot', team: 0, level }, start)
+    startMatch(s, host, start)
+    let now = s.until
+    advanceMatch(s, now)
+    // Keep host alive tucked safely in Maintenance far from Site A so attackers navigate & plant
+    host.x = 24
+    host.y = ALPINE_Y_LOW
+    host.z = -2
+    for (let i = 0; i < 1200 && s.bomb.state !== 'planted'; i++) {
+      now += tick
+      advanceMatch(s, now)
+      ai.step(s, now, [])
+    }
+    assert.equal(s.bomb.state, 'planted', 'attacker bot navigated from Cable Station across 3D deck to plant C4 at Site A')
+    assert.equal(s.bomb.siteId, 'A')
+  }
+
+  // 2. Defender bots navigate across floors from Command L2 down stairs to detach a Site B (Power Station L1) bomb
+  {
+    const s = newMatch(alpine.id),
+      host = addFighter(s, 'host'),
+      ai = new ArenaBots()
+    s.hostId = host.id
+    configureSquads(s, host, { t: 'addBot', team: 1, level: 'hard' }, start)
+    configureSquads(s, host, { t: 'addBot', team: 1, level: 'medium' }, start)
+    startMatch(s, host, start)
+    let now = s.until
+    advanceMatch(s, now)
+    // Keep attacker host tucked inside Cable Station while Site B bomb ticks
+    const siteB = alpine.sites[1]
+    s.bomb.state = 'planted'
+    s.bomb.siteId = 'B'
+    s.bomb.x = siteB.x
+    s.bomb.y = siteB.y
+    s.bomb.z = siteB.z
+    s.bomb.plantedAt = now
+    s.bomb.detonateAt = now + ALPINE_BOMB_FUSE_MS
+    for (let i = 0; i < 1200 && s.phase === 'live'; i++) {
+      now += tick
+      advanceMatch(s, now)
+      ai.step(s, now, [])
+    }
+    assert.equal(s.bomb.state, 'defused', 'defender bot descended stairs across floors to Power Station Site B and detached C4')
+    assert.equal(s.winner, 1)
+  }
+})
+
+test('Cloudflare ArenaRoom creates, lists, and serves an Alpine Outpost match over WebSockets', async (t) => {
+  const runtime = await localRooms()
+  const sockets = []
+  t.after(async () => {
+    for (const ws of sockets) ws.close(1000)
+    await runtime.dispose()
+  })
+  const base = (await runtime.ready).origin
+  const res = await fetch(base + '/api/arenas?listed=1&map=alpine', { method: 'POST' })
+  assert.equal(res.status, 201)
+  const { code } = await res.json()
+
+  const connect = () =>
+    new Promise((resolve, reject) => {
+      const ws = new WebSocket(
+        base.replace('http:', 'ws:') + '/api/arenas/' + code + '/socket?maps=4&arsenal=2'
+      )
+      sockets.push(ws)
+      const client = { ws, state: null, id: null }
+      ws.onmessage = ({ data }) => {
+        const m = JSON.parse(data)
+        if (m.t === 'welcome') client.id = m.id
+        if (m.t === 'arena') {
+          client.state = m.match
+          resolve(client)
+        }
+      }
+      ws.onerror = reject
+    })
+
+  const host = await connect()
+  const guest = await connect()
+  assert.equal(host.state.map, 'alpine')
+  assert.equal(guest.state.map, 'alpine')
+
+  // Verify room directory reports map: 'alpine'
+  await new Promise((r) => setTimeout(r, 80))
+  const listRes = await fetch(base + '/api/arenas')
+  const { rooms } = await listRes.json()
+  assert.ok(rooms.some((r) => r.code === code && r.map === 'alpine'))
+})
+
+test('Alpine audio helpers, tension score classification, and map telemetry run safely without DOM', () => {
+  const audio = new ArenaAudio()
+  assert.doesNotThrow(() => {
+    audio.alpineAmbience({ active: true, indoor: false, cableSpeed: 10, inCableCar: true })
+    audio.alpineAmbience({ active: false })
+    audio.footstep('snow')
+    audio.footstep('metal')
+    audio.footstep('grate')
+    audio.footstep('concrete')
+    audio.play('cable-door')
+  })
+
+  const now = 100_000
+  const players = [
+    { id: 'a', team: 0, hp: 100, inCableCar: true },
+    { id: 'b', team: 1, hp: 100, inCableCar: false }
+  ]
+  const infil = classifyTension({ map: 'alpine', phase: 'countdown', until: now + 6000, players }, players[0], now, true)
+  assert.equal(infil.mode, 'approach')
+  const armed = classifyTension(
+    { map: 'alpine', phase: 'live', until: now + 40_000, players, bomb: { state: 'planted', detonateAt: now + 10_000 } },
+    players[0],
+    now,
+    true
+  )
+  assert.equal(armed.mode, 'critical')
+
+  const tel = new MapTelemetry()
+  assert.doesNotThrow(() => {
+    tel.sampleFrame(1 / 60, 'alpine', { x: 0, y: 4, z: 5, hp: 100 }, 'Skybridge', true)
+    tel.recordRoundEnd(
+      { map: 'alpine', phase: 'result', round: 1, roundStarted: now - 42_000, score: [1, 0], winner: 0, attackTeam: 0, bomb: { state: 'detonated', siteId: 'A' } },
+      now
+    )
+    const sum = tel.summary('alpine')
+    assert.ok(sum && typeof sum.atkPct === 'number')
+  })
+})

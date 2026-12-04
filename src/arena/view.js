@@ -32,8 +32,15 @@ import {
   HELI_CABIN_SEATS,
   heliWorld
 } from '../../shared/blacktop.js'
+import {
+  alpine,
+  CABLE_BAYS,
+  alpineFloorAt,
+  cableCarState
+} from '../../shared/alpine.js'
 import { buildLanding } from './landing-yard.js'
 import { buildBlacktop } from './blacktop-yard.js'
+import { buildAlpine } from './alpine-yard.js'
 import { buildYard } from './yard.js'
 import { weapon, weaponPose } from './weapon-models.js'
 import { applyRankFinish, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
@@ -420,8 +427,23 @@ export class ArenaView {
     this.focus = 0
     this.bob = 0
     this.finishId = 'steel'
+    this.quality = 'high'
+    try {
+      const savedQ = localStorage.getItem('nightshift.arena.quality')
+      if (['low', 'medium', 'high'].includes(savedQ)) this.quality = savedQ
+    } catch {}
     this.setMap(initialMap)
     this.resize()
+  }
+  setQuality(level) {
+    if (!['low', 'medium', 'high'].includes(level)) return
+    this.quality = level
+    try {
+      localStorage.setItem('nightshift.arena.quality', level)
+    } catch {}
+    for (const env of this.environments.values()) env.update?.setQuality?.(level)
+    this.resize()
+    this.gl.shadowMap.needsUpdate = true
   }
   setFinish(id) {
     this.finishId = id || 'steel'
@@ -435,14 +457,24 @@ export class ArenaView {
       let update
       if (name === landing.id) update = buildLanding(scene, this.gl)
       else if (name === blacktop.id) update = buildBlacktop(scene, this.gl)
+      else if (name === alpine.id) update = buildAlpine(scene, this.gl)
       else update = buildYard(scene, this.gl)
+      update?.setQuality?.(this.quality)
       this.environments.set(name, { scene, update })
     }
     this.map = name
     const env = this.environments.get(name)
     this.scene = env.scene
     this.updateEnvironment = env.update
-    const envPreset = name === landing.id ? 'breakwater' : name === blacktop.id ? 'blacktop' : 'drydock'
+    this.updateEnvironment?.setQuality?.(this.quality)
+    const envPreset =
+      name === landing.id
+        ? 'breakwater'
+        : name === blacktop.id
+          ? 'blacktop'
+          : name === alpine.id
+            ? 'alpine'
+            : 'drydock'
     const hdrEnv = arenaEnvMap(this.gl, envPreset)
     if (hdrEnv) {
       this.handScene.environment = hdrEnv
@@ -460,7 +492,8 @@ export class ArenaView {
   resize() {
     const w = innerWidth,
       h = innerHeight,
-      ratio = Math.min(devicePixelRatio || 1, 1.75, 2100 / w)
+      cap = this.quality === 'low' ? 1.0 : this.quality === 'medium' ? 1.35 : 1.75,
+      ratio = Math.min(devicePixelRatio || 1, cap, 2100 / w)
     this.gl.setPixelRatio(ratio)
     this.gl.setSize(w, h, false)
     const rw = Math.max(1, Math.round(w * ratio)),
@@ -583,6 +616,8 @@ export class ArenaView {
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn }) {
     const raid = this.map === landing.id
     const heliMap = this.map === blacktop.id
+    const alpineMap = this.map === alpine.id
+    const alpineCar = alpineMap ? cableCarState(match, now) : null
     const rawBoat = raid ? boatState(match, now) : null
     const rawHeli = heliMap ? match?.heli || null : null
     let boat = rawBoat
@@ -666,7 +701,7 @@ export class ArenaView {
             extracted: false
           }
         : null
-    this.updateEnvironment(match, now, time, heliMap ? heli || showcaseHeli : boat)
+    this.updateEnvironment(match, now, time, heliMap ? heli || showcaseHeli : boat, this.eye.position)
     const center = boat ? boat.z : 0
     const sea = seaTime(match, now),
       hull = raid ? boatPose(boat, sea, boat.manual ? boat.throttle || 0 : boatThrottle(match, now)) : null
@@ -686,8 +721,26 @@ export class ArenaView {
     const subject =
       !overview &&
       (me?.hp ? me : match.players.find((p) => p.id !== id && p.team === me?.team && p.hp))
+    const alpineCinematic = !!(
+      alpineMap &&
+      subject &&
+      subject.inCableCar &&
+      match?.phase === 'countdown' &&
+      alpineCar
+    )
+    const alpineCinBlend = alpineCinematic
+      ? match.round <= 1
+        ? Math.max(0, Math.min(1, (alpineCar.progress - 0.56) / 0.24))
+        : Math.max(0, Math.min(1, (alpineCar.progress - 0.28) / 0.26))
+      : 1
     const vision = subject && subject.id === id,
-      inHand = vision && match.phase !== 'result' && !subject.driving && !subject.piloting && !subject.swimming
+      inHand =
+        vision &&
+        match.phase !== 'result' &&
+        !subject.driving &&
+        !subject.piloting &&
+        !subject.swimming &&
+        (!alpineCinematic || alpineCinBlend > 0.86)
     const k = 1 - Math.exp(-dt * 18)
     for (const a of this.avatars.values()) a.root.visible = a.shade.visible = false
     for (const p of match?.players || []) {
@@ -723,6 +776,12 @@ export class ArenaView {
         const hw = heliWorld(heli, seat.x, seat.y, seat.z)
         pos.set(hw.x, hw.y, hw.z)
         motion.set(hw.x, hw.y, hw.z)
+      } else if (alpineMap && p.inCableCar && alpineCar) {
+        const bay = CABLE_BAYS[p.cableBay || 0] || CABLE_BAYS[0]
+        const cx = bay.x + (p.cabinLx || 0)
+        const cz = alpineCar.z + (p.cabinLz || 0)
+        pos.set(cx, alpineCar.y, cz)
+        motion.set(cx, alpineCar.y, cz)
       } else if (manualRide) {
         const w = boatWorld(boat, motion.x, motion.z)
         pos.set(w.x, motion.y + deckLift(p, { x: motion.x, z: motion.z }), w.z)
@@ -782,20 +841,23 @@ export class ArenaView {
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y
       animateAction(prop, p, a.kick, now)
-      a.shade.visible = !p.swimming && !climbing && !p.inHeli
+      a.shade.visible = !p.swimming && !climbing && !p.inHeli && !p.inCableCar
       a.shade.rotation.set(
         -Math.PI / 2 + (riding ? hull.pitch : 0),
         0,
         riding ? hull.roll : 0,
         'ZXY'
       )
+      const alpineGroundY = alpineMap ? (alpineFloorAt(pos.x, pos.z, pos.y + 0.18)?.y ?? pos.y) : 0
       a.shade.position.set(
         pos.x,
         p.riding
           ? landing.deckY + deckLift(p, manualRide ? { x: motion.x, z: motion.z } : null) + 0.012
           : raid && onTowerDeck(p)
             ? tower.h + 0.012
-            : 0.012,
+            : alpineMap
+              ? alpineGroundY + 0.015
+              : 0.012,
         pos.z
       )
     }
@@ -819,7 +881,26 @@ export class ArenaView {
       const subjWorld = manualOnDeck ? boatWorld(boat, subjLoc.x, subjLoc.z) : null
       const pilotingHeli = !!(heliMap && heli && subject.inHeli && subject.piloting)
       const ridingHeli = !!(heliMap && heli && subject.inHeli && !subject.piloting)
-      if (pilotingHeli) {
+      if (alpineCinematic) {
+        // Dramatic alpine cable car arrival cinematic:
+        // Sweeps past both moving industrial cabins suspended over the glacial valley & peaks,
+        // then glides seamlessly into the player's first-person eye inside the cabin as doors open!
+        const bay = CABLE_BAYS[subject.cableBay || 0] || CABLE_BAYS[0]
+        const fpX = bay.x + (subject.cabinLx || 0)
+        const fpY = alpineCar.y + eyeHeight(subject)
+        const fpZ = alpineCar.z + (subject.cabinLz || 0)
+        const sideSign = bay.x < 0 ? -1 : 1
+        const prog = alpineCar.progress
+        const extX = bay.x + sideSign * (11.5 - prog * 5.2)
+        const extY = alpineCar.y + 5.6 - prog * 2.1
+        const extZ = alpineCar.z + 11.8 - prog * 4.2
+        const smooth = alpineCinBlend * alpineCinBlend * (3 - 2 * alpineCinBlend)
+        this.cameraTarget.set(
+          extX + (fpX - extX) * smooth,
+          extY + (fpY - extY) * smooth,
+          extZ + (fpZ - extZ) * smooth
+        )
+      } else if (pilotingHeli) {
         // Elevated tactical 3rd-person chase camera behind the helicopter for clear landing & flight!
         const camYaw = vision ? yaw : heli.yaw || 0
         const camBackX = Math.sin(camYaw) * 12.2
@@ -855,7 +936,23 @@ export class ArenaView {
       this.cameraDeckZ = subject.riding && !manualOnDeck ? center : null
       this.cameraOwner = subject.id
       this.cameraRound = match.round
-      if (pilotingHeli) {
+      if (alpineCinematic && alpineCinBlend < 0.99) {
+        // Smoothly sweep gaze from the approaching cliffside Alpine Outpost into the player's first-person look
+        const bay = CABLE_BAYS[subject.cableBay || 0] || CABLE_BAYS[0]
+        const smooth = alpineCinBlend * alpineCinBlend * (3 - 2 * alpineCinBlend)
+        this.eye.lookAt(
+          bay.x * (0.3 + 0.7 * smooth),
+          alpineCar.y + 3.2 - smooth * 1.4,
+          alpineCar.z - 28
+        )
+        if (smooth > 0.05) {
+          const targetYaw = vision ? yaw : subject.yaw
+          const targetPitch = vision ? pitch : subject.pitch
+          this.eye.rotation.y += angleDelta(this.eye.rotation.y, targetYaw) * smooth
+          this.eye.rotation.x += (targetPitch - this.eye.rotation.x) * smooth
+          this.eye.rotation.z = alpineCar.sway * 0.45 * smooth
+        }
+      } else if (pilotingHeli) {
         this.eye.lookAt(heli.x, (heli.y || 0) + 1.4, heli.z)
       } else {
         this.eye.rotation.set(
@@ -892,6 +989,10 @@ export class ArenaView {
         // Unobstructed low heroic tarmac framing across the idling armored helicopter, Reactor Core, trucks, ridges & sky
         this.eye.position.set(-29.5 + driftX * 0.7, 3.6 + driftY, 47.5 + driftZ * 0.65)
         this.eye.lookAt(-13.5, 3.9, 14)
+      } else if (alpineMap) {
+        // Dramatic alpine vista framing the cliffside Cable Station, twin cable cars, Observation Deck, Skybridge & 3,000m peaks
+        this.eye.position.set(34 + driftX * 1.1, 14.5 + driftY * 1.2, 61 + driftZ * 0.9)
+        this.eye.lookAt(-1.5, 5.2, 10)
       } else {
         // Sunlit container-yard vista clearing the South bay while framing dispatch cabin, cranes, ridges & clouds
         this.eye.position.set(15.2 + driftX * 0.85, 5.6 + driftY, 22.8 - driftZ * 0.6)
@@ -1012,10 +1113,11 @@ export class ArenaView {
       }
     }
 
-    // Live dynamic shadows during gameplay so moving helicopter, boat & operators cast crisp shadows
+    // Live dynamic shadows during gameplay (rate adapts to Graphics Quality setting)
     const frameIdx = this.frameIndex++
+    const shadowInterval = this.quality === 'low' ? 4 : this.quality === 'medium' ? 2 : 1
     if (!overview || frameIdx % 6 === 0) {
-      if (frameIdx % 2 === 0) this.gl.shadowMap.needsUpdate = true
+      if (frameIdx % shadowInterval === 0) this.gl.shadowMap.needsUpdate = true
     }
 
     this.scoped = !!(
@@ -1034,18 +1136,25 @@ export class ArenaView {
       this.gl.render(this.handScene, this.handEye)
     }
 
-    this.postQuad.material = this.blurMat
-    this.blurMat.uniforms.extract.value = 1
-    this.blurMat.uniforms.image.value = this.frame.texture
-    this.blurMat.uniforms.direction.value.set(1.45 / this.glowA.width, 0)
-    this.gl.setRenderTarget(this.glowA)
-    this.gl.render(this.postScene, this.postEye)
+    if (this.quality !== 'low') {
+      this.postQuad.material = this.blurMat
+      this.blurMat.uniforms.extract.value = 1
+      this.blurMat.uniforms.image.value = this.frame.texture
+      this.blurMat.uniforms.direction.value.set(1.45 / this.glowA.width, 0)
+      this.gl.setRenderTarget(this.glowA)
+      this.gl.render(this.postScene, this.postEye)
 
-    this.blurMat.uniforms.extract.value = 0
-    this.blurMat.uniforms.image.value = this.glowA.texture
-    this.blurMat.uniforms.direction.value.set(0, 1.45 / this.glowB.height)
-    this.gl.setRenderTarget(this.glowB)
-    this.gl.render(this.postScene, this.postEye)
+      this.blurMat.uniforms.extract.value = 0
+      this.blurMat.uniforms.image.value = this.glowA.texture
+      this.blurMat.uniforms.direction.value.set(0, 1.45 / this.glowB.height)
+      this.gl.setRenderTarget(this.glowB)
+      this.gl.render(this.postScene, this.postEye)
+      this.finishMat.uniforms.glow.value = this.glowB.texture
+    } else {
+      this.gl.setRenderTarget(this.glowB)
+      this.gl.clearColor()
+      this.finishMat.uniforms.glow.value = this.glowB.texture
+    }
 
     this.postQuad.material = this.finishMat
     this.gl.setRenderTarget(null)
@@ -1135,7 +1244,54 @@ function planBackdrop(yard, w, h, hasPlayers) {
       )
     }
   }
-  const step = yard === landing ? 6 : yard === blacktop ? 12 : 3
+  if (yard === alpine) {
+    // Architectural alpine multi-tier blueprint: glacial valley, L1 compound, L2 Skybridge/Station/Deck, Sites A & B
+    c.fillStyle = '#1b2833'
+    c.fillRect(0, 0, w, h)
+    // Snow compound ground footprint (L1)
+    c.fillStyle = '#364958'
+    c.fillRect(X(-34), Z(-32), 68 * scale, 52 * scale)
+    // Command Center (North L1/L2)
+    c.fillStyle = '#465d70'
+    c.fillRect(X(-18), Z(-32), 36 * scale, 20 * scale)
+    // Power Station (West L1)
+    c.fillStyle = '#4a545c'
+    c.fillRect(X(-34), Z(-14), 16 * scale, 25 * scale)
+    // Elevated L2 structures (Cable Station, Observation Deck, Skybridge T-span)
+    c.fillStyle = '#5a7891'
+    c.fillRect(X(-22), Z(20), 44 * scale, 14 * scale)
+    c.fillRect(X(18), Z(2), 16 * scale, 16 * scale)
+    c.fillStyle = '#6d94b0'
+    c.fillRect(X(-18), Z(2), 36 * scale, 6 * scale)
+    c.fillRect(X(-3.2), Z(-12), 6.4 * scale, 14 * scale)
+    // Twin South Cableway lines extending down from Cable Station
+    c.strokeStyle = '#ffba66aa'
+    c.lineWidth = 1.4
+    c.beginPath()
+    for (const bay of CABLE_BAYS) {
+      c.moveTo(X(bay.x), Z(24))
+      c.lineTo(X(bay.x), h)
+    }
+    c.stroke()
+    // Objective Site A (Command L2) & Site B (Power L1)
+    for (const site of alpine.sites) {
+      c.fillStyle = site.id === 'A' ? '#6ce0f538' : '#ffad4d38'
+      c.beginPath()
+      c.arc(X(site.x), Z(site.z), site.radius * scale, 0, Math.PI * 2)
+      c.fill()
+      c.strokeStyle = site.id === 'A' ? '#6ce0f5cc' : '#ffad4dcc'
+      c.lineWidth = 1.1
+      c.stroke()
+      c.fillStyle = '#ffffff'
+      c.font = 'bold 9px sans-serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText(site.id, X(site.x), Z(site.z))
+    }
+    c.textAlign = 'left'
+    c.textBaseline = 'alphabetic'
+  }
+  const step = yard === landing ? 6 : yard === blacktop ? 12 : yard === alpine ? 8 : 3
   c.strokeStyle = '#adc0b81b'
   c.lineWidth = 1
   c.beginPath()
@@ -1151,16 +1307,21 @@ function planBackdrop(yard, w, h, hasPlayers) {
   c.strokeStyle = '#b6c4b999'
   c.strokeRect(X(minX), Z(minZ), (maxX - minX) * scale, (maxZ - minZ) * scale)
   for (const b of yard.covers) {
+    if (yard === alpine && (b.landmark === 'railing' || b.landmark === 'sill')) continue
     c.fillStyle =
-      b.landmark === 'dispatch'
-        ? '#dbc9a4'
-        : b.landmark === 'bay'
-          ? b.z < 0
-            ? '#63847d'
-            : '#a27359'
-          : b.paint === 'crate' || b.paint === 'barrier'
-            ? '#929b83'
-            : '#697c77'
+      yard === alpine
+        ? b.landmark === 'generator' || b.landmark === 'console'
+          ? '#d69c54'
+          : '#25333f'
+        : b.landmark === 'dispatch'
+          ? '#dbc9a4'
+          : b.landmark === 'bay'
+            ? b.z < 0
+              ? '#63847d'
+              : '#a27359'
+            : b.paint === 'crate' || b.paint === 'barrier'
+              ? '#929b83'
+              : '#697c77'
     c.fillRect(X(b.x - b.w / 2), Z(b.z - b.d / 2), b.w * scale, b.d * scale)
   }
   if (yard === landing) {
@@ -1217,6 +1378,20 @@ export function drawPlan(canvas, match, me, now) {
       c.fill()
     }
   }
+  if (yard === alpine) {
+    const car = cableCarState(match, now ?? 0)
+    const clampedZ = Math.min(33.2, car.z)
+    for (const [i, bay] of CABLE_BAYS.entries()) {
+      c.fillStyle = i === 0 ? '#ffae52' : '#6ce0f5'
+      c.fillRect(X(bay.x) - 2.6, Z(clampedZ) - 3.6, 5.2, 7.2)
+    }
+    if (match?.bomb?.state === 'planted') {
+      c.fillStyle = '#ff4d3b'
+      c.beginPath()
+      c.arc(X(match.bomb.x), Z(match.bomb.z), 3.6, 0, Math.PI * 2)
+      c.fill()
+    }
+  }
   const markers = match?.players
     ? match.players.filter((p) => p.hp && p.team === me?.team)
     : yard === landing
@@ -1229,13 +1404,22 @@ export function drawPlan(canvas, match, me, now) {
             { x: 0, z: 92, yaw: 0, team: 0 },
             { x: -12, z: -22, yaw: 0, team: 1 }
           ]
-        : spawnLanes.flatMap((x) => [
-          { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },
-          { x, z: yard.z - 3.2, yaw: spawnHeading(x, 0), team: 0 }
-        ])
+        : yard === alpine
+          ? [
+              { x: -7.5, z: 29.5, y: 4, yaw: 0, team: 0 },
+              { x: 7.5, z: 29.5, y: 4, yaw: 0, team: 0 },
+              { x: -9.5, z: -27.5, y: 4, yaw: Math.PI, team: 1 },
+              { x: 9.5, z: -27.5, y: 4, yaw: Math.PI, team: 1 }
+            ]
+          : spawnLanes.flatMap((x) => [
+              { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },
+              { x, z: yard.z - 3.2, yaw: spawnHeading(x, 0), team: 0 }
+            ])
   for (const p of markers) {
+    const mx = X(p.x)
+    const mz = Z(Math.min(yard === alpine ? 33.4 : Infinity, p.z))
     c.save()
-    c.translate(X(p.x), Z(p.z))
+    c.translate(mx, mz)
     c.rotate(-p.yaw)
     c.fillStyle = colors[p.team]
     c.beginPath()
@@ -1246,5 +1430,10 @@ export function drawPlan(canvas, match, me, now) {
     c.closePath()
     c.fill()
     c.restore()
+    if (yard === alpine && me && p.id && p.id !== me.id && Math.abs((p.y || 0) - (me.y || 0)) > 1.8) {
+      c.fillStyle = '#ffffff'
+      c.font = 'bold 8px sans-serif'
+      c.fillText((p.y || 0) > (me.y || 0) ? '▲' : '▼', mx + 5, mz + 2)
+    }
   }
 }

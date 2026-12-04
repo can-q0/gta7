@@ -482,3 +482,216 @@ export function marineTimber() {
     }
   )
 }
+
+// ============================================================================
+// ALPINE OUTPOST PBR MATERIAL SUITE (High-Altitude Cold Concrete, Steel, Snow, Grate & Glass)
+// ============================================================================
+
+// Snow-covered exterior alpine deck with cleared heated-concrete footways & subtle ice sheen
+export function alpineSnowPaving() {
+  return dockPBR(
+    new T.MeshStandardMaterial({
+      color: '#dce8f0',
+      roughness: 0.72,
+      metalness: 0.03,
+      envMapIntensity: 0.95
+    }),
+    'AlpineSnowDeckPBR',
+    {
+      uniforms: { sandTile: { value: tiles.sand } },
+      pigment: `
+        vec2 sp = dockPoint.xz;
+        vec3 sFine = texture2D(sandTile, sp * 0.52).rgb;
+        float sMacro = texture2D(sandTile, sp * 0.055 + vec2(0.17, 0.31)).r;
+        float sGrain = texture2D(aggregate, sp * 0.38).r;
+
+        // Heated/shoveled concrete walkways along primary plaza corridors vs deep crisp snowbanks
+        float mainPathX = exp(-pow(sp.x / 4.2, 2.0)) * smoothstep(-14.0, -9.0, sp.y) * (1.0 - smoothstep(13.0, 17.5, sp.y));
+        float crossPath = exp(-pow((sp.y - 4.0) / 3.4, 2.0)) * (1.0 - smoothstep(15.0, 20.0, abs(sp.x)));
+        float cleared = clamp(max(mainPathX, crossPath) * (0.68 + 0.45 * sMacro), 0.0, 1.0);
+
+        vec3 snowLit = vec3(0.84, 0.90, 0.95);
+        vec3 snowBlue = vec3(0.66, 0.76, 0.85);
+        vec3 snowCol = mix(snowBlue, snowLit, smoothstep(0.28, 0.74, sMacro * 0.7 + sFine.r * 0.3));
+        vec3 concreteCol = vec3(0.24, 0.27, 0.30) * (0.86 + 0.28 * sGrain);
+
+        // Expansion slab seams on cleared concrete paths
+        vec2 cGrid = abs(fract(sp / 4.0 + 0.5) - 0.5) * 4.0;
+        float cSeam = 1.0 - smoothstep(0.015, 0.045, min(cGrid.x, cGrid.y));
+        concreteCol *= (1.0 - cSeam * 0.34);
+
+        // Compressed snowy boot-tread rim between snow and cleared concrete
+        float slush = smoothstep(0.18, 0.55, cleared) * (1.0 - smoothstep(0.55, 0.88, cleared));
+        vec3 col = mix(snowCol, concreteCol, smoothstep(0.32, 0.72, cleared));
+        col = mix(col, vec3(0.46, 0.52, 0.58), slush * 0.42);
+
+        // Subtle wind-sculpted snow ripple relief
+        float ripple = 0.94 + 0.11 * sin(sp.x * 0.9 + sp.y * 0.45 + sMacro * 4.0);
+        diffuseColor.rgb = col * mix(ripple, 1.0, cleared);
+      `,
+      roughness: `
+        vec2 srp = dockPoint.xz;
+        float srMacro = texture2D(sandTile, srp * 0.06).r;
+        float srFine = texture2D(aggregate, srp * 0.42).r;
+        // Ice patches shimmer cleanly without blinding glare
+        float ice = smoothstep(0.68, 0.84, srMacro);
+        roughnessFactor = clamp(0.76 + (srFine - 0.5) * 0.18 - ice * 0.42, 0.24, 0.94);
+      `,
+      normal: `
+        float snFade = 1.0 - smoothstep(20.0, 62.0, length(cameraPosition - dockPoint));
+        vec2 sSlope = (texture2D(sandTile, dockPoint.xz * 0.52).gb * 2.0 - 1.0) * 0.18 * snFade;
+        normal = normalize(normal + mat3(viewMatrix) * vec3(sSlope.x, 0.0, sSlope.y));
+      `
+    }
+  )
+}
+
+// Weathered alpine architectural PBR (auto-snow/frost cap on exterior upward surfaces!)
+export function alpineArchitecturalPBR(material, { snowCap = true, localSpace = false } = {}) {
+  const isMetal = material.userData?.batch === 'metal'
+  const pbr = new T.MeshStandardMaterial({
+    color: material.color ? material.color.clone() : new T.Color('#ffffff'),
+    vertexColors: !!material.vertexColors,
+    map: material.map || null,
+    side: material.side,
+    transparent: !!material.transparent,
+    opacity: material.opacity ?? 1,
+    metalness: isMetal ? 0.7 : 0.06,
+    roughness: isMetal ? 0.34 : 0.82,
+    envMapIntensity: isMetal ? 1.18 : 0.72,
+    flatShading: false
+  })
+  pbr.userData.batch = material.userData?.batch
+  const key = `AlpineArchPBR_${isMetal ? 'M' : 'C'}_${snowCap ? 'S' : 'N'}_${localSpace ? 'L' : 'W'}`
+  if (localSpace) {
+    pbr.name = key
+    pbr.onBeforeCompile = (shader) => {
+      shader.uniforms.aggregate = { value: tiles.asphalt }
+      shader.vertexShader =
+        'varying vec3 alPoint; varying vec3 alNormal;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          alPoint = transformed;
+          alNormal = normalize(normal);`
+        )
+      shader.fragmentShader =
+        'varying vec3 alPoint; varying vec3 alNormal; uniform sampler2D aggregate;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            vec3 laAxis = abs(normalize(alNormal));
+            vec2 laTile = laAxis.y > 0.64 ? alPoint.xz : vec2(laAxis.x > laAxis.z ? alPoint.z : alPoint.x, alPoint.y);
+            float laG = texture2D(aggregate, laTile * 1.1).r - 0.5;
+            float laW = texture2D(aggregate, laTile * 0.22 + vec2(0.14, 0.28)).r - 0.5;
+            diffuseColor.rgb *= clamp(1.0 + laG * 0.30 + laW * 0.26, 0.76, 1.22);
+            float frost = smoothstep(0.62, 0.88, normalize(alNormal).y) * smoothstep(-0.2, 0.4, laW + 0.15);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.90, 0.95), frost * 0.42);`
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+            vec3 lrAxis = abs(normalize(alNormal));
+            vec2 lrTile = lrAxis.y > 0.64 ? alPoint.xz : vec2(lrAxis.x > lrAxis.z ? alPoint.z : alPoint.x, alPoint.y);
+            float lrN = texture2D(aggregate, lrTile * 0.28).r;
+            roughnessFactor = clamp(roughnessFactor + (lrN - 0.5) * 0.22, 0.18, 0.92);`
+          )
+    }
+    pbr.customProgramCacheKey = () => key
+    return pbr
+  }
+  return dockPBR(pbr, key, {
+    pigment: `
+      vec3 apN = normalize(dockNormal);
+      vec3 apAxis = abs(apN);
+      vec2 apTile = apAxis.y > 0.64
+        ? dockPoint.xz
+        : vec2(apAxis.x > apAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
+      float apGrain = texture2D(aggregate, apTile * 0.68).r - 0.5;
+      float apMacro = texture2D(aggregate, apTile * 0.12 + vec2(0.23, 0.41)).r - 0.5;
+      float apStreak = texture2D(aggregate, apTile * vec2(0.52, 0.075)).r - 0.5;
+      // Subtle concrete formwork horizontal joints on vertical concrete surfaces
+      float apForm = ${isMetal ? '0.0' : 'step(apAxis.y, 0.5) * (1.0 - smoothstep(0.015, 0.045, abs(fract(dockPoint.y / 1.45) - 0.5) * 1.45)) * 0.14'};
+      // Vertical contact darkening near each floor tier (-3.6, 0.0, 4.0)
+      float dTier = min(abs(dockPoint.y + 3.6), min(abs(dockPoint.y), abs(dockPoint.y - 4.0)));
+      float apBaseAO = (1.0 - smoothstep(0.0, 0.58, dTier)) * step(apAxis.y, 0.6);
+      diffuseColor.rgb *= clamp(1.0 + apGrain * 0.52 + apMacro * 0.44 + apStreak * 0.28 - apBaseAO * 0.24 - apForm, 0.58, 1.26);
+      ${
+        snowCap
+          ? `
+      // Natural snow accumulation on upward-facing exterior ledges & rooftops (above y = 0.2)
+      float apSnow = smoothstep(0.76, 0.94, apN.y) * smoothstep(0.15, 0.6, dockPoint.y) * smoothstep(-0.35, 0.25, apMacro + 0.18);
+      // Avoid snowing over indoor concrete floors (y ~ 0.0 or y ~ 4.0 inside buildings) -> apply mainly on roofs, ledges & props
+      float onRoofOrProp = smoothstep(0.3, 0.8, dockPoint.y) * (1.0 - smoothstep(3.85, 4.02, dockPoint.y) * (1.0 - smoothstep(4.08, 4.25, dockPoint.y)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.90, 0.95), apSnow * onRoofOrProp * 0.78);
+      `
+          : ''
+      }
+    `,
+    roughness: `
+      vec3 arAxis = abs(normalize(dockNormal));
+      vec2 arTile = arAxis.y > 0.64
+        ? dockPoint.xz
+        : vec2(arAxis.x > arAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
+      float arNoise = texture2D(aggregate, arTile * 0.2).r;
+      roughnessFactor = clamp(roughnessFactor + (arNoise - 0.5) * ${isMetal ? '0.24' : '0.20'}, 0.16, 0.95);
+    `,
+    normal: `
+      float anFade = 1.0 - smoothstep(22.0, 68.0, length(cameraPosition - dockPoint));
+      vec3 anAxis = abs(normalize(dockNormal));
+      vec2 anTile = anAxis.y > 0.64
+        ? dockPoint.xz
+        : vec2(anAxis.x > anAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
+      vec2 anSlope = (texture2D(aggregate, anTile * 0.68).gb * 2.0 - 1.0) * ${isMetal ? '0.07' : '0.13'} * anFade;
+      vec3 anWorld = anAxis.y > 0.64
+        ? vec3(anSlope.x, 0.0, anSlope.y)
+        : (anAxis.x > anAxis.z ? vec3(0.0, anSlope.y, anSlope.x) : vec3(anSlope.x, anSlope.y, 0.0));
+      normal = normalize(normal + mat3(viewMatrix) * anWorld);
+    `
+  })
+}
+
+// Industrial steel diamond-plate / grating floor material for Skybridge, Galleries & Service Tunnels
+export function alpineGrateFloor() {
+  return dockPBR(
+    new T.MeshStandardMaterial({
+      color: '#4c5761',
+      roughness: 0.44,
+      metalness: 0.68,
+      envMapIntensity: 1.05
+    }),
+    'AlpineGrateFloorPBR',
+    {
+      pigment: `
+        vec2 gp = dockPoint.xz;
+        vec2 gCell = abs(fract(gp * 6.0) - 0.5);
+        float bar = max(1.0 - smoothstep(0.08, 0.14, gCell.x), 1.0 - smoothstep(0.08, 0.14, gCell.y));
+        vec2 gPanel = abs(fract(gp / 2.0 + 0.5) - 0.5) * 2.0;
+        float seam = 1.0 - smoothstep(0.015, 0.04, min(gPanel.x, gPanel.y));
+        float wear = texture2D(aggregate, gp * 0.35).r;
+        vec3 col = mix(vec3(0.11, 0.135, 0.16), vec3(0.32, 0.37, 0.41), bar * 0.72 + 0.28);
+        col *= (0.85 + 0.3 * wear) * (1.0 - seam * 0.38);
+        diffuseColor.rgb = col;
+      `,
+      roughness: `
+        float grWear = texture2D(aggregate, dockPoint.xz * 0.35).r;
+        roughnessFactor = clamp(0.42 + (grWear - 0.5) * 0.24, 0.22, 0.74);
+      `
+    }
+  )
+}
+
+// Crisp semi-transparent alpine architectural window glazing (readable silhouettes + cold mountain reflections)
+export function alpineWindowGlass() {
+  return new T.MeshStandardMaterial({
+    color: '#9ec4d9',
+    metalness: 0.22,
+    roughness: 0.07,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+    side: T.DoubleSide,
+    envMapIntensity: 1.75
+  })
+}

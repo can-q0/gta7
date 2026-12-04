@@ -29,6 +29,8 @@ import {
   sanitizeRules
 } from '../../shared/ranking.js'
 import { boatThrottle } from '../../shared/breakwater.js'
+import { alpineZoneAt, cableCarState } from '../../shared/alpine.js'
+import { MapTelemetry, renderMapThumbnail } from './alpine-stats.js'
 import { cloudOrigin, siteOrigin, validCode } from '../../shared/network.js'
 import { loadSurfaceTextures } from '../surface-materials.js'
 import { icon } from '../icons.js'
@@ -55,7 +57,8 @@ import {
   roomHud,
   drawReport,
   roomList,
-  loadoutHud
+  loadoutHud,
+  showMapLoading
 } from './screen.js'
 
 const base =
@@ -109,6 +112,10 @@ class ArenaGame {
     this.lastQueueTick = 0
 
     this.selectedMap = arenaMap(new URL(location.href).searchParams.get('map')).id
+    this.telemetry = new MapTelemetry()
+    this.lastDoorRound = 0
+    this.stepDist = 0
+    this.lastStepPos = null
     this.view = new ArenaView(byId('world'), this.selectedMap)
     this.view.setFinish(this.profile.loadout.finish)
     this.showMap(this.selectedMap)
@@ -160,6 +167,20 @@ class ArenaGame {
     byId('live-level').addEventListener('change', (e) =>
       this.changeSquads({ t: 'botLevel', level: e.target.value })
     )
+    const syncQuality = (level) => {
+      this.view.setQuality(level)
+      const qTop = byId('quality')
+      const qPause = byId('pause-quality')
+      if (qTop) qTop.value = this.view.quality
+      if (qPause) qPause.value = this.view.quality
+    }
+    for (const qId of ['quality', 'pause-quality']) {
+      const sel = byId(qId)
+      if (sel) {
+        sel.value = this.view.quality
+        sel.addEventListener('change', (e) => syncQuality(e.target.value))
+      }
+    }
     this.syncSound()
     renderHomeRules(this.friendlyRules)
     this.refreshProfileUi()
@@ -243,11 +264,13 @@ class ArenaGame {
       if (document.hidden) {
         this.audio.boatEngine(0)
         this.audio.heliRotor(0)
+        this.audio.alpineAmbience({ active: false })
       }
     })
     addEventListener('pagehide', () => {
       this.audio.boatEngine(0)
       this.audio.heliRotor(0)
+      this.audio.alpineAmbience({ active: false })
       this.socket?.close(1000, 'Page closed')
       this.hubSocket?.close(1000, 'Page closed')
     })
@@ -489,12 +512,27 @@ class ArenaGame {
     document.title = map.name + ' Arena — Nightshift'
     byId('world').setAttribute('aria-label', map.name + ' first-person arena')
     byId('map-title').textContent = map.name.toUpperCase()
+    const badge = byId('map-badge')
+    if (badge) {
+      badge.textContent =
+        map.id === 'alpine'
+          ? 'STATION K-2840 · 2,840M · 3 VERTICAL TIERS'
+          : map.id === 'blacktop'
+            ? 'DESERT AIRBASE · HELI INFIL & EXFIL'
+            : map.id === 'breakwater'
+              ? 'COASTAL FORTRESS · AMPHIBIOUS RAID'
+              : 'PORT CALDER · CONTAINER QUAY'
+    }
     byId('map-rules').textContent =
-      map.id === 'breakwater'
-        ? 'Steerable speedboat assault · Dock anywhere · Defend the harbor piers · First to 5.'
-        : map.id === 'blacktop'
-          ? 'Heli infiltration · Plant C4 at Reactor Core · Extract by air · First to 5.'
-          : 'Tight container yard · One life per round · First team to 5 wins.'
+      map.id === 'alpine'
+        ? 'Cable car arrival · 3 vertical tiers · Plant C4 at Command Center (A · L2) or Power Station (B · L1) · First to 5.'
+        : map.id === 'breakwater'
+          ? 'Steerable speedboat assault · Dock anywhere · Defend the harbor piers · First to 5.'
+          : map.id === 'blacktop'
+            ? 'Heli infiltration · Plant C4 at Reactor Core · Extract by air · First to 5.'
+            : 'Tight container yard · One life per round · First team to 5 wins.'
+    renderMapThumbnail(byId('map-thumb'), map.id)
+    this.refreshMapTelemetry(map.id)
     for (const button of this.root.querySelectorAll('[data-map]'))
       button.setAttribute('aria-pressed', String(button.dataset.map === map.id))
     for (const el of this.root.querySelectorAll('[data-map-name]')) el.textContent = map.name
@@ -502,6 +540,26 @@ class ArenaGame {
     byId('tide-name').textContent = map.teams[1].toUpperCase()
     const plan = byId('plan')
     if (plan) drawPlan(plan, { map: map.id }, null)
+  }
+  refreshMapTelemetry(mapId) {
+    const s = this.telemetry.summary(mapId)
+    const homeEl = byId('map-telemetry')
+    if (homeEl) {
+      homeEl.textContent = s.rounds
+        ? `Stats (${s.rounds} rds): ATK ${s.atkPct}% / DEF ${s.defPct}% · Avg ${s.avgSec}s · ${s.avgFps} FPS`
+        : mapId === 'alpine'
+          ? '7 landmarks · Cable Station, Skybridge, Command L2, Power L1, Maintenance B1'
+          : ''
+    }
+    const pauseEl = byId('pause-telemetry')
+    if (pauseEl) {
+      pauseEl.hidden = !s.rounds && mapId !== 'alpine'
+      if (!pauseEl.hidden) {
+        pauseEl.textContent = s.rounds
+          ? `${arenaMap(mapId).name} Telemetry · ${s.rounds} rounds · ATK ${s.atkPct}% / DEF ${s.defPct}% · Avg ${s.avgSec}s · Top Zone: ${s.topZone} · ${s.avgFps} FPS`
+          : `Alpine Telemetry · Collecting round balance, heatmap & performance metrics (${this.telemetry.currentFps} FPS)`
+      }
+    }
   }
   syncSound() {
     byId('audio').innerHTML = icon(this.audio.muted ? 'mute' : 'sound')
@@ -635,6 +693,7 @@ class ArenaGame {
     this.offset = null
     this.audio.boatEngine(0)
     this.audio.heliRotor(0)
+    this.audio.alpineAmbience({ active: false })
     this.localShotCredits = 0
     this.localShotUntil = 0
     this.localNextShot = 0
@@ -849,7 +908,7 @@ class ArenaGame {
       this.pending = this.pending.filter((cmd) => cmd.seq > p.ack && cmd.round === this.match.round)
       if (canWalk(this.match) && p.hp) {
         const predMatch =
-          this.predictedBoat || this.predictedHeli
+          this.predictedBoat || this.predictedHeli || this.predictedBomb
             ? {
                 ...this.match,
                 ...(this.predictedBoat ? { boat: this.predictedBoat } : {}),
@@ -945,6 +1004,11 @@ class ArenaGame {
         this.audio.play(s.map === 'breakwater' && s.phase === 'live' ? 'harbor horn' : 'round')
       if (s.phase === 'result' || s.phase === 'finished') {
         this.audio.roundSting(s.winner != null && s.winner === me?.team)
+        this.telemetry.recordRoundEnd(s, this.now)
+        this.refreshMapTelemetry(s.map)
+      }
+      if (s.phase === 'countdown' && s.round === 1 && (!oldPhase || ['lobby', 'finished'].includes(oldPhase))) {
+        showMapLoading(s.map)
       }
       if (!this.playing) {
         this.overlay = ''
@@ -986,6 +1050,7 @@ class ArenaGame {
     byId('keys').hidden = scores
     byId('score-list').hidden = !scores
     if (scores) renderRoster(byId('score-list'), this.match, this.id, true)
+    this.refreshMapTelemetry(this.match.map)
     byId('game-mode').textContent =
       this.match.mode === 'competitive'
         ? 'Competitive · Ranked'
@@ -1118,7 +1183,7 @@ class ArenaGame {
         if (s.heli && !this.predictedHeli) this.predictedHeli = { ...s.heli }
         if (s.bomb && !this.predictedBomb) this.predictedBomb = { ...s.bomb }
         const predMatch =
-          this.predictedBoat || this.predictedHeli
+          this.predictedBoat || this.predictedHeli || this.predictedBomb
             ? {
                 ...s,
                 ...(this.predictedBoat ? { boat: this.predictedBoat } : {}),
@@ -1214,7 +1279,7 @@ class ArenaGame {
     const me = this.practice ? this.player : this.predicted
     const now = this.now
     const displayMatch =
-      !this.practice && this.match && (this.predictedBoat || this.predictedHeli)
+      !this.practice && this.match && (this.predictedBoat || this.predictedHeli || this.predictedBomb)
         ? {
             ...this.match,
             ...(this.predictedBoat ? { boat: this.predictedBoat } : {}),
@@ -1232,6 +1297,47 @@ class ArenaGame {
       this.playing &&
       !(this.practice && this.overlay)
     this.audio.heliRotor(heliActive ? displayMatch.heli.rpm ?? 0.5 : 0, !!me?.inHeli)
+
+    // Alpine Outpost soundscape: mountain wind, indoor HVAC hum, cable car pulleys, pneumatic doors & surface footsteps
+    const onAlpine = displayMatch?.map === 'alpine' && this.playing && !(this.practice && this.overlay)
+    if (onAlpine && me) {
+      const car = cableCarState(displayMatch, now)
+      const zoneInfo = alpineZoneAt(me.x, me.y || 0, me.z)
+      this.audio.alpineAmbience({
+        active: true,
+        indoor: zoneInfo.indoor,
+        cableSpeed: car.speed || 0,
+        inCableCar: !!me.inCableCar
+      })
+      if (car.doorOpen > 0.05 && this.lastDoorRound !== displayMatch.round) {
+        this.lastDoorRound = displayMatch.round
+        this.audio.play('cable-door')
+      }
+      // Surface-specific footsteps (snow crunch, metallic grating, solid concrete)
+      if (canWalk(displayMatch) && me.hp > 0 && !me.inCableCar) {
+        if (this.lastStepPos) {
+          const moved = Math.hypot(me.x - this.lastStepPos.x, me.z - this.lastStepPos.z)
+          const grounded = Math.abs(me.vy || 0) < 0.25
+          if (grounded && moved > 0.002 && moved < 2.5) {
+            this.stepDist += moved
+            const strideLen = me.crouch ? 1.55 : 2.15
+            if (this.stepDist >= strideLen) {
+              this.stepDist = 0
+              this.audio.footstep(zoneInfo.surface)
+            }
+          }
+        }
+        this.lastStepPos = { x: me.x, z: me.z }
+      } else {
+        this.lastStepPos = null
+      }
+      this.telemetry.sampleFrame(dt, displayMatch.map, me, zoneInfo.zone, true)
+    } else {
+      this.audio.alpineAmbience({ active: false })
+      this.lastStepPos = null
+      if (displayMatch && me) this.telemetry.sampleFrame(dt, displayMatch.map, me, '', this.playing)
+    }
+
     if (t - (this.lastMusicAt || 0) > 160) {
       this.lastMusicAt = t
       const tension = classifyTension(
@@ -1242,7 +1348,7 @@ class ArenaGame {
       )
       this.audio.updateMusic({ ...tension, round: displayMatch?.round || 0 })
     }
-    if (displayMatch?.map === 'blacktop' && displayMatch.bomb) {
+    if ((displayMatch?.map === 'blacktop' || displayMatch?.map === 'alpine') && displayMatch.bomb) {
       const b = displayMatch.bomb
       if (b.state === 'planted' && this.playing) {
         const left = Math.max(0, (b.detonateAt - now) / 1000)

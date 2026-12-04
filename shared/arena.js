@@ -25,6 +25,16 @@ import {
   blacktopSpawn,
   moveBlacktop
 } from './blacktop.js'
+import {
+  alpine,
+  ALPINE_Y_LOW,
+  alpineIntroDuration,
+  alpineOpen,
+  alpineRayBoxes,
+  alpineSpawn,
+  moveAlpine,
+  syncAlpineRider
+} from './alpine.js'
 import { clamp } from '../src/random.js'
 import { crewNames } from './network.js'
 import {
@@ -289,11 +299,12 @@ export const covers = [
 ]
 const drydock = { id: 'drydock', name: 'Drydock', ...yard, covers, teams }
 export const arenaMap = (id) =>
-  id === landing.id ? landing : id === blacktop.id ? blacktop : drydock
+  id === landing.id ? landing : id === blacktop.id ? blacktop : id === alpine.id ? alpine : drydock
 export const canWalk = (s) =>
   s.phase === 'live' || (s.map === landing.id && s.phase === 'countdown')
 export function openFloor(x, z, id, y = 0) {
   const map = arenaMap(id)
+  if (map === alpine) return alpineOpen(x, z, y)
   const r = 0.34
   const minX = map.minX ?? -map.x,
     maxX = map.maxX ?? map.x,
@@ -384,7 +395,12 @@ function spawn(p, s, now) {
             swimming: false,
             primaryLost: false
           }
-        : {})
+        : s.map === alpine.id
+          ? {
+              ...alpineSpawn(p, s, now),
+              fallHit: null
+            }
+          : {})
   })
 }
 function freeTeamSlot(players, team) {
@@ -521,6 +537,15 @@ function beginRound(s, now) {
     s.boat = null
     s.heli = newHeli(s.round, now)
     s.bomb = newBomb()
+  } else if (s.map === alpine.id) {
+    const swapped = Math.floor((s.round - 1) / alpine.swapAfter) % 2 === 1
+    s.sidesSwapped = swapped
+    s.attackTeam = swapped ? 1 : 0
+    s.until = now + alpineIntroDuration(s.round)
+    s.arrival = s.until
+    s.boat = null
+    s.heli = null
+    s.bomb = newBomb()
   } else {
     s.until = now + 6500
     s.boat = null
@@ -608,10 +633,42 @@ function checkBlacktopRound(s, now) {
     }
   }
 }
+function checkAlpineRound(s, now) {
+  if (s.phase !== 'live' || !s.bomb) return
+  const atk = s.attackTeam ?? 0,
+    def = 1 - atk
+  const bomb = s.bomb
+  if (bomb.state === 'defused') {
+    endRound(s, def, now, 'C4 detached by defenders')
+    return
+  }
+  if (bomb.state === 'planted' && now >= bomb.detonateAt) {
+    bomb.state = 'detonated'
+    endRound(s, atk, now, 'C4 detonated · Facility breached')
+    return
+  }
+  const liveAtk = s.players.filter((p) => p.team === atk && p.hp > 0)
+  const liveDef = s.players.filter((p) => p.team === def && p.hp > 0)
+  if (bomb.state === 'carried') {
+    if (liveAtk.length === 0) {
+      endRound(s, def, now, 'Attackers eliminated')
+    } else if (liveDef.length === 0) {
+      endRound(s, atk, now, 'Defenders eliminated')
+    }
+    return
+  }
+  if (bomb.state === 'planted' && liveDef.length === 0) {
+    endRound(s, atk, now, 'Defenders eliminated · C4 armed')
+  }
+}
 function checkSurvivors(s, now) {
   if (!canWalk(s)) return
   if (s.map === blacktop.id) {
     checkBlacktopRound(s, now)
+    return
+  }
+  if (s.map === alpine.id) {
+    checkAlpineRound(s, now)
     return
   }
   const live = s.players.filter((p) => p.hp > 0)
@@ -812,6 +869,9 @@ export function advanceMatch(s, now) {
       if (p.swimming) floatSwimmer(p, s, now)
       else carryRider(p, boat)
     }
+    if (s.map === alpine.id && p.hp && p.inCableCar) {
+      syncAlpineRider(p, s, now)
+    }
     if (p.reloadAt && now >= p.reloadAt) {
       const qty = Math.min(guns[equipped(p)].mag - p.mags[p.gun], p.reserves[p.gun])
       p.mags[p.gun] += qty
@@ -824,15 +884,24 @@ export function advanceMatch(s, now) {
     checkBlacktopRound(s, now)
     if (s.phase !== 'live') return
   }
+  if (s.map === alpine.id && s.phase === 'live') {
+    checkAlpineRound(s, now)
+    if (s.phase !== 'live') return
+  }
   if (!s.until || now < s.until) return
   if (s.phase === 'countdown') {
     s.phase = 'live'
+    if (s.map === alpine.id) {
+      for (const p of s.players) if (p.inCableCar) syncAlpineRider(p, s, now)
+    }
     const roundMs =
       s.map === blacktop.id
         ? blacktop.roundSec * 1000
         : s.rules?.roundSec
           ? s.rules.roundSec * 1000
-          : ROUND_MS
+          : s.map === alpine.id
+            ? alpine.roundSec * 1000
+            : ROUND_MS
     s.until = now + roundMs
     checkSurvivors(s, now)
   } else if (s.phase === 'result') beginRound(s, now)
@@ -843,6 +912,15 @@ export function advanceMatch(s, now) {
         checkBlacktopRound(s, now)
       } else {
         endRound(s, 1 - (s.attackTeam ?? 0), now, 'Time expired · No bomb planted')
+      }
+      return
+    }
+    if (s.map === alpine.id) {
+      if (s.bomb?.state === 'planted') {
+        s.until = s.bomb.detonateAt + 500
+        checkAlpineRound(s, now)
+      } else {
+        endRound(s, 1 - (s.attackTeam ?? 0), now, 'Time expired · Outpost held')
       }
       return
     }
@@ -889,6 +967,16 @@ export function walk(p, cmd, s, now) {
       (-f * cos - r * sin) * scale,
       STEP,
       openFloor
+    )
+  if (s?.map === alpine.id)
+    return moveAlpine(
+      p,
+      s,
+      cmd,
+      now,
+      (r * cos - f * sin) * scale,
+      (-f * cos - r * sin) * scale,
+      STEP
     )
   const x = p.x + (r * cos - f * sin) * scale
   const z = p.z + (-f * cos - r * sin) * scale
@@ -946,6 +1034,11 @@ const mapBoxCache = new Map()
 function mapBoxes(map) {
   let boxes = mapBoxCache.get(map.id)
   if (boxes) return boxes
+  if (map === alpine) {
+    boxes = alpineRayBoxes()
+    mapBoxCache.set(map.id, boxes)
+    return boxes
+  }
   boxes = map.covers.map((b) => [b.x - b.w / 2, 0, b.z - b.d / 2, b.x + b.w / 2, b.h, b.z + b.d / 2])
   if (map === landing) {
     for (const b of landRects)
@@ -962,7 +1055,7 @@ export function wallDistance(origin, dir, id) {
     dx = dir[0],
     dy = dir[1],
     dz = dir[2]
-  let distance = map === landing || map === blacktop ? 260 : 90
+  let distance = map === alpine ? 320 : map === landing || map === blacktop ? 260 : 90
   const boxes = mapBoxes(map)
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i]
@@ -984,6 +1077,11 @@ export function wallDistance(origin, dir, id) {
   if (map === landing) {
     if (dy < 0 && oy > landing.water) {
       const d = (landing.water - oy) / dy
+      if (d < distance) distance = d
+    }
+  } else if (map === alpine) {
+    if (dy < 0 && oy > ALPINE_Y_LOW) {
+      const d = (ALPINE_Y_LOW - oy) / dy
       if (d < distance) distance = d
     }
   } else if (dy < 0) {
@@ -1217,7 +1315,11 @@ export function applyInput(s, p, cmd, now, events) {
     }
     return
   }
-  if (s.map === blacktop.id && (s.bomb?.planterId === p.id || s.bomb?.defuserId === p.id)) return
+  if (
+    (s.map === blacktop.id || s.map === alpine.id) &&
+    (s.bomb?.planterId === p.id || s.bomb?.defuserId === p.id)
+  )
+    return
   const gear = guns[equipped(p)]
   if (
     (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&

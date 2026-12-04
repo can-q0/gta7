@@ -198,16 +198,17 @@ export class ArenaRoom extends DurableObject {
       this.match.boat &&
       (this.match.boat.sinking ||
         (this.match.boat.manual && !this.match.boat.driver && Math.abs(this.match.boat.speed) > 0.05))
+    const bombActive = this.match.bomb?.state === 'planted'
     const heliActive =
       this.match.heli &&
       (this.match.heli.destroyed ||
         this.match.heli.extracted ||
         (!this.match.heli.pilot && this.match.heli.y > 0.05) ||
-        this.match.bomb?.state === 'planted')
+        bombActive)
     const active =
       this.peers.size &&
       canWalk(this.match) &&
-      (this.match.players.some((p) => p.bot && p.hp) || boatMoving || heliActive)
+      (this.match.players.some((p) => p.bot && p.hp) || boatMoving || heliActive || bombActive)
     if (!active) {
       clearTimeout(this.botTimer)
       this.botTimer = null
