@@ -23,8 +23,10 @@ import {
   newMatch,
   openFloor,
   startMatch,
-  walk
+  walk,
+  weaponMetrics
 } from '../shared/arena.js'
+import { ArenaAudio } from '../src/arena/audio.js'
 import { capacity } from '../shared/network.js'
 import { ArenaBot } from '../shared/arena-bots.js'
 import { localRooms } from '../scripts/rooms-local.mjs'
@@ -842,4 +844,29 @@ test('all 5 maps use first-to-5 with side swap after Round 4 and a final swap at
   assert.equal(s.phase, 'finished')
   assert.equal(s.winner, 1)
   assert.deepEqual(s.score, [4, 5])
+})
+
+test('tactical market weapon metrics cover all 9 weapons with accurate relative ordering and safe audio cues', () => {
+  const byId = (i) => Object.fromEntries(weaponMetrics(guns[i]).map((m) => [m.id, m]))
+  for (let i = 0; i < guns.length; i++) {
+    const rows = weaponMetrics(guns[i])
+    assert.equal(rows.length, 5, `${guns[i].name} has 5 market stat bars`)
+    for (const r of rows) {
+      assert.ok(r.score >= 0 && r.score <= 100, `${guns[i].name}.${r.id} in 0..100 (${r.score})`)
+      assert.ok(typeof r.text === 'string' && r.text.length > 0)
+    }
+  }
+  const smgFast = byId(2) // Switchback SMG
+  const smgAgile = byId(4) // Drift SMG
+  const sniperHeavy = byId(8) // Atlas heavy
+  assert.ok(sniperHeavy.damage.score > smgFast.damage.score, 'Atlas heavy out-damages Switchback SMG')
+  assert.ok(smgFast.rate.score > sniperHeavy.rate.score, 'Switchback SMG fires faster than Atlas heavy')
+  assert.ok(smgAgile.mobility.score > sniperHeavy.mobility.score, 'Drift SMG has higher mobility than Atlas heavy')
+  assert.ok(sniperHeavy.range.score > smgAgile.range.score, 'Atlas heavy has longer effective range than Drift SMG')
+
+  const audio = new ArenaAudio()
+  assert.doesNotThrow(() => {
+    audio.play('market-hover')
+    audio.play('market-equip')
+  })
 })

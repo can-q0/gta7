@@ -623,6 +623,14 @@ export class ArenaAudio {
         n.start(at)
         n.stop(at + 0.24)
       }
+    } else if (kind === 'market-hover') {
+      // Crisp, restrained mechanical UI tick on card/swatch hover
+      tone(0, 0.024, 1480, 980, 0.032, 'triangle')
+    } else if (kind === 'market-equip') {
+      // Tactile metallic receiver/bolt lock-in clack on weapon or finish equip
+      tone(0, 0.035, 340, 145, 0.11, 'triangle')
+      tone(0.032, 0.048, 1920, 1180, 0.085, 'sine')
+      tone(0.068, 0.03, 980, 620, 0.055, 'triangle')
     } else if (kind === 'head') {
       tone(0, 0.09, 1280, 1760, 0.12)
       tone(0.042, 0.12, 1890, 2350, 0.075)

@@ -43,6 +43,7 @@ import {
   arenaMap,
   canWalk,
   deployed,
+  weaponMetrics,
   nextRoundPurchase,
   WIN_SCORE,
   COMP_NO_BOT_MS,
@@ -418,26 +419,148 @@ export function makeScreen() {
   report.innerHTML = `<button type="button" class="ar-report-close" data-arena="dismiss-report" title="Hide elimination report (H)" aria-label="Hide elimination report">×</button><canvas width="156" height="204" aria-label="Hit locations on your character"></canvas>
     <div><small>Elimination report</small><strong></strong><p></p><span></span></div>`
   root.querySelector('#ar-report-slot').append(report)
-  const picker = document.createElement('fieldset')
-  picker.id = 'ar-loadout'
+
+  const marketOverlay = document.createElement('div')
+  marketOverlay.id = 'ar-market-overlay'
+  marketOverlay.className = 'ar-market-overlay'
+  marketOverlay.hidden = true
+
+  const familyMeta = {
+    SMG: { tag: 'CQB · Mobile', cls: 'smg' },
+    'Semi-auto': { tag: 'Precision', cls: 'semi' },
+    'Main rifle': { tag: 'All-Range', cls: 'rifle' },
+    Sniper: { tag: 'Long-Range', cls: 'sniper' }
+  }
   const families = [...new Set(primaries.map((i) => guns[i].family))]
-  picker.innerHTML =
-    '<legend>Round primary</legend>' +
-    families
-      .map((family) => {
-        const choices = primaries
-          .filter((i) => guns[i].family === family)
-          .map((i) => {
-            const gun = guns[i]
-            return `<button type="button" data-primary="${i}" aria-pressed="false"><b><kbd>${primaries.indexOf(i) + 1}</kbd> ${gun.name}</b><span>${gun.trait}</span></button>`
-          })
-          .join('')
-        return `<div class="ar-family"><strong>${family}</strong>${choices}</div>`
-      })
-      .join('') +
-    '<small id="ar-gun-spec"></small>' +
-    act('finish-market', 'Close market', 'ar-secondary')
-  root.querySelector('#ar-lobby-loadout').append(picker)
+  const columnsHtml = families
+    .map((family) => {
+      const meta = familyMeta[family] || { tag: 'Primary', cls: 'rifle' }
+      const choices = primaries
+        .filter((i) => guns[i].family === family)
+        .map((i) => {
+          const gun = guns[i]
+          const key = primaries.indexOf(i) + 1
+          const mode = gun.automatic ? 'AUTO' : gun.family === 'Sniper' ? 'BOLT' : 'SEMI'
+          const cadence =
+            gun.family === 'Sniper'
+              ? `${(gun.delay / 1000).toFixed(2)}s`
+              : `${Math.round(60000 / gun.delay)} RPM`
+          return `<button type="button" class="ar-gun-card is-${meta.cls}" data-primary="${i}" aria-pressed="false">
+            <div class="ar-gun-card-top">
+              <kbd>${key}</kbd>
+              <span class="ar-gun-mode">${mode}</span>
+              <em class="ar-gun-state"></em>
+            </div>
+            <div class="ar-gun-thumb-wrap">
+              <canvas class="ar-gun-thumb" data-gun-thumb="${i}" width="320" height="120" aria-hidden="true"></canvas>
+            </div>
+            <div class="ar-gun-card-foot">
+              <b>${gun.name}</b>
+              <span class="ar-gun-trait">${gun.trait}</span>
+              <div class="ar-gun-pills">
+                <i>DMG <strong>${gun.damage}</strong></i>
+                <i>${cadence}</i>
+                <i>${gun.mag} RD</i>
+              </div>
+            </div>
+          </button>`
+        })
+        .join('')
+      return `<div class="ar-mkt-col is-${meta.cls}">
+        <div class="ar-mkt-col-head"><strong>${family}</strong><span>${meta.tag}</span></div>
+        <div class="ar-mkt-col-cards">${choices}</div>
+      </div>`
+    })
+    .join('')
+
+  const sidearm = guns[1]
+  const nadesKitHtml = GRENADE_TYPES.map((t) => {
+    const g = GRENADES[t]
+    return `<div class="ar-kit-nade is-${t}" data-kit-nade="${t}">
+      <kbd>${g.key}</kbd>
+      ${icon(g.icon)}
+      <div><b>${g.short}</b><small>×<span data-kit-nade-count="${t}">${g.count}</span></small></div>
+    </div>`
+  }).join('')
+
+  const picker = document.createElement('section')
+  picker.id = 'ar-loadout'
+  picker.className = 'ar-market'
+  picker.setAttribute('role', 'dialog')
+  picker.setAttribute('aria-modal', 'true')
+  picker.setAttribute('aria-labelledby', 'ar-market-title')
+  picker.innerHTML = `
+    <header class="ar-mkt-head">
+      <div class="ar-mkt-title-wrap">
+        <div class="ar-mkt-eyebrow"><span>PORT CALDER ARMORY</span><i></i><span id="ar-mkt-map">DRYDOCK</span></div>
+        <div class="ar-mkt-heading">
+          <h2 id="ar-market-title">Tactical Market</h2>
+          <span id="ar-mkt-badge" class="ar-mkt-badge">EQUIPS IMMEDIATELY</span>
+          <span id="ar-mkt-rule-note" class="ar-mkt-rule-note" hidden></span>
+        </div>
+      </div>
+      <div class="ar-mkt-head-right">
+        <span class="ar-mkt-keys"><kbd>1–8</kbd> Quick Buy <i>·</i> <kbd>B</kbd> / <kbd>ESC</kbd> Close</span>
+        <button type="button" data-arena="finish-market" class="ar-icon-btn ar-mkt-close" aria-label="Close market">${icon('close')}</button>
+      </div>
+    </header>
+    <div id="ar-market-body" class="ar-mkt-body">
+      <div class="ar-mkt-grid-pane">
+        <div class="ar-mkt-columns">${columnsHtml}</div>
+        <div class="ar-mkt-kit">
+          <button type="button" class="ar-kit-sidearm" data-inspect-gun="1" aria-pressed="false">
+            <canvas class="ar-gun-thumb" data-gun-thumb="1" width="320" height="120" aria-hidden="true"></canvas>
+            <div class="ar-kit-sidearm-meta">
+              <small><kbd>2</kbd> BACKUP SIDEARM</small>
+              <b>${sidearm.name}</b>
+              <span>${sidearm.mag}/${sidearm.reserve} · ${sidearm.damage} DMG · Always carried</span>
+            </div>
+          </button>
+          <div class="ar-kit-nades" aria-label="Included tactical utility">
+            <small class="ar-kit-label">INCLUDED UTILITY</small>
+            <div class="ar-kit-nade-row">${nadesKitHtml}</div>
+          </div>
+        </div>
+      </div>
+      <aside class="ar-mkt-inspector" aria-label="Weapon inspector">
+        <div id="ar-inspect-stage" class="ar-inspect-stage">
+          <canvas id="ar-inspect-3d" width="560" height="260" aria-label="3D weapon preview"></canvas>
+          <div class="ar-inspect-top">
+            <div>
+              <span id="ar-inspect-class" class="ar-inspect-class">MAIN RIFLE</span>
+              <h3 id="ar-inspect-name">Vector carbine</h3>
+              <p id="ar-inspect-trait">Balanced recoil</p>
+            </div>
+            <span id="ar-inspect-pill" class="ar-inspect-pill">EQUIPPED</span>
+          </div>
+          <div class="ar-inspect-bottom">
+            <span id="ar-inspect-finish-tag" class="ar-inspect-finish-tag">Finish: Field Steel</span>
+            <span class="ar-inspect-drag-hint">Drag to spin 3D</span>
+          </div>
+        </div>
+        <div class="ar-mkt-finishes">
+          <div class="ar-mkt-finishes-head">
+            <small>WEAPON FINISH</small>
+            <span id="ar-mkt-finish-status">Field Steel · Equipped</span>
+          </div>
+          <div id="ar-mkt-finish-row" class="ar-mkt-finish-row">${FINISHES.map(
+            (f) => `<button type="button" class="ar-fin-chip" data-market-finish="${f.id}" aria-pressed="false">
+              <span class="ar-fin-dot" style="background:linear-gradient(135deg, ${f.swatch[0]} 48%, ${f.swatch[1]} 52%)"></span>
+              <small>${esc(f.name.split(' ')[0])}</small>
+            </button>`
+          ).join('')}</div>
+        </div>
+        <div id="ar-inspect-stats" class="ar-inspect-stats"></div>
+        <div id="ar-inspect-range" class="ar-inspect-range"></div>
+        <div class="ar-inspect-foot">
+          <div id="ar-gun-spec" class="ar-inspect-ammo"></div>
+          <button id="ar-inspect-equip" type="button" class="ar-btn ar-primary ar-inspect-cta" data-primary="0">Equip primary</button>
+        </div>
+      </aside>
+    </div>`
+
+  marketOverlay.append(picker)
+  root.append(marketOverlay)
   const cursor = document.createElement('i')
   cursor.id = 'ar-menu-cursor'
   cursor.hidden = true
@@ -447,27 +570,246 @@ export function makeScreen() {
   return root
 }
 
-export function loadoutHud(match, me, open) {
+const CLASS_STYLE = {
+  SMG: 'smg',
+  'Semi-auto': 'semi',
+  'Main rifle': 'rifle',
+  Sniper: 'sniper',
+  Sidearm: 'sidearm'
+}
+
+export function inspectMarketWeapon(match, me, opts = {}) {
+  if (!match || !me) return
+  const currentPrimary = me.primary ?? 0
+  const queuedPrimary = me.nextPrimary
+  const selected = queuedPrimary ?? currentPrimary
+  const inspectIdx = opts.inspectGun != null && guns[opts.inspectGun] ? opts.inspectGun : selected
+  const g = guns[inspectIdx]
+  const ref = guns[selected]
+  const comparing = inspectIdx !== selected && inspectIdx !== 1
+  const isNextRound = nextRoundPurchase(match, me)
+  const cls = CLASS_STYLE[g.family] || 'rifle'
+
+  const stage = byId('inspect-stage')
+  if (stage) stage.dataset.gunClass = cls
+  const clsEl = byId('inspect-class')
+  if (clsEl) clsEl.textContent = g.family.toUpperCase()
+  const nameEl = byId('inspect-name')
+  if (nameEl) nameEl.textContent = g.name
+  const traitEl = byId('inspect-trait')
+  if (traitEl) traitEl.textContent = g.trait
+
+  const pillEl = byId('inspect-pill')
+  if (pillEl) {
+    if (inspectIdx === 1) {
+      pillEl.textContent = 'BACKUP SIDEARM'
+      pillEl.className = 'ar-inspect-pill is-sidearm'
+    } else if (queuedPrimary != null && inspectIdx === queuedPrimary) {
+      pillEl.textContent = 'QUEUED NEXT RD'
+      pillEl.className = 'ar-inspect-pill is-queued'
+    } else if (inspectIdx === currentPrimary) {
+      pillEl.textContent = 'EQUIPPED'
+      pillEl.className = 'ar-inspect-pill is-equipped'
+    } else {
+      pillEl.textContent = 'COMPARING'
+      pillEl.className = 'ar-inspect-pill is-compare'
+    }
+  }
+
+  // Highlight hovered/inspected card softly without losing equipped state
   const picker = byId('loadout')
-  const slot = byId(['lobby', 'finished'].includes(match.phase) ? 'lobby-loadout' : 'round-loadout')
-  if (picker.parentNode !== slot) slot.append(picker)
-  picker.hidden = !open
-  if (picker.hidden) return
-  picker.querySelector('legend').textContent = nextRoundPurchase(match, me)
-    ? 'Market · Next round'
-    : 'Market · Choose your primary'
-  const selected = me.nextPrimary ?? me.primary ?? 0
-  if (picker.dataset.selected === String(selected)) return
-  picker.dataset.selected = selected
-  for (const button of picker.querySelectorAll('[data-primary]'))
-    button.setAttribute('aria-pressed', String(Number(button.dataset.primary) === selected))
-  const g = guns[selected]
-  const cadence =
-    g.family === 'Sniper'
-      ? (g.delay / 1000).toFixed(2) + ' s bolt cycle'
-      : Math.round(60000 / g.delay) + ' rpm'
-  byId('gun-spec').textContent =
-    `${g.mag} rounds · ${g.damage} body damage inside ${g.near} m · ${g.farDamage} at ${g.far} m · ${cadence} · ${(g.reload / 1000).toFixed(1)} s reload`
+  if (picker) {
+    for (const btn of picker.querySelectorAll('[data-primary],[data-inspect-gun]')) {
+      const idx = Number(btn.dataset.primary ?? btn.dataset.inspectGun)
+      btn.classList.toggle('is-inspecting', idx === inspectIdx)
+    }
+  }
+
+  // Finish tag & swatch strip
+  const profile = opts.profile
+  const peak = profile?.peakRp ?? 0
+  const equippedFinish = profile?.loadout?.finish || 'steel'
+  const previewFinish = opts.previewFinish || equippedFinish
+  const activeFinObj = FINISHES.find((f) => f.id === previewFinish) || FINISHES[0]
+  const activeFinUnlocked = peak >= activeFinObj.minRp
+  const activeFinTier = RANK_TIERS.find((t) => t.id === activeFinObj.tier)
+
+  const finTag = byId('inspect-finish-tag')
+  if (finTag) {
+    finTag.textContent =
+      previewFinish === equippedFinish
+        ? `Finish · ${activeFinObj.name}`
+        : activeFinUnlocked
+          ? `Preview · ${activeFinObj.name} (Click to equip)`
+          : `Preview · ${activeFinObj.name} · Locked (${activeFinObj.minRp} RP)`
+    finTag.classList.toggle('is-locked', !activeFinUnlocked)
+  }
+  const finStatus = byId('mkt-finish-status')
+  if (finStatus) {
+    finStatus.textContent =
+      previewFinish === equippedFinish
+        ? `${activeFinObj.name} · Equipped`
+        : activeFinUnlocked
+          ? `${activeFinObj.name} · Unlocked`
+          : `${activeFinObj.name} · Reach ${activeFinTier?.name || ''} (${activeFinObj.minRp} RP)`
+  }
+  const finRow = byId('mkt-finish-row')
+  if (finRow) {
+    for (const f of FINISHES) {
+      const btn = finRow.querySelector(`[data-market-finish="${f.id}"]`)
+      if (!btn) continue
+      const unlocked = peak >= f.minRp
+      const isEq = equippedFinish === f.id
+      const isPrev = previewFinish === f.id
+      const tier = RANK_TIERS.find((t) => t.id === f.tier)
+      const tip = unlocked
+        ? `${f.name} — Click to equip`
+        : `${f.name} — Preview in 3D · Reach ${tier?.name || ''} (${f.minRp} RP) to unlock`
+      btn.classList.toggle('is-locked', !unlocked)
+      btn.classList.toggle('is-equipped', isEq)
+      btn.classList.toggle('is-preview', isPrev)
+      btn.setAttribute('aria-pressed', String(isEq))
+      btn.title = tip
+      btn.setAttribute('aria-label', tip)
+    }
+  }
+
+  // 5 Stat bars with live green/red hover comparison deltas against currently selected primary
+  const metrics = weaponMetrics(g)
+  const refMetrics = weaponMetrics(ref)
+  const statsEl = byId('inspect-stats')
+  if (statsEl) {
+    statsEl.innerHTML = metrics
+      .map((m, i) => {
+        const delta = comparing ? m.score - refMetrics[i].score : 0
+        const baseW = delta < 0 ? m.score : comparing ? Math.min(m.score, refMetrics[i].score) : m.score
+        const gainW = delta > 0 ? delta : 0
+        const lossW = delta < 0 ? -delta : 0
+        const deltaTag =
+          delta > 0
+            ? `<em class="is-pos">+${delta}</em>`
+            : delta < 0
+              ? `<em class="is-neg">${delta}</em>`
+              : ''
+        return `<div class="ar-stat-row">
+          <span class="ar-stat-label">${m.label}</span>
+          <div class="ar-stat-track">
+            <i class="ar-stat-base" style="width:${baseW}%"></i>
+            ${gainW ? `<i class="ar-stat-gain" style="left:${baseW}%;width:${gainW}%"></i>` : ''}
+            ${lossW ? `<i class="ar-stat-loss" style="left:${baseW}%;width:${lossW}%"></i>` : ''}
+          </div>
+          <span class="ar-stat-val">${m.text}${deltaTag}</span>
+        </div>`
+      })
+      .join('')
+  }
+
+  // Damage falloff breakpoints
+  const rangeEl = byId('inspect-range')
+  if (rangeEl) {
+    const midDist = Math.round((g.near + g.far) / 2)
+    const midBody = Math.round((g.damage + g.farDamage) / 2)
+    const farHead = Math.round((g.farDamage * g.headDamage) / Math.max(1, g.damage))
+    const midHead = Math.round((g.headDamage + farHead) / 2)
+    const callout =
+      g.damage >= 100
+        ? `1-SHOT BODY ≤ ${g.near}m`
+        : g.headDamage >= 100
+          ? `1-SHOT HEAD ≤ ${g.far}m`
+          : `ADS ZOOM · ${g.aimFov}° FOV`
+    rangeEl.innerHTML = `
+      <div class="ar-range-head"><span>DAMAGE PROFILE</span><strong>${callout}</strong></div>
+      <div class="ar-range-grid">
+        <div><small>CLOSE (0–${g.near}m)</small><b>${g.damage}</b><span>${g.headDamage} HS</span></div>
+        <div><small>MID (${midDist}m)</small><b>${midBody}</b><span>${midHead} HS</span></div>
+        <div><small>LONG (${g.far}m+)</small><b>${g.farDamage}</b><span>${farHead} HS</span></div>
+      </div>`
+  }
+
+  const specEl = byId('gun-spec')
+  if (specEl) {
+    specEl.textContent = `${g.mag} / ${g.reserve} ammo · ${(g.reload / 1000).toFixed(1)}s reload · ${g.aimFov}° ADS`
+  }
+
+  const cta = byId('inspect-equip')
+  if (cta) {
+    if (inspectIdx === 1) {
+      cta.removeAttribute('data-primary')
+      cta.disabled = true
+      cta.textContent = 'Always equipped (Key 2)'
+    } else {
+      cta.dataset.primary = String(inspectIdx)
+      const already = inspectIdx === selected
+      cta.disabled = already
+      cta.textContent = already
+        ? queuedPrimary != null && inspectIdx === queuedPrimary
+          ? 'Queued for next round'
+          : 'Currently equipped'
+        : isNextRound
+          ? `Queue ${g.name} · Next round`
+          : `Equip ${g.name}`
+    }
+  }
+}
+
+export function loadoutHud(match, me, open, opts = {}) {
+  const overlay = byId('market-overlay')
+  if (!overlay) return
+  overlay.hidden = !open
+  if (!open || !match || !me) return
+
+  const picker = byId('loadout')
+  const isNextRound = nextRoundPurchase(match, me)
+  const mapInfo = arenaMap(match.map)
+  const mapEl = byId('mkt-map')
+  if (mapEl) mapEl.textContent = `${mapInfo.name.toUpperCase()} · ROUND ${String(Math.max(1, match.round || 1)).padStart(2, '0')}`
+  const titleEl = byId('market-title')
+  if (titleEl) titleEl.textContent = isNextRound ? 'Next Round Loadout' : 'Tactical Market'
+
+  const badgeEl = byId('mkt-badge')
+  if (badgeEl) {
+    badgeEl.textContent = isNextRound ? 'QUEUED FOR NEXT ROUND' : 'EQUIPS IMMEDIATELY'
+    badgeEl.classList.toggle('is-queued', isNextRound)
+  }
+
+  const ruleNote = byId('mkt-rule-note')
+  if (ruleNote) {
+    const modeRule = match.rules?.weapons
+    ruleNote.hidden = !modeRule || modeRule === 'all'
+    if (!ruleNote.hidden) {
+      ruleNote.textContent =
+        modeRule === 'sidearm'
+          ? 'Sidearms only rule active'
+          : 'Vector carbine only rule active'
+    }
+  }
+
+  const currentPrimary = me.primary ?? 0
+  const queuedPrimary = me.nextPrimary
+  const selected = queuedPrimary ?? currentPrimary
+  picker.dataset.selected = String(selected)
+
+  for (const button of picker.querySelectorAll('[data-primary]')) {
+    if (button.id === 'ar-inspect-equip') continue
+    const idx = Number(button.dataset.primary)
+    const isSelected = idx === selected
+    const isEquippedNow = idx === currentPrimary
+    const isQueued = queuedPrimary != null && idx === queuedPrimary
+    button.setAttribute('aria-pressed', String(isSelected))
+    button.classList.toggle('is-equipped', isEquippedNow && !isQueued)
+    button.classList.toggle('is-queued', isQueued)
+    const stateEl = button.querySelector('.ar-gun-state')
+    if (stateEl) {
+      stateEl.textContent = isQueued ? 'NEXT RD' : isEquippedNow ? 'EQUIPPED' : ''
+    }
+  }
+
+  for (const t of GRENADE_TYPES) {
+    const el = picker.querySelector(`[data-kit-nade-count="${t}"]`)
+    if (el) el.textContent = String(me.nades?.[t] ?? GRENADES[t].count)
+  }
+
+  inspectMarketWeapon(match, me, opts)
 }
 
 function squadButton(label, action, value, accessibleName) {

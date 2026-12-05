@@ -397,6 +397,36 @@ export function damageAt(gear, distance, head) {
   const body = gear.damage + fraction * (gear.farDamage - gear.damage)
   return Math.round(body * (head ? gear.headDamage / gear.damage : 1))
 }
+export function weaponMetrics(g) {
+  const rpm = Math.round(60000 / g.delay)
+  const damageScore = Math.min(100, Math.round((g.damage / 100) * 100))
+  const rateScore = Math.min(100, Math.round(Math.pow(rpm / 720, 0.62) * 100))
+  const rangeScore = Math.min(
+    100,
+    Math.round(((g.far / 50) * 0.55 + (g.farDamage / Math.max(1, g.damage)) * 0.45) * 100)
+  )
+  const controlRaw =
+    1 - Math.min(1, (g.spread / 0.085) * 0.45 + (g.bloom / 0.65) * 0.3 + (g.climb / 0.07) * 0.25)
+  const controlScore = Math.max(12, Math.min(98, Math.round(controlRaw * 100)))
+  const mobilityScore = Math.max(18, Math.min(100, Math.round(((g.pace - 0.65) / 0.52) * 100)))
+  return [
+    { id: 'damage', label: 'Damage', score: damageScore, text: `${g.damage} / ${g.headDamage} HS` },
+    {
+      id: 'rate',
+      label: 'Fire Rate',
+      score: rateScore,
+      text: g.family === 'Sniper' ? `${(g.delay / 1000).toFixed(2)}s bolt` : `${rpm} RPM`
+    },
+    { id: 'range', label: 'Range', score: rangeScore, text: `${g.near}–${g.far}m` },
+    {
+      id: 'control',
+      label: 'Control',
+      score: controlScore,
+      text: g.automatic ? 'Full-Auto' : g.family === 'Sniper' ? 'Bolt' : 'Semi-Auto'
+    },
+    { id: 'mobility', label: 'Mobility', score: mobilityScore, text: `${Math.round(g.pace * 100)}%` }
+  ]
+}
 
 const cover = (x, z, w, d, h, paint, landmark) => ({ x, z, w, d, h, paint, landmark })
 export const covers = [

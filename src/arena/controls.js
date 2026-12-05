@@ -50,7 +50,7 @@ export class ArenaControls {
         if (this.menuPointer) {
           const panel = document
             .elementFromPoint(this.cursorX, this.cursorY)
-            ?.closest('#ar-room,#ar-round-loadout')
+            ?.closest('#ar-room,#ar-market-body,#ar-loadout')
           if (panel) {
             e.preventDefault()
             panel.scrollTop +=
@@ -267,6 +267,7 @@ export class ArenaControls {
       this.hovered?.classList.remove('ar-hover')
       button?.classList.add('ar-hover')
       this.hovered = button
+      this.game.onMenuHover?.(button)
     }
   }
   turn(dx, dy) {
@@ -336,8 +337,10 @@ export class ArenaControls {
       e.preventDefault()
       if (down && !e.repeat)
         this.game.root
-          .querySelector('[data-primary="' + primaries[Number(e.code.slice(-1)) - 1] + '"]')
-          .click()
+          .querySelector(
+            '.ar-gun-card[data-primary="' + primaries[Number(e.code.slice(-1)) - 1] + '"]'
+          )
+          ?.click()
       return
     }
     if (!this.game.playing || this.game.marketOpen) return

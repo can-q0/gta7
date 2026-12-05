@@ -25,6 +25,7 @@ import {
 } from '../../shared/arena.js'
 import {
   DEFAULT_RULES,
+  FINISHES,
   botLevelForRp,
   rankedRivalsFor,
   sanitizeCallsign,
@@ -62,6 +63,7 @@ import {
   drawReport,
   roomList,
   loadoutHud,
+  inspectMarketWeapon,
   showMapLoading
 } from './screen.js'
 
@@ -216,6 +218,70 @@ class ArenaGame {
     this.refreshProfileUi()
     this.refreshHubUi()
 
+    const mktOverlay = byId('market-overlay')
+    if (mktOverlay) {
+      mktOverlay.addEventListener('pointerover', (e) => {
+        if (!this.marketOpen) return
+        const btn = e.target.closest('button')
+        if (btn && btn !== this.lastMarketHoverBtn) {
+          this.lastMarketHoverBtn = btn
+          this.onMenuHover(btn)
+        }
+      })
+      mktOverlay.addEventListener('pointerleave', () => {
+        this.lastMarketHoverBtn = null
+        if (this.marketHoverFinish) {
+          this.marketHoverFinish = null
+          this.refreshMarketInspector()
+        }
+      })
+      mktOverlay.addEventListener('focusin', (e) => {
+        if (!this.marketOpen) return
+        const btn = e.target.closest('button')
+        if (btn) this.onMenuHover(btn)
+      })
+    }
+    const finRow = byId('mkt-finish-row')
+    if (finRow) {
+      finRow.addEventListener('pointerleave', () => {
+        if (this.marketHoverFinish) {
+          this.marketHoverFinish = null
+          this.refreshMarketInspector()
+        }
+      })
+    }
+    const stage = byId('inspect-stage')
+    if (stage) {
+      let dragId = null,
+        lastX = 0,
+        lastY = 0
+      stage.addEventListener('pointerdown', (e) => {
+        if (!this.marketOpen) return
+        dragId = e.pointerId
+        lastX = e.clientX
+        lastY = e.clientY
+        stage.setPointerCapture(e.pointerId)
+        stage.classList.add('is-dragging')
+        this.view.studio().setDragging(true)
+      })
+      stage.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== dragId) return
+        const dx = e.clientX - lastX
+        const dy = e.clientY - lastY
+        lastX = e.clientX
+        lastY = e.clientY
+        this.view.studio().nudgeDrag(dx, dy)
+      })
+      const endDrag = (e) => {
+        if (e.pointerId !== dragId) return
+        dragId = null
+        stage.classList.remove('is-dragging')
+        this.view.marketStudio?.setDragging(false)
+      }
+      stage.addEventListener('pointerup', endDrag)
+      stage.addEventListener('pointercancel', endDrag)
+    }
+
     root.addEventListener('click', (e) => {
       const equip = e.target.closest('[data-equip]')?.dataset.equip
       if (equip) {
@@ -232,13 +298,45 @@ class ArenaGame {
         return
       }
       const choice = e.target.closest('[data-primary]')
-      if (choice && this.match && this.marketOpen) {
+      if (choice && !choice.disabled && this.match && this.marketOpen) {
         if (this.match.phase === 'countdown') this.controls.capture()
         const primary = Number(choice.dataset.primary)
+        this.audio.unlock()
+        this.audio.play('market-equip')
         if (this.practice) {
           selectPrimary(this.match, this.player, primary)
         } else if (this.socket?.readyState === WebSocket.OPEN)
           this.socket.send(JSON.stringify({ t: 'loadout', primary, round: this.match.round }))
+        this.setMarket(false, true)
+        return
+      }
+      const inspectBtn = e.target.closest('[data-inspect-gun]')
+      if (inspectBtn && this.match && this.marketOpen) {
+        this.marketInspectGun = Number(inspectBtn.dataset.inspectGun)
+        this.audio.unlock()
+        this.audio.play('market-hover')
+        this.refreshMarketInspector()
+        return
+      }
+      const finBtn = e.target.closest('[data-market-finish]')
+      if (finBtn && this.match && this.marketOpen) {
+        const finId = finBtn.dataset.marketFinish
+        const finObj = FINISHES.find((f) => f.id === finId)
+        this.audio.unlock()
+        if (finObj && this.profile.peakRp >= finObj.minRp) {
+          this.marketPreviewFinish = null
+          this.marketHoverFinish = null
+          this.marketThumbDirty = true
+          this.audio.play('market-equip')
+          this.equipReward('finish', finId)
+        } else if (finObj) {
+          this.marketPreviewFinish = this.marketPreviewFinish === finId ? null : finId
+          this.audio.play('market-hover')
+          this.refreshMarketInspector()
+        }
+        return
+      }
+      if (e.target.id === 'ar-market-overlay' && this.marketOpen) {
         this.setMarket(false, true)
         return
       }
@@ -317,7 +415,10 @@ class ArenaGame {
   }
   refreshProfileUi() {
     renderProfileCard(this.profile)
-    this.view.setFinish(this.profile.loadout.finish)
+    const fin = this.profile.loadout.finish
+    this.view.setFinish(fin)
+    if (this.marketThumbsFinish && this.marketThumbsFinish !== fin) this.marketThumbDirty = true
+    if (this.marketOpen) this.refreshMarketInspector()
     if (!byId('rewards-modal').hidden) renderRewardsModal(this.profile)
   }
   refreshHubUi() {
@@ -628,12 +729,72 @@ class ArenaGame {
   setMarket(open, capture = false) {
     this.marketOpen = open
     this.controls.clear()
+    if (open) {
+      this.marketInspectGun = this.player?.nextPrimary ?? this.player?.primary ?? 0
+      this.marketPreviewFinish = null
+      this.marketHoverFinish = null
+      this.lastMarketHoverBtn = null
+      this.marketThumbDirty = true
+      this.view?.marketStudio?.resetDrag?.()
+    } else {
+      this.marketHoverFinish = null
+      this.marketPreviewFinish = null
+      this.lastMarketHoverBtn = null
+      this.view?.marketStudio?.setDragging?.(false)
+    }
     this.refreshMarket()
     if (!open && capture && this.playing && !this.controls.isSpectating) this.controls.capture()
   }
+  onMenuHover(button) {
+    if (!this.marketOpen || !this.match || !this.player) return
+    if (!button) {
+      if (this.marketHoverFinish) {
+        this.marketHoverFinish = null
+        this.refreshMarketInspector()
+      }
+      return
+    }
+    if (button.dataset.marketFinish) {
+      const fin = button.dataset.marketFinish
+      if (fin !== this.marketHoverFinish) {
+        this.marketHoverFinish = fin
+        this.audio.play('market-hover')
+        this.refreshMarketInspector()
+      }
+      return
+    }
+    if (this.marketHoverFinish) {
+      this.marketHoverFinish = null
+      this.refreshMarketInspector()
+    }
+    const rawGun =
+      button.id !== 'ar-inspect-equip'
+        ? (button.dataset.primary ?? button.dataset.inspectGun)
+        : null
+    if (rawGun != null) {
+      const idx = Number(rawGun)
+      if (Number.isFinite(idx) && idx !== this.marketInspectGun) {
+        this.marketInspectGun = idx
+        this.audio.play('market-hover')
+        this.refreshMarketInspector()
+      }
+    }
+  }
+  refreshMarketInspector() {
+    if (!this.match || !this.player || !this.marketOpen) return
+    inspectMarketWeapon(this.match, this.player, {
+      inspectGun: this.marketInspectGun,
+      previewFinish: this.marketHoverFinish || this.marketPreviewFinish || this.profile?.loadout?.finish,
+      profile: this.profile
+    })
+  }
   refreshMarket() {
     if (!this.match) return
-    loadoutHud(this.match, this.player, this.marketOpen)
+    loadoutHud(this.match, this.player, this.marketOpen, {
+      inspectGun: this.marketInspectGun,
+      previewFinish: this.marketHoverFinish || this.marketPreviewFinish || this.profile?.loadout?.finish,
+      profile: this.profile
+    })
     byId('hud').classList.toggle('arming', this.marketOpen)
     this.controls.syncCursor()
   }
@@ -837,7 +998,7 @@ class ArenaGame {
     if (document.pointerLockElement) document.exitPointerLock()
     byId('feed').replaceChildren()
     byId('share-url').hidden = true
-    byId('overlay').hidden = byId('room').hidden = byId('hud').hidden = true
+    byId('overlay').hidden = byId('room').hidden = byId('hud').hidden = byId('market-overlay').hidden = true
     byId('home').hidden = false
     this.root.classList.remove('playing')
     this.setBusy(false)
@@ -1822,6 +1983,24 @@ class ArenaGame {
       this.lastHurtOpacity = hurtStr
       byId('hurt').style.opacity = hurtStr
     }
+    let marketPreview = null
+    if (this.marketOpen && this.match && this.player) {
+      const activeFinish = this.profile?.loadout?.finish || 'steel'
+      const previewFinish = this.marketHoverFinish || this.marketPreviewFinish || activeFinish
+      const needThumbs = this.marketThumbDirty || this.marketThumbsFinish !== activeFinish
+      if (needThumbs) {
+        this.marketThumbDirty = false
+        this.marketThumbsFinish = activeFinish
+      }
+      marketPreview = {
+        canvas: byId('inspect-3d'),
+        gun: this.marketInspectGun ?? (this.player.nextPrimary ?? this.player.primary ?? 0),
+        finish: previewFinish,
+        paintThumbs: needThumbs,
+        thumbContainer: byId('loadout'),
+        thumbFinish: activeFinish
+      }
+    }
     this.view.draw({
       match: displayMatch,
       id: this.id,
@@ -1835,6 +2014,7 @@ class ArenaGame {
       now: renderNow,
       heldNade: this.controls.nade,
       spectator: specSnap,
+      marketPreview,
       onBoatTurn: (dyaw) => {
         this.controls.yaw = Math.atan2(
           Math.sin(this.controls.yaw + dyaw),

@@ -61,6 +61,7 @@ import { buildBlackwater } from './blackwater-yard.js'
 import { buildYard } from './yard.js'
 import { grenadeModel, weapon, weaponPose } from './weapon-models.js'
 import { applyRankFinish, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
+import { MarketStudio } from './market-studio.js'
 import { SUN_DIR, arenaEnvMap } from './atmosphere.js'
 
 export const colors = ['#ffab68', '#75d9cd']
@@ -545,6 +546,7 @@ export class ArenaView {
     this.airborne = 0
     this.moveSway = 0
     this.finishId = 'steel'
+    this.marketStudio = null
     this.quality = 'high'
     try {
       const savedQ = localStorage.getItem('nightshift.arena.quality')
@@ -566,6 +568,10 @@ export class ArenaView {
   setFinish(id) {
     this.finishId = id || 'steel'
     applyRankFinish(this.finishId)
+  }
+  studio() {
+    if (!this.marketStudio) this.marketStudio = new MarketStudio(this.gl)
+    return this.marketStudio
   }
   setMap(id) {
     const name = arenaMap(id).id
@@ -1170,7 +1176,7 @@ export class ArenaView {
       flight: Math.min(0.13, Math.max(0.055, distance / 360))
     })
   }
-  draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn, heldNade = null, spectator = null }) {
+  draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn, heldNade = null, spectator = null, marketPreview = null }) {
     const raid = this.map === landing.id
     const heliMap = this.map === blacktop.id
     const alpineMap = this.map === alpine.id
@@ -2075,6 +2081,25 @@ export class ArenaView {
       this.gl.setRenderTarget(this.glowB)
       this.gl.clearColor()
       this.finishMat.uniforms.glow.value = this.glowB.texture
+    }
+
+    if (marketPreview?.canvas) {
+      const studio = this.studio()
+      if (marketPreview.paintThumbs && marketPreview.thumbContainer) {
+        studio.paintThumbnails(
+          marketPreview.thumbContainer,
+          marketPreview.thumbFinish || this.finishId,
+          this.finishId
+        )
+      }
+      studio.renderStage(
+        marketPreview.canvas,
+        marketPreview.gun,
+        marketPreview.finish || this.finishId,
+        this.finishId,
+        time,
+        dt
+      )
     }
 
     this.postQuad.material = this.finishMat
