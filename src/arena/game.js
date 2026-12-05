@@ -2028,6 +2028,7 @@ class ArenaGame {
               : moveSpeedFactor(aimSubj, displayMatch, this.controls.focus)
             : this.view.specSpeed || 0
         const focusNow = ownAim ? this.controls.focus : false
+        const isSniper = gear.family === 'Sniper'
         const spread = spreadAt(gear, heat, focusNow, aimSubj.crouch, airborne, moving)
         const radius = Math.min(
           90,
@@ -2038,8 +2039,10 @@ class ArenaGame {
           this.lastReticleGap = rounded
           byId('reticle').style.setProperty('--gap', rounded + 'px')
         }
-        byId('reticle').classList.toggle('ar-ads', focusNow && !airborne && moving <= 0.05)
-        byId('reticle').classList.toggle('bloom', heat > 0.02 || airborne || moving > 0.05)
+        const reticle = byId('reticle')
+        reticle.classList.toggle('ar-ads', !isSniper && focusNow && !airborne && moving <= 0.05)
+        reticle.classList.toggle('bloom', heat > 0.02 || airborne || moving > 0.05)
+        this.scopeUnsteady = !!(airborne || moving > 0.08)
       }
     }
     const hitHidden = t >= this.hitUntil
@@ -2107,6 +2110,10 @@ class ArenaGame {
     if (scoped !== this.lastScoped) {
       this.lastScoped = scoped
       byId('scope').hidden = !scoped
+      byId('reticle').classList.toggle('is-scoped', scoped)
+    }
+    if (scoped) {
+      byId('scope').classList.toggle('is-unsteady', !!this.scopeUnsteady)
     }
     const cinVal = this.view.cinematicFade || 0
     const cinStr = cinVal > 0.004 ? cinVal.toFixed(3) : '0'

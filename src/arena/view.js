@@ -1595,8 +1595,31 @@ export class ArenaView {
       ((match.bomb.state === 'carried' && match.bomb.planterId === subject.id) ||
         (match.bomb.state === 'planted' && match.bomb.defuserId === subject.id))
     )
-    const adsFocus = !!(vision && inHand && !heldNade && !subjectBombBusy && focus)
-    this.focus += (Number(adsFocus) - this.focus) * k
+    const sniperEquipped = !!(
+      vision &&
+      inHand &&
+      !heldNade &&
+      !subjectBombBusy &&
+      guns[equipped(me)].family === 'Sniper'
+    )
+    const canScopeNow = !!(
+      sniperEquipped &&
+      !me.reloadAt &&
+      !alpineCinematic &&
+      !bwCinematic &&
+      (match.phase === 'live' || match.phase === 'countdown')
+    )
+    const adsFocus = !!(
+      vision &&
+      inHand &&
+      !heldNade &&
+      !subjectBombBusy &&
+      focus &&
+      (!sniperEquipped || canScopeNow)
+    )
+    const focusLerp = sniperEquipped ? 1 - Math.exp(-dt * 28) : k
+    this.focus += (Number(adsFocus) - this.focus) * focusLerp
+    if (sniperEquipped && !adsFocus && this.focus < 0.02) this.focus = 0
     const interiorFovBoost = bwInterior ? 6 * (1 - bwDoorEase) : 0
     const nextFov = freeCamSpec
       ? 76
@@ -2013,12 +2036,13 @@ export class ArenaView {
       const g = guns[rigGunIdx],
         reload = rigHolder.reloadAt ? Math.max(0, Math.min(1, (rigHolder.reloadAt - now) / g.reload)) : 0
       const dip = Math.sin(Math.PI * reload),
-        weight = 1 - this.focus
+        rigFocus = g.family === 'Sniper' ? 0 : this.focus,
+        weight = 1 - rigFocus
       const { carry, sight, muzzle, yaw: carryYaw, pitch: carryPitch = 0 } = weaponPose[rigGunIdx]
       const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
       this.rig.position.set(
         carry[0] * weight * aspectScale,
-        carry[1] * weight - sight * this.focus - dip * 0.13 - recoverT * 0.18,
+        carry[1] * weight - sight * rigFocus - dip * 0.13 - recoverT * 0.18,
         carry[2] + this.kick * 0.047
       )
       const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
@@ -2167,15 +2191,7 @@ export class ArenaView {
       this.gl.shadowMap.needsUpdate = true
     }
 
-    this.scoped = !!(
-      vision &&
-      inHand &&
-      !showNade &&
-      !showBombKit &&
-      (match.phase === 'live' || (raid && match.phase === 'countdown')) &&
-      guns[equipped(me)].family === 'Sniper' &&
-      this.focus > 0.93
-    )
+    this.scoped = !!(canScopeNow && !showNade && !showBombKit && adsFocus)
 
     // Render world + viewmodel into linear HDR multisampled target, then apply selective bloom + ACES Filmic
     this.gl.setRenderTarget(this.frame)

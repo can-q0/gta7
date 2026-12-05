@@ -450,29 +450,27 @@ export function makeScreen() {
   marketOverlay.hidden = true
 
   const familyMeta = {
-    SMG: { tag: 'CQB · Mobile', cls: 'smg' },
-    'Semi-auto': { tag: 'Precision', cls: 'semi' },
-    'Main rifle': { tag: 'All-Range', cls: 'rifle' },
-    Sniper: { tag: 'Long-Range', cls: 'sniper' }
+    SMG: { cls: 'smg' },
+    'Semi-auto': { cls: 'semi' },
+    'Main rifle': { cls: 'rifle' },
+    Sniper: { cls: 'sniper' }
   }
   const families = [...new Set(primaries.map((i) => guns[i].family))]
   const columnsHtml = families
     .map((family) => {
-      const meta = familyMeta[family] || { tag: 'Primary', cls: 'rifle' }
+      const meta = familyMeta[family] || { cls: 'rifle' }
       const choices = primaries
         .filter((i) => guns[i].family === family)
         .map((i) => {
           const gun = guns[i]
           const key = primaries.indexOf(i) + 1
-          const mode = gun.automatic ? 'AUTO' : gun.family === 'Sniper' ? 'BOLT' : 'SEMI'
           const cadence =
             gun.family === 'Sniper'
-              ? `${(gun.delay / 1000).toFixed(2)}s`
+              ? `${(gun.delay / 1000).toFixed(2)}s bolt`
               : `${Math.round(60000 / gun.delay)} RPM`
           return `<button type="button" class="ar-gun-card is-${meta.cls}" data-primary="${i}" aria-pressed="false">
             <div class="ar-gun-card-top">
               <kbd>${key}</kbd>
-              <span class="ar-gun-mode">${mode}</span>
               <em class="ar-gun-state"></em>
             </div>
             <div class="ar-gun-thumb-wrap">
@@ -480,18 +478,13 @@ export function makeScreen() {
             </div>
             <div class="ar-gun-card-foot">
               <b>${gun.name}</b>
-              <span class="ar-gun-trait">${gun.trait}</span>
-              <div class="ar-gun-pills">
-                <i>DMG <strong>${gun.damage}</strong></i>
-                <i>${cadence}</i>
-                <i>${gun.mag} RD</i>
-              </div>
+              <span class="ar-gun-meta">${gun.damage} DMG · ${cadence}</span>
             </div>
           </button>`
         })
         .join('')
       return `<div class="ar-mkt-col is-${meta.cls}">
-        <div class="ar-mkt-col-head"><strong>${family}</strong><span>${meta.tag}</span></div>
+        <div class="ar-mkt-col-head"><strong>${family}</strong></div>
         <div class="ar-mkt-col-cards">${choices}</div>
       </div>`
     })
@@ -500,11 +493,9 @@ export function makeScreen() {
   const sidearm = guns[1]
   const nadesKitHtml = GRENADE_TYPES.map((t) => {
     const g = GRENADES[t]
-    return `<div class="ar-kit-nade is-${t}" data-kit-nade="${t}">
-      <kbd>${g.key}</kbd>
-      ${icon(g.icon)}
-      <div><b>${g.short}</b><small>×<span data-kit-nade-count="${t}">${g.count}</span></small></div>
-    </div>`
+    return `<span class="ar-kit-nade is-${t}" data-kit-nade="${t}" title="${g.name} (Key ${g.key})">
+      ${icon(g.icon)}<b>${g.short}</b><small>×<span data-kit-nade-count="${t}">${g.count}</span></small>
+    </span>`
   }).join('')
 
   const picker = document.createElement('section')
@@ -515,18 +506,13 @@ export function makeScreen() {
   picker.setAttribute('aria-labelledby', 'ar-market-title')
   picker.innerHTML = `
     <header class="ar-mkt-head">
-      <div class="ar-mkt-title-wrap">
-        <div class="ar-mkt-eyebrow"><span>PORT CALDER ARMORY</span><i></i><span id="ar-mkt-map">DRYDOCK</span></div>
-        <div class="ar-mkt-heading">
-          <h2 id="ar-market-title">Tactical Market</h2>
-          <span id="ar-mkt-badge" class="ar-mkt-badge">EQUIPS IMMEDIATELY</span>
-          <span id="ar-mkt-rule-note" class="ar-mkt-rule-note" hidden></span>
-        </div>
+      <div class="ar-mkt-heading">
+        <h2 id="ar-market-title">Market</h2>
+        <span id="ar-mkt-badge" class="ar-mkt-badge">EQUIPS NOW</span>
+        <span id="ar-mkt-map" class="ar-mkt-map">DRYDOCK</span>
+        <span id="ar-mkt-rule-note" class="ar-mkt-rule-note" hidden></span>
       </div>
-      <div class="ar-mkt-head-right">
-        <span class="ar-mkt-keys"><kbd>1–8</kbd> Quick Buy <i>·</i> <kbd>B</kbd> / <kbd>ESC</kbd> Close</span>
-        <button type="button" data-arena="finish-market" class="ar-icon-btn ar-mkt-close" aria-label="Close market">${icon('close')}</button>
-      </div>
+      <button type="button" data-arena="finish-market" class="ar-icon-btn ar-mkt-close" aria-label="Close market">${icon('close')}</button>
     </header>
     <div id="ar-market-body" class="ar-mkt-body">
       <div class="ar-mkt-grid-pane">
@@ -534,20 +520,13 @@ export function makeScreen() {
         <div class="ar-mkt-kit">
           <button type="button" class="ar-kit-sidearm" data-inspect-gun="1" aria-pressed="false">
             <canvas class="ar-gun-thumb" data-gun-thumb="1" width="320" height="120" aria-hidden="true"></canvas>
-            <div class="ar-kit-sidearm-meta">
-              <small><kbd>2</kbd> BACKUP SIDEARM</small>
-              <b>${sidearm.name}</b>
-              <span>${sidearm.mag}/${sidearm.reserve} · ${sidearm.damage} DMG · Always carried</span>
-            </div>
+            <span><b>${sidearm.name}</b><small>Key 2 · Backup</small></span>
           </button>
-          <div class="ar-kit-nades" aria-label="Included tactical utility">
-            <small class="ar-kit-label">INCLUDED UTILITY</small>
-            <div class="ar-kit-nade-row">${nadesKitHtml}</div>
-          </div>
+          <div class="ar-kit-nades" aria-label="Included tactical utility">${nadesKitHtml}</div>
         </div>
       </div>
       <aside class="ar-mkt-inspector" aria-label="Weapon inspector">
-        <div id="ar-inspect-stage" class="ar-inspect-stage">
+        <div id="ar-inspect-stage" class="ar-inspect-stage" title="Drag to spin 3D model">
           <canvas id="ar-inspect-3d" width="560" height="260" aria-label="3D weapon preview"></canvas>
           <div class="ar-inspect-top">
             <div>
@@ -558,13 +537,12 @@ export function makeScreen() {
             <span id="ar-inspect-pill" class="ar-inspect-pill">EQUIPPED</span>
           </div>
           <div class="ar-inspect-bottom">
-            <span id="ar-inspect-finish-tag" class="ar-inspect-finish-tag">Finish: Field Steel</span>
-            <span class="ar-inspect-drag-hint">Drag to spin 3D</span>
+            <span id="ar-inspect-finish-tag" class="ar-inspect-finish-tag">Field Steel</span>
           </div>
         </div>
         <div class="ar-mkt-finishes">
           <div class="ar-mkt-finishes-head">
-            <small>WEAPON FINISH</small>
+            <small>FINISH</small>
             <span id="ar-mkt-finish-status">Field Steel · Equipped</span>
           </div>
           <div id="ar-mkt-finish-row" class="ar-mkt-finish-row">${FINISHES.map(
@@ -576,10 +554,7 @@ export function makeScreen() {
         </div>
         <div id="ar-inspect-stats" class="ar-inspect-stats"></div>
         <div id="ar-inspect-range" class="ar-inspect-range"></div>
-        <div class="ar-inspect-foot">
-          <div id="ar-gun-spec" class="ar-inspect-ammo"></div>
-          <button id="ar-inspect-equip" type="button" class="ar-btn ar-primary ar-inspect-cta" data-primary="0">Equip primary</button>
-        </div>
+        <button id="ar-inspect-equip" type="button" class="ar-btn ar-primary ar-inspect-cta" data-primary="0">Equip primary</button>
       </aside>
     </div>`
 
@@ -728,31 +703,20 @@ export function inspectMarketWeapon(match, me, opts = {}) {
       .join('')
   }
 
-  // Damage falloff breakpoints
+  // Clean inline ballistics summary (Close / Long / Mag & Reload)
   const rangeEl = byId('inspect-range')
   if (rangeEl) {
-    const midDist = Math.round((g.near + g.far) / 2)
-    const midBody = Math.round((g.damage + g.farDamage) / 2)
-    const farHead = Math.round((g.farDamage * g.headDamage) / Math.max(1, g.damage))
-    const midHead = Math.round((g.headDamage + farHead) / 2)
     const callout =
       g.damage >= 100
-        ? `1-SHOT BODY ≤ ${g.near}m`
+        ? `1-shot body ≤ ${g.near}m`
         : g.headDamage >= 100
-          ? `1-SHOT HEAD ≤ ${g.far}m`
-          : `ADS ZOOM · ${g.aimFov}° FOV`
+          ? `1-shot head ≤ ${g.far}m`
+          : ''
     rangeEl.innerHTML = `
-      <div class="ar-range-head"><span>DAMAGE PROFILE</span><strong>${callout}</strong></div>
-      <div class="ar-range-grid">
-        <div><small>CLOSE (0–${g.near}m)</small><b>${g.damage}</b><span>${g.headDamage} HS</span></div>
-        <div><small>MID (${midDist}m)</small><b>${midBody}</b><span>${midHead} HS</span></div>
-        <div><small>LONG (${g.far}m+)</small><b>${g.farDamage}</b><span>${farHead} HS</span></div>
-      </div>`
-  }
-
-  const specEl = byId('gun-spec')
-  if (specEl) {
-    specEl.textContent = `${g.mag} / ${g.reserve} ammo · ${(g.reload / 1000).toFixed(1)}s reload · ${g.aimFov}° ADS`
+      <div><small>CLOSE ≤ ${g.near}m</small><b>${g.damage} · <em>${g.headDamage} HS</em></b></div>
+      <div><small>LONG ${g.far}m+</small><b>${g.farDamage}</b></div>
+      <div><small>MAG / RELOAD</small><b>${g.mag}/${g.reserve} · ${(g.reload / 1000).toFixed(1)}s</b></div>
+      ${callout ? `<span class="ar-range-callout">${callout}</span>` : ''}`
   }
 
   const cta = byId('inspect-equip')
@@ -788,11 +752,11 @@ export function loadoutHud(match, me, open, opts = {}) {
   const mapEl = byId('mkt-map')
   if (mapEl) mapEl.textContent = `${mapInfo.name.toUpperCase()} · ROUND ${String(Math.max(1, match.round || 1)).padStart(2, '0')}`
   const titleEl = byId('market-title')
-  if (titleEl) titleEl.textContent = isNextRound ? 'Next Round Loadout' : 'Tactical Market'
+  if (titleEl) titleEl.textContent = isNextRound ? 'Next Round' : 'Market'
 
   const badgeEl = byId('mkt-badge')
   if (badgeEl) {
-    badgeEl.textContent = isNextRound ? 'QUEUED FOR NEXT ROUND' : 'EQUIPS IMMEDIATELY'
+    badgeEl.textContent = isNextRound ? 'QUEUED NEXT ROUND' : 'EQUIPS NOW'
     badgeEl.classList.toggle('is-queued', isNextRound)
   }
 
