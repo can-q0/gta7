@@ -272,6 +272,11 @@ class ArenaGame {
         this.view.studio().setDragging(true)
       })
       stage.addEventListener('pointermove', (e) => {
+        if (!this.marketOpen) {
+          dragId = null
+          stage.classList.remove('is-dragging')
+          return
+        }
         if (e.pointerId !== dragId) return
         const dx = e.clientX - lastX
         const dy = e.clientY - lastY
@@ -306,15 +311,7 @@ class ArenaGame {
       }
       const choice = e.target.closest('[data-primary]')
       if (choice && !choice.disabled && this.match && this.marketOpen) {
-        if (this.match.phase === 'countdown') this.controls.capture()
-        const primary = Number(choice.dataset.primary)
-        this.audio.unlock()
-        this.audio.play('market-equip')
-        if (this.practice) {
-          selectPrimary(this.match, this.player, primary)
-        } else if (this.socket?.readyState === WebSocket.OPEN)
-          this.socket.send(JSON.stringify({ t: 'loadout', primary, round: this.match.round }))
-        this.setMarket(false, true)
+        this.selectMarketPrimary(Number(choice.dataset.primary))
         return
       }
       const inspectBtn = e.target.closest('[data-inspect-gun]')
@@ -733,6 +730,32 @@ class ArenaGame {
     for (const btn of this.root.querySelectorAll('[data-arena="create"]')) btn.disabled = busy
     byId('join-form').querySelector('button').disabled = busy
   }
+  releaseMarketFocus() {
+    this.marketHoverFinish = null
+    this.marketPreviewFinish = null
+    this.lastMarketHoverBtn = null
+    byId('inspect-stage')?.classList.remove('is-dragging')
+    this.view?.marketStudio?.setDragging?.(false)
+    const active = document.activeElement
+    if (active && active !== byId('world') && typeof active.blur === 'function') {
+      const mkt = byId('market-overlay')
+      if ((mkt && mkt.contains(active)) || active instanceof HTMLButtonElement) active.blur()
+    }
+    if (this.playing && !this.overlay) byId('world')?.focus({ preventScroll: true })
+  }
+  selectMarketPrimary(primary) {
+    if (!this.match || !this.player || !this.marketOpen || !Number.isFinite(primary)) return false
+    const card = this.root.querySelector('.ar-gun-card[data-primary="' + primary + '"]')
+    if (card?.disabled) return false
+    this.audio.unlock()
+    this.audio.play('market-equip')
+    if (this.practice) {
+      selectPrimary(this.match, this.player, primary)
+    } else if (this.socket?.readyState === WebSocket.OPEN)
+      this.socket.send(JSON.stringify({ t: 'loadout', primary, round: this.match.round }))
+    this.setMarket(false, true)
+    return true
+  }
   setMarket(open, capture = false) {
     this.marketOpen = open
     this.controls.clear()
@@ -744,13 +767,10 @@ class ArenaGame {
       this.marketThumbDirty = true
       this.view?.marketStudio?.resetDrag?.()
     } else {
-      this.marketHoverFinish = null
-      this.marketPreviewFinish = null
-      this.lastMarketHoverBtn = null
-      this.view?.marketStudio?.setDragging?.(false)
+      this.releaseMarketFocus()
     }
     this.refreshMarket()
-    if (!open && capture && this.playing && !this.controls.isSpectating) this.controls.capture()
+    if (capture && this.playing && !this.controls.isSpectating) this.controls.capture()
   }
   onMenuHover(button) {
     if (!this.marketOpen || !this.match || !this.player) return
@@ -803,6 +823,7 @@ class ArenaGame {
       profile: this.profile
     })
     byId('hud').classList.toggle('arming', this.marketOpen)
+    this.root.classList.toggle('has-market', this.marketOpen)
     this.controls.syncCursor()
   }
   currentEyePose() {
@@ -1007,7 +1028,8 @@ class ArenaGame {
     byId('share-url').hidden = true
     byId('overlay').hidden = byId('room').hidden = byId('hud').hidden = byId('market-overlay').hidden = true
     byId('home').hidden = false
-    this.root.classList.remove('playing')
+    this.root.classList.remove('playing', 'has-overlay', 'has-market')
+    this.controls.syncCursor()
     this.setBusy(false)
     this.nextList = 0
     this.receivedHits = []
@@ -1274,6 +1296,7 @@ class ArenaGame {
   sync(oldPhase, oldRound) {
     const s = this.match,
       me = this.player
+    const wasMarketOpen = this.marketOpen
     this.showMap(s.map)
     if (s.round !== oldRound || (!oldPhase && this.playing)) {
       this.controls.clear()
@@ -1320,6 +1343,9 @@ class ArenaGame {
       }
     }
     this.root.classList.toggle('playing', this.playing)
+    this.root.classList.toggle('has-overlay', !!this.overlay)
+    this.root.classList.toggle('has-market', this.marketOpen)
+    if (wasMarketOpen && !this.marketOpen) this.releaseMarketFocus()
     byId('home').hidden = true
     byId('room').hidden = this.playing
     byId('hud').hidden = !this.playing
@@ -1336,6 +1362,7 @@ class ArenaGame {
     if (!this.playing) return
     this.setMarket(false)
     this.overlay = mode
+    this.root.classList.toggle('has-overlay', !!this.overlay)
     this.updateBotMenu()
     this.controls.syncCursor()
     this.controls.clear()
@@ -1366,6 +1393,7 @@ class ArenaGame {
   }
   resume(capture) {
     this.overlay = ''
+    this.root.classList.remove('has-overlay')
     this.controls.syncCursor()
     byId('overlay').hidden = true
     this.controls.clear()
@@ -1790,6 +1818,7 @@ class ArenaGame {
       this.controls.releaseForSpectator()
       this.lastHud = 0
     } else if (!specSnap.active && this.wasSpectating) {
+      this.controls.syncCursor()
       this.lastHud = 0
     }
     this.wasSpectating = specSnap.active

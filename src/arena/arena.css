@@ -1446,6 +1446,15 @@
   #ar-hud.is-spectating .ar-armory { bottom: 152px; }
 }
 
+html.ar-cursor-hidden,
+html.ar-cursor-hidden body,
+html.ar-cursor-hidden #arena,
+html.ar-cursor-hidden #ar-world,
+html.ar-cursor-hidden #ar-hud,
+html.ar-cursor-hidden #ar-hud * {
+  cursor: none !important;
+}
+
 /* ============================================================================
    TACTICAL MARKET: BUY GRID + LIVE 3D INSPECTOR + INLINE FINISH SWATCHES
    ============================================================================ */
@@ -1459,7 +1468,7 @@
   background: radial-gradient(ellipse at 50% 42%, rgba(9, 17, 20, 0.7), rgba(5, 10, 13, 0.88));
   pointer-events: auto;
 }
-.ar-market-overlay[hidden] { display: none; }
+.ar-market-overlay[hidden] { display: none; pointer-events: none; }
 
 .ar-market {
   width: min(1160px, calc(100vw - 32px));

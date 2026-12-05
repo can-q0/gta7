@@ -9,6 +9,14 @@ export class ArenaControls {
     this.cursor = byId('menu-cursor')
     this.cursorX = innerWidth / 2
     this.cursorY = innerHeight / 2
+    this.lastMouseX = null
+    this.lastMouseY = null
+    this.lockPending = false
+    this.lockUnsupported = false
+    this.lastUnlockAt = 0
+    this.marketClosedByUnlockAt = 0
+    this.menuStageDrag = false
+    this.menuStageDragged = false
     this.keys = new Set()
     this.gun = 0
     this.nade = null
@@ -31,18 +39,46 @@ export class ArenaControls {
     document.addEventListener('pointerlockchange', () => {
       const hadLock = this.locked
       this.locked = document.pointerLockElement === this.canvas
-      this.syncCursor()
+      this.lockPending = false
+      if (this.locked) {
+        this.drag = null
+        if (this.menuPointer && this.lastMouseX != null) {
+          this.cursorX = clamp(this.lastMouseX, 0, innerWidth - 1)
+          this.cursorY = clamp(this.lastMouseY, 0, innerHeight - 1)
+        }
+      } else if (hadLock) {
+        this.lastUnlockAt = performance.now()
+        this.endMenuStageDrag()
+      }
       if (this.suppressPauseOnUnlock) {
         this.suppressPauseOnUnlock = false
+        this.syncCursor()
         return
       }
+      if (hadLock && !this.locked && game.match && !game.overlay && game.marketOpen) {
+        this.marketClosedByUnlockAt = performance.now()
+        game.setMarket(false, false)
+        return
+      }
+      this.syncCursor()
       if (hadLock && !this.locked && game.match && canWalk(game.match) && !game.overlay && !this.isSpectating)
         game.menu('pause')
     })
     this.canvas.addEventListener('click', (e) => {
       if (!this.menuPointer || e.button !== 0) return
-      const button = document.elementFromPoint(this.cursorX, this.cursorY)?.closest('button')
-      if (button && game.root.contains(button)) button.click()
+      if (this.menuStageDragged) {
+        this.menuStageDragged = false
+        return
+      }
+      const hit = document.elementFromPoint(this.cursorX, this.cursorY)
+      const button = hit?.closest('button')
+      if (button && game.root.contains(button)) {
+        button.click()
+        return
+      }
+      if (game.marketOpen && hit?.id === 'ar-market-overlay') {
+        game.setMarket(false, true)
+      }
     })
     this.canvas.addEventListener(
       'wheel',
@@ -77,6 +113,18 @@ export class ArenaControls {
     })
     // Mouse events report each button press, including a shot while the aim button is held.
     this.canvas.addEventListener('mousedown', (e) => {
+      if (this.menuPointer && !e.sourceCapabilities?.firesTouchEvents) {
+        if (e.button === 0) {
+          const hit = document.elementFromPoint(this.cursorX, this.cursorY)
+          if (hit?.closest('#ar-inspect-stage') && !hit.closest('button')) {
+            this.menuStageDrag = true
+            this.menuStageDragged = false
+            byId('inspect-stage')?.classList.add('is-dragging')
+            game.view?.studio?.().setDragging(true)
+          }
+        }
+        return
+      }
       if (
         !game.playing ||
         game.overlay ||
@@ -91,6 +139,16 @@ export class ArenaControls {
           else if (e.button === 2) game.spectatorCycle(-1)
         }
         return
+      }
+      // Re-capturing desktop pointer lock should never waste a bullet or throw a grenade.
+      if (!this.locked && this.canPointerLock()) {
+        if (e.button === 0) {
+          this.capture()
+          return
+        }
+        if (e.button === 2) {
+          this.capture()
+        }
       }
       if (this.nade) {
         if (e.button === 0) {
@@ -111,11 +169,21 @@ export class ArenaControls {
     })
     window.addEventListener('mouseup', (e) => {
       if (e.sourceCapabilities?.firesTouchEvents) return
+      this.endMenuStageDrag()
       this.fireDown = !!(e.buttons & 1)
       this.focus = !!(e.buttons & 2)
     })
     window.addEventListener('pointermove', (e) => {
+      if (!this.locked && e.pointerType === 'mouse') {
+        this.lastMouseX = clamp(e.clientX, 0, innerWidth - 1)
+        this.lastMouseY = clamp(e.clientY, 0, innerHeight - 1)
+      }
       if (this.menuPointer) {
+        if (this.menuStageDrag) {
+          if (Math.hypot(e.movementX, e.movementY) > 0) this.menuStageDragged = true
+          game.view?.studio?.().nudgeDrag(e.movementX, e.movementY)
+          return
+        }
         this.cursorX = clamp(this.cursorX + e.movementX, 0, innerWidth - 1)
         this.cursorY = clamp(this.cursorY + e.movementY, 0, innerHeight - 1)
         this.syncCursor()
@@ -147,6 +215,7 @@ export class ArenaControls {
       }
     })
     const finish = (e) => {
+      this.endMenuStageDrag()
       if (this.drag?.id === e.pointerId) {
         const d = this.drag
         this.drag = null
@@ -235,6 +304,7 @@ export class ArenaControls {
       this.suppressPauseOnUnlock = true
       document.exitPointerLock()
     }
+    this.syncCursor()
   }
   freeCamInput() {
     const k = (code) => Number(this.keys.has(code))
@@ -256,10 +326,33 @@ export class ArenaControls {
       !this.game.overlay
     )
   }
+  get hideOsCursor() {
+    return !!(
+      this.game.playing &&
+      !this.game.overlay &&
+      !this.game.marketOpen &&
+      !this.isSpectating
+    )
+  }
+  canPointerLock() {
+    return (
+      !this.lockUnsupported &&
+      typeof this.canvas?.requestPointerLock === 'function' &&
+      !matchMedia('(pointer:coarse)').matches
+    )
+  }
+  endMenuStageDrag() {
+    if (!this.menuStageDrag) return
+    this.menuStageDrag = false
+    byId('inspect-stage')?.classList.remove('is-dragging')
+    this.game.view?.marketStudio?.setDragging?.(false)
+  }
   syncCursor() {
     const menu = this.menuPointer
     this.cursor.hidden = !menu
     if (menu) this.cursor.style.transform = `translate(${this.cursorX}px,${this.cursorY}px)`
+    else this.endMenuStageDrag()
+    document.documentElement?.classList.toggle('ar-cursor-hidden', this.hideOsCursor)
     const button = menu
       ? document.elementFromPoint(this.cursorX, this.cursorY)?.closest('button')
       : null
@@ -279,19 +372,38 @@ export class ArenaControls {
   capture() {
     if (
       this.locked ||
+      this.lockPending ||
       !this.game.match ||
       this.game.overlay ||
-      matchMedia('(pointer:coarse)').matches
+      !this.canPointerLock()
     )
-      return
+      return false
     this.canvas.focus({ preventScroll: true })
     try {
-      this.canvas.requestPointerLock?.()?.catch(() => {})
-    } catch {
-      /* Drag look stays available. */
+      const result = this.canvas.requestPointerLock()
+      if (result && typeof result.then === 'function') {
+        this.lockPending = true
+        result
+          .then(() => {
+            this.lockPending = false
+          })
+          .catch((err) => {
+            this.lockPending = false
+            const name = err?.name || ''
+            if (name === 'NotSupportedError' || /sandbox/i.test(err?.message || ''))
+              this.lockUnsupported = true
+          })
+      }
+      return true
+    } catch (err) {
+      this.lockPending = false
+      if (err?.name === 'NotSupportedError' || /sandbox/i.test(err?.message || ''))
+        this.lockUnsupported = true
+      return false
     }
   }
   clear() {
+    this.endMenuStageDrag()
     this.keys.clear()
     this.drag = null
     this.stickId = null
@@ -330,22 +442,31 @@ export class ArenaControls {
       (e.code === 'KeyB' || (e.code === 'Escape' && this.game.marketOpen))
     ) {
       e.preventDefault()
-      if (down && !e.repeat) this.game.action('market')
+      if (down && !e.repeat) {
+        if (e.code === 'Escape') this.game.setMarket(false, false)
+        else this.game.action('market')
+      }
       return
     }
     if (this.game.marketOpen && !this.game.overlay && /^Digit[1-8]$/.test(e.code)) {
       e.preventDefault()
-      if (down && !e.repeat)
-        this.game.root
-          .querySelector(
-            '.ar-gun-card[data-primary="' + primaries[Number(e.code.slice(-1)) - 1] + '"]'
-          )
-          ?.click()
+      if (down && !e.repeat) {
+        const primary = primaries[Number(e.code.slice(-1)) - 1]
+        if (typeof this.game.selectMarketPrimary === 'function')
+          this.game.selectMarketPrimary(primary)
+        else
+          this.game.root
+            .querySelector('.ar-gun-card[data-primary="' + primary + '"]')
+            ?.click()
+      }
       return
     }
     if (!this.game.playing || this.game.marketOpen) return
     if (e.code === 'Escape') {
-      if (down && !e.repeat) this.game.overlay ? this.game.resume(false) : this.game.menu('pause')
+      if (down && !e.repeat) {
+        if (performance.now() - this.marketClosedByUnlockAt < 120) return
+        this.game.overlay ? this.game.resume(false) : this.game.menu('pause')
+      }
       return
     }
     if (e.code === 'Tab' && (!this.game.overlay || this.game.overlay === 'tab')) {
@@ -422,6 +543,7 @@ export class ArenaControls {
     this.keys.add(e.code)
     if (e.repeat) return
     this.game.audio.unlock()
+    if (!this.locked && this.canPointerLock()) this.capture()
     if (e.code === 'KeyF') {
       if (this.nade) {
         this.pendingThrow = { type: this.nade, lob: false }
