@@ -42,6 +42,7 @@ import { ArenaControls } from './controls.js'
 import { ArenaBots } from '../../shared/arena-bots.js'
 import { ArenaAudio } from './audio.js'
 import { classifyTension } from './tension-score.js'
+import { SpectatorController } from '../../shared/spectator.js'
 import {
   loadLocalProfile,
   mergeServerProfile,
@@ -116,6 +117,9 @@ class ArenaGame {
 
     this.selectedMap = arenaMap(new URL(location.href).searchParams.get('map')).id
     this.telemetry = new MapTelemetry()
+    this.spectator = new SpectatorController()
+    this.specSnapshot = null
+    this.wasSpectating = false
     this.lastDoorRound = 0
     this.stepDist = 0
     this.lastStepPos = null
@@ -248,10 +252,11 @@ class ArenaGame {
           level: byId('bot-level').value
         })
       }
-      const action = e.target.closest('[data-arena]')?.dataset.arena
+      const actionBtn = e.target.closest('[data-arena]')
+      const action = actionBtn?.dataset.arena
       const room = e.target.closest('[data-room]')?.dataset.room
       if (room) this.join(room)
-      else if (action) this.action(action)
+      else if (action) this.action(action, actionBtn)
     })
     root.addEventListener('change', (e) => {
       const ruleAttr = e.target.dataset?.rule
@@ -624,7 +629,7 @@ class ArenaGame {
     this.marketOpen = open
     this.controls.clear()
     this.refreshMarket()
-    if (!open && capture && this.playing) this.controls.capture()
+    if (!open && capture && this.playing && !this.controls.isSpectating) this.controls.capture()
   }
   refreshMarket() {
     if (!this.match) return
@@ -632,7 +637,51 @@ class ArenaGame {
     byId('hud').classList.toggle('arming', this.marketOpen)
     this.controls.syncCursor()
   }
-  action(key) {
+  currentEyePose() {
+    const e = this.view?.eye
+    if (!e) return null
+    return {
+      x: e.position.x,
+      y: e.position.y,
+      z: e.position.z,
+      yaw: e.rotation.y,
+      pitch: e.rotation.x
+    }
+  }
+  spectatorCycle(delta) {
+    if (!this.playing || !this.match || !this.player) return
+    this.spectator.cycleTarget(this.match, this.player, this.practice, delta, this.now)
+    this.lastHud = 0
+  }
+  spectatorSelectId(playerId) {
+    if (!this.playing || !this.match || !this.player || !playerId) return
+    this.spectator.selectTarget(this.match, this.player, this.practice, playerId, this.now)
+    this.lastHud = 0
+  }
+  spectatorSelectIndex(index) {
+    if (!this.playing || !this.match || !this.player) return
+    this.spectator.selectIndex(this.match, this.player, this.practice, index, this.now)
+    this.lastHud = 0
+  }
+  spectatorSetMode(mode) {
+    if (!this.playing || !this.match || !this.player) return
+    this.spectator.setMode(mode, this.match, this.player, this.practice, this.now, this.currentEyePose())
+    this.lastHud = 0
+  }
+  spectatorCycleMode() {
+    if (!this.playing || !this.match || !this.player) return
+    this.spectator.cycleMode(this.match, this.player, this.practice, this.now, this.currentEyePose())
+    this.lastHud = 0
+  }
+  spectatorLook(dx, dy) {
+    if (!this.playing || !this.match || !this.player || this.player.hp) return
+    this.spectator.look(dx, dy)
+  }
+  spectatorZoom(deltaY) {
+    if (!this.playing || !this.match || !this.player || this.player.hp) return
+    this.spectator.zoom(deltaY)
+  }
+  action(key, button = null) {
     if (key === 'finish-market') return this.setMarket(false, true)
     if (key === 'market' && this.match) {
       if (this.overlay) this.resume(false)
@@ -691,6 +740,16 @@ class ArenaGame {
     if (key === 'refresh') this.refreshRooms()
     if (key === 'aim') this.controls.focus = !this.controls.focus
     if (key === 'crouch') this.controls.crouchToggle = !this.controls.crouchToggle
+    if (key === 'spec-prev') this.spectatorCycle(-1)
+    if (key === 'spec-next') this.spectatorCycle(1)
+    if (key === 'spec-mode-first') this.spectatorSetMode('first')
+    if (key === 'spec-mode-third') this.spectatorSetMode('third')
+    if (key === 'spec-mode-free') this.spectatorSetMode('free')
+    if (key === 'spec-pick') this.spectatorSelectId(button?.dataset?.playerId)
+    if (key === 'dismiss-report') {
+      const rep = byId('report')
+      if (rep) rep.hidden = true
+    }
     if (key === 'nade-smoke' || key === 'nade-flash' || key === 'nade-frag') {
       const t = key.slice(5)
       if (matchMedia('(pointer:coarse)').matches) {
@@ -748,6 +807,9 @@ class ArenaGame {
     this.localNextShot = 0
     this.localTrigger = false
     this.view.clearGrenadeVisuals()
+    this.spectator.reset()
+    this.specSnapshot = null
+    this.wasSpectating = false
     const flashEl = byId('flash')
     if (flashEl) flashEl.style.opacity = '0'
     const smokeEl = byId('smoke-veil')
@@ -1140,7 +1202,7 @@ class ArenaGame {
     byId('overlay').hidden = true
     this.controls.clear()
     byId('world').focus({ preventScroll: true })
-    if (capture) this.controls.capture()
+    if (capture && !this.controls.isSpectating) this.controls.capture()
   }
   effects(events) {
     if (performance.now() > this.localShotUntil) this.localShotCredits = 0
@@ -1177,8 +1239,15 @@ class ArenaGame {
         continue
       }
       if (e.kind === 'nade-bounce') {
-        const me = this.practice ? this.player : this.predicted || this.player
-        const dist = me && e.pos ? Math.hypot(me.x - e.pos[0], (me.y || 0) - e.pos[1], me.z - e.pos[2]) : 0
+        const refPos = this.specSnapshot?.active
+          ? this.view.eye.position
+          : this.practice
+            ? this.player
+            : this.predicted || this.player
+        const dist =
+          refPos && e.pos
+            ? Math.hypot(refPos.x - e.pos[0], (refPos.y || 0) - e.pos[1], refPos.z - e.pos[2])
+            : 0
         if (dist < 28) this.audio.play('nade-bounce', dist > 7)
         continue
       }
@@ -1263,8 +1332,13 @@ class ArenaGame {
         predictedAlready = true
       }
       if (!predictedAlready) {
-        this.view.shot(e, local)
-        this.audio.play(guns[e.weapon ?? e.gun].family, !local)
+        const watchedPov = !!(
+          this.specSnapshot?.active &&
+          this.specSnapshot.mode === 'first' &&
+          this.specSnapshot.target?.id === e.id
+        )
+        this.view.shot(e, local || watchedPov)
+        this.audio.play(guns[e.weapon ?? e.gun].family, !(local || watchedPov))
       }
       if (e.boatHit && local) {
         this.hitUntil = performance.now() + (e.boatSunk ? 900 : 390)
@@ -1322,8 +1396,17 @@ class ArenaGame {
       p = this.player
     if (p.primaryLost) this.controls.gun = 1
     const cmd = this.controls.command(s.round, ++this.seq)
-    if (this.marketOpen)
-      Object.assign(cmd, { forward: 0, side: 0, fire: false, jump: false, reload: false, throwNade: null })
+    if (this.marketOpen || !p.hp)
+      Object.assign(cmd, {
+        forward: 0,
+        side: 0,
+        fire: false,
+        jump: false,
+        reload: false,
+        drive: false,
+        interact: false,
+        throwNade: null
+      })
     this.moving = !!(cmd.forward || cmd.side) && canWalk(s) && p.hp > 0
     this.moveMag =
       this.moving && !p.driving && !p.piloting && !p.swimming && !p.inCableCar && !p.inApc
@@ -1530,35 +1613,67 @@ class ArenaGame {
             ...(this.predictedBomb ? { bomb: this.predictedBomb } : {})
           }
         : this.match
+    const specSnap = this.playing
+      ? this.spectator.sync(displayMatch, me, this.practice, now, this.currentEyePose())
+      : { active: false, mode: 'first', target: null, deadHold: null, candidates: [], allowedModes: [] }
+    if (specSnap.active && !this.wasSpectating) {
+      this.controls.releaseForSpectator()
+      this.lastHud = 0
+    } else if (!specSnap.active && this.wasSpectating) {
+      this.lastHud = 0
+    }
+    this.wasSpectating = specSnap.active
+    if (specSnap.active && !this.overlay && !this.marketOpen) {
+      const fIn = this.controls.freeCamInput()
+      if (specSnap.mode === 'free') {
+        if (fIn.lookX || fIn.lookY) this.spectator.look(fIn.lookX * dt * 520, fIn.lookY * dt * 420)
+        this.spectator.stepFreeCam(dt, fIn, displayMatch.map)
+        specSnap.freePos = { ...this.spectator.freePos }
+        specSnap.freeYaw = this.spectator.freeYaw
+        specSnap.freePitch = this.spectator.freePitch
+        specSnap.freeSpeed = this.spectator.freeSpeed
+      } else if (specSnap.mode === 'third' && (fIn.lookX || fIn.lookY)) {
+        this.spectator.look(fIn.lookX * dt * 520, fIn.lookY * dt * 420)
+        specSnap.orbitYaw = this.spectator.orbitYaw
+        specSnap.orbitPitch = this.spectator.orbitPitch
+      }
+    }
+    this.specSnapshot = specSnap
+
+    const audioSubj = specSnap.active ? (specSnap.mode === 'free' ? null : specSnap.target) : me
+    const audioPos = specSnap.active && specSnap.mode === 'free' ? specSnap.freePos : audioSubj || me
     const inbound =
-      displayMatch?.map === 'breakwater' && me?.hp && !me.team && !(this.practice && this.overlay)
-    this.audio.boatEngine(inbound ? boatThrottle(displayMatch, now) * (me.riding ? 1 : 0.28) : 0)
+      displayMatch?.map === 'breakwater' &&
+      audioSubj?.hp &&
+      !audioSubj.team &&
+      !(this.practice && this.overlay)
+    this.audio.boatEngine(inbound ? boatThrottle(displayMatch, now) * (audioSubj.riding ? 1 : 0.28) : 0)
     const heliActive =
       displayMatch?.map === 'blacktop' &&
       displayMatch.heli &&
       !displayMatch.heli.destroyed &&
       this.playing &&
       !(this.practice && this.overlay)
-    this.audio.heliRotor(heliActive ? displayMatch.heli.rpm ?? 0.5 : 0, !!me?.inHeli)
+    this.audio.heliRotor(heliActive ? displayMatch.heli.rpm ?? 0.5 : 0, !!audioSubj?.inHeli)
 
     // Alpine Outpost & Blackwater Dam adaptive environmental soundscapes + material footsteps
     const onAlpine = displayMatch?.map === 'alpine' && this.playing && !(this.practice && this.overlay)
     const onBlackwater = displayMatch?.map === 'blackwater' && this.playing && !(this.practice && this.overlay)
-    if (onAlpine && me) {
+    if (onAlpine && audioPos) {
       this.audio.blackwaterAmbience({ active: false })
       const car = cableCarState(displayMatch, renderNow)
-      const zoneInfo = alpineZoneAt(me.x, me.y || 0, me.z)
+      const zoneInfo = alpineZoneAt(audioPos.x, audioPos.y || 0, audioPos.z)
       this.audio.alpineAmbience({
         active: true,
         indoor: zoneInfo.indoor,
         cableSpeed: car.speed || 0,
-        inCableCar: !!me.inCableCar
+        inCableCar: !!audioSubj?.inCableCar
       })
       if (car.doorOpen > 0.05 && this.lastDoorRound !== displayMatch.round) {
         this.lastDoorRound = displayMatch.round
         this.audio.play('cable-door')
       }
-      if (canWalk(displayMatch) && me.hp > 0 && !me.inCableCar) {
+      if (canWalk(displayMatch) && me?.hp > 0 && !me.inCableCar) {
         if (this.lastStepPos) {
           const moved = Math.hypot(me.x - this.lastStepPos.x, me.z - this.lastStepPos.z)
           const grounded = Math.abs(me.vy || 0) < 0.25
@@ -1575,24 +1690,24 @@ class ArenaGame {
       } else {
         this.lastStepPos = null
       }
-      this.telemetry.sampleFrame(dt, displayMatch.map, me, zoneInfo.zone, true)
-    } else if (onBlackwater && me) {
+      if (me) this.telemetry.sampleFrame(dt, displayMatch.map, me, zoneInfo.zone, true)
+    } else if (onBlackwater && audioPos) {
       this.audio.alpineAmbience({ active: false })
       const conv = apcConvoyState(displayMatch, renderNow)
-      const zoneInfo = blackwaterZoneAt(me.x, me.y || 0, me.z)
+      const zoneInfo = blackwaterZoneAt(audioPos.x, audioPos.y || 0, audioPos.z)
       this.audio.blackwaterAmbience({
         active: true,
         indoor: zoneInfo.indoor,
         zone: zoneInfo.zone,
         apcSpeed: conv.speed || 0,
-        inApc: !!me.inApc
+        inApc: !!audioSubj?.inApc
       })
       if (conv.doorOpen > 0.05 && this.lastDoorRound !== displayMatch.round) {
         this.lastDoorRound = displayMatch.round
         this.audio.play('apc-door')
       }
       // Surface-specific footsteps (wet asphalt/concrete splash, indoor concrete, steel grate, office tile)
-      if (canWalk(displayMatch) && me.hp > 0 && !me.inApc) {
+      if (canWalk(displayMatch) && me?.hp > 0 && !me.inApc) {
         if (this.lastStepPos) {
           const moved = Math.hypot(me.x - this.lastStepPos.x, me.z - this.lastStepPos.z)
           const grounded = Math.abs(me.vy || 0) < 0.25
@@ -1609,7 +1724,7 @@ class ArenaGame {
       } else {
         this.lastStepPos = null
       }
-      this.telemetry.sampleFrame(dt, displayMatch.map, me, zoneInfo.zone, true)
+      if (me) this.telemetry.sampleFrame(dt, displayMatch.map, me, zoneInfo.zone, true)
     } else {
       this.audio.alpineAmbience({ active: false })
       this.audio.blackwaterAmbience({ active: false })
@@ -1646,35 +1761,45 @@ class ArenaGame {
     }
     if (this.playing && me && t - this.lastHud > 82) {
       this.lastHud = t
-      const spectating = displayMatch.players.find(
-        (p) => p.id !== this.id && p.team === me.team && p.hp
-      )
       if (me.fallHit && now - me.fallHit.at < 700) {
         this.fallUntil = t + 160
         byId('hit-feedback').textContent = 'Fall damage · ' + me.fallHit.damage + ' HP'
         byId('hit-feedback').classList.remove('head')
       }
-      hud(displayMatch, me, now, spectating, this.practice, this.profile.loadout.reticle, this.controls.nade)
+      hud(displayMatch, me, now, specSnap, this.practice, this.profile.loadout.reticle, this.controls.nade)
       byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
       byId('crouch').setAttribute('aria-pressed', String(!!me.crouch))
     }
     if (this.playing && me) {
-      const gear = guns[equipped(me)],
-        heat = heatAt(me, now),
-        airborne = isAirborne(me, displayMatch),
-        moving = this.overlay ? 0 : moveSpeedFactor(me, displayMatch, this.controls.focus)
-      const spread = spreadAt(gear, heat, this.controls.focus, me.crouch, airborne, moving)
-      const radius = Math.min(
-        90,
-        (Math.tan(spread) * innerHeight) / (2 * Math.tan((this.view.eye.fov * Math.PI) / 360))
-      )
-      const rounded = Math.round(radius * 2) / 2
-      if (rounded !== this.lastReticleGap) {
-        this.lastReticleGap = rounded
-        byId('reticle').style.setProperty('--gap', rounded + 'px')
+      const aimSubj = me.hp
+        ? me
+        : specSnap.active && specSnap.mode === 'first'
+          ? specSnap.target
+          : null
+      if (aimSubj) {
+        const ownAim = aimSubj.id === me.id
+        const gear = guns[equipped(aimSubj)],
+          heat = heatAt(aimSubj, now),
+          airborne = isAirborne(aimSubj, displayMatch),
+          moving = ownAim
+            ? this.overlay
+              ? 0
+              : moveSpeedFactor(aimSubj, displayMatch, this.controls.focus)
+            : this.view.specSpeed || 0
+        const focusNow = ownAim ? this.controls.focus : false
+        const spread = spreadAt(gear, heat, focusNow, aimSubj.crouch, airborne, moving)
+        const radius = Math.min(
+          90,
+          (Math.tan(spread) * innerHeight) / (2 * Math.tan((this.view.eye.fov * Math.PI) / 360))
+        )
+        const rounded = Math.round(radius * 2) / 2
+        if (rounded !== this.lastReticleGap) {
+          this.lastReticleGap = rounded
+          byId('reticle').style.setProperty('--gap', rounded + 'px')
+        }
+        byId('reticle').classList.toggle('ar-ads', focusNow && !airborne && moving <= 0.05)
+        byId('reticle').classList.toggle('bloom', heat > 0.02 || airborne || moving > 0.05)
       }
-      byId('reticle').classList.toggle('ar-ads', this.controls.focus && !airborne && moving <= 0.05)
-      byId('reticle').classList.toggle('bloom', heat > 0.02 || airborne || moving > 0.05)
     }
     const hitHidden = t >= this.hitUntil
     if (hitHidden !== this.lastHitHidden) {
@@ -1709,6 +1834,7 @@ class ArenaGame {
       focus: this.controls.focus,
       now: renderNow,
       heldNade: this.controls.nade,
+      spectator: specSnap,
       onBoatTurn: (dyaw) => {
         this.controls.yaw = Math.atan2(
           Math.sin(this.controls.yaw + dyaw),

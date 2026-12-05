@@ -15,7 +15,8 @@ import {
   flashIntensity,
   insideSmokeAmount,
   smokeOpacityAt,
-  smokeRadiusAt
+  smokeRadiusAt,
+  wallDistance
 } from '../../shared/arena.js'
 import {
   BOAT_DRIVER_SEAT,
@@ -466,6 +467,10 @@ export class ArenaView {
     this.environments = new Map()
     this.eye = new T.PerspectiveCamera(69, 1, 0.22, 950)
     this.cameraTarget = new T.Vector3()
+    this.orbitLook = new T.Vector3()
+    this.cameraMode = null
+    this.specPrevPos = null
+    this.specSpeed = 0
     this.cinematicFade = 0
     this.eye.rotation.order = 'YXZ'
     this.handScene = new T.Scene()
@@ -1165,7 +1170,7 @@ export class ArenaView {
       flight: Math.min(0.13, Math.max(0.055, distance / 360))
     })
   }
-  draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn, heldNade = null }) {
+  draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn, heldNade = null, spectator = null }) {
     const raid = this.map === landing.id
     const heliMap = this.map === blacktop.id
     const alpineMap = this.map === alpine.id
@@ -1272,9 +1277,23 @@ export class ArenaView {
       return hull.heave + loc.x * hull.roll - loc.z * hull.pitch
     }
     const displayedZ = (p) => p.z + (raid && p.riding && !boat?.manual ? center - p.boatZ : 0)
+    const specActive = !!(spectator?.active && !overview)
+    const specMode = specActive ? spectator.mode : null
+    const specTarget = specActive ? spectator.target : null
+    const specDeadHold = specActive ? spectator.deadHold : null
     const subject =
       !overview &&
-      (me?.hp ? me : match.players.find((p) => p.id !== id && p.team === me?.team && p.hp))
+      (me?.hp
+        ? me
+        : specActive
+          ? specMode === 'free'
+            ? null
+            : specTarget
+          : match.players.find((p) => p.id !== id && p.team === me?.team && p.hp))
+    const vision = !!(subject && subject.id === id)
+    const firstPersonSpec = !!(specActive && specMode === 'first' && subject)
+    const thirdPersonSpec = !!(specActive && specMode === 'third' && subject)
+    const freeCamSpec = !!(specActive && specMode === 'free')
     const alpineCinematic = !!(
       alpineMap &&
       subject &&
@@ -1316,19 +1335,20 @@ export class ArenaView {
       : bwInterior
         ? Math.max(0, Math.min(1, (bwConvoy.doorOpen - 0.1) / 0.8))
         : 1
-    const vision = subject && subject.id === id,
-      inHand =
-        vision &&
-        match.phase !== 'result' &&
-        !subject.driving &&
-        !subject.piloting &&
-        !subject.swimming &&
-        !alpineExterior &&
-        !bwExterior
+    const inHand =
+      (vision || firstPersonSpec) &&
+      match.phase !== 'result' &&
+      !subject.driving &&
+      !subject.piloting &&
+      !subject.swimming &&
+      !alpineExterior &&
+      !bwExterior
     const k = 1 - Math.exp(-dt * 18)
     for (const a of this.avatars.values()) a.root.visible = a.shade.visible = false
     for (const p of match?.players || []) {
-      if (overview || !p.hp || p.id === subject?.id) continue
+      const pilotingSubjectHeli = !!(heliMap && heli && p.inHeli && p.piloting)
+      const hideSubjectAvatar = p.id === subject?.id && (vision || firstPersonSpec) && !pilotingSubjectHeli
+      if (overview || !p.hp || hideSubjectAvatar) continue
       let a = this.avatars.get(p.slot)
       if (!a) {
         a = avatar(this.scene, p.team)
@@ -1478,26 +1498,173 @@ export class ArenaView {
         pos.z
       )
     }
+    const desiredCamMode = freeCamSpec
+      ? 'free'
+      : specDeadHold && !subject
+        ? 'dead-hold'
+        : thirdPersonSpec
+          ? 'third'
+          : subject
+            ? 'first'
+            : 'overview'
+    const nextOwner = subject ? subject.id : freeCamSpec ? '__free__' : specDeadHold ? '__dead__' : null
+    if (nextOwner !== this.cameraOwner || desiredCamMode !== this.cameraMode) {
+      // Clear stale first-person transient VFX when switching spectator target or camera mode
+      if (!vision) {
+        this.kick = 0
+        this.flinch = 0
+        this.focus = 0
+        this.smokeAge = 9
+        for (const sh of this.shells) sh.mesh.removeFromParent()
+        this.shells.length = 0
+      }
+      this.specPrevPos = null
+      this.specSpeed = 0
+    }
     this.flinch *= Math.exp(-dt * 13)
     this.kick *= Math.exp(-dt * 20)
     this.shake *= Math.exp(-dt * 7.5)
     this.nadeThrowAge += dt
-    const adsFocus = !!(inHand && !heldNade && focus)
+    const adsFocus = !!(vision && inHand && !heldNade && focus)
     this.focus += (Number(adsFocus) - this.focus) * k
     const interiorFovBoost = bwInterior ? 6 * (1 - bwDoorEase) : 0
-    const nextFov = subject
-      ? 73 + interiorFovBoost - this.focus * (73 - guns[equipped(subject)].aimFov)
-      : 44
+    const nextFov = freeCamSpec
+      ? 76
+      : thirdPersonSpec
+        ? 74
+        : specDeadHold && !subject
+          ? 70
+          : subject
+            ? 73 + interiorFovBoost - this.focus * (73 - guns[equipped(subject)].aimFov)
+            : 44
     if (Math.abs(nextFov - this.eye.fov) > 1e-4) {
       this.eye.fov = nextFov
       this.eye.updateProjectionMatrix()
     }
-    if (subject) {
+    // Estimate spectated player's real stride weight so 1st-person POV weapon sway feels authentic
+    let specMoveWeight = 0
+    if (firstPersonSpec && subject) {
+      if (this.specPrevPos && dt > 0.0005) {
+        const dStep = Math.hypot(subject.x - this.specPrevPos.x, subject.z - this.specPrevPos.z)
+        const inst = dStep < 3.5 ? Math.min(1, dStep / dt / 5.4) : 0
+        this.specSpeed += (inst - this.specSpeed) * (1 - Math.exp(-dt * 10))
+      }
+      this.specPrevPos = { x: subject.x, z: subject.z }
+      specMoveWeight = this.specSpeed
+    }
+    if (freeCamSpec && spectator?.freePos) {
+      const sameFree = this.cameraMode === 'free' && this.cameraRound === match.round
+      this.cameraTarget.set(spectator.freePos.x, spectator.freePos.y, spectator.freePos.z)
+      if (sameFree) this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 22))
+      else this.eye.position.copy(this.cameraTarget)
+      this.eye.rotation.set(spectator.freePitch || 0, spectator.freeYaw || 0, 0, 'YXZ')
+      this.cameraOwner = '__free__'
+      this.cameraMode = 'free'
+      this.cameraRound = match.round
+      this.cameraDeckZ = null
+      this.ladderUntil = 0
+    } else if (specDeadHold && !subject && specDeadHold.pos) {
+      const dp = specDeadHold.pos
+      const holdAngle = (dp.yaw || 0) + Math.sin(time * 0.55) * 0.35
+      const rawDist = 3.4
+      const pivotX = dp.x
+      const pivotY = (dp.y || 0) + 1.25
+      const pivotZ = dp.z
+      const dirX = Math.sin(holdAngle) * 0.86
+      const dirY = 0.51
+      const dirZ = Math.cos(holdAngle) * 0.86
+      const hitDist = wallDistance([pivotX, pivotY, pivotZ], [dirX, dirY, dirZ], match.map)
+      const safeDist = Math.max(0.9, Math.min(rawDist, hitDist - 0.35))
+      this.cameraTarget.set(pivotX + dirX * safeDist, pivotY + dirY * safeDist, pivotZ + dirZ * safeDist)
+      if (this.cameraMode === 'dead-hold' && this.cameraRound === match.round) {
+        this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 8))
+      } else {
+        this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 12))
+      }
+      this.eye.lookAt(pivotX, (dp.y || 0) + 0.75, pivotZ)
+      this.cameraOwner = '__dead__'
+      this.cameraMode = 'dead-hold'
+      this.cameraRound = match.round
+      this.cameraDeckZ = null
+    } else if (subject && thirdPersonSpec) {
+      const manualOnDeck = !!(raid && boat && boat.manual && subject.riding)
+      const subjLoc = manualOnDeck ? riderLocal(subject) : null
+      const subjWorld = manualOnDeck ? boatWorld(boat, subjLoc.x, subjLoc.z) : null
+      const pilotingHeli = !!(heliMap && heli && subject.inHeli && subject.piloting)
+      const ridingHeli = !!(heliMap && heli && subject.inHeli && !subject.piloting)
+      let px = subjWorld ? subjWorld.x : subject.x
+      let py = subject.y + deckLift(subject, subjLoc) + eyeHeight(subject) + 0.14
+      let pz = subjWorld ? subjWorld.z : displayedZ(subject)
+      if (alpineMap && subject.inCableCar && alpineCar) {
+        const bay = CABLE_BAYS[subject.cableBay || 0] || CABLE_BAYS[0]
+        px = bay.x + (subject.cabinLx || 0)
+        py = alpineCar.y + eyeHeight(subject) + 0.2
+        pz = alpineCar.z + (subject.cabinLz || 0)
+      } else if (bwMap && subject.inApc && bwConvoy) {
+        const v = bwConvoy.vehicles[subject.apcIndex || 0] || bwConvoy.vehicles[0]
+        const pt = apcWorldPoint(v, subject.apcLx || 0, subject.apcLz || 0)
+        px = pt.x
+        py = BLACKWATER_APC_FLOOR_Y + 1.85 + v.bounce
+        pz = pt.z
+      } else if (pilotingHeli) {
+        px = heli.x
+        py = (heli.y || 0) + 2.2
+        pz = heli.z
+      } else if (ridingHeli) {
+        const seat = HELI_CABIN_SEATS[(subject.heliSeat || 0) % HELI_CABIN_SEATS.length]
+        const hw = heliWorld(heli, seat.x, seat.y, seat.z)
+        px = hw.x
+        py = hw.y + eyeHeight(subject)
+        pz = hw.z
+      }
+      const oYaw = spectator.orbitYaw ?? subject.yaw ?? 0
+      const oPitch = spectator.orbitPitch ?? -0.24
+      const baseDist = pilotingHeli ? Math.max(spectator.orbitDist || 3.8, 10.5) : spectator.orbitDist || 3.8
+      // Orbit arm extends backward along +Z rotated by oYaw/oPitch, plus subtle right-shoulder offset
+      const cosP = Math.cos(oPitch)
+      const sinP = Math.sin(oPitch)
+      const sinY = Math.sin(oYaw)
+      const cosY = Math.cos(oYaw)
+      const shoulder = pilotingHeli ? 0 : 0.42
+      const offX = sinY * cosP * baseDist + cosY * shoulder
+      const offY = -sinP * baseDist
+      const offZ = cosY * cosP * baseDist - sinY * shoulder
+      const offLen = Math.hypot(offX, offY, offZ) || 1
+      const hitDist = wallDistance([px, py, pz], [offX / offLen, offY / offLen, offZ / offLen], match.map)
+      const safeDist = Math.max(0.65, Math.min(offLen, hitDist - 0.34))
+      const scaleDist = safeDist / offLen
+      const camX = px + offX * scaleDist
+      const camZ = pz + offZ * scaleDist
+      const floorFloor = alpineMap
+        ? (alpineFloorAt(camX, camZ, py)?.y ?? 0)
+        : bwMap
+          ? (blackwaterFloorAt(camX, camZ, py)?.y ?? 0)
+          : 0
+      const camY = Math.max(floorFloor + 0.35, py + offY * scaleDist)
+      this.cameraTarget.set(camX, camY, camZ)
+      const sameThird =
+        this.cameraOwner === subject.id && this.cameraMode === 'third' && this.cameraRound === match.round
+      if (sameThird) this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 18))
+      else this.eye.position.copy(this.cameraTarget)
+      // Look slightly ahead of shoulder in orbit direction so aiming line stays centered
+      this.orbitLook.set(px - sinY * 2.2, py + sinP * 1.4 - 0.14, pz - cosY * 2.2)
+      this.eye.lookAt(this.orbitLook)
+      this.cameraOwner = subject.id
+      this.cameraMode = 'third'
+      this.cameraRound = match.round
+      this.cameraDeckZ = null
+    } else if (subject) {
       if (vision && (subject.driving || subject.piloting) && Math.abs(boatRenderDyaw) > 1e-6 && onBoatTurn) {
         yaw = onBoatTurn(boatRenderDyaw)
       }
       const climbing = !!(subject.towerLadder || subject.onLadder)
-      const moveAmt = typeof move === 'number' ? Math.max(0, Math.min(1, move)) : move ? 1 : 0
+      const moveAmt = vision
+        ? typeof move === 'number'
+          ? Math.max(0, Math.min(1, move))
+          : move
+            ? 1
+            : 0
+        : specMoveWeight
       const walking = moveAmt > 0.05 && inHand && !subject.swimming && !climbing && !subject.inHeli
       this.bob = walking ? (this.bob + dt * (5.2 + 5.3 * moveAmt)) % (Math.PI * 2) : this.bob
       const manualOnDeck = !!(raid && boat && boat.manual && subject.riding)
@@ -1566,7 +1733,8 @@ export class ArenaView {
         )
       }
       // Ease the fixed simulation steps and both ends of the ladder at render rate.
-      const sameView = this.cameraOwner === subject.id && this.cameraRound === match.round
+      const sameView =
+        this.cameraOwner === subject.id && this.cameraMode === 'first' && this.cameraRound === match.round
       const watching = !vision && sameView
       if (climbing) this.ladderUntil = time + 0.2
       if (watching && subject.riding && !manualOnDeck && this.cameraDeckZ != null)
@@ -1576,6 +1744,7 @@ export class ArenaView {
       else this.eye.position.copy(this.cameraTarget)
       this.cameraDeckZ = subject.riding && !manualOnDeck ? center : null
       this.cameraOwner = subject.id
+      this.cameraMode = 'first'
       this.cameraRound = match.round
       if (alpineExterior) {
         // Pure lookAt framing both ascending cabins, overhead cables & the illuminated cliffside outpost ahead
@@ -1591,7 +1760,7 @@ export class ArenaView {
       } else if (bwInterior) {
         const v = bwConvoy.vehicles[subject.apcIndex || 0] || bwConvoy.vehicles[0]
         // Free head-look inside cabin (±83° to view squadmate & side windows!) seamlessly locking 1:1 to player aim at live!
-        const rawOff = vision ? angleDelta(0, yaw) : 0
+        const rawOff = vision ? angleDelta(0, yaw) : angleDelta(v.rearYaw, subject.yaw || v.rearYaw)
         const clampedOff = Math.max(-1.45, Math.min(1.45, rawOff))
         const lookOff = clampedOff + (rawOff - clampedOff) * bwDoorEase
         const camYaw = v.rearYaw + lookOff
@@ -1630,6 +1799,7 @@ export class ArenaView {
       }
     } else {
       this.cameraOwner = null
+      this.cameraMode = 'overview'
       this.ladderUntil = 0
       const driftX = Math.sin(time * 0.085) * 2.4
       const driftZ = Math.cos(time * 0.065) * 1.4
@@ -1656,18 +1826,27 @@ export class ArenaView {
         this.eye.lookAt(-5.0, 4.4, -7)
       }
     }
-    const jumping = !!(inHand && isAirborne(me, match))
-    const moveWeight = typeof move === 'number' ? Math.max(0, Math.min(1, move)) : move ? 1 : 0
+    const rigHolder = subject || me
+    const jumping = !!(inHand && rigHolder && isAirborne(rigHolder, match))
+    const moveWeight = vision
+      ? typeof move === 'number'
+        ? Math.max(0, Math.min(1, move))
+        : move
+          ? 1
+          : 0
+      : specMoveWeight
     const strideAmt =
-      inHand && !jumping && !me.swimming && !me.towerLadder && !me.onLadder ? moveWeight : 0
+      inHand && rigHolder && !jumping && !rigHolder.swimming && !rigHolder.towerLadder && !rigHolder.onLadder
+        ? moveWeight
+        : 0
     this.airborne += (Number(jumping) - this.airborne) * (1 - Math.exp(-dt * 14))
     this.moveSway += (strideAmt - this.moveSway) * (1 - Math.exp(-dt * 12))
-    const throwingNow = this.nadeThrowAge < 0.24
-    const showNade = !!(inHand && (heldNade || throwingNow))
+    const throwingNow = vision && this.nadeThrowAge < 0.24
+    const showNade = !!(vision && inHand && (heldNade || throwingNow))
     const activeNadeType = heldNade || this.nadeThrowType || 'frag'
     if (showNade) {
       const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
-      const strideSway = this.moveSway * (me.crouch ? 0.45 : 1)
+      const strideSway = this.moveSway * (rigHolder.crouch ? 0.45 : 1)
       const throwT = throwingNow ? Math.min(1, this.nadeThrowAge / 0.24) : 0
       const flick = throwingNow ? Math.sin(throwT * Math.PI) : 0
       this.rig.position.set(
@@ -1697,17 +1876,18 @@ export class ArenaView {
       this.flash.visible = false
       this.muzzleSmoke.visible = false
       this.muzzleLight.intensity = 0
-    } else if (inHand) {
+    } else if (inHand && rigHolder) {
       for (const nMesh of Object.values(this.nadeModels)) nMesh.visible = false
       const recoverT =
-        this.nadeThrowAge >= 0.24 && this.nadeThrowAge < 0.48
+        vision && this.nadeThrowAge >= 0.24 && this.nadeThrowAge < 0.48
           ? 1 - (this.nadeThrowAge - 0.24) / 0.24
           : 0
-      const g = guns[equipped(me)],
-        reload = me.reloadAt ? Math.max(0, Math.min(1, (me.reloadAt - now) / g.reload)) : 0
+      const rigGunIdx = equipped(rigHolder)
+      const g = guns[rigGunIdx],
+        reload = rigHolder.reloadAt ? Math.max(0, Math.min(1, (rigHolder.reloadAt - now) / g.reload)) : 0
       const dip = Math.sin(Math.PI * reload),
         weight = 1 - this.focus
-      const { carry, sight, muzzle, yaw: carryYaw, pitch: carryPitch = 0 } = weaponPose[equipped(me)]
+      const { carry, sight, muzzle, yaw: carryYaw, pitch: carryPitch = 0 } = weaponPose[rigGunIdx]
       const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
       this.rig.position.set(
         carry[0] * weight * aspectScale,
@@ -1715,7 +1895,7 @@ export class ArenaView {
         carry[2] + this.kick * 0.047
       )
       const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
-      const strideSway = this.moveSway * (me.crouch ? 0.45 : 1) * (0.35 + 0.65 * weight)
+      const strideSway = this.moveSway * (rigHolder.crouch ? 0.45 : 1) * (0.35 + 0.65 * weight)
       this.rig.position.x += Math.cos(this.bob) * 0.011 * strideSway
       this.rig.position.y +=
         Math.sin(time * 1.6) * 0.0018 -
@@ -1733,21 +1913,21 @@ export class ArenaView {
       }
       if (this.airborne > 0.002) {
         const airAmt = this.airborne * (0.55 + 0.45 * weight)
-        const airVy = Math.max(-1, Math.min(1, (me.vy || 0) / 5.4))
+        const airVy = Math.max(-1, Math.min(1, (rigHolder.vy || 0) / 5.4))
         this.rig.position.x += Math.sin(time * 9.2) * 0.014 * airAmt
         this.rig.position.y += (-0.018 * airVy + Math.cos(time * 11.4) * 0.012) * airAmt
         this.rig.rotation.x += (-0.055 * airVy + Math.sin(time * 8.6) * 0.032) * airAmt
         this.rig.rotation.y += Math.cos(time * 7.8) * 0.038 * airAmt
         this.rig.rotation.z += (-0.07 + Math.sin(time * 6.5) * 0.045) * airAmt
       }
-      const wasMissing = !this.weapons[equipped(me)]
-      const model = modelFor(this.weapons, this.rig, equipped(me), true)
+      const wasMissing = !this.weapons[rigGunIdx]
+      const model = modelFor(this.weapons, this.rig, rigGunIdx, true)
       if (wasMissing) applyRankFinish(this.finishId)
-      this.weapons.forEach((w, i) => (w.visible = equipped(me) === i))
+      this.weapons.forEach((w, i) => (w.visible = rigGunIdx === i))
       const support = model.userData.support
       if (support) {
         const stroke = sea * 5.4,
-          pull = me.swimming ? 1 - this.focus : 0
+          pull = rigHolder.swimming ? 1 - this.focus : 0
         support.position.set(
           -(0.32 + 0.1 * Math.cos(stroke)) * pull,
           (-0.064 + 0.1 * Math.sin(stroke)) * pull,
@@ -1756,10 +1936,10 @@ export class ArenaView {
         support.rotation.set(-0.62 * pull, 0.58 * pull, 0.44 * pull)
         this.rig.position.y -= 0.045 * pull
       }
-      animateAction(model, me, this.kick, now)
+      animateAction(model, rigHolder, this.kick, now)
       this.flash.visible = this.kick > 0.32
       this.flash.position.fromArray(muzzle)
-      this.flash.scale.setScalar(this.kick * (me.gun ? 0.84 : 1.05))
+      this.flash.scale.setScalar(this.kick * (rigHolder.gun ? 0.84 : 1.05))
       this.muzzleLight.position.set(muzzle[0], muzzle[1] + 0.03, muzzle[2] + 0.08)
       this.muzzleLight.intensity = this.kick > 0.16 ? 5.2 * this.kick * this.kick : 0
       // Rising translucent gunsmoke puff from the barrel
@@ -1796,13 +1976,24 @@ export class ArenaView {
     }
     this.eye.updateMatrixWorld()
     this.syncGrenades(match, now, dt, time)
-    this.flashOverlay = subject ? flashIntensity(subject, now) : 0
-    this.smokeVeil = subject
-      ? insideSmokeAmount(match, this.eye.position.x, this.eye.position.y, this.eye.position.z, now)
-      : 0
+    this.flashOverlay = vision
+      ? flashIntensity(me, now)
+      : firstPersonSpec
+        ? flashIntensity(subject, now) * 0.72
+        : 0
+    this.smokeVeil =
+      subject || freeCamSpec
+        ? insideSmokeAmount(match, this.eye.position.x, this.eye.position.y, this.eye.position.z, now)
+        : 0
     // Resolve shots only after this frame's camera, recoil and muzzle pose agree.
-    for (const { e, local } of this.pendingShots)
-      this.emitTracer(e, local && inHand && (e.weapon ?? e.gun) === equipped(me))
+    for (const { e, local } of this.pendingShots) {
+      const fromRig =
+        inHand &&
+        rigHolder &&
+        (local || (firstPersonSpec && e.id === rigHolder.id)) &&
+        (e.weapon ?? e.gun) === equipped(rigHolder)
+      this.emitTracer(e, fromRig)
+    }
     this.pendingShots.length = 0
     for (let i = this.traces.length - 1; i >= 0; i--) {
       const fx = this.traces[i],
@@ -1849,6 +2040,7 @@ export class ArenaView {
     }
 
     this.scoped = !!(
+      vision &&
       inHand &&
       !showNade &&
       (match.phase === 'live' || (raid && match.phase === 'countdown')) &&
@@ -2108,7 +2300,7 @@ function planBackdrop(yard, w, h, hasPlayers) {
   return bg
 }
 
-export function drawPlan(canvas, match, me, now) {
+export function drawPlan(canvas, match, me, now, watchTarget = null, freeCam = null, showAllTeams = false) {
   if (!canvas) return
   const yard = arenaMap(match?.map)
   const c = canvas.getContext('2d'),
@@ -2215,7 +2407,7 @@ export function drawPlan(canvas, match, me, now) {
     }
   }
   const markers = match?.players
-    ? match.players.filter((p) => p.hp && p.team === me?.team)
+    ? match.players.filter((p) => p.hp && (showAllTeams || p.team === me?.team))
     : yard === landing
       ? [
           { x: -8, z: landing.launchZ, yaw: 0, team: 0 },
@@ -2244,14 +2436,33 @@ export function drawPlan(canvas, match, me, now) {
                 { x, z: -(yard.z - 3.2), yaw: spawnHeading(x, 1), team: 1 },
                 { x, z: yard.z - 3.2, yaw: spawnHeading(x, 0), team: 0 }
               ])
+  const refElevPlayer = watchTarget || me
   for (const p of markers) {
     const mx = X(p.x)
     const maxMarkerZ = yard === alpine ? 33.4 : yard === blackwater ? 43.2 : Infinity
     const mz = Z(Math.min(maxMarkerZ, p.z))
+    const isWatched = !!(watchTarget && p.id && p.id === watchTarget.id)
+    if (isWatched) {
+      c.save()
+      c.translate(mx, mz)
+      c.rotate(-p.yaw)
+      c.fillStyle = 'rgba(255, 245, 224, 0.22)'
+      c.beginPath()
+      c.moveTo(0, 0)
+      c.arc(0, 0, 17, -Math.PI * 0.72, -Math.PI * 0.28)
+      c.closePath()
+      c.fill()
+      c.strokeStyle = '#fff3cf'
+      c.lineWidth = 1.5
+      c.beginPath()
+      c.arc(0, 0, 7.2, 0, Math.PI * 2)
+      c.stroke()
+      c.restore()
+    }
     c.save()
     c.translate(mx, mz)
     c.rotate(-p.yaw)
-    c.fillStyle = colors[p.team]
+    c.fillStyle = isWatched ? '#fff6dc' : colors[p.team]
     c.beginPath()
     c.moveTo(0, -6)
     c.lineTo(4.7, 4.8)
@@ -2260,10 +2471,37 @@ export function drawPlan(canvas, match, me, now) {
     c.closePath()
     c.fill()
     c.restore()
-    if ((yard === alpine || yard === blackwater) && me && p.id && p.id !== me.id && Math.abs((p.y || 0) - (me.y || 0)) > 1.8) {
+    if (
+      (yard === alpine || yard === blackwater) &&
+      refElevPlayer &&
+      p.id &&
+      p.id !== refElevPlayer.id &&
+      Math.abs((p.y || 0) - (refElevPlayer.y || 0)) > 1.8
+    ) {
       c.fillStyle = '#ffffff'
       c.font = 'bold 8px sans-serif'
-      c.fillText((p.y || 0) > (me.y || 0) ? '▲' : '▼', mx + 5, mz + 2)
+      c.fillText((p.y || 0) > (refElevPlayer.y || 0) ? '▲' : '▼', mx + 5, mz + 2)
     }
+  }
+  if (freeCam?.pos) {
+    const fx = X(freeCam.pos.x)
+    const fz = Z(freeCam.pos.z)
+    c.save()
+    c.translate(fx, fz)
+    c.rotate(-(freeCam.yaw || 0))
+    c.fillStyle = 'rgba(122, 232, 255, 0.24)'
+    c.beginPath()
+    c.moveTo(0, 0)
+    c.arc(0, 0, 19, -Math.PI * 0.72, -Math.PI * 0.28)
+    c.closePath()
+    c.fill()
+    c.fillStyle = '#8ef0ff'
+    c.beginPath()
+    c.moveTo(0, -5.5)
+    c.lineTo(4.2, 4.2)
+    c.lineTo(-4.2, 4.2)
+    c.closePath()
+    c.fill()
+    c.restore()
   }
 }

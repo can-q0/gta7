@@ -52,6 +52,7 @@ import {
   rankForRp,
   titleById
 } from '../../shared/ranking.js'
+import { isCompetitiveLiveLock } from '../../shared/spectator.js'
 
 export const byId = (id) => document.getElementById('ar-' + id)
 const act = (action, label, cls = '', glyph = '') =>
@@ -289,6 +290,30 @@ export function makeScreen() {
       <button id="ar-drive-prompt" type="button" data-arena="drive" class="ar-drive-prompt" hidden>Press E · Drive boat</button>
       <div id="ar-round-loadout"></div>
       <div id="ar-report-slot"></div>
+      <div id="ar-spec-bar" class="ar-spec-bar" hidden aria-label="Spectator controls">
+        <div class="ar-spec-top">
+          <div class="ar-spec-main">
+            <button type="button" id="ar-spec-prev" class="ar-spec-arrow" data-arena="spec-prev" title="Previous player (Q / Right click)" aria-label="Previous player">‹</button>
+            <div class="ar-spec-info">
+              <div class="ar-spec-meta">
+                <span id="ar-spec-badge" class="ar-spec-badge">1ST POV</span>
+                <span id="ar-spec-sub" class="ar-spec-sub">Respawning next round</span>
+              </div>
+              <div class="ar-spec-focus">
+                <strong id="ar-spec-name">—</strong>
+                <span id="ar-spec-stats"></span>
+              </div>
+            </div>
+            <button type="button" id="ar-spec-next" class="ar-spec-arrow" data-arena="spec-next" title="Next player (E / Left click)" aria-label="Next player">›</button>
+          </div>
+          <div class="ar-spec-modes" role="group" aria-label="Spectator camera mode">
+            <button type="button" id="ar-spec-m-first" data-arena="spec-mode-first" title="First-person view (Space / V)">1ST POV</button>
+            <button type="button" id="ar-spec-m-third" data-arena="spec-mode-third" title="3rd-person orbit camera (Space / V)">3RD ORBIT</button>
+            <button type="button" id="ar-spec-m-free" data-arena="spec-mode-free" title="Free-roam camera (Space / V)">FREE CAM</button>
+          </div>
+        </div>
+        <div id="ar-spec-roster" class="ar-spec-roster" role="group" aria-label="Switch spectated player"></div>
+      </div>
       <div class="ar-health"><small id="ar-identity"></small><div><span>+</span><b id="ar-hp">100</b><small>HP</small></div>
         <i><b id="ar-hp-bar"></b></i></div>
       <div id="ar-utility" class="ar-utility" role="group" aria-label="Tactical grenades">
@@ -324,7 +349,7 @@ export function makeScreen() {
         <div id="ar-score-list" class="ar-roster" hidden></div>
         <div id="ar-keys" class="ar-keys">
           ${control('WASD', 'Move')}${control('Mouse / arrows', 'Look')}${control('Click / F', 'Fire / Throw')}
-          ${control('Right click', 'Aim / Lob grenade')}${control('3 / 4 / 5', 'Smoke / Flash / Bomb')}${control('G', 'Quick throw grenade')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('E', 'Drive / Board / Plant')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('M / N', 'Music / Next')}${control('Tab', 'Scoreboard')}
+          ${control('Right click', 'Aim / Lob grenade')}${control('3 / 4 / 5', 'Smoke / Flash / Bomb')}${control('G', 'Quick throw grenade')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('E', 'Drive / Board / Plant')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('V / Q-E / 1–9', 'Spectator cam & switch')}${control('M / N', 'Music / Next')}${control('Tab', 'Scoreboard')}
         </div>
         <div class="ar-pause-music">
           <button id="ar-pause-music" type="button" data-arena="music" class="ar-btn ar-secondary"></button>
@@ -383,7 +408,7 @@ export function makeScreen() {
   const report = document.createElement('aside')
   report.id = 'ar-report'
   report.hidden = true
-  report.innerHTML = `<canvas width="156" height="204" aria-label="Hit locations on your character"></canvas>
+  report.innerHTML = `<button type="button" class="ar-report-close" data-arena="dismiss-report" title="Hide elimination report (H)" aria-label="Hide elimination report">×</button><canvas width="156" height="204" aria-label="Hit locations on your character"></canvas>
     <div><small>Elimination report</small><strong></strong><p></p><span></span></div>`
   root.querySelector('#ar-report-slot').append(report)
   const picker = document.createElement('fieldset')
@@ -722,49 +747,77 @@ export function renderRoster(el, s, id, stats = false, setup = false) {
   )
 }
 
-export function hud(s, me, now, spectating, practice, reticleId = 'cross', heldNade = null) {
+export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = null) {
   const teams = arenaMap(s.map).teams,
     landing = s.map === 'breakwater',
     heliMap = s.map === 'blacktop',
     alpineMap = s.map === 'alpine',
     bwMap = s.map === 'blackwater',
     objMap = alpineMap || bwMap,
-    maxHp = s.rules?.maxHp || 100,
-    rank = rankForRp(me.rp)
+    maxHp = s.rules?.maxHp || 100
+  // Support both full SpectatorController snapshot and legacy single-player argument
+  const specSnap = spec && typeof spec === 'object' && 'active' in spec
+    ? spec
+    : !me.hp
+      ? { active: true, mode: 'first', target: spec || null, deadHold: null, candidates: spec ? [spec] : [], allowedModes: ['first', 'third'] }
+      : { active: false, mode: 'first', target: null, deadHold: null, candidates: [], allowedModes: [] }
+  const specActive = !!specSnap.active
+  const watch = specActive ? (specSnap.mode === 'free' ? null : specSnap.target) : me
+  const viewPlayer = watch || me
+  const rank = rankForRp(viewPlayer.rp)
+  const hudRoot = byId('hud')
+  hudRoot.classList.toggle('is-spectating', specActive)
+  hudRoot.classList.toggle('is-spec-free', !!(specActive && (!watch || specSnap.mode === 'free')))
+
   byId('swim-hint').hidden = !(me.hp && me.swimming && canWalk(s))
   const boat = landing ? boatState(s, now) : null
   const heli = heliMap ? s.heli : null
   const bomb = heliMap || objMap ? s.bomb : null
   const atk = heliMap
-    ? isAttacker(s, me)
+    ? isAttacker(s, viewPlayer)
     : alpineMap
-      ? isAlpineAttacker(s, me)
+      ? isAlpineAttacker(s, viewPlayer)
       : bwMap
-        ? isBlackwaterAttacker(s, me)
-        : me.team === 0
-  const zoneInfo = alpineMap && me
-    ? alpineZoneAt(me.x, me.y || 0, me.z)
-    : bwMap && me
-      ? blackwaterZoneAt(me.x, me.y || 0, me.z)
+        ? isBlackwaterAttacker(s, viewPlayer)
+        : viewPlayer.team === 0
+  const zonePos =
+    specActive && specSnap.mode === 'free' && specSnap.freePos
+      ? specSnap.freePos
+      : viewPlayer
+  const zoneInfo = alpineMap && zonePos
+    ? alpineZoneAt(zonePos.x, zonePos.y || 0, zonePos.z)
+    : bwMap && zonePos
+      ? blackwaterZoneAt(zonePos.x, zonePos.y || 0, zonePos.z)
       : null
   const zoneEl = byId('zone-label')
   if (zoneEl) {
-    zoneEl.textContent =
-      alpineMap && zoneInfo
-        ? me.inCableCar
-          ? 'CABLE CAR · TRANSIT'
-          : `${zoneInfo.zone.toUpperCase()} · ${zoneInfo.level}`
-        : bwMap && zoneInfo
-          ? me.inApc
-            ? 'ARMORED CONVOY · INBOUND'
+    if (specActive && specSnap.mode === 'free') {
+      zoneEl.textContent = zoneInfo
+        ? `FREE CAM · ${zoneInfo.zone.toUpperCase()} · ${zoneInfo.level}`
+        : `FREE CAM · ${arenaMap(s.map).name.toUpperCase()}`
+    } else {
+      zoneEl.textContent =
+        alpineMap && zoneInfo
+          ? viewPlayer.inCableCar
+            ? 'CABLE CAR · TRANSIT'
             : `${zoneInfo.zone.toUpperCase()} · ${zoneInfo.level}`
-          : arenaMap(s.map).name
+          : bwMap && zoneInfo
+            ? viewPlayer.inApc
+              ? 'ARMORED CONVOY · INBOUND'
+              : `${zoneInfo.zone.toUpperCase()} · ${zoneInfo.level}`
+            : arenaMap(s.map).name
+    }
   }
 
-  // Vehicle HUD (Boat on Breakwater / Helicopter on Blacktop)
+  // Vehicle HUD (Boat on Breakwater / Helicopter on Blacktop — follows spectated player too!)
   const boatHud = byId('boat-hud')
-  const showBoat = !!(landing && boat && me.hp && (me.riding || me.driving || (me.team === 0 && boat.sinking)))
-  const showHeli = !!(heliMap && heli && me.hp && (me.inHeli || atk || heli.destroyed))
+  const showBoat = !!(
+    landing &&
+    boat &&
+    watch?.hp &&
+    (watch.riding || watch.driving || (watch.team === 0 && boat.sinking))
+  )
+  const showHeli = !!(heliMap && heli && watch?.hp && (watch.inHeli || atk || heli.destroyed))
   boatHud.hidden = !(showBoat || showHeli)
   if (showBoat) {
     const pct = Math.max(0, Math.min(100, Math.round(((boat.hp ?? BOAT_MAX_HP) / (boat.maxHp || BOAT_MAX_HP)) * 100)))
@@ -786,24 +839,24 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross', heldN
     bar.classList.toggle('is-crit', pct <= 25 || heli.destroyed)
   }
 
-  // Bomb Objective HUD (Blacktop, Alpine Outpost & Blackwater Dam)
+  // Bomb Objective HUD (Blacktop, Alpine Outpost & Blackwater Dam — shows watched player's plant/detach too!)
   const bombHud = byId('bomb-hud')
-  const plantingMe = !!(bomb && bomb.planterId === me.id && bomb.plantProgress > 0)
-  const defusingMe = !!(bomb && bomb.defuserId === me.id && bomb.defuseProgress > 0)
-  const showBombHud = !!((heliMap || objMap) && bomb && (bomb.state === 'planted' || plantingMe || defusingMe))
+  const plantingWatch = !!(bomb && watch && bomb.planterId === watch.id && bomb.plantProgress > 0)
+  const defusingWatch = !!(bomb && watch && bomb.defuserId === watch.id && bomb.defuseProgress > 0)
+  const showBombHud = !!((heliMap || objMap) && bomb && (bomb.state === 'planted' || plantingWatch || defusingWatch))
   bombHud.hidden = !showBombHud
   if (showBombHud) {
     const bar = byId('bomb-bar')
-    if (plantingMe) {
-      byId('bomb-label').textContent = 'PLANTING C4…'
+    if (plantingWatch) {
+      byId('bomb-label').textContent = specActive ? `${watch.name.toUpperCase()} PLANTING C4…` : 'PLANTING C4…'
       byId('bomb-timer').textContent = `${Math.round(bomb.plantProgress * 100)}%`
-      byId('bomb-sub').textContent = 'Hold E to finish planting'
+      byId('bomb-sub').textContent = specActive ? 'Arming objective charge' : 'Hold E to finish planting'
       bar.style.width = `${Math.round(bomb.plantProgress * 100)}%`
       bar.className = 'is-plant'
-    } else if (defusingMe) {
-      byId('bomb-label').textContent = 'DETACHING C4…'
+    } else if (defusingWatch) {
+      byId('bomb-label').textContent = specActive ? `${watch.name.toUpperCase()} DETACHING C4…` : 'DETACHING C4…'
       byId('bomb-timer').textContent = `${Math.round(bomb.defuseProgress * 100)}%`
-      byId('bomb-sub').textContent = 'Hold E to detach'
+      byId('bomb-sub').textContent = specActive ? 'Disarming objective charge' : 'Hold E to detach'
       bar.style.width = `${Math.round(bomb.defuseProgress * 100)}%`
       bar.className = 'is-defuse'
     } else if (bomb.state === 'planted') {
@@ -956,93 +1009,226 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross', heldN
       ? `0:0${Math.min(9, seconds)}`
       : '—'
   byId('identity').textContent =
-    (heliMap || objMap ? (atk ? 'Attackers' : 'Defenders') : teams[me.team]) +
+    (heliMap || objMap ? (atk ? 'Attackers' : 'Defenders') : teams[viewPlayer.team]) +
     '  /  ' +
-    me.name +
+    viewPlayer.name +
     '  ·  ' +
     rank.shortLabel +
-    (me.piloting
+    (viewPlayer.piloting
       ? '  /  Piloting'
-      : me.extracted
+      : viewPlayer.extracted
         ? '  /  Extracted'
-        : me.driving
+        : viewPlayer.driving
           ? '  /  Driving'
-          : me.swimming
+          : viewPlayer.swimming
             ? '  /  Swimming'
-            : me.primaryLost
+            : viewPlayer.primaryLost
               ? '  /  Sidearm only'
-              : me.crouch
+              : viewPlayer.crouch
                 ? '  /  Crouched'
                 : '')
-  byId('hp').textContent = me.hp
-  byId('hp-bar').style.width = Math.min(100, Math.round((me.hp / maxHp) * 100)) + '%'
-  byId('hud').style.setProperty('--team', colors[me.team])
-  const activeNade = heldNade && GRENADES[heldNade] && (me.nades?.[heldNade] || 0) > 0 ? GRENADES[heldNade] : null
+  byId('hp').textContent = viewPlayer.hp
+  byId('hp-bar').style.width = Math.min(100, Math.round((viewPlayer.hp / maxHp) * 100)) + '%'
+  hudRoot.style.setProperty('--team', colors[viewPlayer.team])
+  const activeNade =
+    !specActive && heldNade && GRENADES[heldNade] && (viewPlayer.nades?.[heldNade] || 0) > 0
+      ? GRENADES[heldNade]
+      : null
   const utilBar = byId('utility')
   if (utilBar) {
-    const canThrowHud = !!(me.hp && !me.piloting && !me.driving && !me.swimming && !me.inApc && !me.inCableCar)
+    const canThrowHud = !!(
+      watch?.hp &&
+      !watch.piloting &&
+      !watch.driving &&
+      !watch.swimming &&
+      !watch.inApc &&
+      !watch.inCableCar
+    )
     utilBar.hidden = !canThrowHud
     for (const t of GRENADE_TYPES) {
       const btn = byId('nade-' + t)
       if (!btn) continue
-      const qty = me.nades?.[t] || 0
-      btn.classList.toggle('is-active', heldNade === t && qty > 0)
+      const qty = viewPlayer.nades?.[t] || 0
+      btn.classList.toggle('is-active', !specActive && heldNade === t && qty > 0)
       btn.classList.toggle('is-empty', qty <= 0)
       btn.querySelector('b').textContent = String(qty)
     }
   }
-  byId('weapon').textContent = me.piloting
+  byId('weapon').textContent = viewPlayer.piloting
     ? 'Flight controls'
-    : me.driving
+    : viewPlayer.driving
       ? 'Helm controls'
-      : me.swimming
+      : viewPlayer.swimming
         ? 'Swimming'
         : activeNade
           ? activeNade.name
-          : guns[equipped(me)].name
+          : guns[equipped(viewPlayer)].name
   const glyph = byId('gun-icon')
-  const iconKey = activeNade ? 'nade-' + activeNade.id : String(equipped(me))
+  const iconKey = activeNade ? 'nade-' + activeNade.id : String(equipped(viewPlayer))
   if (glyph.dataset.gun !== iconKey) {
     glyph.dataset.gun = iconKey
-    glyph.innerHTML = icon(activeNade ? activeNade.icon : guns[equipped(me)].icon)
+    glyph.innerHTML = icon(activeNade ? activeNade.icon : guns[equipped(viewPlayer)].icon)
   }
-  byId('ammo').textContent = activeNade ? String(me.nades?.[activeNade.id] || 0) : me.mags[me.gun]
-  byId('reserve').textContent = activeNade ? 'READY' : '/ ' + me.reserves[me.gun]
-  byId('load-status').textContent = me.piloting
-    ? 'WASD · Space/C'
-    : me.driving
-      ? 'WASD to steer'
-      : me.swimming
+  byId('ammo').textContent = activeNade
+    ? String(viewPlayer.nades?.[activeNade.id] || 0)
+    : viewPlayer.mags[viewPlayer.gun]
+  byId('reserve').textContent = activeNade ? 'READY' : '/ ' + viewPlayer.reserves[viewPlayer.gun]
+  byId('load-status').textContent = viewPlayer.piloting
+    ? specActive ? 'In flight' : 'WASD · Space/C'
+    : viewPlayer.driving
+      ? specActive ? 'At the helm' : 'WASD to steer'
+      : viewPlayer.swimming
         ? 'Weapons unavailable'
         : activeNade
           ? 'LMB Throw · RMB Lob · 1/2 Gun'
-          : me.reloadAt
+          : viewPlayer.reloadAt
             ? 'Reloading…'
-            : guns[equipped(me)].family === 'Sniper' &&
-                me.shotWeapon === equipped(me) &&
-                now < me.shotAt + guns[equipped(me)].delay
+            : guns[equipped(viewPlayer)].family === 'Sniper' &&
+                viewPlayer.shotWeapon === equipped(viewPlayer) &&
+                now < viewPlayer.shotAt + guns[equipped(viewPlayer)].delay
               ? 'Cycling bolt…'
-              : !me.mags[me.gun]
-                ? me.reserves[me.gun]
+              : !viewPlayer.mags[viewPlayer.gun]
+                ? viewPlayer.reserves[viewPlayer.gun]
                   ? 'Reload'
                   : 'Switch weapon'
                 : ''
   const bindings = byId('bindings')
-  const bindMode = me.piloting ? 'heli' : me.driving ? 'boat' : activeNade ? 'nade' : 'foot'
+  const bindMode = specActive
+    ? 'spec-' + specSnap.mode
+    : me.piloting
+      ? 'heli'
+      : me.driving
+        ? 'boat'
+        : activeNade
+          ? 'nade'
+          : 'foot'
   if (bindings && bindings.dataset.mode !== bindMode) {
     bindings.dataset.mode = bindMode
     bindings.innerHTML =
-      bindMode === 'heli'
-        ? `${control('W / S', 'Fly')}${control('A / D', 'Turn')}${control('Space', 'Up')}${control('Shift / C / Q', 'Down')}${control('E', 'Exit')}`
-        : bindMode === 'boat'
-          ? `${control('W / S', 'Throttle')}${control('A / D', 'Steer')}${control('E / Space', 'Leave helm')}`
-          : bindMode === 'nade'
-            ? `${control('LMB', 'Overhand throw')}${control('RMB', 'Underhand lob')}${control('3 / 4 / 5', 'Switch grenade')}${control('1 / 2', 'Back to gun')}`
-            : `${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('3–5 / G', 'Grenades')}${control('C', 'Crouch')}`
+      bindMode === 'spec-first'
+        ? `${control('LMB / RMB', 'Switch player')}${control('Q / E · 1–9', 'Pick player')}${control('Space / V', 'Camera mode')}${control('H', 'Hide report')}${control('Tab', 'Scoreboard')}`
+        : bindMode === 'spec-third'
+          ? `${control('Drag', 'Orbit camera')}${control('Scroll', 'Zoom')}${control('Click / Q-E', 'Switch player')}${control('Space / V', 'Camera mode')}`
+          : bindMode === 'spec-free'
+            ? `${control('WASD', 'Fly')}${control('Drag', 'Look')}${control('Space / C', 'Up / Down')}${control('Shift', 'Boost')}${control('Scroll', 'Speed')}${control('V / 1–9', 'Watch player')}`
+            : bindMode === 'heli'
+              ? `${control('W / S', 'Fly')}${control('A / D', 'Turn')}${control('Space', 'Up')}${control('Shift / C / Q', 'Down')}${control('E', 'Exit')}`
+              : bindMode === 'boat'
+                ? `${control('W / S', 'Throttle')}${control('A / D', 'Steer')}${control('E / Space', 'Leave helm')}`
+                : bindMode === 'nade'
+                  ? `${control('LMB', 'Overhand throw')}${control('RMB', 'Underhand lob')}${control('3 / 4 / 5', 'Switch grenade')}${control('1 / 2', 'Back to gun')}`
+                  : `${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('3–5 / G', 'Grenades')}${control('C', 'Crouch')}`
   }
+
+  // Spectator Control Dock (unobtrusive bottom-center esports switcher + camera modes + quick-jump pills)
+  const specBar = byId('spec-bar')
+  if (specBar) {
+    specBar.hidden = !specActive
+    if (specActive) {
+      const cands = specSnap.candidates || []
+      const allowed = specSnap.allowedModes || ['first', 'third']
+      const badgeEl = byId('spec-badge')
+      const subEl = byId('spec-sub')
+      const nameEl = byId('spec-name')
+      const statsEl = byId('spec-stats')
+      const prevBtn = byId('spec-prev')
+      const nextBtn = byId('spec-next')
+      const modeFirst = byId('spec-m-first')
+      const modeThird = byId('spec-m-third')
+      const modeFree = byId('spec-m-free')
+      const roundWait = s.phase === 'result' ? 'Next round starting…' : 'Back in next round'
+
+      badgeEl.classList.remove('is-dead', 'is-free')
+      if (specSnap.mode === 'free') {
+        badgeEl.textContent = 'FREE CAM'
+        badgeEl.classList.add('is-free')
+        subEl.textContent = `Speed ${Math.round(specSnap.freeSpeed || 14)} m/s · ${roundWait}`
+        nameEl.textContent = arenaMap(s.map).name
+        nameEl.style.color = '#a6f0ff'
+        statsEl.textContent = cands.length
+          ? `${cands.length} alive · Click a player or press 1–${Math.min(9, cands.length)}`
+          : 'No active players'
+      } else if (specSnap.deadHold && !watch) {
+        badgeEl.textContent = 'ELIMINATED'
+        badgeEl.classList.add('is-dead')
+        subEl.textContent = 'Auto-switching to next player…'
+        nameEl.textContent = specSnap.deadHold.name
+        nameEl.style.color = colors[specSnap.deadHold.team] || '#fff4dc'
+        statsEl.textContent = 'Click or press E to switch immediately'
+      } else if (watch) {
+        badgeEl.textContent = specSnap.mode === 'third' ? '3RD ORBIT' : '1ST POV'
+        const idx = cands.findIndex((p) => p.id === watch.id)
+        const rel = watch.team === me.team ? 'Teammate' : 'Opponent'
+        subEl.textContent = `${rel}${idx >= 0 ? ` ${idx + 1}/${cands.length}` : ''} · ${roundWait}`
+        nameEl.textContent = watch.name
+        nameEl.style.color = colors[watch.team] || '#fff4dc'
+        const gunName = guns[equipped(watch)].name
+        statsEl.textContent = `${watch.hp} HP · ${gunName} · ${watch.kills || 0}K / ${watch.deaths || 0}D`
+      } else {
+        badgeEl.textContent = 'SPECTATING'
+        subEl.textContent = roundWait
+        nameEl.textContent = 'Waiting for next round'
+        nameEl.style.color = '#f4efe0'
+        statsEl.textContent = ''
+      }
+
+      const canStep = cands.length > 1 || (specSnap.mode === 'free' && cands.length > 0)
+      if (prevBtn) prevBtn.disabled = !canStep
+      if (nextBtn) nextBtn.disabled = !canStep
+      if (modeFirst) {
+        modeFirst.hidden = !allowed.includes('first')
+        modeFirst.disabled = cands.length === 0
+        modeFirst.classList.toggle('is-active', specSnap.mode === 'first')
+        modeFirst.setAttribute('aria-pressed', String(specSnap.mode === 'first'))
+      }
+      if (modeThird) {
+        modeThird.hidden = !allowed.includes('third')
+        modeThird.disabled = cands.length === 0
+        modeThird.classList.toggle('is-active', specSnap.mode === 'third')
+        modeThird.setAttribute('aria-pressed', String(specSnap.mode === 'third'))
+      }
+      if (modeFree) {
+        modeFree.hidden = !allowed.includes('free')
+        modeFree.classList.toggle('is-active', specSnap.mode === 'free')
+        modeFree.setAttribute('aria-pressed', String(specSnap.mode === 'free'))
+      }
+
+      const rosterEl = byId('spec-roster')
+      if (rosterEl) {
+        const sig = cands
+          .slice(0, 9)
+          .map((p) => `${p.id}:${p.hp}:${p.team}:${watch?.id === p.id ? 1 : 0}`)
+          .join('|')
+        if (rosterEl.dataset.sig !== sig) {
+          rosterEl.dataset.sig = sig
+          rosterEl.hidden = cands.length === 0
+          rosterEl.innerHTML = cands
+            .slice(0, 9)
+            .map((p, i) => {
+              const active = watch?.id === p.id && specSnap.mode !== 'free'
+              const pct = Math.max(0, Math.min(100, Math.round((p.hp / maxHp) * 100)))
+              return `<button type="button" class="ar-spec-pill${active ? ' is-active' : ''}" data-arena="spec-pick" data-player-id="${esc(p.id)}" style="--pcol:${colors[p.team]}" aria-pressed="${active}"><kbd>${i + 1}</kbd><span class="ar-spec-dot"></span><b>${esc(p.name)}</b><em>${p.hp}</em><i style="width:${pct}%"></i></button>`
+            })
+            .join('')
+        }
+      }
+    }
+  }
+
   const ret = byId('reticle')
   for (const r of RETICLES) ret.classList.toggle('ar-ret-' + r.id, r.id === reticleId)
-  ret.hidden = !me.hp || !canWalk(s) || !deployed(s, me, now) || !!me.driving || !!me.piloting || !!me.swimming
+  const showReticle = specActive
+    ? !!(
+        specSnap.mode === 'first' &&
+        watch?.hp &&
+        canWalk(s) &&
+        deployed(s, watch, now) &&
+        !watch.driving &&
+        !watch.piloting &&
+        !watch.swimming
+      )
+    : !!(me.hp && canWalk(s) && deployed(s, me, now) && !me.driving && !me.piloting && !me.swimming)
+  ret.hidden = !showReticle
   const announcement = byId('announcer')
   let title = '',
     sub = ''
@@ -1146,14 +1332,21 @@ export function hud(s, me, now, spectating, practice, reticleId = 'cross', heldN
             : 'Defenders win'
           : teams[s.winner] + (landing ? ' win' : ' wins')
     sub = (s.roundReason ? s.roundReason + '  ·  ' : '') + 'Next round in ' + seconds
-  } else if (!me.hp) {
-    title = spectating ? 'Watching ' + spectating.name : 'Spectating'
-    sub = 'Back in next round'
   }
   announcement.hidden = !title
   announcement.firstElementChild.textContent = sub
   announcement.lastElementChild.textContent = title
-  drawPlan(byId('radar'), s, me, now)
+  drawPlan(
+    byId('radar'),
+    s,
+    me,
+    now,
+    specActive ? watch : null,
+    specActive && specSnap.mode === 'free' && specSnap.freePos
+      ? { pos: specSnap.freePos, yaw: specSnap.freeYaw }
+      : null,
+    !!(specActive && !isCompetitiveLiveLock(s, practice))
+  )
 }
 
 function fmtElapsed(ms) {
