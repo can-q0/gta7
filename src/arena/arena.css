@@ -389,6 +389,36 @@
 .ar-ember { color: #ffab68; } .ar-tide { color: #75d9cd; }
 .ar-game-tools { position: absolute; top: 18px; right: 20px; gap: 5px; }
 .ar-game-tools button { font-size: 13px; min-height: 31px; }
+.ar-fps {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 31px;
+  min-width: 72px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 245, 228, 0.2);
+  border-radius: 3px;
+  background: rgba(12, 20, 24, 0.86);
+  color: var(--ivory);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 6px 18px #080e1040;
+}
+.ar-fps i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #75d9cd;
+  box-shadow: 0 0 7px #75d9cd99;
+  flex: none;
+}
+.ar-fps b { font: 800 16px/1 Condensed, sans-serif; letter-spacing: .03em; color: #dffaf6; }
+.ar-fps small { font: 700 9.5px/1 Barlow, sans-serif; letter-spacing: .1em; color: rgba(214, 226, 222, 0.72); }
+.ar-fps.is-mid i { background: #ffb66c; box-shadow: 0 0 7px #ffb66caa; }
+.ar-fps.is-mid b { color: #ffd49e; }
+.ar-fps.is-low { border-color: rgba(255, 107, 87, 0.52); }
+.ar-fps.is-low i { background: #ff6b57; box-shadow: 0 0 8px #ff6b57cc; }
+.ar-fps.is-low b { color: #ff9c8e; }
 .ar-feed { position: absolute; right: 20px; top: 59px; display: grid; justify-items: end; gap: 3px; }
 .ar-feed > div { padding: 5px 9px; background: rgba(14, 24, 28, 0.86); border-right: 2px solid #d8ded238; font-size: 13px; }
 .ar-feed .icon { margin: 0 8px; }
@@ -524,9 +554,12 @@
   .ar-radar { width: 92px; }
   .ar-radar div { padding-inline: 5px; font-size: 9px; white-space: nowrap; }
   .ar-led { margin-right: 4px; }
-  .ar-game-tools { flex-direction: column; gap: 3px; }
+  .ar-game-tools { flex-direction: column; align-items: flex-end; gap: 3px; }
   .ar-game-tools button { min-height: 24px; }
-  .ar-feed { top: 80px; right: 10px; }
+  .ar-fps { min-height: 22px; min-width: 58px; padding: 0 6px; gap: 4px; }
+  .ar-fps b { font-size: 13px; }
+  .ar-fps small { font-size: 8.5px; }
+  .ar-feed { top: 112px; right: 10px; }
 }
 @media (max-height: 560px) {
   .ar-operator { top: 58px; padding: 7px 12px 7px 8px; }

@@ -147,6 +147,14 @@ class ArenaGame {
     if (smokeEl) smokeEl.style.opacity = '0'
     this.lastFlashOpacity = '0'
     this.lastSmokeOpacity = '0'
+    this.fpsFrames = 0
+    this.fpsWindowStart = 0
+    this.lastFpsText = ''
+    this.lastFpsState = ''
+    const fpsValEl = byId('fps-val')
+    if (fpsValEl) fpsValEl.textContent = '--'
+    const fpsEl = byId('fps')
+    if (fpsEl) fpsEl.classList.remove('is-mid', 'is-low')
     this.lastReticleGap = -1
     this.lastHurtOpacity = ''
     this.lastCinOpacity = ''
@@ -746,6 +754,14 @@ class ArenaGame {
     if (smokeEl) smokeEl.style.opacity = '0'
     this.lastFlashOpacity = '0'
     this.lastSmokeOpacity = '0'
+    this.fpsFrames = 0
+    this.fpsWindowStart = 0
+    this.lastFpsText = ''
+    this.lastFpsState = ''
+    const fpsValEl = byId('fps-val')
+    if (fpsValEl) fpsValEl.textContent = '--'
+    const fpsEl = byId('fps')
+    if (fpsEl) fpsEl.classList.remove('is-mid', 'is-low')
     this.code = this.id = ''
     this.practice = false
     this.soloTicket = null
@@ -1440,7 +1456,43 @@ class ArenaGame {
     requestAnimationFrame((next) => this.frame(next))
     const dt = Math.min(0.14, Math.max(0, (t - this.last) / 1000))
     this.last = t
-    if (document.hidden) return
+    if (document.hidden) {
+      this.fpsFrames = 0
+      this.fpsWindowStart = 0
+      return
+    }
+    if (this.playing) {
+      if (!this.fpsWindowStart) {
+        this.fpsWindowStart = t
+        this.fpsFrames = 0
+      } else {
+        this.fpsFrames++
+        const elapsed = t - this.fpsWindowStart
+        if (elapsed >= 250) {
+          const fps = Math.max(0, Math.round((this.fpsFrames * 1000) / elapsed))
+          const text = String(fps)
+          const state = fps >= 50 ? 'good' : fps >= 30 ? 'mid' : 'low'
+          if (text !== this.lastFpsText) {
+            this.lastFpsText = text
+            const valEl = byId('fps-val')
+            if (valEl) valEl.textContent = text
+          }
+          if (state !== this.lastFpsState) {
+            this.lastFpsState = state
+            const fpsEl = byId('fps')
+            if (fpsEl) {
+              fpsEl.classList.toggle('is-mid', state === 'mid')
+              fpsEl.classList.toggle('is-low', state === 'low')
+            }
+          }
+          this.fpsFrames = 0
+          this.fpsWindowStart = t
+        }
+      }
+    } else if (this.fpsWindowStart) {
+      this.fpsFrames = 0
+      this.fpsWindowStart = 0
+    }
     if (this.queueMode && t - this.lastQueueTick > 500) {
       this.lastQueueTick = t
       this.updateQueueUi()
