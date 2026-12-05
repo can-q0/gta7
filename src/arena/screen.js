@@ -1269,37 +1269,58 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
 
       if (plantingWatch) {
         const entered = prog < 0.12 ? 0 : prog >= 0.78 ? BOMB_CODE_DIGITS.length : Math.min(BOMB_CODE_DIGITS.length, Math.floor(((prog - 0.12) / 0.66) * BOMB_CODE_DIGITS.length) + 1)
-        byId('ba-title').textContent = specActive ? `${watch.name.toUpperCase()} · PLANTING` : 'PLANTING C4'
+        const titleTxt = specActive ? `${watch.name.toUpperCase()} · PLANTING` : 'PLANTING C4'
+        const titleEl = byId('ba-title')
+        if (titleEl.textContent !== titleTxt) titleEl.textContent = titleTxt
         const badge = byId('ba-badge')
-        badge.textContent = prog >= 0.78 ? 'PLACING' : 'ARMING'
-        badge.className = 'ar-ba-badge is-plant'
-        byId('ba-code').innerHTML = BOMB_CODE_DIGITS.map((d, idx) =>
-          `<span class="ar-ba-digit${idx < entered ? ' is-lit' : idx === entered && prog >= 0.12 ? ' is-cur' : ''}">${idx < entered ? d : '·'}</span>`
-        ).join('')
-        byId('ba-hint').textContent = specActive ? 'Arming objective charge' : 'Release E to cancel'
+        const badgeTxt = prog >= 0.78 ? 'PLACING' : 'ARMING'
+        if (badge.textContent !== badgeTxt) badge.textContent = badgeTxt
+        if (badge.className !== 'ar-ba-badge is-plant') badge.className = 'ar-ba-badge is-plant'
+        const codeEl = byId('ba-code')
+        const codeKey = `p:${entered}:${prog >= 0.12 ? 1 : 0}`
+        if (codeEl.dataset.key !== codeKey) {
+          codeEl.dataset.key = codeKey
+          codeEl.innerHTML = BOMB_CODE_DIGITS.map((d, idx) =>
+            `<span class="ar-ba-digit${idx < entered ? ' is-lit' : idx === entered && prog >= 0.12 ? ' is-cur' : ''}">${idx < entered ? d : '·'}</span>`
+          ).join('')
+        }
+        const hintTxt = specActive ? 'Arming objective charge' : 'Release E to cancel'
+        const hintEl = byId('ba-hint')
+        if (hintEl.textContent !== hintTxt) hintEl.textContent = hintTxt
       } else {
         const fuseLeft = Math.max(0, ((bomb.detonateAt || now) - now) / 1000)
         const noTime = remSec > fuseLeft + 0.12
-        byId('ba-title').textContent = specActive ? `${watch.name.toUpperCase()} · DEFUSING` : 'DEFUSING C4'
+        const titleTxt = specActive ? `${watch.name.toUpperCase()} · DEFUSING` : 'DEFUSING C4'
+        const titleEl = byId('ba-title')
+        if (titleEl.textContent !== titleTxt) titleEl.textContent = titleTxt
         const badge = byId('ba-badge')
-        badge.textContent = noTime ? 'NO TIME' : 'IN TIME'
-        badge.className = `ar-ba-badge ${noTime ? 'is-late' : 'is-defuse'}`
+        const badgeTxt = noTime ? 'NO TIME' : 'IN TIME'
+        const badgeCls = `ar-ba-badge ${noTime ? 'is-late' : 'is-defuse'}`
+        if (badge.textContent !== badgeTxt) badge.textContent = badgeTxt
+        if (badge.className !== badgeCls) badge.className = badgeCls
         const stages = ['SYNC', 'W1', 'W2', 'CUT']
         const doneCount = Math.floor(prog * 4)
-        byId('ba-code').innerHTML = stages.map((st, idx) =>
-          `<span class="ar-ba-wire${idx < doneCount ? ' is-cut' : idx === doneCount ? ' is-cur' : ''}">${st}</span>`
-        ).join('')
-        byId('ba-hint').textContent = specActive ? 'Disarming objective charge' : 'Release E to cancel'
+        const codeEl = byId('ba-code')
+        const codeKey = `d:${doneCount}`
+        if (codeEl.dataset.key !== codeKey) {
+          codeEl.dataset.key = codeKey
+          codeEl.innerHTML = stages.map((st, idx) =>
+            `<span class="ar-ba-wire${idx < doneCount ? ' is-cut' : idx === doneCount ? ' is-cur' : ''}">${st}</span>`
+          ).join('')
+        }
+        const hintTxt = specActive ? 'Disarming objective charge' : 'Release E to cancel'
+        const hintEl = byId('ba-hint')
+        if (hintEl.textContent !== hintTxt) hintEl.textContent = hintTxt
       }
     }
   }
 
   // Context action prompt + mobile touch controls
-  const canDriveBoat = !!(landing && canWalk(s) && me.hp && (me.driving || nearHelm(me, s, now)))
+  const canDriveBoat = !!(landing && canWalk(s) && me?.hp && (me.driving || nearHelm(me, s, now)))
   const showHelmHint = !!(
     landing &&
     canWalk(s) &&
-    me.hp &&
+    me?.hp &&
     meRaider &&
     me.riding &&
     boat &&

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   STEP,
   addFighter,
@@ -224,4 +225,23 @@ test('Bomb placement helper falls back safely near walls, segment LOS detects bl
     audio.play(cue, false)
     audio.play(cue, true)
   }
+})
+
+test('Bomb planting & defusal pre-warm GPU rigs, share materials, skip LCD mipmaps, and avoid HUD backdrop-filter stalls', () => {
+  const bombSrc = readFileSync(new URL('../src/arena/bomb-models.js', import.meta.url), 'utf8')
+  const viewSrc = readFileSync(new URL('../src/arena/view.js', import.meta.url), 'utf8')
+  const cssSrc = readFileSync(new URL('../src/arena/arena.css', import.meta.url), 'utf8')
+  const screenSrc = readFileSync(new URL('../src/arena/screen.js', import.meta.url), 'utf8')
+
+  assert.ok(bombSrc.includes('function sharedBombMaterials()'), 'all bomb meshes share cached PBR materials')
+  assert.ok(bombSrc.includes('texture.generateMipmaps = false'), 'LCD CanvasTexture disables synchronous mipmap generation')
+  assert.ok(bombSrc.includes('warmupMeshes.push(charge, defuseRig, c4.cutWires, blast)'), 'world C4 & defusal rig pre-warm at map load')
+  assert.ok(viewSrc.includes('this.bombRig = buildBombViewModel(this.rig)'), '1st-person bomb rig pre-built at startup')
+  assert.ok(viewSrc.includes('this.warmupHandBombRig()'), '1st-person C4 & defusal rig pre-warmed at startup')
+  assert.ok(viewSrc.includes('const bombProp = buildAvatarBombProp(figure)'), '3rd-person avatar bomb prop pre-built at avatar creation')
+  const bombHudLine = cssSrc.split('\n').find((l) => l.startsWith('.ar-bomb-hud {')) || ''
+  const bombActLine = cssSrc.split('\n').find((l) => l.startsWith('.ar-bomb-action {')) || ''
+  assert.ok(!bombHudLine.includes('backdrop-filter'), '.ar-bomb-hud avoids WebGL backdrop-filter readback stall')
+  assert.ok(!bombActLine.includes('backdrop-filter'), '.ar-bomb-action avoids WebGL backdrop-filter readback stall')
+  assert.ok(screenSrc.includes('codeEl.dataset.key !== codeKey'), 'bomb HUD caches code cells instead of rewriting innerHTML every tick')
 })

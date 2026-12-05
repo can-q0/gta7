@@ -420,5 +420,5 @@ test('Frag and C4 explosions use pre-warmed zero-allocation VFX pools with Insta
   assert.ok(!grenadeEffectBody.includes('new T.MeshBasicMaterial'), 'grenadeEffect allocates zero materials at detonation')
   assert.ok(!grenadeEffectBody.includes('new T.SpriteMaterial'), 'grenadeEffect allocates zero SpriteMaterials at detonation')
   assert.ok(bombSrc.includes('scene.add(localLight)'), 'C4 localLight stays permanently mounted on scene for constant numPointLights')
-  assert.ok(bombSrc.includes('warmupMeshes.push(blast)'), 'C4 detonation blast registers for map-load GPU shader warmup')
+  assert.ok(/warmupMeshes\.push\([^)]*blast\)/.test(bombSrc), 'C4 detonation blast registers for map-load GPU shader warmup')
 })

@@ -555,6 +555,7 @@ function avatar(scene, team) {
     }
   })
   const props = []
+  const bombProp = buildAvatarBombProp(figure)
   const shade = new T.Mesh(
     new T.PlaneGeometry(1.18, 1.18),
     new T.MeshBasicMaterial({
@@ -574,6 +575,7 @@ function avatar(scene, team) {
     shoulders,
     legs,
     props,
+    bombProp,
     shade,
     kick: 0,
     stride: 0,
@@ -727,9 +729,10 @@ export class ArenaView {
     this.bob = 0
     this.airborne = 0
     this.moveSway = 0
-    this.bombRig = null
+    this.bombRig = buildBombViewModel(this.rig)
     this.bombRecoverAge = 9
     this.wasBombBusy = false
+    this.handWarmed = false
     this.smoothEyeH = null
     this.finishId = 'steel'
     this.marketStudio = null
@@ -806,6 +809,10 @@ export class ArenaView {
       this.handScene.environment = hdrEnv
       setWeaponEnvMap(hdrEnv)
     }
+    if (!this.handWarmed && this.bombRig) {
+      this.handWarmed = true
+      this.warmupHandBombRig()
+    }
     for (const a of this.avatars?.values() || []) this.scene.add(a.root, a.shade)
     for (const t of this.traces || []) {
       t.streak.removeFromParent()
@@ -850,8 +857,10 @@ export class ArenaView {
       p0.material.opacity = 0.05
       for (const item of saved) {
         item.obj.visible = true
-        item.obj.position.set(0, 6, -2.5)
-        item.obj.scale.setScalar(0.001)
+        if (item.obj.parent === scene) {
+          item.obj.position.set(0, 6, -2.5)
+          item.obj.scale.setScalar(0.001)
+        }
       }
       const prevShadow = this.gl.shadowMap.needsUpdate
       this.gl.shadowMap.needsUpdate = false
@@ -873,6 +882,40 @@ export class ArenaView {
       this.eye.position.copy(prevPos)
       this.eye.rotation.copy(prevRot)
       this.eye.updateMatrixWorld()
+    } catch {
+      /* Safe no-op in headless/non-WebGL environments */
+    }
+  }
+  warmupHandBombRig() {
+    // Pre-compile all 1st-person C4 planting & defusal kit PBR/envMap shaders + upload LCD CanvasTextures
+    // once at startup so pressing E to plant or defuse has 0ms shader/geometry/texture hitch!
+    try {
+      if (!this.bombRig) return
+      if (this.frame.width < 4 || this.frame.height < 4) this.frame.setSize(64, 64)
+      const prevRigPos = this.rig.position.clone()
+      const prevRigScale = this.rig.scale.clone()
+      const prevVis = this.bombRig.root.visible
+      const prevPlantVis = this.bombRig.plantGroup.visible
+      const prevDefuseVis = this.bombRig.defuseGroup.visible
+
+      this.rig.position.set(0, 0, -0.5)
+      this.rig.scale.setScalar(0.001)
+      this.bombRig.root.visible = true
+      this.bombRig.plantGroup.visible = true
+      this.bombRig.defuseGroup.visible = true
+      this.rig.updateMatrixWorld(true)
+
+      this.gl.setRenderTarget(this.frame)
+      this.gl.clear()
+      this.gl.render(this.handScene, this.handEye)
+      this.gl.setRenderTarget(null)
+
+      this.bombRig.root.visible = prevVis
+      this.bombRig.plantGroup.visible = prevPlantVis
+      this.bombRig.defuseGroup.visible = prevDefuseVis
+      this.rig.position.copy(prevRigPos)
+      this.rig.scale.copy(prevRigScale)
+      this.rig.updateMatrixWorld(true)
     } catch {
       /* Safe no-op in headless/non-WebGL environments */
     }

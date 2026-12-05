@@ -1079,11 +1079,11 @@
 #ar-touch-drive.is-driving { border-color:#75d9cd; background:#132a2de8; color:#dffaf6; }
 #ar-touch-plant { border-color:#ff8469; background:#341c1ae8; color:#ffd7ce; font-weight:700; }
 #ar-touch-up, #ar-touch-down { border-color:#75d9cd; background:#14282ce8; color:#d7f7f2; font-weight:700; }
-.ar-bomb-hud { position:absolute; left:50%; top:92px; transform:translateX(-50%); width:min(316px,84vw); padding:7px 12px; background:rgba(15,20,26,.92); border:1px solid #ff7a5c88; border-radius:2px; text-align:center; backdrop-filter:blur(6px); transition:border-color .18s ease, box-shadow .18s ease; }
-.ar-bomb-hud.is-crit { border-color:#ff453acc; box-shadow:0 0 18px rgba(255,59,48,.36); animation:arBombPulse .65s ease-in-out infinite alternate; }
-.ar-bomb-hud.is-defuse { border-color:#5ef0ffaa; box-shadow:0 0 14px rgba(94,240,255,.22); }
-.ar-bomb-hud.is-safe { border-color:#69e8a8aa; box-shadow:0 0 14px rgba(105,232,168,.24); }
-@keyframes arBombPulse { from { box-shadow:0 0 8px rgba(255,59,48,.22); } to { box-shadow:0 0 22px rgba(255,59,48,.52); } }
+.ar-bomb-hud { position:absolute; left:50%; top:92px; transform:translateX(-50%); width:min(316px,84vw); padding:7px 12px; background:rgba(13,18,24,.94); border:1px solid #ff7a5c88; border-radius:2px; text-align:center; contain:layout style paint; }
+.ar-bomb-hud.is-crit { border-color:#ff453add; animation:arBombPulse .65s ease-in-out infinite alternate; }
+.ar-bomb-hud.is-defuse { border-color:#5ef0ffcc; }
+.ar-bomb-hud.is-safe { border-color:#69e8a8cc; }
+@keyframes arBombPulse { from { border-color:#ff453a88; } to { border-color:#ff6b57ff; } }
 .ar-bomb-hud > div { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:4px; }
 .ar-bomb-hud small { font:700 10px/1 Barlow,sans-serif; letter-spacing:.1em; color:#ffd7b5; }
 .ar-bomb-hud b { font:800 18px/1 Condensed,sans-serif; color:#fff2dc; font-variant-numeric:tabular-nums; }
@@ -1096,10 +1096,10 @@
 .ar-bomb-hud > i > b.is-safe { background:#69e8a8; }
 .ar-bomb-hud em { display:block; font-style:normal; font-size:10px; letter-spacing:.05em; color:#e6ded0; }
 
-/* Centered Tactical Radial Plant / Defuse Action Overlay */
-.ar-bomb-action { position:absolute; left:50%; bottom:126px; transform:translateX(-50%); display:flex; align-items:center; gap:12px; padding:9px 14px 9px 10px; background:rgba(12,18,24,.88); border:1px solid #ffba6688; border-radius:4px; backdrop-filter:blur(8px); pointer-events:none; box-shadow:0 10px 28px rgba(0,0,0,.45); min-width:254px; }
-.ar-bomb-action.is-defuse { border-color:#66f2ff99; box-shadow:0 10px 28px rgba(8,26,34,.55), 0 0 18px rgba(102,242,255,.16); }
-.ar-bomb-action.is-plant { border-color:#ffba6699; box-shadow:0 10px 28px rgba(24,14,8,.55), 0 0 18px rgba(255,186,102,.16); }
+/* Centered Tactical Radial Plant / Defuse Action Overlay (zero backdrop-filter over WebGL canvas!) */
+.ar-bomb-action { position:absolute; left:50%; bottom:126px; transform:translateX(-50%); display:flex; align-items:center; gap:12px; padding:9px 14px 9px 10px; background:rgba(11,16,22,.94); border:1px solid #ffba6699; border-radius:4px; pointer-events:none; min-width:254px; contain:layout style paint; }
+.ar-bomb-action.is-defuse { border-color:#66f2ffbb; }
+.ar-bomb-action.is-plant { border-color:#ffba66bb; }
 .ar-ba-ring { position:relative; width:60px; height:60px; flex:0 0 60px; display:grid; place-items:center; }
 .ar-ba-ring svg { transform:rotate(-90deg); display:block; }
 .ar-ba-track { fill:none; stroke:rgba(255,255,255,.12); stroke-width:4.5; }

@@ -40,25 +40,33 @@ function curvedWire(parent, points, radius, mat) {
   return m
 }
 
-function createBombMaterials() {
-  return {
-    brick: new T.MeshStandardMaterial({ color: '#45513d', roughness: 0.84, metalness: 0.06 }),
-    brickWrap: new T.MeshStandardMaterial({ color: '#333b2e', roughness: 0.9, metalness: 0.04 }),
-    strap: new T.MeshStandardMaterial({ color: '#1b1f22', roughness: 0.86, metalness: 0.12 }),
-    buckle: new T.MeshStandardMaterial({ color: '#6b747c', roughness: 0.34, metalness: 0.82 }),
-    chassis: new T.MeshStandardMaterial({ color: '#1f252b', roughness: 0.44, metalness: 0.56 }),
-    bezel: new T.MeshStandardMaterial({ color: '#111519', roughness: 0.36, metalness: 0.48 }),
-    brass: new T.MeshStandardMaterial({ color: '#c9a653', roughness: 0.3, metalness: 0.86 }),
-    wireRed: new T.MeshStandardMaterial({ color: '#cf382b', roughness: 0.52, metalness: 0.14 }),
-    wireAmber: new T.MeshStandardMaterial({ color: '#e0a02b', roughness: 0.52, metalness: 0.14 }),
-    wireCyan: new T.MeshStandardMaterial({ color: '#3bc6d6', roughness: 0.46, metalness: 0.16 }),
-    toolBody: new T.MeshStandardMaterial({ color: '#273038', roughness: 0.4, metalness: 0.65 }),
-    toolGrip: new T.MeshStandardMaterial({ color: '#d46a29', roughness: 0.64, metalness: 0.12 }),
-    steel: new T.MeshStandardMaterial({ color: '#9ca8b2', roughness: 0.28, metalness: 0.88 })
+let cachedBombMaterials = null
+function sharedBombMaterials() {
+  if (!cachedBombMaterials) {
+    cachedBombMaterials = {
+      brick: new T.MeshStandardMaterial({ color: '#45513d', roughness: 0.84, metalness: 0.06 }),
+      brickWrap: new T.MeshStandardMaterial({ color: '#333b2e', roughness: 0.9, metalness: 0.04 }),
+      strap: new T.MeshStandardMaterial({ color: '#1b1f22', roughness: 0.86, metalness: 0.12 }),
+      buckle: new T.MeshStandardMaterial({ color: '#6b747c', roughness: 0.34, metalness: 0.82 }),
+      chassis: new T.MeshStandardMaterial({ color: '#1f252b', roughness: 0.44, metalness: 0.56 }),
+      bezel: new T.MeshStandardMaterial({ color: '#111519', roughness: 0.36, metalness: 0.48 }),
+      keyIdle: new T.MeshStandardMaterial({ color: '#343c44', roughness: 0.45, metalness: 0.22 }),
+      brass: new T.MeshStandardMaterial({ color: '#c9a653', roughness: 0.3, metalness: 0.86 }),
+      wireRed: new T.MeshStandardMaterial({ color: '#cf382b', roughness: 0.52, metalness: 0.14 }),
+      wireAmber: new T.MeshStandardMaterial({ color: '#e0a02b', roughness: 0.52, metalness: 0.14 }),
+      wireCyan: new T.MeshStandardMaterial({ color: '#3bc6d6', roughness: 0.46, metalness: 0.16 }),
+      toolBody: new T.MeshStandardMaterial({ color: '#273038', roughness: 0.4, metalness: 0.65 }),
+      toolGrip: new T.MeshStandardMaterial({ color: '#d46a29', roughness: 0.64, metalness: 0.12 }),
+      steel: new T.MeshStandardMaterial({ color: '#9ca8b2', roughness: 0.28, metalness: 0.88 }),
+      clamp: new T.MeshStandardMaterial({ color: '#2b3942', roughness: 0.38, metalness: 0.72 }),
+      cyanGlow: new T.MeshBasicMaterial({ color: new T.Color('#5ef0ff').multiplyScalar(2.0) }),
+      staticLcd: new T.MeshBasicMaterial({ color: new T.Color('#7bd8a8').multiplyScalar(1.2) })
+    }
   }
+  return cachedBombMaterials
 }
 
-function createLcdDisplay(width = 160, height = 64) {
+function createLcdDisplay(width = 128, height = 52) {
   let canvas = null
   let ctx = null
   let texture = null
@@ -69,6 +77,7 @@ function createLcdDisplay(width = 160, height = 64) {
     ctx = canvas.getContext('2d')
     texture = new T.CanvasTexture(canvas)
     texture.colorSpace = T.SRGBColorSpace
+    texture.generateMipmaps = false
     texture.minFilter = T.LinearFilter
     texture.magFilter = T.LinearFilter
   }
@@ -78,7 +87,9 @@ function createLcdDisplay(width = 160, height = 64) {
   })
   let lastKey = ''
   const paint = (topText, mainText, accent = '#7df0b8', bg = '#0a1914', progress = -1) => {
-    const key = `${topText}|${mainText}|${accent}|${bg}|${Math.round(progress * 40)}`
+    // Only re-upload the CanvasTexture on discrete text or coarse bar steps (eliminates per-frame GPU texture upload stalls!)
+    const barStep = progress >= 0 ? Math.round(progress * 8) : -1
+    const key = `${topText}|${mainText}|${accent}|${bg}|${barStep}`
     if (key === lastKey) return
     lastKey = key
     if (!ctx || !texture) {
@@ -87,25 +98,24 @@ function createLcdDisplay(width = 160, height = 64) {
     }
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, width, height)
-    // Subtle scanline & recessed frame
     ctx.strokeStyle = accent + '55'
     ctx.lineWidth = 2
     ctx.strokeRect(2, 2, width - 4, height - 4)
     ctx.fillStyle = accent + 'bb'
-    ctx.font = '700 12px monospace'
+    ctx.font = '700 10px monospace'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
-    ctx.fillText(topText, 9, 7)
+    ctx.fillText(topText, 7, 5)
     ctx.fillStyle = accent
-    ctx.font = '700 24px monospace'
+    ctx.font = '700 19px monospace'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText(mainText, width * 0.5, progress >= 0 ? height * 0.54 : height * 0.62)
     if (progress >= 0) {
-      const bx = 9,
-        by = height - 11,
-        bw = width - 18,
-        bh = 5
+      const bx = 7,
+        by = height - 9,
+        bw = width - 14,
+        bh = 4
       ctx.fillStyle = '#071014'
       ctx.fillRect(bx, by, bw, bh)
       ctx.fillStyle = accent
@@ -124,7 +134,7 @@ function createLcdDisplay(width = 160, height = 64) {
  */
 export function buildC4Core({ withDynamicLcd = true, withKeys = true } = {}) {
   const root = new T.Group()
-  const M = createBombMaterials()
+  const M = sharedBombMaterials()
 
   // Twin side-by-side beveled olive C4 demolition blocks resting cleanly on y = 0
   pad(root, -0.095, 0.056, 0, 0.175, 0.112, 0.27, M.brick, 0.012)
@@ -155,29 +165,25 @@ export function buildC4Core({ withDynamicLcd = true, withKeys = true } = {}) {
 
   // Backlit LCD timer/code display recessed on upper-left of detonator housing
   pad(root, -0.058, 0.152, -0.044, 0.158, 0.008, 0.072, M.bezel, 0.002)
-  const lcd = withDynamicLcd ? createLcdDisplay(160, 64) : null
-  const lcdMat = lcd ? lcd.mat : new T.MeshBasicMaterial({ color: new T.Color('#7bd8a8').multiplyScalar(1.2) })
+  const lcd = withDynamicLcd ? createLcdDisplay(128, 52) : null
+  const lcdMat = lcd ? lcd.mat : M.staticLcd
   const lcdPlane = mesh(root, new T.PlaneGeometry(0.142, 0.058), lcdMat, -0.058, 0.157, -0.044)
   lcdPlane.rotation.x = -Math.PI / 2
 
-  // 3x4 tactile illuminated numeric keypad on right/lower deck
+  // 3x4 tactile illuminated numeric keypad on right/lower deck (all idle keys share 1 PBR material + 1 lit material!)
   const keyMeshes = {}
   const keyBaseY = 0.155
+  const keyLitMat = withKeys ? new T.MeshBasicMaterial({ color: new T.Color('#ffbe55').multiplyScalar(1.85) }) : null
+  let activeKeyLabel = ''
   if (withKeys) {
     pad(root, 0.068, 0.151, 0.016, 0.118, 0.006, 0.146, M.bezel, 0.002)
+    const keyGeo = new RoundedBoxGeometry(0.024, 0.008, 0.022, 1, 0.002)
     for (const label of KEY_LABELS) {
       const [col, row] = KEY_POSITIONS[label]
       const kx = 0.068 + col * 0.033
       const kz = 0.016 + row * 0.031
-      const kMat = new T.MeshStandardMaterial({
-        color: '#343c44',
-        emissive: new T.Color('#000000'),
-        emissiveIntensity: 0,
-        roughness: 0.45,
-        metalness: 0.22
-      })
-      const km = pad(root, kx, keyBaseY, kz, 0.024, 0.008, 0.022, kMat, 0.002)
-      keyMeshes[label] = { mesh: km, mat: kMat, x: kx, y: keyBaseY, z: kz }
+      const km = mesh(root, keyGeo, M.keyIdle, kx, keyBaseY, kz)
+      keyMeshes[label] = { mesh: km, x: kx, y: keyBaseY, z: kz }
     }
   } else {
     pad(root, 0.068, 0.153, 0.016, 0.11, 0.008, 0.138, M.bezel, 0.002)
@@ -276,19 +282,24 @@ export function buildC4Core({ withDynamicLcd = true, withKeys = true } = {}) {
   )
   cutWires.visible = false
 
-  // Highlighting a specific keypad button cleanly
+  // Highlighting a specific keypad button cleanly using 1 shared idle + 1 lit material (O(1), zero material churn!)
   const highlightKey = (digit, pressAmount = 0, tint = '#ffb85c') => {
-    for (const [lbl, k] of Object.entries(keyMeshes)) {
-      const hit = lbl === digit && pressAmount > 0.02
-      k.mesh.position.y = k.y - (hit ? 0.0038 * pressAmount : 0)
-      if (hit) {
-        k.mat.emissive.set(tint)
-        k.mat.emissiveIntensity = 1.9 * pressAmount
-      } else {
-        k.mat.emissive.set('#000000')
-        k.mat.emissiveIntensity = 0
+    if (!keyLitMat) return
+    const nextLit = digit && pressAmount > 0.02 ? digit : ''
+    if (activeKeyLabel && activeKeyLabel !== nextLit) {
+      const prev = keyMeshes[activeKeyLabel]
+      if (prev) {
+        prev.mesh.position.y = prev.y
+        prev.mesh.material = M.keyIdle
       }
     }
+    if (nextLit && keyMeshes[nextLit]) {
+      const cur = keyMeshes[nextLit]
+      cur.mesh.position.y = cur.y - 0.0038 * pressAmount
+      cur.mesh.material = keyLitMat
+      keyLitMat.color.set(tint).multiplyScalar(1.2 + 0.9 * pressAmount)
+    }
+    activeKeyLabel = nextLit
   }
 
   return {
@@ -339,10 +350,9 @@ export function buildWorldBombVisuals(scene) {
 
   // Active defusal bypass clamp + micro-spark burst mounted directly on the world C4 while defusing!
   const defuseRig = group(charge)
-  const clampMat = new T.MeshStandardMaterial({ color: '#2b3942', roughness: 0.38, metalness: 0.72 })
-  const cyanGlow = new T.MeshBasicMaterial({ color: new T.Color('#5ef0ff').multiplyScalar(2.2) })
-  pad(defuseRig, 0.02, 0.24, -0.15, 0.14, 0.036, 0.068, clampMat, 0.005)
-  box(defuseRig, 0.02, 0.262, -0.15, 0.09, 0.008, 0.026, cyanGlow)
+  const M = sharedBombMaterials()
+  pad(defuseRig, 0.02, 0.24, -0.15, 0.14, 0.036, 0.068, M.clamp, 0.005)
+  box(defuseRig, 0.02, 0.262, -0.15, 0.09, 0.008, 0.026, M.cyanGlow)
   // Dual micro-spark pools around the terminal wires
   const sparks = []
   const sparkGeo = new T.SphereGeometry(0.014, 6, 5)
@@ -414,7 +424,7 @@ export function buildWorldBombVisuals(scene) {
   blast.add(wave)
 
   if (!scene.userData.warmupMeshes) scene.userData.warmupMeshes = []
-  scene.userData.warmupMeshes.push(blast)
+  scene.userData.warmupMeshes.push(charge, defuseRig, c4.cutWires, blast)
 
   let blastStart = -1
   let blastRound = -1
@@ -468,7 +478,8 @@ export function buildWorldBombVisuals(scene) {
       localLight.position.set(charge.position.x, charge.position.y + 0.38, charge.position.z)
       if (defusing) {
         const dp = Math.max(0, Math.min(1, bomb.defuseProgress || 0))
-        c4.lcd?.paint('BYPASS', `${Math.round(dp * 100)}%`, '#66f2ff', '#071b22', dp)
+        const pctStep = Math.min(100, Math.round((dp * 100) / 5) * 5)
+        c4.lcd?.paint('BYPASS', `${pctStep}%`, '#66f2ff', '#071b22', dp)
         const cyanPulse = 0.5 + 0.5 * Math.sin(time * 18)
         c4.ledMat.color.set(blink ? '#ff3b30' : '#4a1412').multiplyScalar(blink ? 2.4 : 0.45)
         c4.auxLedMat.color.set('#5ef0ff').multiplyScalar(1.4 + cyanPulse * 1.4)
@@ -495,9 +506,10 @@ export function buildWorldBombVisuals(scene) {
         }
       } else {
         const crit = left < 8
+        const timerStr = left >= 10 ? Math.ceil(left) + 's' : (Math.ceil(left * 2) / 2).toFixed(1) + 's'
         c4.lcd?.paint(
           crit ? 'CRITICAL' : 'C4 ARMED',
-          left.toFixed(1) + 's',
+          timerStr,
           crit ? '#ff5547' : '#ff8c47',
           crit ? '#260808' : '#1f0d08',
           Math.max(0, Math.min(1, left / 35))
@@ -597,7 +609,7 @@ export function buildBombViewModel(parent) {
   const root = group(parent)
   root.visible = false
   const m = weaponFinishes()
-  const M = createBombMaterials()
+  const M = sharedBombMaterials()
 
   // =========================================================================
   // 1. FIRST-PERSON C4 PLANTING RIG (Left hand cradles C4, right finger keys code!)
@@ -647,7 +659,7 @@ export function buildBombViewModel(parent) {
   defLeft.rotation.set(0.32, 0.36, -0.14)
   pad(defLeft, 0, 0, 0, 0.112, 0.032, 0.168, M.toolBody, 0.006)
   pad(defLeft, 0, 0.018, -0.012, 0.094, 0.006, 0.088, M.bezel, 0.002)
-  const defLcd = createLcdDisplay(160, 64)
+  const defLcd = createLcdDisplay(128, 52)
   const defLcdPlane = mesh(defLeft, new T.PlaneGeometry(0.084, 0.052), defLcd.mat, 0, 0.022, -0.014)
   defLcdPlane.rotation.x = -Math.PI / 2
   const defLedMat = new T.MeshBasicMaterial({ color: new T.Color('#5ef0ff').multiplyScalar(2.0) })
@@ -820,12 +832,13 @@ export function buildBombViewModel(parent) {
 
       const stageLabel =
         p < 0.25 ? 'SYNCING' : p < 0.5 ? 'WIRE 1/3' : p < 0.75 ? 'WIRE 2/3' : 'FINAL CUT'
-      defLcd.paint(stageLabel, `${Math.round(p * 100)}%`, fuseLeft < 5 ? '#ffd266' : '#66f2ff', '#071a22', p)
+      const pctStep = Math.min(100, Math.round((p * 100) / 5) * 5)
+      defLcd.paint(stageLabel, `${pctStep}%`, fuseLeft < 5 ? '#ffd266' : '#66f2ff', '#071a22', p)
       defLedMat.color.set('#5ef0ff').multiplyScalar(1.4 + 1.2 * Math.abs(Math.sin(time * 12)))
     }
   }
 
-  return { root, update }
+  return { root, plantGroup, defuseGroup, update }
 }
 
 /**
@@ -838,10 +851,10 @@ export function buildAvatarBombProp(parent) {
   c4.root.rotation.set(0.35, Math.PI, 0)
   holder.add(c4.root)
 
-  const M = createBombMaterials()
+  const M = sharedBombMaterials()
   const tool = group(parent, 0.06, 0.88, -0.36)
   pad(tool, -0.12, 0.04, 0.02, 0.12, 0.036, 0.16, M.toolBody, 0.006)
-  box(tool, -0.12, 0.062, 0.01, 0.08, 0.008, 0.09, new T.MeshBasicMaterial({ color: new T.Color('#5ef0ff').multiplyScalar(1.8) }))
+  box(tool, -0.12, 0.062, 0.01, 0.08, 0.008, 0.09, M.cyanGlow)
   pad(tool, 0.08, 0, -0.02, 0.032, 0.024, 0.14, M.toolGrip, 0.005)
   pad(tool, 0.08, 0, -0.11, 0.022, 0.018, 0.07, M.steel, 0.003)
 
