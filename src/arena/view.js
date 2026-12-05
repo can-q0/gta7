@@ -60,6 +60,7 @@ import { buildAlpine } from './alpine-yard.js'
 import { buildBlackwater } from './blackwater-yard.js'
 import { buildYard } from './yard.js'
 import { grenadeModel, weapon, weaponPose } from './weapon-models.js'
+import { buildAvatarBombProp, buildBombViewModel } from './bomb-models.js'
 import { applyRankFinish, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
 import { MarketStudio } from './market-studio.js'
 import { SUN_DIR, arenaEnvMap } from './atmosphere.js'
@@ -545,6 +546,10 @@ export class ArenaView {
     this.bob = 0
     this.airborne = 0
     this.moveSway = 0
+    this.bombRig = null
+    this.bombRecoverAge = 9
+    this.wasBombBusy = false
+    this.smoothEyeH = null
     this.finishId = 'steel'
     this.marketStudio = null
     this.quality = 'high'
@@ -1436,21 +1441,54 @@ export class ArenaView {
           ? alpineCar.sway * ((p.cableBay || 0) === 0 ? 1 : -0.92)
           : 0
       const pApc = bwMap && p.inApc && bwConvoy ? bwConvoy.vehicles[p.apcIndex || 0] || bwConvoy.vehicles[0] : null
+      const pPlanting = !!(match?.bomb && match.bomb.state === 'carried' && match.bomb.planterId === p.id)
+      const pDefusing = !!(match?.bomb && match.bomb.state === 'planted' && match.bomb.defuserId === p.id)
+      const pBombBusy = pPlanting || pDefusing
       a.pivot.rotation.x =
         p.driving || p.piloting
           ? 0.08
+          : pBombBusy
+            ? pPlanting
+              ? 0.34
+              : 0.44
+            : pApc
+              ? -pApc.pitch * 0.55
+              : pCarSway
+                ? pCarSway * 0.45
+                : swimLean(p)
+      a.pivot.rotation.z = p.driving
+        ? -steer * 0.09
+        : pBombBusy
+          ? Math.sin(time * (pPlanting ? 7.5 : 6.4)) * 0.032
           : pApc
-            ? -pApc.pitch * 0.55
-            : pCarSway
-              ? pCarSway * 0.45
-              : swimLean(p)
-      a.pivot.rotation.z = p.driving ? -steer * 0.09 : pApc ? pApc.roll * 0.75 : pCarSway * 0.85
+            ? pApc.roll * 0.75
+            : pCarSway * 0.85
       for (const [i, joint] of a.shoulders.entries()) {
         if (p.driving || p.piloting) {
           // Animated driving/piloting posture: both arms reach forward to grip controls.
           const sideSign = i === 0 ? -1 : 1
           joint.rotation.x = -1.16 + sideSign * steer * 0.28
           joint.rotation.z = sideSign * 0.16 - steer * 0.15
+        } else if (pPlanting) {
+          // Left arm cradles C4 satchel while right arm rhythmically taps keypad!
+          const prog = match.bomb.plantProgress || 0
+          const placeDown = prog > 0.78 ? (prog - 0.78) / 0.22 : 0
+          if (i === 0) {
+            joint.rotation.x = -0.82 - placeDown * 0.42
+            joint.rotation.z = -0.22
+          } else {
+            joint.rotation.x = -0.94 - Math.abs(Math.sin(time * 10.5)) * 0.22 - placeDown * 0.36
+            joint.rotation.z = 0.24 + Math.sin(time * 5.2) * 0.09
+          }
+        } else if (pDefusing) {
+          // Kneeling forward: left arm holds cyber-bypass unit, right arm snips/works wires!
+          if (i === 0) {
+            joint.rotation.x = -1.04
+            joint.rotation.z = -0.18
+          } else {
+            joint.rotation.x = -1.16 - Math.sin(time * 8.6) * 0.16
+            joint.rotation.z = 0.22 + Math.cos(time * 6.4) * 0.11
+          }
         } else {
           const armStroke = stroke + i * Math.PI
           joint.rotation.x = p.swimming ? -1.1 + 1.22 * Math.sin(armStroke) : 0
@@ -1462,11 +1500,15 @@ export class ArenaView {
         hip.scale.y = 1 / a.root.scale.y
         hip.rotation.x = p.driving || p.inHeli
           ? 0.06
-          : p.swimming
-            ? 0.37 * Math.sin(stroke * 1.5 + i * Math.PI)
-            : climbing
-              ? 0.25 * Math.sin(motion.y * 5 + i * Math.PI)
-              : Math.sin(a.stride + i * Math.PI) * Math.min(0.55, a.speed * 0.11)
+          : pBombBusy
+            ? i === 0
+              ? 0.26
+              : -0.18
+            : p.swimming
+              ? 0.37 * Math.sin(stroke * 1.5 + i * Math.PI)
+              : climbing
+                ? 0.25 * Math.sin(motion.y * 5 + i * Math.PI)
+                : Math.sin(a.stride + i * Math.PI) * Math.min(0.55, a.speed * 0.11)
         thigh.rotation.x = foot.rotation.x = bend
         shin.rotation.x = -2 * bend
       })
@@ -1474,8 +1516,24 @@ export class ArenaView {
       const active = equipped(p)
       const prop = modelFor(a.props, a.figure, active)
       a.props.forEach(
-        (mesh, i) => (mesh.visible = !p.driving && !p.piloting && !p.swimming && i === active)
+        (mesh, i) => (mesh.visible = !p.driving && !p.piloting && !p.swimming && !pBombBusy && i === active)
       )
+      if (pBombBusy) {
+        if (!a.bombProp) a.bombProp = buildAvatarBombProp(a.figure)
+        const invY = 1 / Math.max(0.55, a.root.scale.y)
+        const placingInHands = pPlanting && (match.bomb.plantProgress || 0) < 0.84
+        a.bombProp.plantProp.visible = placingInHands
+        a.bombProp.defuseProp.visible = pDefusing
+        a.bombProp.plantProp.scale.y = invY
+        a.bombProp.defuseProp.scale.y = invY
+        if (placingInHands) {
+          const blink = Math.sin(time * 12) > 0
+          a.bombProp.ledMat.color.set(blink ? '#ffae42' : '#422014').multiplyScalar(blink ? 2.2 : 0.5)
+        }
+      } else if (a.bombProp) {
+        a.bombProp.plantProp.visible = false
+        a.bombProp.defuseProp.visible = false
+      }
       prop.rotation.x +=
         (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
       prop.scale.y = 1 / a.root.scale.y
@@ -1531,7 +1589,13 @@ export class ArenaView {
     this.kick *= Math.exp(-dt * 20)
     this.shake *= Math.exp(-dt * 7.5)
     this.nadeThrowAge += dt
-    const adsFocus = !!(vision && inHand && !heldNade && focus)
+    const subjectBombBusy = !!(
+      subject &&
+      match?.bomb &&
+      ((match.bomb.state === 'carried' && match.bomb.planterId === subject.id) ||
+        (match.bomb.state === 'planted' && match.bomb.defuserId === subject.id))
+    )
+    const adsFocus = !!(vision && inHand && !heldNade && !subjectBombBusy && focus)
     this.focus += (Number(adsFocus) - this.focus) * k
     const interiorFovBoost = bwInterior ? 6 * (1 - bwDoorEase) : 0
     const nextFov = freeCamSpec
@@ -1729,11 +1793,17 @@ export class ArenaView {
         const hw = heliWorld(heli, seat.x, seat.y, seat.z)
         this.cameraTarget.set(hw.x, hw.y + eyeHeight(subject) - 0.18, hw.z)
       } else {
+        const targetEyeH = eyeHeight(subject)
+        if (this.smoothEyeH == null || this.cameraOwner !== subject.id || this.cameraRound !== match.round) {
+          this.smoothEyeH = targetEyeH
+        } else {
+          this.smoothEyeH += (targetEyeH - this.smoothEyeH) * (1 - Math.exp(-dt * 18))
+        }
         this.cameraTarget.set(
           subjWorld ? subjWorld.x : subject.x,
           subject.y +
             deckLift(subject, subjLoc) +
-            eyeHeight(subject) +
+            this.smoothEyeH +
             (walking ? Math.sin(this.bob * 2) * 0.016 * moveAmt : 0),
           (subjWorld ? subjWorld.z : displayedZ(subject)) - (subject.towerLadder ? 0.24 : 0)
         )
@@ -1847,10 +1917,58 @@ export class ArenaView {
         : 0
     this.airborne += (Number(jumping) - this.airborne) * (1 - Math.exp(-dt * 14))
     this.moveSway += (strideAmt - this.moveSway) * (1 - Math.exp(-dt * 12))
-    const throwingNow = vision && this.nadeThrowAge < 0.24
-    const showNade = !!(vision && inHand && (heldNade || throwingNow))
+    const rigBomb = match?.bomb
+    const rigPlanting = !!(
+      inHand &&
+      rigHolder &&
+      rigBomb &&
+      rigBomb.state === 'carried' &&
+      rigBomb.planterId === rigHolder.id
+    )
+    const rigDefusing = !!(
+      inHand &&
+      rigHolder &&
+      rigBomb &&
+      rigBomb.state === 'planted' &&
+      rigBomb.defuserId === rigHolder.id
+    )
+    const showBombKit = rigPlanting || rigDefusing
+    if (showBombKit) {
+      this.wasBombBusy = true
+      this.bombRecoverAge = 0
+    } else if (this.wasBombBusy) {
+      this.wasBombBusy = false
+      this.bombRecoverAge = 0
+    } else {
+      this.bombRecoverAge = Math.min(9, this.bombRecoverAge + dt)
+    }
+    const throwingNow = vision && !showBombKit && this.nadeThrowAge < 0.24
+    const showNade = !!(vision && inHand && !showBombKit && (heldNade || throwingNow))
     const activeNadeType = heldNade || this.nadeThrowType || 'frag'
-    if (showNade) {
+    if (showBombKit) {
+      const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
+      for (const w of this.weapons) if (w) w.visible = false
+      for (const nMesh of Object.values(this.nadeModels)) nMesh.visible = false
+      if (!this.bombRig) this.bombRig = buildBombViewModel(this.rig)
+      if (rigPlanting) {
+        this.rig.position.set(0.01 * aspectScale, -0.108 + Math.sin(time * 2.1) * 0.003, -0.345)
+        this.rig.rotation.set(0.05, 0, 0)
+      } else {
+        this.rig.position.set(0, -0.102 + Math.sin(time * 2.4) * 0.004, -0.345)
+        this.rig.rotation.set(-0.08, 0, 0)
+      }
+      const fuseLeft = rigBomb.detonateAt ? Math.max(0, (rigBomb.detonateAt - now) / 1000) : 35
+      this.bombRig.update(
+        rigPlanting ? 'plant' : 'defuse',
+        rigPlanting ? rigBomb.plantProgress : rigBomb.defuseProgress,
+        time,
+        fuseLeft
+      )
+      this.flash.visible = false
+      this.muzzleSmoke.visible = false
+      this.muzzleLight.intensity = 0
+    } else if (showNade) {
+      if (this.bombRig) this.bombRig.update(null, 0, time)
       const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
       const strideSway = this.moveSway * (rigHolder.crouch ? 0.45 : 1)
       const throwT = throwingNow ? Math.min(1, this.nadeThrowAge / 0.24) : 0
@@ -1883,11 +2001,14 @@ export class ArenaView {
       this.muzzleSmoke.visible = false
       this.muzzleLight.intensity = 0
     } else if (inHand && rigHolder) {
+      if (this.bombRig) this.bombRig.update(null, 0, time)
       for (const nMesh of Object.values(this.nadeModels)) nMesh.visible = false
-      const recoverT =
+      const nadeRecover =
         vision && this.nadeThrowAge >= 0.24 && this.nadeThrowAge < 0.48
           ? 1 - (this.nadeThrowAge - 0.24) / 0.24
           : 0
+      const bombRecover = this.bombRecoverAge < 0.24 ? 1 - this.bombRecoverAge / 0.24 : 0
+      const recoverT = Math.max(nadeRecover, bombRecover)
       const rigGunIdx = equipped(rigHolder)
       const g = guns[rigGunIdx],
         reload = rigHolder.reloadAt ? Math.max(0, Math.min(1, (rigHolder.reloadAt - now) / g.reload)) : 0
@@ -1978,6 +2099,7 @@ export class ArenaView {
         }
       }
     } else {
+      if (this.bombRig) this.bombRig.update(null, 0, time)
       this.muzzleLight.intensity = 0
     }
     this.eye.updateMatrixWorld()
@@ -2049,6 +2171,7 @@ export class ArenaView {
       vision &&
       inHand &&
       !showNade &&
+      !showBombKit &&
       (match.phase === 'live' || (raid && match.phase === 'countdown')) &&
       guns[equipped(me)].family === 'Sniper' &&
       this.focus > 0.93
@@ -2345,6 +2468,30 @@ export function drawPlan(canvas, match, me, now, watchTarget = null, freeCam = n
       c.restore()
     }
   }
+  const drawBombBlip = (bomb) => {
+    if (!bomb || (bomb.state !== 'planted' && bomb.state !== 'defused')) return
+    const bx = X(bomb.x),
+      bz = Z(bomb.z)
+    const defused = bomb.state === 'defused'
+    const defusing = !defused && !!bomb.defuserId
+    const pulse = ((now ?? 0) % 950) / 950
+    c.save()
+    if (!defused) {
+      c.strokeStyle = defusing ? `rgba(102,242,255,${(1 - pulse) * 0.85})` : `rgba(255,77,59,${(1 - pulse) * 0.85})`
+      c.lineWidth = 1.4
+      c.beginPath()
+      c.arc(bx, bz, 3.6 + pulse * 6.8, 0, Math.PI * 2)
+      c.stroke()
+    }
+    c.fillStyle = defused ? '#69e8a8' : defusing ? '#66f2ff' : '#ff4d3b'
+    c.beginPath()
+    c.arc(bx, bz, 3.6, 0, Math.PI * 2)
+    c.fill()
+    c.strokeStyle = '#11161b'
+    c.lineWidth = 1
+    c.stroke()
+    c.restore()
+  }
   if (yard === blacktop && match) {
     const h = match.heli
     if (h && !h.destroyed) {
@@ -2363,12 +2510,7 @@ export function drawPlan(canvas, match, me, now, watchTarget = null, freeCam = n
       c.fillRect(-1.8, -3.4, 3.6, 6.8)
       c.restore()
     }
-    if (match.bomb?.state === 'planted') {
-      c.fillStyle = '#ff4d3b'
-      c.beginPath()
-      c.arc(X(match.bomb.x), Z(match.bomb.z), 3.6, 0, Math.PI * 2)
-      c.fill()
-    }
+    drawBombBlip(match.bomb)
   }
   if (yard === alpine) {
     const car = cableCarState(match, now ?? 0)
@@ -2377,12 +2519,7 @@ export function drawPlan(canvas, match, me, now, watchTarget = null, freeCam = n
       c.fillStyle = i === 0 ? '#ffae52' : '#6ce0f5'
       c.fillRect(X(bay.x) - 2.6, Z(clampedZ) - 3.6, 5.2, 7.2)
     }
-    if (match?.bomb?.state === 'planted') {
-      c.fillStyle = '#ff4d3b'
-      c.beginPath()
-      c.arc(X(match.bomb.x), Z(match.bomb.z), 3.6, 0, Math.PI * 2)
-      c.fill()
-    }
+    drawBombBlip(match?.bomb)
   }
   if (yard === blackwater) {
     const conv = apcConvoyState(match, now ?? 0)
@@ -2396,12 +2533,7 @@ export function drawPlan(canvas, match, me, now, watchTarget = null, freeCam = n
       c.fillRect(-2.4, -4.4, 4.8, 8.8)
       c.restore()
     }
-    if (match?.bomb?.state === 'planted') {
-      c.fillStyle = '#ff4d3b'
-      c.beginPath()
-      c.arc(X(match.bomb.x), Z(match.bomb.z), 3.6, 0, Math.PI * 2)
-      c.fill()
-    }
+    drawBombBlip(match?.bomb)
   }
   // Render active Smoke Clouds & flying Grenade pips on the tactical radar
   if (match?.smokes?.length) {

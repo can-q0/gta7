@@ -544,7 +544,57 @@ export class ArenaAudio {
       tone(0, 0.12, kind === 'apc-door' ? 165 : 210, 74, 0.12, 'triangle')
       tone(0.16, 0.11, kind === 'apc-door' ? 245 : 320, 118, 0.085, 'sine')
     } else if (kind === 'bomb-beep') {
-      tone(0, 0.075, 1180, 1180, 0.09, 'square')
+      tone(0, 0.068, 1240, 1210, 0.092, 'square')
+      tone(0, 0.055, 2480, 2440, 0.032, 'sine')
+    } else if (kind === 'bomb-plant-start') {
+      // Tactical satchel velcro pull + metallic housing latch click
+      if (!this.noise) {
+        this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
+        const data = this.noise.getChannelData(0)
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      }
+      const n = c.createBufferSource(),
+        f = c.createBiquadFilter(),
+        g = c.createGain()
+      n.buffer = this.noise
+      f.type = 'bandpass'
+      f.frequency.setValueAtTime(1650, t)
+      f.Q.value = 1.1
+      g.gain.setValueAtTime(0.001, t)
+      g.gain.exponentialRampToValueAtTime(0.085 * level, t + 0.018)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12)
+      n.connect(f).connect(g).connect(c.destination)
+      n.start(t)
+      n.stop(t + 0.13)
+      tone(0.04, 0.045, 540, 320, 0.085, 'triangle')
+      tone(0.085, 0.035, 1380, 1680, 0.055, 'sine')
+    } else if (kind === 'bomb-key') {
+      // Distinct 7-step tactical keypad DTMF chirp synced to code entry 7-3-5-5-6-0-8
+      const keyPitches = [1336, 1477, 1390, 1390, 1520, 1209, 1440]
+      const hz = keyPitches[(this._bombKeyIdx = ((this._bombKeyIdx || 0) + 1) % keyPitches.length)]
+      tone(0, 0.044, hz, hz * 0.995, 0.075, 'sine')
+      tone(0, 0.026, hz * 0.56, hz * 0.55, 0.038, 'triangle')
+    } else if (kind === 'bomb-armed') {
+      // Unmistakable armed confirmation double-chirp + satchel floor set-down thud
+      tone(0, 0.095, 132, 46, 0.16, 'triangle')
+      tone(0.02, 0.085, 1420, 1420, 0.11, 'square')
+      tone(0.13, 0.125, 1880, 1840, 0.12, 'square')
+      tone(0.13, 0.14, 940, 920, 0.06, 'sine')
+    } else if (kind === 'bomb-defuse-start') {
+      // Metallic multi-tool snap + magnetic bypass clamp lock-on
+      tone(0, 0.032, 2350, 1640, 0.08, 'triangle')
+      tone(0.042, 0.055, 620, 940, 0.075, 'sine')
+      tone(0.09, 0.07, 1180, 1560, 0.068, 'sine')
+    } else if (kind === 'bomb-defuse-tick') {
+      // Precision insulated wire-cutter metallic snip + digital bypass pulse
+      tone(0, 0.024, 3150, 1820, 0.082, 'triangle')
+      tone(0.018, 0.038, 1640, 2180, 0.062, 'sine')
+    } else if (kind === 'bomb-defused') {
+      // Satisfying descending safe-disarm chime + wire snap release
+      tone(0, 0.03, 2950, 1700, 0.09, 'triangle')
+      tone(0.04, 0.11, 1320, 1280, 0.11, 'sine')
+      tone(0.16, 0.12, 988, 960, 0.105, 'sine')
+      tone(0.29, 0.22, 660, 620, 0.11, 'triangle')
     } else if (kind === 'bomb-blast') {
       tone(0, 0.95, 115, 24, 0.34, 'sawtooth')
       tone(0.04, 0.72, 72, 18, 0.28, 'triangle')

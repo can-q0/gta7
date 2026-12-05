@@ -3,6 +3,8 @@
 // plant the bomb at Site A or Site B, and extract at least 1 living attacker out of the
 // airspace in the helicopter before detonation.
 
+import { placeBombInFront, segmentBlockedByBoxes } from './bomb-utils.js'
+
 export const blacktop = {
   id: 'blacktop',
   name: 'Blacktop',
@@ -142,9 +144,12 @@ export function newBomb() {
     state: 'carried', // 'carried' | 'planted' | 'defused' | 'detonated'
     siteId: null,
     x: 0,
+    y: 0,
     z: 0,
+    yaw: 0,
     plantedAt: 0,
     detonateAt: 0,
+    defusedAt: 0,
     planterId: null,
     plantProgress: 0,
     defuserId: null,
@@ -186,9 +191,25 @@ export function nearHeli(p, s) {
   return Math.hypot(p.x - h.x, p.z - h.z) <= 5.4
 }
 
+let cachedCoverBoxes = null
+function blacktopCoverBoxes() {
+  if (!cachedCoverBoxes) {
+    cachedCoverBoxes = blacktop.covers.map((c) => [
+      c.x - c.w / 2,
+      0,
+      c.z - c.d / 2,
+      c.x + c.w / 2,
+      c.h,
+      c.z + c.d / 2
+    ])
+  }
+  return cachedCoverBoxes
+}
+
 export function nearBombSite(p, s) {
   if (!p || !p.hp || p.inHeli || !s || s.map !== blacktop.id) return null
   if (!isAttacker(s, p) || s.bomb?.state !== 'carried') return null
+  if (Math.abs(p.y || 0) > 1.8) return null
   for (const site of blacktop.sites) {
     if (Math.hypot(p.x - site.x, p.z - site.z) <= site.radius) return site
   }
@@ -198,7 +219,17 @@ export function nearBombSite(p, s) {
 export function nearPlantedBomb(p, s) {
   if (!p || !p.hp || p.inHeli || !s || s.map !== blacktop.id) return false
   if (isAttacker(s, p) || s.bomb?.state !== 'planted') return false
-  return Math.hypot(p.x - s.bomb.x, p.z - s.bomb.z) <= 4.1
+  if (Math.abs((p.y || 0) - (s.bomb.y || 0)) > 1.8) return false
+  if (Math.hypot(p.x - s.bomb.x, p.z - s.bomb.z) > 4.1) return false
+  return !segmentBlockedByBoxes(
+    p.x,
+    (p.y || 0) + 1.15,
+    p.z,
+    s.bomb.x,
+    (s.bomb.y || 0) + 0.34,
+    s.bomb.z,
+    blacktopCoverBoxes()
+  )
 }
 
 export function heliCanLandAt(x, z) {
@@ -571,23 +602,57 @@ export function stepHeli(s, now, pilotCmd = null, fixedDt = null, pilotRef = nul
   return dyaw
 }
 
-export function stepBombInteraction(s, p, cmd, now, dt) {
+export function stepBombInteraction(s, p, cmd, now, dt, open = null) {
   if (!s || s.map !== blacktop.id || !s.bomb || !p || !p.hp || p.inHeli) return false
   const bomb = s.bomb
   const atk = isAttacker(s, p)
+  const grounded = (p.y || 0) <= 0.08 && Math.abs(p.vy || 0) <= 0.25
 
-  // Attacker planting the bomb at Site A or Site B
+  if (!grounded) {
+    if (bomb.planterId === p.id) {
+      bomb.planterId = null
+      bomb.plantProgress = 0
+      bomb.siteId = null
+    }
+    if (bomb.defuserId === p.id) {
+      bomb.defuserId = null
+      bomb.defuseProgress = 0
+    }
+    return false
+  }
+
+  // Attacker planting the bomb at the Reactor Core
   if (atk && bomb.state === 'carried') {
     const site = nearBombSite(p, s)
     if (site && cmd.interact) {
       if (bomb.planterId && bomb.planterId !== p.id) return false
+      const prevProg = bomb.planterId === p.id ? bomb.plantProgress || 0 : 0
       bomb.planterId = p.id
-      bomb.plantProgress = Math.min(1, (bomb.plantProgress || 0) + (dt * 1000) / BOMB_PLANT_MS)
+      bomb.siteId = site.id
+      if (prevProg < 0.74) {
+        const spot = placeBombInFront(
+          p,
+          site,
+          (x, z) => onCompoundGround(x, z) && (!open || open(x, z, blacktop.id, 0)),
+          0
+        )
+        bomb.x = spot.x
+        bomb.y = spot.y
+        bomb.z = spot.z
+        bomb.yaw = spot.yaw
+      }
+      p.crouch = true
+      p.reloadAt = 0
+      p.trigger = false
+      p.y = 0
+      p.vy = 0
+      p.vx = 0
+      p.vz = 0
+      bomb.plantProgress = Math.min(1, prevProg + (dt * 1000) / BOMB_PLANT_MS)
       if (bomb.plantProgress >= 1) {
         bomb.state = 'planted'
         bomb.siteId = site.id
-        bomb.x = p.x
-        bomb.z = p.z
+        bomb.y = 0
         bomb.plantedAt = now
         bomb.detonateAt = now + BOMB_FUSE_MS
         bomb.planterId = null
@@ -600,17 +665,26 @@ export function stepBombInteraction(s, p, cmd, now, dt) {
     } else if (bomb.planterId === p.id) {
       bomb.planterId = null
       bomb.plantProgress = 0
+      bomb.siteId = null
     }
   }
 
-  // Defender detaching / defusing the planted bomb
+  // Defender defusing the planted bomb
   if (!atk && bomb.state === 'planted') {
     if (nearPlantedBomb(p, s) && cmd.interact) {
       if (bomb.defuserId && bomb.defuserId !== p.id) return false
       bomb.defuserId = p.id
+      p.crouch = true
+      p.reloadAt = 0
+      p.trigger = false
+      p.y = 0
+      p.vy = 0
+      p.vx = 0
+      p.vz = 0
       bomb.defuseProgress = Math.min(1, (bomb.defuseProgress || 0) + (dt * 1000) / BOMB_DEFUSE_MS)
       if (bomb.defuseProgress >= 1) {
         bomb.state = 'defused'
+        bomb.defusedAt = now
         bomb.defuserId = null
         bomb.defuseProgress = 1
         p.defuses = (p.defuses || 0) + 1
@@ -626,7 +700,6 @@ export function stepBombInteraction(s, p, cmd, now, dt) {
 
 export function moveBlacktop(p, s, cmd, now, dx, dz, dt, open) {
   // Handle Heli board/exit toggle ([E] when not planting/defusing)
-  const bomb = s.bomb
   const canPlant = !!nearBombSite(p, s)
   const canDefuse = nearPlantedBomb(p, s)
   if (cmd.drive && !(canPlant || canDefuse)) {
@@ -655,7 +728,7 @@ export function moveBlacktop(p, s, cmd, now, dx, dz, dt, open) {
   }
 
   // Bomb planting or defusing holds the player in place while interacting
-  const busyBomb = stepBombInteraction(s, p, cmd, now, dt)
+  const busyBomb = stepBombInteraction(s, p, cmd, now, dt, open)
   if (busyBomb) {
     p.vy = 0
     return

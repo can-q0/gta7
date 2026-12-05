@@ -8,6 +8,8 @@ import {
 } from '../../shared/breakwater.js'
 import {
   blacktop,
+  BOMB_DEFUSE_MS,
+  BOMB_PLANT_MS,
   HELI_MAX_HP,
   isAttacker,
   nearBombSite,
@@ -16,6 +18,8 @@ import {
 } from '../../shared/blacktop.js'
 import {
   alpine,
+  ALPINE_BOMB_DEFUSE_MS,
+  ALPINE_BOMB_PLANT_MS,
   alpineZoneAt,
   cableCarState,
   isAlpineAttacker,
@@ -24,12 +28,15 @@ import {
 } from '../../shared/alpine.js'
 import {
   blackwater,
+  BLACKWATER_BOMB_DEFUSE_MS,
+  BLACKWATER_BOMB_PLANT_MS,
   apcConvoyState,
   blackwaterZoneAt,
   isBlackwaterAttacker,
   nearBlackwaterBombSite,
   nearBlackwaterPlantedBomb
 } from '../../shared/blackwater.js'
+import { BOMB_CODE_DIGITS } from './bomb-models.js'
 import { renderMapThumbnail } from './alpine-stats.js'
 import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
@@ -289,6 +296,23 @@ export function makeScreen() {
         <div><small id="ar-bomb-label">BOMB</small><b id="ar-bomb-timer">35.0s</b></div>
         <i><b id="ar-bomb-bar"></b></i>
         <em id="ar-bomb-sub"></em>
+      </div>
+      <div id="ar-bomb-action" class="ar-bomb-action" hidden aria-live="polite">
+        <div class="ar-ba-ring">
+          <svg viewBox="0 0 64 64" width="60" height="60" aria-hidden="true">
+            <circle class="ar-ba-track" cx="32" cy="32" r="26"></circle>
+            <circle id="ar-ba-arc" class="ar-ba-arc" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36"></circle>
+          </svg>
+          <b id="ar-ba-sec">3.0s</b>
+        </div>
+        <div class="ar-ba-info">
+          <div class="ar-ba-top">
+            <small id="ar-ba-title">PLANTING C4</small>
+            <span id="ar-ba-badge" class="ar-ba-badge">ARMING</span>
+          </div>
+          <div id="ar-ba-code" class="ar-ba-code"></div>
+          <em id="ar-ba-hint">Release E to cancel</em>
+        </div>
       </div>
       <div id="ar-swim-hint" hidden>Weapons stowed · Swim toward a yellow ladder to climb</div>
       <div id="ar-boat-hud" class="ar-boat-hud" hidden>
@@ -1191,26 +1215,46 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
     bar.classList.toggle('is-crit', pct <= 25 || heli.destroyed)
   }
 
-  // Bomb Objective HUD (Blacktop, Alpine Outpost & Blackwater Dam — shows watched player's plant/detach too!)
+  // Bomb Objective HUD (Blacktop, Alpine Outpost & Blackwater Dam — shows watched player's plant/defuse too!)
   const bombHud = byId('bomb-hud')
-  const plantingWatch = !!(bomb && watch && bomb.planterId === watch.id && bomb.plantProgress > 0)
-  const defusingWatch = !!(bomb && watch && bomb.defuserId === watch.id && bomb.defuseProgress > 0)
-  const showBombHud = !!((heliMap || objMap) && bomb && (bomb.state === 'planted' || plantingWatch || defusingWatch))
+  const bombAction = byId('bomb-action')
+  const plantMs = alpineMap ? ALPINE_BOMB_PLANT_MS : bwMap ? BLACKWATER_BOMB_PLANT_MS : BOMB_PLANT_MS
+  const defuseMs = alpineMap ? ALPINE_BOMB_DEFUSE_MS : bwMap ? BLACKWATER_BOMB_DEFUSE_MS : BOMB_DEFUSE_MS
+  const plantingWatch = !!(bomb && watch && bomb.state === 'carried' && bomb.planterId === watch.id && bomb.plantProgress > 0)
+  const defusingWatch = !!(bomb && watch && bomb.state === 'planted' && bomb.defuserId === watch.id && bomb.defuseProgress > 0)
+  const bombDefused = !!(bomb && bomb.state === 'defused')
+  const showBombHud = !!(
+    (heliMap || objMap) &&
+    bomb &&
+    (bomb.state === 'planted' || bombDefused || plantingWatch || defusingWatch)
+  )
   bombHud.hidden = !showBombHud
   if (showBombHud) {
     const bar = byId('bomb-bar')
-    if (plantingWatch) {
+    bombHud.classList.remove('is-crit', 'is-defuse', 'is-safe')
+    if (bombDefused) {
+      byId('bomb-label').textContent = 'C4 DISARMED · CHARGE SAFE'
+      byId('bomb-timer').textContent = 'SAFE'
+      byId('bomb-sub').textContent = 'Defenders neutralized the objective charge'
+      bar.style.width = '100%'
+      bar.className = 'is-safe'
+      bombHud.classList.add('is-safe')
+    } else if (plantingWatch) {
+      const remSec = Math.max(0, ((1 - (bomb.plantProgress || 0)) * plantMs) / 1000)
       byId('bomb-label').textContent = specActive ? `${watch.name.toUpperCase()} PLANTING C4…` : 'PLANTING C4…'
-      byId('bomb-timer').textContent = `${Math.round(bomb.plantProgress * 100)}%`
-      byId('bomb-sub').textContent = specActive ? 'Arming objective charge' : 'Hold E to finish planting'
+      byId('bomb-timer').textContent = remSec.toFixed(1) + 's'
+      byId('bomb-sub').textContent = specActive ? 'Arming objective charge' : 'Hold E · Entering arming sequence'
       bar.style.width = `${Math.round(bomb.plantProgress * 100)}%`
       bar.className = 'is-plant'
     } else if (defusingWatch) {
-      byId('bomb-label').textContent = specActive ? `${watch.name.toUpperCase()} DETACHING C4…` : 'DETACHING C4…'
-      byId('bomb-timer').textContent = `${Math.round(bomb.defuseProgress * 100)}%`
-      byId('bomb-sub').textContent = specActive ? 'Disarming objective charge' : 'Hold E to detach'
+      const remSec = Math.max(0, ((1 - (bomb.defuseProgress || 0)) * defuseMs) / 1000)
+      const fuseLeft = Math.max(0, ((bomb.detonateAt || now) - now) / 1000)
+      byId('bomb-label').textContent = specActive ? `${watch.name.toUpperCase()} DEFUSING C4…` : 'DEFUSING C4…'
+      byId('bomb-timer').textContent = `${remSec.toFixed(1)}s`
+      byId('bomb-sub').textContent = `FUSE ${fuseLeft.toFixed(1)}s · ${remSec > fuseLeft + 0.12 ? 'CRITICAL — LOW FUSE TIME!' : 'Hold E · Bypassing detonator'}`
       bar.style.width = `${Math.round(bomb.defuseProgress * 100)}%`
       bar.className = 'is-defuse'
+      bombHud.classList.add('is-defuse')
     } else if (bomb.state === 'planted') {
       const left = Math.max(0, (bomb.detonateAt - now) / 1000)
       const pct = Math.max(0, Math.min(100, (left / 35) * 100))
@@ -1229,14 +1273,60 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
       byId('bomb-sub').textContent = objMap
         ? atk
           ? 'HOLD THE SITE UNTIL DETONATION!'
-          : `RUSH SITE ${bomb.siteId || 'A'} (${siteLvl}) & HOLD E TO DETACH C4!`
+          : `RUSH SITE ${bomb.siteId || 'A'} (${siteLvl}) & HOLD E TO DEFUSE C4!`
         : heli?.extracted
-          ? 'SQUAD EXTRACTED · DEFENDERS MUST DETACH!'
+          ? 'SQUAD EXTRACTED · DEFENDERS MUST DEFUSE!'
           : atk
             ? 'BOARD HELICOPTER & FLY OUTSIDE THE COMPOUND PERIMETER!'
-            : 'RUSH REACTOR CORE & HOLD E TO DETACH C4!'
+            : 'RUSH REACTOR CORE & HOLD E TO DEFUSE C4!'
       bar.style.width = `${pct}%`
       bar.className = left < 8 ? 'is-crit' : 'is-armed'
+      if (left < 8) bombHud.classList.add('is-crit')
+    }
+  }
+
+  // Centered Tactical Plant/Defuse Radial Progress & Keypad/Bypass Readout
+  if (bombAction) {
+    const showAction = !!(
+      (heliMap || objMap) &&
+      (plantingWatch || defusingWatch) &&
+      (!specActive || specSnap.mode === 'first')
+    )
+    bombAction.hidden = !showAction
+    if (showAction) {
+      const prog = Math.max(0, Math.min(1, plantingWatch ? bomb.plantProgress : bomb.defuseProgress))
+      const remSec = Math.max(0, ((1 - prog) * (plantingWatch ? plantMs : defuseMs)) / 1000)
+      const arc = byId('ba-arc')
+      const circum = 163.36
+      if (arc) arc.style.strokeDashoffset = (circum * (1 - prog)).toFixed(2)
+      byId('ba-sec').textContent = remSec.toFixed(1) + 's'
+      bombAction.classList.toggle('is-plant', plantingWatch)
+      bombAction.classList.toggle('is-defuse', defusingWatch)
+
+      if (plantingWatch) {
+        const entered = prog < 0.12 ? 0 : prog >= 0.78 ? BOMB_CODE_DIGITS.length : Math.min(BOMB_CODE_DIGITS.length, Math.floor(((prog - 0.12) / 0.66) * BOMB_CODE_DIGITS.length) + 1)
+        byId('ba-title').textContent = specActive ? `${watch.name.toUpperCase()} · PLANTING` : 'PLANTING C4'
+        const badge = byId('ba-badge')
+        badge.textContent = prog >= 0.78 ? 'PLACING' : 'ARMING'
+        badge.className = 'ar-ba-badge is-plant'
+        byId('ba-code').innerHTML = BOMB_CODE_DIGITS.map((d, idx) =>
+          `<span class="ar-ba-digit${idx < entered ? ' is-lit' : idx === entered && prog >= 0.12 ? ' is-cur' : ''}">${idx < entered ? d : '·'}</span>`
+        ).join('')
+        byId('ba-hint').textContent = specActive ? 'Arming objective charge' : 'Release E to cancel'
+      } else {
+        const fuseLeft = Math.max(0, ((bomb.detonateAt || now) - now) / 1000)
+        const noTime = remSec > fuseLeft + 0.12
+        byId('ba-title').textContent = specActive ? `${watch.name.toUpperCase()} · DEFUSING` : 'DEFUSING C4'
+        const badge = byId('ba-badge')
+        badge.textContent = noTime ? 'NO TIME' : 'IN TIME'
+        badge.className = `ar-ba-badge ${noTime ? 'is-late' : 'is-defuse'}`
+        const stages = ['SYNC', 'W1', 'W2', 'CUT']
+        const doneCount = Math.floor(prog * 4)
+        byId('ba-code').innerHTML = stages.map((st, idx) =>
+          `<span class="ar-ba-wire${idx < doneCount ? ' is-cut' : idx === doneCount ? ' is-cur' : ''}">${st}</span>`
+        ).join('')
+        byId('ba-hint').textContent = specActive ? 'Disarming objective charge' : 'Release E to cancel'
+      }
     }
   }
 
@@ -1269,6 +1359,12 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
         : canWalk(s) && bwMap
           ? nearBlackwaterPlantedBomb(me, s)
           : false
+  const meBombBusy = !!(
+    bomb &&
+    me &&
+    ((bomb.state === 'carried' && bomb.planterId === me.id) ||
+      (bomb.state === 'planted' && bomb.defuserId === me.id))
+  )
   const canHeliToggle = !!(heliMap && canWalk(s) && me.hp && nearHeli(me, s) && !siteHere && !defuseHere)
   const drivePrompt = byId('drive-prompt')
   const touchDrive = byId('touch-drive')
@@ -1279,10 +1375,15 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
   if (touchDown) touchDown.hidden = !(heliMap && me.piloting && canWalk(s))
   if (touchPlant) {
     touchPlant.hidden = !(siteHere || defuseHere)
-    touchPlant.textContent = defuseHere ? 'Detach' : 'Plant'
+    touchPlant.textContent = defuseHere ? 'Defuse' : 'Plant'
   }
   if (heliMap) {
-    const showPrompt = !!(canWalk(s) && me.hp && (me.piloting || me.inHeli || siteHere || defuseHere || canHeliToggle))
+    const showPrompt = !!(
+      canWalk(s) &&
+      me.hp &&
+      !meBombBusy &&
+      (me.piloting || me.inHeli || siteHere || defuseHere || canHeliToggle)
+    )
     drivePrompt.hidden = !showPrompt
     if (showPrompt) {
       drivePrompt.classList.toggle('is-driving', !!(me.piloting || me.inHeli))
@@ -1301,7 +1402,7 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
       } else if (siteHere) {
         drivePrompt.textContent = `Hold E · Plant C4 at ${siteHere.name}`
       } else if (defuseHere) {
-        drivePrompt.textContent = 'Hold E · Detach C4'
+        drivePrompt.textContent = 'Hold E · Defuse C4'
       } else if (canHeliToggle) {
         drivePrompt.textContent = heli?.pilot ? 'Press E · Board Helicopter' : 'Press E · Pilot Helicopter'
       }
@@ -1312,13 +1413,13 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
       touchDrive.classList.toggle('is-driving', !!me.inHeli)
     }
   } else if (objMap) {
-    const showPrompt = !!(canWalk(s) && me.hp && (siteHere || defuseHere))
+    const showPrompt = !!(canWalk(s) && me.hp && !meBombBusy && (siteHere || defuseHere))
     drivePrompt.hidden = !showPrompt
     if (showPrompt) {
       drivePrompt.classList.remove('is-driving', 'is-hint')
       drivePrompt.textContent = siteHere
         ? `Hold E · Plant C4 at Site ${siteHere.id} (${siteHere.name})`
-        : 'Hold E · Detach C4'
+        : 'Hold E · Defuse C4'
     }
     if (touchDrive) touchDrive.hidden = true
   } else {

@@ -5,6 +5,7 @@
 // GPU snowfall with quality settings, and objective C4/detonation VFX.
 import * as T from 'three'
 import { bake, ball, blobTexture, box, cylinder, flare, group, neon, point, rod, solid } from '../geometry.js'
+import { buildWorldBombVisuals } from './bomb-models.js'
 import {
   alpine,
   ALPINE_Y_HIGH,
@@ -205,56 +206,6 @@ function buildCommsTower(staticParent, animParent, beacons) {
     beacons.push({ mesh: lamp, mat: bMat, phase, speed: 2.6, color: new T.Color('#ff3b30') })
   }
   return dishRig
-}
-
-// Build armed C4 charge + detonation VFX (consistent with Blacktop objective readability)
-function buildAlpineBombVisuals(scene) {
-  const charge = group(scene)
-  box(charge, 0, 0.14, 0, 0.48, 0.18, 0.34, P.hazardDark)
-  box(charge, 0, 0.24, 0, 0.32, 0.05, 0.2, P.steelMid)
-  const ledMat = neon('#ff3b30', 2.6)
-  const led = new T.Mesh(new T.SphereGeometry(0.06, 10, 8), ledMat)
-  led.position.set(0.11, 0.28, 0)
-  charge.add(led)
-  const beacon = flare(charge, 0, 0.55, 0, '#ff4d3b', 1.9, 0.65)
-  charge.visible = false
-
-  // Multi-layered detonation VFX
-  const blast = group(scene)
-  const coreMat = new T.MeshBasicMaterial({
-    color: new T.Color('#fff5d4').multiplyScalar(2.6),
-    transparent: true,
-    opacity: 0,
-    depthWrite: false
-  })
-  const core = new T.Mesh(new T.SphereGeometry(1, 16, 12), coreMat)
-  blast.add(core)
-  const lobes = []
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2
-    const m = new T.MeshBasicMaterial({
-      color: new T.Color(i % 2 ? '#ff8b38' : '#ff4d2e').multiplyScalar(1.8),
-      transparent: true,
-      opacity: 0,
-      depthWrite: false
-    })
-    const mesh = new T.Mesh(new T.IcosahedronGeometry(1, 1), m)
-    blast.add(mesh)
-    lobes.push({ mesh, mat: m, a, r: 0.85 + (i % 3) * 0.45 })
-  }
-  const waveMat = new T.MeshBasicMaterial({
-    color: '#ffe2b0',
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    side: T.DoubleSide
-  })
-  const wave = new T.Mesh(new T.RingGeometry(0.72, 1.0, 32), waveMat)
-  wave.rotation.x = -Math.PI / 2
-  blast.add(wave)
-  blast.visible = false
-
-  return { charge, ledMat, beacon, blast, core, coreMat, lobes, wave, waveMat }
 }
 
 export function buildAlpine(scene, gl) {
@@ -584,9 +535,7 @@ export function buildAlpine(scene, gl) {
   const cars = [carWest, carEast]
   const snowfall = createSnowfall(scene, 1800)
   snowfall.points.renderOrder = 5
-  const bombVfx = buildAlpineBombVisuals(scene)
-  let blastStart = -1
-  let blastRound = -1
+  const bombVfx = buildWorldBombVisuals(scene)
 
   // ============================================================================
   // 8. PER-FRAME DETERMINISTIC UPDATE + QUALITY CONTROLLER
@@ -629,45 +578,8 @@ export function buildAlpine(scene, gl) {
     valleyFogLow.update(time * 0.72 + 12)
     snowfall.update(time, camPos)
 
-    // 6. C4 Bomb visual & detonation shockwave
-    const bomb = match?.bomb
-    if (bomb && bomb.state === 'planted') {
-      bombVfx.charge.visible = true
-      bombVfx.charge.position.set(bomb.x, bomb.y ?? 0, bomb.z)
-      const left = Math.max(0, (bomb.detonateAt - now) / 1000)
-      const freq = left < 5 ? 16 : left < 12 ? 9 : 4.5
-      const blink = Math.sin(time * freq) > 0.1
-      bombVfx.ledMat.color.set(blink ? '#ff3b30' : '#4a1412').multiplyScalar(blink ? 2.6 : 0.4)
-      bombVfx.beacon.visible = blink
-    } else {
-      bombVfx.charge.visible = false
-    }
-
-    if (bomb?.state === 'detonated' && match?.round !== blastRound) {
-      blastRound = match.round
-      blastStart = time
-      bombVfx.blast.position.set(bomb.x, (bomb.y ?? 0) + 0.6, bomb.z)
-    }
-    if (blastStart >= 0) {
-      const age = time - blastStart
-      if (age < 2.2) {
-        bombVfx.blast.visible = true
-        const f = age / 2.2
-        bombVfx.core.scale.setScalar(1.2 + Math.sin(Math.min(1, f * 3) * Math.PI * 0.5) * 6.5)
-        bombVfx.coreMat.opacity = Math.max(0, 1 - f * 2.1)
-        for (const l of bombVfx.lobes) {
-          const rad = (1.5 + f * 9.5) * l.r
-          l.mesh.position.set(Math.cos(l.a) * rad * 0.42, f * 5.2 + l.r, Math.sin(l.a) * rad * 0.42)
-          l.mesh.scale.setScalar(1.4 + f * 4.8)
-          l.mat.opacity = Math.max(0, (1 - f) * 0.85)
-        }
-        bombVfx.wave.scale.setScalar(1.5 + f * 24)
-        bombVfx.waveMat.opacity = Math.max(0, (1 - f * 1.4) * 0.72)
-      } else {
-        bombVfx.blast.visible = false
-        blastStart = -1
-      }
-    }
+    // 6. High-detail C4 Bomb visual, active defusal clamp/sparks, disarmed state & detonation shockwave
+    bombVfx.update(match, now, time)
   }
 
   update.setQuality = (level) => {

@@ -1148,6 +1148,23 @@ export function advanceMatch(s, now, events = null) {
       p.reloadAt = 0
     }
   }
+  if (s.bomb) {
+    if (s.bomb.planterId) {
+      const planter = s.players.find((q) => q.id === s.bomb.planterId)
+      if (!planter || !planter.hp || s.phase !== 'live' || s.bomb.state !== 'carried') {
+        s.bomb.planterId = null
+        s.bomb.plantProgress = 0
+        if (s.bomb.state === 'carried') s.bomb.siteId = null
+      }
+    }
+    if (s.bomb.defuserId) {
+      const defuser = s.players.find((q) => q.id === s.bomb.defuserId)
+      if (!defuser || !defuser.hp || s.phase !== 'live' || s.bomb.state !== 'planted') {
+        s.bomb.defuserId = null
+        s.bomb.defuseProgress = 0
+      }
+    }
+  }
   advanceCompetitiveFill(s, now)
   if (s.map === blacktop.id && s.phase === 'live') {
     checkBlacktopRound(s, now)
@@ -1658,6 +1675,20 @@ export function applyInput(s, p, cmd, now, events) {
   if (!deployed(s, p, now)) return
   p.yaw = cmd.yaw
   p.pitch = cmd.pitch
+  if (canWalk(s)) walk(p, cmd, s, now)
+  if (!p.hp) {
+    p.deaths++
+    checkSurvivors(s, now)
+    return
+  }
+  if (
+    (s.map === blacktop.id || s.map === alpine.id || s.map === blackwater.id) &&
+    (s.bomb?.planterId === p.id || s.bomb?.defuserId === p.id)
+  ) {
+    p.reloadAt = 0
+    p.trigger = false
+    return
+  }
   const wantGun =
     s.rules?.weapons === 'sidearm'
       ? 1
@@ -1670,12 +1701,6 @@ export function applyInput(s, p, cmd, now, events) {
     p.nextShot = Math.max(p.nextShot, now + 180)
     p.trigger = false
   }
-  if (canWalk(s)) walk(p, cmd, s, now)
-  if (!p.hp) {
-    p.deaths++
-    checkSurvivors(s, now)
-    return
-  }
   if (!canWalk(s) || p.driving || p.piloting || p.swimming) {
     if (p.swimming) {
       p.reloadAt = 0
@@ -1683,11 +1708,6 @@ export function applyInput(s, p, cmd, now, events) {
     }
     return
   }
-  if (
-    (s.map === blacktop.id || s.map === alpine.id || s.map === blackwater.id) &&
-    (s.bomb?.planterId === p.id || s.bomb?.defuserId === p.id)
-  )
-    return
   if (cmd.throwNade && validGrenadeType(cmd.throwNade)) {
     if (throwGrenade(s, p, cmd.throwNade, !!cmd.lob, now, nadeContext, events)) {
       p.trigger = false

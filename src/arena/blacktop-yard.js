@@ -5,6 +5,7 @@ import { container, coverPaint, dockLighting } from './yard.js'
 import { dispatchCabin } from './dockworks.js'
 import { blacktopPaving, coastalTerrain, dockGlass, weatheredPaint } from './quay-materials.js'
 import { createCoastalRidge, createSeabirds } from './atmosphere.js'
+import { buildWorldBombVisuals } from './bomb-models.js'
 
 const concrete = solid('#a7a397'),
   curb = solid('#bbb6a8'),
@@ -574,21 +575,11 @@ export function buildBlacktop(scene, gl) {
     }
   })
 
-  // Dynamic Helicopter, realistic physical C4 satchel charge (no fake sky-beam), and Multi-Layer Detonation VFX
+  // Dynamic Helicopter, shared high-detail physical C4 charge & detonation VFX, plus Heli crash blast VFX
   const heli = heliMesh(scene)
-  const bombGroup = group(scene)
-  const c4Pack = new T.MeshStandardMaterial({ color: '#3b4437', roughness: 0.78, metalness: 0.08 })
-  const c4Case = new T.MeshStandardMaterial({ color: '#1b1f22', roughness: 0.45, metalness: 0.42 })
-  box(bombGroup, 0, 0.11, 0, 0.52, 0.22, 0.34, c4Pack)
-  box(bombGroup, 0, 0.23, 0, 0.34, 0.04, 0.2, c4Case)
-  box(bombGroup, -0.1, 0.25, 0, 0.14, 0.025, 0.1, neon('#7bd8a8', 1.1))
-  const bombLedMat = neon('#ff3b2e', 2.4)
-  const bombLed = new T.Mesh(new T.SphereGeometry(0.055, 8, 6), bombLedMat)
-  bombLed.position.set(0.11, 0.26, 0)
-  bombGroup.add(bombLed)
-  bombGroup.visible = false
+  const bombVfx = buildWorldBombVisuals(scene)
 
-  // Multi-layered realistic detonation VFX: HDR flash core + fireball lobes + rising smoke plume + shockwave ring
+  // Multi-layered helicopter crash explosion VFX: HDR flash core + fireball lobes + rising smoke plume + shockwave ring
   const blastRoot = group(scene)
   blastRoot.visible = false
   const sphereGeo = new T.SphereGeometry(1, 18, 14)
@@ -685,35 +676,16 @@ export function buildBlacktop(scene, gl) {
       heli.root.visible = heli.groundShade.visible = heli.washRing.visible = false
     }
 
-    const b = s?.bomb
-    if (b && b.state === 'planted') {
-      bombGroup.visible = true
-      bombGroup.position.set(b.x, 0, b.z)
-      const left = Math.max(0, (b.detonateAt - now) / 1000)
-      const rate = left < 5 ? 10 : left < 12 ? 5 : 2.2
-      const pulse = 0.5 + 0.5 * Math.sin(time * rate * Math.PI * 2)
-      bombLed.visible = pulse > 0.35
-    } else {
-      bombGroup.visible = false
-    }
+    bombVfx.update(s, now, time)
 
     let blastAge = -1,
-      blastDur = 2.6,
-      blastRadius = 15,
+      blastDur = 2.1,
+      blastRadius = 9.5,
       bx = 0,
       by = 0,
       bz = 0
-    if (b && b.state === 'detonated') {
-      blastAge = Math.max(0, (now - (b.detonateAt || now)) / 1000)
-      blastDur = 2.8
-      blastRadius = 15
-      bx = b.x
-      by = 0
-      bz = b.z
-    } else if (h && h.destroyed) {
+    if (h && h.destroyed) {
       blastAge = Math.max(0, (now - (h.crashAt || now)) / 1000)
-      blastDur = 2.1
-      blastRadius = 9.5
       bx = h.x
       by = Math.max(0, h.y || 0)
       bz = h.z

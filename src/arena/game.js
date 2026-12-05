@@ -140,6 +140,13 @@ class ArenaGame {
     this.predictedBomb = null
     this.lastBombBeepAt = 0
     this.lastDetonatedRound = 0
+    this.lastBombRound = 0
+    this.lastBombState = null
+    this.lastBombPlanter = null
+    this.lastBombDefuser = null
+    this.lastBombKeyStep = -1
+    this.lastBombDefuseStep = -1
+    this.lastInteract = false
     this.localShotCredits = 0
     this.localShotUntil = 0
     this.localThrowCredits = 0
@@ -1690,7 +1697,9 @@ class ArenaGame {
       }
       this.pending.push(cmd)
       this.batch.push(cmd)
-      if (this.batch.length >= 2 || cmd.drive || firedNow) {
+      const interactFlipped = !!cmd.interact !== !!this.lastInteract
+      this.lastInteract = !!cmd.interact
+      if (this.batch.length >= 2 || cmd.drive || firedNow || interactFlipped) {
         this.socket.send(JSON.stringify({ t: 'input', steps: this.batch }))
         this.batch = []
       }
@@ -1908,16 +1917,87 @@ class ArenaGame {
       displayMatch.bomb
     ) {
       const b = displayMatch.bomb
-      if (b.state === 'planted' && this.playing) {
-        const left = Math.max(0, (b.detonateAt - now) / 1000)
-        const gap = left < 5 ? 240 : left < 12 ? 480 : 950
-        if (t - this.lastBombBeepAt >= gap) {
-          this.lastBombBeepAt = t
-          this.audio.play('bomb-beep')
+      if (this.lastBombRound !== displayMatch.round) {
+        this.lastBombRound = displayMatch.round
+        this.lastBombState = b.state
+        this.lastBombPlanter = null
+        this.lastBombDefuser = null
+        this.lastBombKeyStep = -1
+        this.lastBombDefuseStep = -1
+      }
+      if (this.playing) {
+        const watchId = me?.hp ? me.id : specSnap.active && specSnap.mode === 'first' ? specSnap.target?.id : null
+        const listener = me?.hp ? me : specSnap.target || specSnap.freePos || me
+        const audibleNear = (actorId, fallbackX, fallbackZ, maxDist = 26) => {
+          if (actorId && actorId === watchId) return { hear: true, remote: false }
+          const actor = displayMatch.players?.find((q) => q.id === actorId)
+          const ax = actor ? actor.x : fallbackX
+          const az = actor ? actor.z : fallbackZ
+          if (!listener || ax == null || az == null) return { hear: true, remote: true }
+          const d = Math.hypot((listener.x || 0) - ax, (listener.z || 0) - az)
+          return { hear: d <= maxDist, remote: true }
         }
-      } else if (b.state === 'detonated' && this.lastDetonatedRound !== displayMatch.round) {
-        this.lastDetonatedRound = displayMatch.round
-        this.audio.play('bomb-blast')
+
+        // Planting cues: satchel latch on start + 7 distinct keypad tones synced to finger animation
+        if (b.state === 'carried' && b.planterId) {
+          const { hear, remote } = audibleNear(b.planterId, b.x, b.z, 24)
+          if (b.planterId !== this.lastBombPlanter) {
+            this.lastBombPlanter = b.planterId
+            this.lastBombKeyStep = -1
+            if (hear) this.audio.play('bomb-plant-start', remote)
+          }
+          const prog = b.plantProgress || 0
+          if (prog >= 0.12 && prog < 0.8) {
+            const keyStep = Math.min(6, Math.floor(((prog - 0.12) / 0.66) * 7))
+            if (keyStep > this.lastBombKeyStep) {
+              this.lastBombKeyStep = keyStep
+              if (hear) this.audio.play('bomb-key', remote)
+            }
+          }
+        } else {
+          this.lastBombPlanter = null
+          this.lastBombKeyStep = -1
+        }
+
+        // Defusing cues: multi-tool bypass clamp on start + 4 rhythmic wire-snip ticks
+        if (b.state === 'planted' && b.defuserId) {
+          const { hear, remote } = audibleNear(b.defuserId, b.x, b.z, 26)
+          if (b.defuserId !== this.lastBombDefuser) {
+            this.lastBombDefuser = b.defuserId
+            this.lastBombDefuseStep = -1
+            if (hear) this.audio.play('bomb-defuse-start', remote)
+          }
+          const dProg = b.defuseProgress || 0
+          const defStep = Math.floor(dProg * 4 - 0.35)
+          if (defStep >= 0 && defStep <= 3 && defStep > this.lastBombDefuseStep) {
+            this.lastBombDefuseStep = defStep
+            if (hear) this.audio.play('bomb-defuse-tick', remote)
+          }
+        } else {
+          this.lastBombDefuser = null
+          this.lastBombDefuseStep = -1
+        }
+
+        // State transitions: planted armed chime, defused power-down chime, detonation blast
+        if (b.state === 'planted' && this.lastBombState !== 'planted') {
+          this.audio.play('bomb-armed', false)
+          this.lastBombBeepAt = t
+        } else if (b.state === 'defused' && this.lastBombState !== 'defused') {
+          this.audio.play('bomb-defused', false)
+        } else if (b.state === 'detonated' && this.lastDetonatedRound !== displayMatch.round) {
+          this.lastDetonatedRound = displayMatch.round
+          this.audio.play('bomb-blast')
+        }
+        this.lastBombState = b.state
+
+        if (b.state === 'planted') {
+          const left = Math.max(0, (b.detonateAt - now) / 1000)
+          const gap = left < 5 ? 240 : left < 12 ? 480 : 950
+          if (t - this.lastBombBeepAt >= gap) {
+            this.lastBombBeepAt = t
+            this.audio.play('bomb-beep')
+          }
+        }
       }
     }
     if (this.playing && me && t - this.lastHud > 82) {

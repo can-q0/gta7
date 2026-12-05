@@ -469,9 +469,22 @@ export class ArenaControls {
     this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))
     this.pitch = clamp(this.pitch + (key('ArrowUp') - key('ArrowDown')) * STEP * 1.35, -1.36, 1.36)
     const me = this.game.practice ? this.game.player : this.game.predicted || this.game.player
+    const activeBomb = this.game.practice ? this.game.match?.bomb : this.game.predictedBomb || this.game.match?.bomb
+    const busyBomb = !!(me && activeBomb && (activeBomb.planterId === me.id || activeBomb.defuserId === me.id))
+    if (busyBomb) {
+      this.focus = false
+      this.nade = null
+      this.pendingThrow = null
+      this.reload = false
+    }
     if (this.nade && (!me?.hp || (me.nades?.[this.nade] || 0) <= 0)) this.nade = null
     const throwReq = this.pendingThrow
     const holdingNade = !!this.nade || !!throwReq
+    const interactNow = this.interactHold || this.keys.has('KeyE')
+    if (interactNow && this.nade) {
+      // Holding E to plant/defuse stows any held grenade so the bomb kit takes immediate priority
+      this.nade = null
+    }
     const c = {
       seq,
       round,
@@ -480,11 +493,11 @@ export class ArenaControls {
       gun: this.gun,
       forward: clamp(this.forward + key('KeyW') - key('KeyS'), -1, 1),
       side: clamp(this.side + key('KeyD') - key('KeyA'), -1, 1),
-      focus: holdingNade ? false : this.focus,
+      focus: holdingNade || busyBomb ? false : this.focus,
       crouch: this.crouchToggle || this.keys.has('KeyC'),
       jump: this.jump,
-      fire: holdingNade ? false : this.fireDown || this.tap || !!key('KeyF'),
-      reload: holdingNade ? false : this.reload,
+      fire: holdingNade || busyBomb ? false : this.fireDown || this.tap || !!key('KeyF'),
+      reload: holdingNade || busyBomb ? false : this.reload,
       drive: this.drive,
       up: this.upHold || this.keys.has('Space'),
       down:
@@ -493,8 +506,8 @@ export class ArenaControls {
         this.keys.has('KeyQ') ||
         this.keys.has('ShiftLeft') ||
         this.keys.has('ShiftRight'),
-      interact: this.interactHold || this.keys.has('KeyE'),
-      throwNade: throwReq?.type || null,
+      interact: interactNow,
+      throwNade: busyBomb ? null : throwReq?.type || null,
       lob: !!throwReq?.lob
     }
     this.tap = this.jump = this.reload = this.drive = false

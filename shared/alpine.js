@@ -3,6 +3,8 @@
 // a deep snowy valley into the upper Cable Station, transitioning seamlessly into
 // 3-tier vertical Attack & Defend gameplay (Maintenance B1, Ground L1, Upper Deck L2).
 
+import { placeBombInFront, segmentBlockedByBoxes } from './bomb-utils.js'
+
 export const ALPINE_Y_LOW = -3.6
 export const ALPINE_Y_MID = 0.0
 export const ALPINE_Y_HIGH = 4.0
@@ -738,12 +740,25 @@ export function nearAlpineBombSite(p, s) {
   return null
 }
 
+let cachedAlpineBombBoxes = null
+function alpineBombBoxes() {
+  if (!cachedAlpineBombBoxes) cachedAlpineBombBoxes = alpineRayBoxes()
+  return cachedAlpineBombBoxes
+}
+
 export function nearAlpinePlantedBomb(p, s) {
   if (!p || !p.hp || p.inCableCar || !s || s.map !== alpine.id) return false
   if (isAlpineAttacker(s, p) || s.bomb?.state !== 'planted') return false
-  return (
-    Math.abs((p.y || 0) - (s.bomb.y || 0)) <= 1.8 &&
-    Math.hypot(p.x - s.bomb.x, p.z - s.bomb.z) <= 3.8
+  if (Math.abs((p.y || 0) - (s.bomb.y || 0)) > 1.8) return false
+  if (Math.hypot(p.x - s.bomb.x, p.z - s.bomb.z) > 3.8) return false
+  return !segmentBlockedByBoxes(
+    p.x,
+    (p.y || 0) + 1.15,
+    p.z,
+    s.bomb.x,
+    (s.bomb.y || 0) + 0.34,
+    s.bomb.z,
+    alpineBombBoxes()
   )
 }
 
@@ -751,19 +766,49 @@ export function stepAlpineBomb(s, p, cmd, now, dt) {
   if (!s || s.map !== alpine.id || !s.bomb || !p || !p.hp || p.inCableCar) return false
   const bomb = s.bomb
   const atk = isAlpineAttacker(s, p)
+  const support = alpineFloorAt(p.x, p.z, p.y || 0)
+  const floorY = support ? support.y : ALPINE_Y_LOW
+  const grounded = Math.abs((p.y || 0) - floorY) <= 0.14 && Math.abs(p.vy || 0) <= 0.25
+
+  if (!grounded) {
+    if (bomb.planterId === p.id) {
+      bomb.planterId = null
+      bomb.plantProgress = 0
+      bomb.siteId = null
+    }
+    if (bomb.defuserId === p.id) {
+      bomb.defuserId = null
+      bomb.defuseProgress = 0
+    }
+    return false
+  }
 
   if (atk && bomb.state === 'carried') {
     const site = nearAlpineBombSite(p, s)
     if (site && cmd.interact) {
       if (bomb.planterId && bomb.planterId !== p.id) return false
+      const prevProg = bomb.planterId === p.id ? bomb.plantProgress || 0 : 0
       bomb.planterId = p.id
-      bomb.plantProgress = Math.min(1, (bomb.plantProgress || 0) + (dt * 1000) / ALPINE_BOMB_PLANT_MS)
+      bomb.siteId = site.id
+      if (prevProg < 0.74) {
+        const spot = placeBombInFront(p, site, (x, z) => alpineOpen(x, z, site.y, true), site.y)
+        bomb.x = spot.x
+        bomb.y = spot.y
+        bomb.z = spot.z
+        bomb.yaw = spot.yaw
+      }
+      p.crouch = true
+      p.reloadAt = 0
+      p.trigger = false
+      p.y = floorY
+      p.vy = 0
+      p.vx = 0
+      p.vz = 0
+      bomb.plantProgress = Math.min(1, prevProg + (dt * 1000) / ALPINE_BOMB_PLANT_MS)
       if (bomb.plantProgress >= 1) {
         bomb.state = 'planted'
         bomb.siteId = site.id
-        bomb.x = p.x
         bomb.y = site.y
-        bomb.z = p.z
         bomb.plantedAt = now
         bomb.detonateAt = now + ALPINE_BOMB_FUSE_MS
         bomb.planterId = null
@@ -775,6 +820,7 @@ export function stepAlpineBomb(s, p, cmd, now, dt) {
     } else if (bomb.planterId === p.id) {
       bomb.planterId = null
       bomb.plantProgress = 0
+      bomb.siteId = null
     }
   }
 
@@ -782,9 +828,17 @@ export function stepAlpineBomb(s, p, cmd, now, dt) {
     if (nearAlpinePlantedBomb(p, s) && cmd.interact) {
       if (bomb.defuserId && bomb.defuserId !== p.id) return false
       bomb.defuserId = p.id
+      p.crouch = true
+      p.reloadAt = 0
+      p.trigger = false
+      p.y = floorY
+      p.vy = 0
+      p.vx = 0
+      p.vz = 0
       bomb.defuseProgress = Math.min(1, (bomb.defuseProgress || 0) + (dt * 1000) / ALPINE_BOMB_DEFUSE_MS)
       if (bomb.defuseProgress >= 1) {
         bomb.state = 'defused'
+        bomb.defusedAt = now
         bomb.defuserId = null
         bomb.defuseProgress = 1
         p.defuses = (p.defuses || 0) + 1

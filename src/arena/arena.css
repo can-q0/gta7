@@ -1060,21 +1060,54 @@
 #ar-touch-drive.is-driving { border-color:#75d9cd; background:#132a2de8; color:#dffaf6; }
 #ar-touch-plant { border-color:#ff8469; background:#341c1ae8; color:#ffd7ce; font-weight:700; }
 #ar-touch-up, #ar-touch-down { border-color:#75d9cd; background:#14282ce8; color:#d7f7f2; font-weight:700; }
-.ar-bomb-hud { position:absolute; left:50%; top:92px; transform:translateX(-50%); width:min(310px,84vw); padding:7px 11px; background:rgba(18,22,28,.92); border:1px solid #ff7a5c88; text-align:center; }
+.ar-bomb-hud { position:absolute; left:50%; top:92px; transform:translateX(-50%); width:min(316px,84vw); padding:7px 12px; background:rgba(15,20,26,.92); border:1px solid #ff7a5c88; border-radius:2px; text-align:center; backdrop-filter:blur(6px); transition:border-color .18s ease, box-shadow .18s ease; }
+.ar-bomb-hud.is-crit { border-color:#ff453acc; box-shadow:0 0 18px rgba(255,59,48,.36); animation:arBombPulse .65s ease-in-out infinite alternate; }
+.ar-bomb-hud.is-defuse { border-color:#5ef0ffaa; box-shadow:0 0 14px rgba(94,240,255,.22); }
+.ar-bomb-hud.is-safe { border-color:#69e8a8aa; box-shadow:0 0 14px rgba(105,232,168,.24); }
+@keyframes arBombPulse { from { box-shadow:0 0 8px rgba(255,59,48,.22); } to { box-shadow:0 0 22px rgba(255,59,48,.52); } }
 .ar-bomb-hud > div { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:4px; }
 .ar-bomb-hud small { font:700 10px/1 Barlow,sans-serif; letter-spacing:.1em; color:#ffd7b5; }
 .ar-bomb-hud b { font:800 18px/1 Condensed,sans-serif; color:#fff2dc; font-variant-numeric:tabular-nums; }
-.ar-bomb-hud > i { display:block; height:5px; background:#0d1014; margin-bottom:4px; }
+.ar-bomb-hud > i { display:block; height:5px; background:#0d1014; margin-bottom:4px; overflow:hidden; }
 .ar-bomb-hud > i > b { display:block; height:100%; background:#ff9d57; transition:width .08s linear; }
 .ar-bomb-hud > i > b.is-plant { background:#ffba66; }
-.ar-bomb-hud > i > b.is-defuse { background:#6ee8d8; }
+.ar-bomb-hud > i > b.is-defuse { background:#66f2ff; }
 .ar-bomb-hud > i > b.is-armed { background:#ff6b57; }
 .ar-bomb-hud > i > b.is-crit { background:#ff3b30; }
+.ar-bomb-hud > i > b.is-safe { background:#69e8a8; }
 .ar-bomb-hud em { display:block; font-style:normal; font-size:10px; letter-spacing:.05em; color:#e6ded0; }
+
+/* Centered Tactical Radial Plant / Defuse Action Overlay */
+.ar-bomb-action { position:absolute; left:50%; bottom:126px; transform:translateX(-50%); display:flex; align-items:center; gap:12px; padding:9px 14px 9px 10px; background:rgba(12,18,24,.88); border:1px solid #ffba6688; border-radius:4px; backdrop-filter:blur(8px); pointer-events:none; box-shadow:0 10px 28px rgba(0,0,0,.45); min-width:254px; }
+.ar-bomb-action.is-defuse { border-color:#66f2ff99; box-shadow:0 10px 28px rgba(8,26,34,.55), 0 0 18px rgba(102,242,255,.16); }
+.ar-bomb-action.is-plant { border-color:#ffba6699; box-shadow:0 10px 28px rgba(24,14,8,.55), 0 0 18px rgba(255,186,102,.16); }
+.ar-ba-ring { position:relative; width:60px; height:60px; flex:0 0 60px; display:grid; place-items:center; }
+.ar-ba-ring svg { transform:rotate(-90deg); display:block; }
+.ar-ba-track { fill:none; stroke:rgba(255,255,255,.12); stroke-width:4.5; }
+.ar-ba-arc { fill:none; stroke:#ffba66; stroke-width:4.5; stroke-linecap:round; transition:stroke-dashoffset .085s linear; }
+.ar-bomb-action.is-defuse .ar-ba-arc { stroke:#66f2ff; }
+.ar-ba-ring b { position:absolute; font:800 16px/1 Condensed,sans-serif; color:#fff7e8; letter-spacing:.02em; font-variant-numeric:tabular-nums; }
+.ar-ba-info { display:flex; flex-direction:column; gap:5px; min-width:166px; }
+.ar-ba-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ar-ba-top small { font:700 11px/1 Barlow,sans-serif; letter-spacing:.11em; color:#ffe6c2; text-transform:uppercase; }
+.ar-bomb-action.is-defuse .ar-ba-top small { color:#c9fbff; }
+.ar-ba-badge { font:700 9px/1 Barlow,sans-serif; letter-spacing:.1em; padding:3px 6px; border-radius:2px; background:rgba(255,186,102,.18); color:#ffcf87; }
+.ar-ba-badge.is-defuse { background:rgba(102,242,255,.18); color:#8ff7ff; }
+.ar-ba-badge.is-late { background:rgba(255,72,58,.28); color:#ff9088; }
+.ar-ba-code { display:flex; align-items:center; gap:4px; }
+.ar-ba-digit { width:19px; height:22px; display:grid; place-items:center; border-radius:2px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); font:700 13px/1 monospace; color:rgba(255,255,255,.35); }
+.ar-ba-digit.is-lit { background:rgba(126,245,186,.16); border-color:#7ef5ba88; color:#9effce; }
+.ar-ba-digit.is-cur { background:rgba(255,186,102,.22); border-color:#ffba66bb; color:#ffe2b3; }
+.ar-ba-wire { flex:1; height:21px; display:grid; place-items:center; border-radius:2px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); font:700 9.5px/1 Barlow,sans-serif; letter-spacing:.08em; color:rgba(255,255,255,.42); }
+.ar-ba-wire.is-cut { background:rgba(105,232,168,.18); border-color:#69e8a899; color:#8ef5c0; }
+.ar-ba-wire.is-cur { background:rgba(102,242,255,.22); border-color:#66f2ffbb; color:#c8fbff; }
+.ar-ba-info em { font-style:normal; font-size:10px; letter-spacing:.05em; color:rgba(232,238,242,.72); }
+
 @media (pointer: coarse) {
   .ar-boat-hud { bottom:166px; }
   .ar-drive-prompt { bottom:216px; font-size:12px; padding:6px 12px; }
   .ar-bomb-hud { top:74px; }
+  .ar-bomb-action { bottom:220px; }
 }
 
 /* Map thumbnail card, graphics quality pill, loading briefing screen & telemetry */
