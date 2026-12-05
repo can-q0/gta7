@@ -330,11 +330,12 @@ export function buildWorldBombVisuals(scene) {
   floorRing.position.y = 0.015
   charge.add(floorRing)
 
-  // Glowing HDR status halo flare + subtle local point light pulsing on surrounding floor/crates
+  // Glowing HDR status halo flare + subtle local point light mounted directly on scene
+  // (NEVER inside `charge`, whose visibility toggles — keeping numPointLights 100% constant so shaders never recompile!)
   const beacon = flare(charge, -0.143, 0.24, 0.066, '#ff4d3b', 0.95, 0.72)
   const localLight = new T.PointLight('#ff4630', 0, 5.2, 2)
   localLight.position.set(0, 0.38, 0)
-  charge.add(localLight)
+  scene.add(localLight)
 
   // Active defusal bypass clamp + micro-spark burst mounted directly on the world C4 while defusing!
   const defuseRig = group(charge)
@@ -359,12 +360,12 @@ export function buildWorldBombVisuals(scene) {
   defuseRig.visible = false
   charge.visible = false
 
-  // Multi-layered realistic detonation VFX: HDR flash core + fireball lobes + rising smoke plume + ground shockwave
+  // Multi-layered lightweight detonation VFX (zero MeshStandardMaterial overdraw, pre-warmed at map load!)
   const blast = group(scene)
   blast.visible = false
-  const sphereGeo = new T.SphereGeometry(1, 16, 12)
+  const sphereGeo = new T.SphereGeometry(1, 12, 9)
   const coreMat = new T.MeshBasicMaterial({
-    color: new T.Color('#fff2c9').multiplyScalar(2.8),
+    color: new T.Color('#fff2c9').multiplyScalar(2.6),
     transparent: true,
     opacity: 0,
     depthWrite: false
@@ -372,47 +373,48 @@ export function buildWorldBombVisuals(scene) {
   const core = new T.Mesh(sphereGeo, coreMat)
   blast.add(core)
 
-  const lobes = []
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2
-    const m = new T.MeshBasicMaterial({
-      color: new T.Color(i % 2 ? '#ff8b38' : '#ff4d2e').multiplyScalar(1.9),
-      transparent: true,
-      opacity: 0,
-      depthWrite: false
-    })
-    const lMesh = new T.Mesh(new T.IcosahedronGeometry(1, 1), m)
-    blast.add(lMesh)
-    lobes.push({ mesh: lMesh, mat: m, a, r: 0.85 + (i % 3) * 0.42 })
-  }
-
-  const smokePuffs = []
-  const smokeMat = new T.MeshStandardMaterial({
-    color: '#2a2826',
-    roughness: 0.96,
-    metalness: 0,
+  const lobeGeo = new T.IcosahedronGeometry(0.9, 1)
+  const lobeMat = new T.MeshBasicMaterial({
+    color: new T.Color('#ff6a28').multiplyScalar(1.9),
     transparent: true,
     opacity: 0,
     depthWrite: false
   })
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.45
+  const lobes = []
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.35
+    const lMesh = new T.Mesh(lobeGeo, lobeMat)
+    blast.add(lMesh)
+    lobes.push({ mesh: lMesh, a, r: 0.88 + (i % 2) * 0.38 })
+  }
+
+  const smokePuffs = []
+  const smokeMat = new T.MeshBasicMaterial({
+    color: '#2c2a28',
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  })
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.75
     const puff = new T.Mesh(sphereGeo, smokeMat)
     blast.add(puff)
-    smokePuffs.push({ mesh: puff, a, lift: 0.65 + (i % 3) * 0.42 })
+    smokePuffs.push({ mesh: puff, a, lift: 0.72 + (i % 2) * 0.36 })
   }
 
   const waveMat = new T.MeshBasicMaterial({
     color: '#ffe2b0',
     transparent: true,
     opacity: 0,
-    depthWrite: false,
-    side: T.DoubleSide
+    depthWrite: false
   })
-  const wave = new T.Mesh(new T.RingGeometry(0.76, 1.0, 36), waveMat)
+  const wave = new T.Mesh(new T.RingGeometry(0.76, 1.0, 28), waveMat)
   wave.rotation.x = -Math.PI / 2
   wave.position.y = 0.14
   blast.add(wave)
+
+  if (!scene.userData.warmupMeshes) scene.userData.warmupMeshes = []
+  scene.userData.warmupMeshes.push(blast)
 
   let blastStart = -1
   let blastRound = -1
@@ -442,6 +444,7 @@ export function buildWorldBombVisuals(scene) {
       beacon.visible = true
       beacon.material.color.set('#ffae42')
       beacon.scale.setScalar(0.55 + dropT * 0.35)
+      localLight.position.set(charge.position.x, charge.position.y + 0.38, charge.position.z)
       localLight.color.set('#ffae42')
       localLight.intensity = 1.4 * dropT
       floorRing.material.color.set('#ffae42')
@@ -462,6 +465,7 @@ export function buildWorldBombVisuals(scene) {
       const pulse = 0.5 + 0.5 * Math.sin(time * freq)
       const blink = pulse > 0.32
 
+      localLight.position.set(charge.position.x, charge.position.y + 0.38, charge.position.z)
       if (defusing) {
         const dp = Math.max(0, Math.min(1, bomb.defuseProgress || 0))
         c4.lcd?.paint('BYPASS', `${Math.round(dp * 100)}%`, '#66f2ff', '#071b22', dp)
@@ -522,6 +526,7 @@ export function buildWorldBombVisuals(scene) {
       c4.ledMat.color.set('#1f3b2e').multiplyScalar(0.5)
       c4.auxLedMat.color.set('#5ee8a4').multiplyScalar(1.4)
       beacon.visible = false
+      localLight.position.set(charge.position.x, charge.position.y + 0.38, charge.position.z)
       localLight.color.set('#5ee8a4')
       localLight.intensity = 0.45
       floorRing.material.color.set('#5ee8a4')
@@ -541,25 +546,39 @@ export function buildWorldBombVisuals(scene) {
     }
     if (blastStart >= 0) {
       const age = time - blastStart
-      if (age < 2.6) {
+      if (age < 2.4) {
         blast.visible = true
-        const f = age / 2.6
-        core.scale.setScalar(1.2 + Math.sin(Math.min(1, f * 3.2) * Math.PI * 0.5) * 6.8)
-        coreMat.opacity = Math.max(0, 1 - f * 2.2)
+        const f = age / 2.4
+        const coreOp = Math.max(0, 1 - f * 2.8)
+        core.visible = coreOp > 0.015
+        if (core.visible) {
+          core.scale.setScalar(1.1 + Math.sin(Math.min(1, f * 3.2) * Math.PI * 0.5) * 5.2)
+          coreMat.opacity = coreOp
+        }
+        const lobeOp = Math.max(0, (1 - f * 1.35) * 0.85)
+        lobeMat.opacity = lobeOp
         for (const l of lobes) {
-          const rad = (1.5 + f * 9.8) * l.r
-          l.mesh.position.set(Math.cos(l.a) * rad * 0.42, f * 5.2 + l.r, Math.sin(l.a) * rad * 0.42)
-          l.mesh.scale.setScalar(1.4 + f * 4.8)
-          l.mat.opacity = Math.max(0, (1 - f * 1.15) * 0.86)
+          l.mesh.visible = lobeOp > 0.015
+          if (!l.mesh.visible) continue
+          const rad = (1.3 + f * 7.8) * l.r
+          l.mesh.position.set(Math.cos(l.a) * rad * 0.42, f * 4.5 + l.r, Math.sin(l.a) * rad * 0.42)
+          l.mesh.scale.setScalar(1.25 + f * 3.6)
         }
-        smokeMat.opacity = Math.max(0, Math.sin(Math.min(1, f * 1.35) * Math.PI) * 0.52)
+        const smokeOp = Math.max(0, Math.sin(Math.min(1, f * 1.35) * Math.PI) * 0.48)
+        smokeMat.opacity = smokeOp
         for (const s of smokePuffs) {
-          const rad = 1.4 + f * 8.4
-          s.mesh.position.set(Math.cos(s.a) * rad * 0.44, 0.9 + f * 8.5 * s.lift, Math.sin(s.a) * rad * 0.44)
-          s.mesh.scale.setScalar(1.3 + f * 4.4)
+          s.mesh.visible = smokeOp > 0.015
+          if (!s.mesh.visible) continue
+          const rad = 1.2 + f * 6.8
+          s.mesh.position.set(Math.cos(s.a) * rad * 0.44, 0.85 + f * 7.2 * s.lift, Math.sin(s.a) * rad * 0.44)
+          s.mesh.scale.setScalar(1.2 + f * 3.4)
         }
-        wave.scale.setScalar(1.5 + f * 25)
-        waveMat.opacity = Math.max(0, (1 - f * 1.45) * 0.72)
+        const waveOp = Math.max(0, (1 - f * 1.65) * 0.7)
+        wave.visible = waveOp > 0.015
+        if (wave.visible) {
+          wave.scale.setScalar(1.4 + f * 21)
+          waveMat.opacity = waveOp
+        }
       } else {
         blast.visible = false
         blastStart = -1

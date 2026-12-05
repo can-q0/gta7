@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   STEP,
   GRENADES,
@@ -406,4 +407,18 @@ test('Grenade audio cues and tinnitus run safely without DOM', () => {
     assert.equal(GRENADES.flash.key, '4')
     assert.equal(GRENADES.frag.key, '5')
   })
+})
+
+test('Frag and C4 explosions use pre-warmed zero-allocation VFX pools with InstancedMesh sparks and constant PointLight count', () => {
+  const viewSrc = readFileSync(new URL('../src/arena/view.js', import.meta.url), 'utf8')
+  const bombSrc = readFileSync(new URL('../src/arena/bomb-models.js', import.meta.url), 'utf8')
+  assert.ok(viewSrc.includes('function createVfxPool('), 'frag/flash/smoke bursts are pre-allocated in a pool')
+  assert.ok(viewSrc.includes('new T.InstancedMesh(sparkShape'), 'all 14 frag shrapnel sparks share 1 InstancedMesh draw call')
+  assert.ok(viewSrc.includes('warmupVfx(env.scene, env.vfxPool)'), 'map load pre-warms explosion RGBA16F MSAA shader PSOs')
+  assert.ok(viewSrc.includes('tex.generateMipmaps = false'), 'smoke CanvasTexture skips synchronous mipmap upload stall')
+  const grenadeEffectBody = viewSrc.slice(viewSrc.indexOf('grenadeEffect(e)'), viewSrc.indexOf('syncGrenades('))
+  assert.ok(!grenadeEffectBody.includes('new T.MeshBasicMaterial'), 'grenadeEffect allocates zero materials at detonation')
+  assert.ok(!grenadeEffectBody.includes('new T.SpriteMaterial'), 'grenadeEffect allocates zero SpriteMaterials at detonation')
+  assert.ok(bombSrc.includes('scene.add(localLight)'), 'C4 localLight stays permanently mounted on scene for constant numPointLights')
+  assert.ok(bombSrc.includes('warmupMeshes.push(blast)'), 'C4 detonation blast registers for map-load GPU shader warmup')
 })

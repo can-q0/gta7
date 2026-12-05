@@ -595,10 +595,8 @@ export function buildBlacktop(scene, gl) {
     transparent: true,
     depthWrite: false
   })
-  const smokeMat = new T.MeshStandardMaterial({
+  const smokeMat = new T.MeshBasicMaterial({
     color: '#292725',
-    roughness: 0.96,
-    metalness: 0.0,
     opacity: 0,
     transparent: true,
     depthWrite: false
@@ -607,8 +605,7 @@ export function buildBlacktop(scene, gl) {
     color: '#e6dcc8',
     opacity: 0,
     transparent: true,
-    depthWrite: false,
-    side: T.DoubleSide
+    depthWrite: false
   })
   const blastCore = new T.Mesh(sphereGeo, coreMat)
   blastRoot.add(blastCore)
@@ -628,10 +625,12 @@ export function buildBlacktop(scene, gl) {
     blastRoot.add(puff)
     smokeLobes.push(puff)
   }
-  const shockRing = new T.Mesh(new T.RingGeometry(0.84, 1.0, 48), shockMat)
+  const shockRing = new T.Mesh(new T.RingGeometry(0.84, 1.0, 32), shockMat)
   shockRing.rotation.x = -Math.PI / 2
   shockRing.position.y = 0.14
   blastRoot.add(shockRing)
+  if (!scene.userData.warmupMeshes) scene.userData.warmupMeshes = []
+  scene.userData.warmupMeshes.push(blastRoot)
 
   let rotorAngle = 0,
     lastTime = 0

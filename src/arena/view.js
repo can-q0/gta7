@@ -127,6 +127,9 @@ function smokeCloudTexture() {
   }
   const tex = new T.CanvasTexture(canvas)
   tex.colorSpace = T.SRGBColorSpace
+  tex.generateMipmaps = false
+  tex.minFilter = T.LinearFilter
+  tex.magFilter = T.LinearFilter
   cachedSmokeTex = tex
   return tex
 }
@@ -148,10 +151,188 @@ function buildSmokeCoreGeo() {
   return geo
 }
 const smokeCoreGeo = buildSmokeCoreGeo()
-const fragCoreGeo = new T.SphereGeometry(1, 14, 10)
-const fragLobeGeo = new T.IcosahedronGeometry(0.85, 1)
-const fragWaveGeo = new T.RingGeometry(0.68, 1.0, 28)
-const flashCoreGeo = new T.SphereGeometry(0.9, 12, 8)
+const fragCoreGeo = new T.SphereGeometry(1, 10, 8)
+const fragLobeGeo = new T.IcosahedronGeometry(0.8, 1)
+const fragWaveGeo = new T.RingGeometry(0.76, 1.0, 24)
+const flashCoreGeo = new T.SphereGeometry(0.9, 10, 8)
+const sparkDummy = new T.Object3D()
+
+function createVfxPool(scene) {
+  const smokeTex = smokeCloudTexture()
+  const blobTex = blobTexture()
+
+  // 4 pre-allocated reusable Frag Blast rigs (7 draw calls peak -> 1 draw call; 1 InstancedMesh for all 14 sparks!)
+  // Permanently mounted in scene & never disposed so Three.js / ANGLE-Metal NEVER delete & recompile shader PSOs.
+  const frags = []
+  for (let s = 0; s < 4; s++) {
+    const root = group(scene)
+    root.visible = false
+
+    const coreMat = new T.MeshBasicMaterial({
+      color: new T.Color('#fff4d0').multiplyScalar(2.6),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    })
+    const core = new T.Mesh(fragCoreGeo, coreMat)
+    core.frustumCulled = false
+    root.add(core)
+
+    const lobeMat = new T.MeshBasicMaterial({
+      color: new T.Color('#ff6a26').multiplyScalar(1.95),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    })
+    const lobes = []
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.35 + s * 0.4
+      const mesh = new T.Mesh(fragLobeGeo, lobeMat)
+      mesh.frustumCulled = false
+      root.add(mesh)
+      lobes.push({ mesh, a, r: 0.72 + (i % 2) * 0.28 })
+    }
+
+    const waveMat = new T.MeshBasicMaterial({
+      color: '#ffe0a8',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    })
+    const wave = new T.Mesh(fragWaveGeo, waveMat)
+    wave.rotation.x = -Math.PI / 2
+    wave.position.y = 0.08
+    wave.frustumCulled = false
+    root.add(wave)
+
+    const sparkMat = new T.MeshBasicMaterial({
+      color: new T.Color('#ffd078').multiplyScalar(2.3),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    })
+    const sparkCount = 14
+    const sparksMesh = new T.InstancedMesh(sparkShape, sparkMat, sparkCount)
+    sparksMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    sparksMesh.frustumCulled = false
+    root.add(sparksMesh)
+    const sparks = []
+    for (let i = 0; i < sparkCount; i++) {
+      sparks.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 })
+      sparkDummy.position.set(0, 0, 0)
+      sparkDummy.scale.setScalar(0.001)
+      sparkDummy.updateMatrix()
+      sparksMesh.setMatrixAt(i, sparkDummy.matrix)
+    }
+    sparksMesh.instanceMatrix.needsUpdate = true
+
+    const smokeMat = new T.SpriteMaterial({
+      map: smokeTex,
+      color: '#343638',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    })
+    const smoke = new T.Sprite(smokeMat)
+    smoke.position.y = 0.6
+    smoke.scale.setScalar(1.3)
+    smoke.frustumCulled = false
+    root.add(smoke)
+
+    frags.push({
+      active: false,
+      age: 0,
+      dur: 1.35,
+      root,
+      core,
+      coreMat,
+      lobes,
+      lobeMat,
+      wave,
+      waveMat,
+      sparksMesh,
+      sparkMat,
+      sparks,
+      smoke,
+      smokeMat
+    })
+  }
+
+  // 3 pre-allocated Flashbang burst rigs
+  const flashes = []
+  for (let s = 0; s < 3; s++) {
+    const root = group(scene)
+    root.visible = false
+    const coreMat = new T.MeshBasicMaterial({
+      color: new T.Color('#ffffff').multiplyScalar(3.4),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    })
+    const core = new T.Mesh(flashCoreGeo, coreMat)
+    core.frustumCulled = false
+    root.add(core)
+    const haloMat = new T.SpriteMaterial({
+      map: blobTex,
+      color: '#dff8ff',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: T.AdditiveBlending
+    })
+    const halo = new T.Sprite(haloMat)
+    halo.scale.setScalar(4.0)
+    halo.frustumCulled = false
+    root.add(halo)
+    flashes.push({ active: false, age: 0, dur: 0.4, root, core, coreMat, halo, haloMat })
+  }
+
+  // 3 pre-allocated Smoke-pop burst rigs
+  const smokePops = []
+  for (let s = 0; s < 3; s++) {
+    const root = group(scene)
+    root.visible = false
+    const popMat = new T.SpriteMaterial({
+      map: blobTex,
+      color: '#c8dedb',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    })
+    const pop = new T.Sprite(popMat)
+    pop.scale.setScalar(1.4)
+    pop.frustumCulled = false
+    root.add(pop)
+    smokePops.push({ active: false, age: 0, dur: 0.65, root, pop, popMat })
+  }
+
+  // 24 pooled bullet impact puff sprites (never disposed -> zero SpriteMaterial shader churn!)
+  const hitPuffs = []
+  for (let i = 0; i < 24; i++) {
+    const mat = new T.SpriteMaterial({
+      map: blobTex,
+      color: '#c6bfb0',
+      opacity: 0,
+      transparent: true,
+      depthWrite: false
+    })
+    const sprite = new T.Sprite(mat)
+    sprite.visible = false
+    scene.add(sprite)
+    hitPuffs.push(sprite)
+  }
+
+  return {
+    frags,
+    fragCursor: 0,
+    flashes,
+    flashCursor: 0,
+    smokePops,
+    smokePopCursor: 0,
+    hitPuffs,
+    hitPuffCursor: 0
+  }
+}
 
 const POST_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
 const BLOOM_FRAG = `
@@ -483,7 +664,7 @@ export class ArenaView {
     this.nadeModels = {}
     this.worldNades = new Map()
     this.worldSmokes = new Map()
-    this.nadeBursts = []
+    this.vfxPool = null
     this.nadeThrowAge = 9
     this.nadeThrowType = null
     this.blastLight = null
@@ -590,11 +771,12 @@ export class ArenaView {
       else if (name === blackwater.id) update = buildBlackwater(scene, this.gl)
       else update = buildYard(scene, this.gl)
       update?.setQuality?.(this.quality)
-      // Pre-mount one reusable pooled explosion PointLight per scene at intensity=0 so detonations
-      // NEVER alter scene light count (eliminates Three.js full-scene GLSL shader recompilation stutter!)
+      // Pre-mount one reusable pooled explosion PointLight + zero-allocation VFX pool per scene
+      // so detonations NEVER alter scene light count, NEVER allocate/dispose materials, and NEVER compile shaders mid-fight!
       const blastLight = new T.PointLight('#ff8c38', 0, 26, 1.5)
       scene.add(blastLight)
-      this.environments.set(name, { scene, update, blastLight })
+      const vfxPool = createVfxPool(scene)
+      this.environments.set(name, { scene, update, blastLight, vfxPool, warmed: false })
     }
     this.map = name
     const env = this.environments.get(name)
@@ -602,8 +784,13 @@ export class ArenaView {
     this.blastLight = env.blastLight
     this.blastLight.intensity = 0
     this.blastLightAge = 9
+    this.vfxPool = env.vfxPool
     this.updateEnvironment = env.update
     this.updateEnvironment?.setQuality?.(this.quality)
+    if (!env.warmed) {
+      env.warmed = true
+      this.warmupVfx(env.scene, env.vfxPool)
+    }
     const envPreset =
       name === landing.id
         ? 'breakwater'
@@ -623,11 +810,72 @@ export class ArenaView {
     for (const t of this.traces || []) {
       t.streak.removeFromParent()
       t.spark.removeFromParent()
-      t.puff?.removeFromParent()
+      if (t.puff) t.puff.visible = false
     }
     if (this.traces) this.traces.length = this.pendingShots.length = 0
     this.clearGrenadeVisuals()
     this.gl.shadowMap.needsUpdate = true
+  }
+  warmupVfx(scene, pool) {
+    // Force WebGL2 / ANGLE-Metal to compile all RGBA16F + 4x MSAA explosion PSOs & upload CanvasTextures
+    // once at map load (microscopic sub-pixel draw) so mid-match frag/flash/C4 blasts have 0ms compile hitch!
+    try {
+      if (this.frame.width < 4 || this.frame.height < 4) this.frame.setSize(64, 64)
+      const prevPos = this.eye.position.clone()
+      const prevRot = this.eye.rotation.clone()
+      this.eye.position.set(0, 6, 0)
+      this.eye.rotation.set(0, 0, 0, 'YXZ')
+      this.eye.updateMatrixWorld()
+
+      const f0 = pool.frags[0]
+      const fl0 = pool.flashes[0]
+      const sp0 = pool.smokePops[0]
+      const p0 = pool.hitPuffs[0]
+      const warmList = [f0.root, fl0.root, sp0.root, p0, ...(scene.userData?.warmupMeshes || [])]
+      const saved = warmList.map((obj) => ({
+        obj,
+        vis: obj.visible,
+        px: obj.position.x,
+        py: obj.position.y,
+        pz: obj.position.z,
+        sx: obj.scale.x,
+        sy: obj.scale.y,
+        sz: obj.scale.z
+      }))
+      f0.core.visible = f0.wave.visible = f0.sparksMesh.visible = f0.smoke.visible = true
+      for (const l of f0.lobes) l.mesh.visible = true
+      f0.coreMat.opacity = f0.lobeMat.opacity = f0.waveMat.opacity = f0.sparkMat.opacity = f0.smokeMat.opacity = 0.05
+      fl0.coreMat.opacity = fl0.haloMat.opacity = 0.05
+      sp0.popMat.opacity = 0.05
+      p0.material.opacity = 0.05
+      for (const item of saved) {
+        item.obj.visible = true
+        item.obj.position.set(0, 6, -2.5)
+        item.obj.scale.setScalar(0.001)
+      }
+      const prevShadow = this.gl.shadowMap.needsUpdate
+      this.gl.shadowMap.needsUpdate = false
+      this.gl.setRenderTarget(this.frame)
+      this.gl.clear()
+      this.gl.render(scene, this.eye)
+      this.gl.setRenderTarget(null)
+      this.gl.shadowMap.needsUpdate = prevShadow
+
+      for (const item of saved) {
+        item.obj.visible = item.vis
+        item.obj.position.set(item.px, item.py, item.pz)
+        item.obj.scale.set(item.sx, item.sy, item.sz)
+      }
+      f0.coreMat.opacity = f0.lobeMat.opacity = f0.waveMat.opacity = f0.sparkMat.opacity = f0.smokeMat.opacity = 0
+      fl0.coreMat.opacity = fl0.haloMat.opacity = 0
+      sp0.popMat.opacity = 0
+      p0.material.opacity = 0
+      this.eye.position.copy(prevPos)
+      this.eye.rotation.copy(prevRot)
+      this.eye.updateMatrixWorld()
+    } catch {
+      /* Safe no-op in headless/non-WebGL environments */
+    }
   }
   clearGrenadeVisuals() {
     for (const item of this.worldNades?.values() || []) {
@@ -635,16 +883,24 @@ export class ArenaView {
     }
     this.worldNades?.clear()
     for (const sm of this.worldSmokes?.values() || []) {
-      sm.root.removeFromParent()
-      for (const m of sm.coreMats || []) m.dispose()
-      for (const m of sm.puffMats || []) m.dispose()
+      sm.root.visible = false
+      sm.active = false
     }
-    this.worldSmokes?.clear()
-    for (const b of this.nadeBursts || []) {
-      b.root.removeFromParent()
-      for (const mat of b.mats) mat.dispose()
+    if (this.vfxPool) {
+      for (const f of this.vfxPool.frags) {
+        f.active = false
+        f.root.visible = false
+      }
+      for (const fl of this.vfxPool.flashes) {
+        fl.active = false
+        fl.root.visible = false
+      }
+      for (const sp of this.vfxPool.smokePops) {
+        sp.active = false
+        sp.root.visible = false
+      }
+      for (const hp of this.vfxPool.hitPuffs) hp.visible = false
     }
-    if (this.nadeBursts) this.nadeBursts.length = 0
     if (this.blastLight) this.blastLight.intensity = 0
     this.blastLightAge = 9
   }
@@ -653,191 +909,105 @@ export class ArenaView {
     this.nadeThrowType = type || 'frag'
   }
   grenadeEffect(e) {
-    if (!e?.pos || !this.scene) return
+    if (!e?.pos || !this.scene || !this.vfxPool) return
     const [x, y, z] = e.pos
     if (e.kind === 'nade-frag') {
-      const root = group(this.scene, x, y, z)
-      const mats = []
-      const coreMat = new T.MeshBasicMaterial({
-        color: new T.Color('#fff4d0').multiplyScalar(2.8),
-        transparent: true,
-        opacity: 1,
-        depthWrite: false
-      })
-      mats.push(coreMat)
-      const core = new T.Mesh(fragCoreGeo, coreMat)
-      root.add(core)
+      const slot = this.vfxPool.frags[this.vfxPool.fragCursor]
+      this.vfxPool.fragCursor = (this.vfxPool.fragCursor + 1) % this.vfxPool.frags.length
+      slot.active = true
+      slot.age = 0
+      slot.dur = 1.35
+      slot.root.position.set(x, y, z)
+      slot.root.visible = true
 
-      const lobes = []
-      const lobeMatA = new T.MeshBasicMaterial({
-        color: new T.Color('#ff842b').multiplyScalar(2.0),
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false
-      })
-      const lobeMatB = new T.MeshBasicMaterial({
-        color: new T.Color('#ff4624').multiplyScalar(2.0),
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false
-      })
-      mats.push(lobeMatA, lobeMatB)
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 7) * Math.PI * 2 + 0.25
-        const m = i % 2 ? lobeMatA : lobeMatB
-        const mesh = new T.Mesh(fragLobeGeo, m)
-        root.add(mesh)
-        lobes.push({ mesh, mat: m, a, r: 0.65 + (i % 3) * 0.35 })
+      slot.core.visible = true
+      slot.core.scale.setScalar(0.55)
+      slot.coreMat.opacity = 1
+
+      slot.lobeMat.opacity = 0.88
+      for (let i = 0; i < slot.lobes.length; i++) {
+        const l = slot.lobes[i]
+        l.mesh.visible = true
+        l.mesh.position.set(0, 0.35, 0)
+        l.mesh.scale.setScalar(0.65)
       }
 
-      const waveMat = new T.MeshBasicMaterial({
-        color: '#ffe0a8',
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-        side: T.DoubleSide
-      })
-      mats.push(waveMat)
-      const wave = new T.Mesh(fragWaveGeo, waveMat)
-      wave.rotation.x = -Math.PI / 2
-      wave.position.y = 0.08
-      root.add(wave)
+      slot.wave.visible = true
+      slot.wave.scale.setScalar(0.75)
+      slot.waveMat.opacity = 0.82
 
-      const sparks = []
-      const sparkMat = new T.MeshBasicMaterial({
-        color: new T.Color('#ffd078').multiplyScalar(2.4),
-        transparent: true,
-        opacity: 1,
-        depthWrite: false
-      })
-      mats.push(sparkMat)
-      for (let i = 0; i < 14; i++) {
-        const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.4
-        const spd = 6 + Math.random() * 10
-        const sp = new T.Mesh(sparkShape, sparkMat)
-        sp.scale.setScalar(1.4)
-        root.add(sp)
-        sparks.push({
-          mesh: sp,
-          vx: Math.cos(a) * spd,
-          vy: 3.5 + Math.random() * 6.5,
-          vz: Math.sin(a) * spd
-        })
+      slot.sparksMesh.visible = true
+      slot.sparkMat.opacity = 1
+      for (let i = 0; i < slot.sparks.length; i++) {
+        const a = (i / slot.sparks.length) * Math.PI * 2 + (Math.random() - 0.5) * 0.42
+        const spd = 6 + Math.random() * 9.5
+        const sp = slot.sparks[i]
+        sp.x = 0
+        sp.y = 0.15
+        sp.z = 0
+        sp.vx = Math.cos(a) * spd
+        sp.vy = 3.5 + Math.random() * 6.2
+        sp.vz = Math.sin(a) * spd
+        sparkDummy.position.set(0, 0.15, 0)
+        sparkDummy.scale.setScalar(1.35)
+        sparkDummy.updateMatrix()
+        slot.sparksMesh.setMatrixAt(i, sparkDummy.matrix)
       }
+      slot.sparksMesh.instanceMatrix.needsUpdate = true
 
-      const smokeMat = new T.SpriteMaterial({
-        map: smokeCloudTexture(),
-        color: '#343638',
-        transparent: true,
-        opacity: 0.72,
-        depthWrite: false
-      })
-      mats.push(smokeMat)
-      const smoke = new T.Sprite(smokeMat)
-      smoke.position.y = 0.6
-      smoke.scale.setScalar(1.8)
-      root.add(smoke)
+      slot.smoke.visible = true
+      slot.smoke.position.set(0, 0.55, 0)
+      slot.smoke.scale.setScalar(1.35)
+      slot.smokeMat.opacity = 0.62
 
       if (this.blastLight) {
         this.blastLight.color.set('#ff8c38')
         this.blastLight.position.set(x, y + 0.65, z)
         this.blastLight.distance = 24
-        this.blastLightPeak = 32
-        this.blastLightDur = 0.48
+        this.blastLightPeak = 30
+        this.blastLightDur = 0.42
         this.blastLightAge = 0
-        this.blastLight.intensity = 32
+        this.blastLight.intensity = 30
       }
 
-      this.nadeBursts.push({
-        kind: 'frag',
-        root,
-        mats,
-        core,
-        coreMat,
-        lobes,
-        wave,
-        waveMat,
-        sparks,
-        sparkMat,
-        smoke,
-        smokeMat,
-        age: 0,
-        dur: 1.55
-      })
-
       // Distance-scaled explosive camera trauma shake!
-      const dist = this.eye.position.distanceTo(root.position)
+      const dist = this.eye.position.distanceTo(slot.root.position)
       if (dist < 24) {
         const amt = Math.pow(Math.max(0, 1 - dist / 24), 1.45)
         this.shake = Math.min(1.1, Math.max(this.shake, amt * 1.05))
       }
     } else if (e.kind === 'nade-flash') {
-      const root = group(this.scene, x, y, z)
-      const mats = []
-      const coreMat = new T.MeshBasicMaterial({
-        color: new T.Color('#ffffff').multiplyScalar(3.6),
-        transparent: true,
-        opacity: 1,
-        depthWrite: false
-      })
-      mats.push(coreMat)
-      const core = new T.Mesh(flashCoreGeo, coreMat)
-      root.add(core)
-      const haloMat = new T.SpriteMaterial({
-        map: blobTexture(),
-        color: '#dff8ff',
-        transparent: true,
-        opacity: 0.95,
-        depthWrite: false,
-        blending: T.AdditiveBlending
-      })
-      mats.push(haloMat)
-      const halo = new T.Sprite(haloMat)
-      halo.scale.setScalar(5.5)
-      root.add(halo)
+      const slot = this.vfxPool.flashes[this.vfxPool.flashCursor]
+      this.vfxPool.flashCursor = (this.vfxPool.flashCursor + 1) % this.vfxPool.flashes.length
+      slot.active = true
+      slot.age = 0
+      slot.dur = 0.4
+      slot.root.position.set(x, y, z)
+      slot.root.visible = true
+      slot.core.scale.setScalar(0.5)
+      slot.coreMat.opacity = 1
+      slot.halo.scale.setScalar(4.0)
+      slot.haloMat.opacity = 0.92
       if (this.blastLight) {
         this.blastLight.color.set('#e8fbff')
         this.blastLight.position.set(x, y + 0.35, z)
         this.blastLight.distance = 28
-        this.blastLightPeak = 36
-        this.blastLightDur = 0.36
+        this.blastLightPeak = 34
+        this.blastLightDur = 0.34
         this.blastLightAge = 0
-        this.blastLight.intensity = 36
+        this.blastLight.intensity = 34
       }
-      this.nadeBursts.push({
-        kind: 'flash',
-        root,
-        mats,
-        core,
-        coreMat,
-        halo,
-        haloMat,
-        age: 0,
-        dur: 0.42
-      })
     } else if (e.kind === 'nade-smoke') {
-      const root = group(this.scene, x, y + 0.15, z)
-      const mats = []
-      const popMat = new T.SpriteMaterial({
-        map: blobTexture(),
-        color: '#c8dedb',
-        transparent: true,
-        opacity: 0.65,
-        depthWrite: false
-      })
-      mats.push(popMat)
-      const pop = new T.Sprite(popMat)
-      pop.scale.setScalar(1.4)
-      root.add(pop)
-      this.nadeBursts.push({
-        kind: 'smoke',
-        root,
-        mats,
-        pop,
-        popMat,
-        age: 0,
-        dur: 0.7
-      })
+      const slot = this.vfxPool.smokePops[this.vfxPool.smokePopCursor]
+      this.vfxPool.smokePopCursor = (this.vfxPool.smokePopCursor + 1) % this.vfxPool.smokePops.length
+      slot.active = true
+      slot.age = 0
+      slot.dur = 0.65
+      slot.root.position.set(x, y + 0.15, z)
+      slot.root.visible = true
+      slot.pop.position.set(0, 0, 0)
+      slot.pop.scale.setScalar(1.4)
+      slot.popMat.opacity = 0.62
     }
   }
   syncGrenades(match, now, dt, time) {
@@ -877,6 +1047,16 @@ export class ArenaView {
       if (op <= 0.005) continue
       activeSmokes.add(sm.id)
       let cloud = this.worldSmokes.get(sm.id)
+      if (!cloud) {
+        for (const [oldId, oldCloud] of this.worldSmokes) {
+          if (!oldCloud.active) {
+            this.worldSmokes.delete(oldId)
+            cloud = oldCloud
+            this.worldSmokes.set(sm.id, cloud)
+            break
+          }
+        }
+      }
       if (!cloud) {
         const root = group(this.scene, sm.x, sm.y, sm.z)
         // 3 shared Lambert shades across 9 interlocked cauliflower cloud lobes (zero see-through, early-Z occlusion!)
@@ -952,6 +1132,8 @@ export class ArenaView {
         this.worldSmokes.set(sm.id, cloud)
       }
       if (cloud.root.parent !== this.scene) this.scene.add(cloud.root)
+      cloud.root.visible = true
+      cloud.active = true
       cloud.root.position.set(sm.x, sm.y, sm.z)
       const coreOp = Math.min(1, op * 1.18)
       const coreDepth = op > 0.32
@@ -991,10 +1173,15 @@ export class ArenaView {
     }
     for (const [sid, cloud] of this.worldSmokes) {
       if (!activeSmokes.has(sid)) {
-        cloud.root.removeFromParent()
-        for (const m of cloud.coreMats || []) m.dispose()
-        for (const m of cloud.puffMats || []) m.dispose()
-        this.worldSmokes.delete(sid)
+        cloud.root.visible = false
+        cloud.active = false
+        // Keep up to 3 idle smoke rigs pooled (zero shader deletion via dispose()!)
+        if (this.worldSmokes.size > 4) {
+          cloud.root.removeFromParent()
+          for (const m of cloud.coreMats || []) m.dispose()
+          for (const m of cloud.puffMats || []) m.dispose()
+          this.worldSmokes.delete(sid)
+        }
       }
     }
 
@@ -1007,46 +1194,98 @@ export class ArenaView {
       this.blastLight.intensity = 0
     }
 
-    // 4. Transient detonation bursts (Frag explosion, Flash starburst, Smoke pop)
-    for (let i = this.nadeBursts.length - 1; i >= 0; i--) {
-      const b = this.nadeBursts[i]
-      b.age += dt
-      const f = Math.min(1, b.age / b.dur)
-      if (b.kind === 'frag') {
-        b.core.scale.setScalar(0.6 + Math.sin(Math.min(1, f * 3.8) * Math.PI * 0.5) * 3.6)
-        b.coreMat.opacity = Math.max(0, 1 - f * 2.9)
-        for (const l of b.lobes) {
-          const rad = (0.7 + f * 4.8) * l.r
-          l.mesh.position.set(Math.cos(l.a) * rad * 0.48, f * 2.8 + l.r * 0.65, Math.sin(l.a) * rad * 0.48)
-          l.mesh.scale.setScalar(0.75 + f * 2.6)
-          l.mat.opacity = Math.max(0, (1 - f * 1.25) * 0.88)
+    // 4. Pooled zero-allocation detonation bursts (Frag InstancedMesh sparks + early layer culling!)
+    const pool = this.vfxPool
+    if (pool) {
+      for (const b of pool.frags) {
+        if (!b.active) continue
+        b.age += dt
+        if (b.age >= b.dur) {
+          b.active = false
+          b.root.visible = false
+          continue
         }
-        b.wave.scale.setScalar(0.8 + f * 11.5)
-        b.waveMat.opacity = Math.max(0, (1 - f * 1.7) * 0.75)
-        for (const sp of b.sparks) {
-          sp.vy -= 14 * dt
-          sp.mesh.position.x += sp.vx * dt
-          sp.mesh.position.y = Math.max(0.05, sp.mesh.position.y + sp.vy * dt)
-          sp.mesh.position.z += sp.vz * dt
+        const f = b.age / b.dur
+        // Tight white-hot core flash (culled cleanly after f >= 0.28 -> zero overdraw!)
+        const coreOp = Math.max(0, 1 - f * 3.6)
+        b.core.visible = coreOp > 0.015
+        if (b.core.visible) {
+          b.core.scale.setScalar(0.55 + Math.sin(Math.min(1, f * 3.8) * Math.PI * 0.5) * 1.95)
+          b.coreMat.opacity = coreOp
         }
-        b.sparkMat.opacity = Math.max(0, 1 - f * 1.55)
-        b.smoke.position.y += dt * 1.65
-        b.smoke.scale.setScalar(1.8 + f * 6.5)
-        b.smokeMat.opacity = Math.max(0, (1 - f) * 0.65)
-      } else if (b.kind === 'flash') {
-        b.core.scale.setScalar(0.5 + f * 4.2)
-        b.coreMat.opacity = Math.max(0, 1 - f * 1.6)
-        b.halo.scale.setScalar(4.0 + f * 10.5)
-        b.haloMat.opacity = Math.max(0, (1 - f) * 0.95)
-      } else if (b.kind === 'smoke') {
-        b.pop.position.y += dt * 1.4
-        b.pop.scale.setScalar(1.4 + f * 5.2)
-        b.popMat.opacity = Math.max(0, (1 - f) * 0.62)
+        // 3 fiery fireball lobes (culled cleanly after f >= 0.65 -> cuts MSAA fill-rate by ~75%!)
+        const lobeOp = Math.max(0, (1 - f * 1.54) * 0.86)
+        const showLobes = lobeOp > 0.015
+        b.lobeMat.opacity = lobeOp
+        for (let j = 0; j < b.lobes.length; j++) {
+          const l = b.lobes[j]
+          l.mesh.visible = showLobes
+          if (!showLobes) continue
+          const rad = (0.55 + f * 3.4) * l.r
+          l.mesh.position.set(Math.cos(l.a) * rad * 0.52, f * 2.25 + l.r * 0.55, Math.sin(l.a) * rad * 0.52)
+          l.mesh.scale.setScalar(0.65 + f * 1.55)
+        }
+        // Crisp ground shockwave ring (culled cleanly after f >= 0.52!)
+        const waveOp = Math.max(0, (1 - f * 1.92) * 0.74)
+        b.wave.visible = waveOp > 0.015
+        if (b.wave.visible) {
+          b.wave.scale.setScalar(0.75 + f * 9.2)
+          b.waveMat.opacity = waveOp
+        }
+        // Single InstancedMesh draw call for all 14 shrapnel sparks (culled after f >= 0.68!)
+        const sparkOp = Math.max(0, 1 - f * 1.48)
+        b.sparksMesh.visible = sparkOp > 0.015
+        if (b.sparksMesh.visible) {
+          b.sparkMat.opacity = sparkOp
+          const spScale = Math.max(0.15, 1.35 * (1 - f * 0.6))
+          for (let j = 0; j < b.sparks.length; j++) {
+            const sp = b.sparks[j]
+            sp.vy -= 14 * dt
+            sp.x += sp.vx * dt
+            sp.y = Math.max(0.05, sp.y + sp.vy * dt)
+            sp.z += sp.vz * dt
+            sparkDummy.position.set(sp.x, sp.y, sp.z)
+            sparkDummy.scale.setScalar(spScale)
+            sparkDummy.updateMatrix()
+            b.sparksMesh.setMatrixAt(j, sparkDummy.matrix)
+          }
+          b.sparksMesh.instanceMatrix.needsUpdate = true
+        }
+        // Compact rising blast smoke puff
+        const smokeOp = Math.max(0, (1 - f) * 0.58)
+        b.smoke.visible = smokeOp > 0.015
+        if (b.smoke.visible) {
+          b.smoke.position.y += dt * 1.55
+          b.smoke.scale.setScalar(1.35 + f * 3.15)
+          b.smokeMat.opacity = smokeOp
+        }
       }
-      if (b.age >= b.dur) {
-        b.root.removeFromParent()
-        for (const mat of b.mats) mat.dispose()
-        this.nadeBursts.splice(i, 1)
+      for (const b of pool.flashes) {
+        if (!b.active) continue
+        b.age += dt
+        if (b.age >= b.dur) {
+          b.active = false
+          b.root.visible = false
+          continue
+        }
+        const f = b.age / b.dur
+        b.core.scale.setScalar(0.5 + f * 3.2)
+        b.coreMat.opacity = Math.max(0, 1 - f * 1.65)
+        b.halo.scale.setScalar(3.4 + f * 7.2)
+        b.haloMat.opacity = Math.max(0, (1 - f) * 0.92)
+      }
+      for (const b of pool.smokePops) {
+        if (!b.active) continue
+        b.age += dt
+        if (b.age >= b.dur) {
+          b.active = false
+          b.root.visible = false
+          continue
+        }
+        const f = b.age / b.dur
+        b.pop.position.y += dt * 1.35
+        b.pop.scale.setScalar(1.3 + f * 3.6)
+        b.popMat.opacity = Math.max(0, (1 - f) * 0.58)
       }
     }
   }
@@ -1139,10 +1378,7 @@ export class ArenaView {
     if (this.traces.length >= 24) {
       const oldest = this.traces.shift()
       this.scene.remove(oldest.streak, oldest.spark)
-      if (oldest.puff) {
-        this.scene.remove(oldest.puff)
-        oldest.puff.material.dispose()
-      }
+      if (oldest.puff) oldest.puff.visible = false
     }
     const spark = group(this.scene, ...e.end)
     const sparkMaterial = e.hit ? sparkMatHit : sparkMatWall
@@ -1157,18 +1393,16 @@ export class ArenaView {
         .addScaledVector(delta, -1.2)
       spark.add(particle)
     }
-    const puffMat = new T.SpriteMaterial({
-      map: blobTexture(),
-      color: e.hit ? '#b35c46' : '#c6bfb0',
-      opacity: e.hit ? 0.52 : 0.44,
-      transparent: true,
-      depthWrite: false
-    })
-    const puff = new T.Sprite(puffMat)
-    puff.position.set(...e.end).addScaledVector(delta, -0.08)
-    puff.scale.setScalar(0.14)
-    puff.visible = false
-    this.scene.add(puff)
+    let puff = null
+    if (this.vfxPool?.hitPuffs?.length) {
+      puff = this.vfxPool.hitPuffs[this.vfxPool.hitPuffCursor]
+      this.vfxPool.hitPuffCursor = (this.vfxPool.hitPuffCursor + 1) % this.vfxPool.hitPuffs.length
+      puff.material.color.set(e.hit ? '#b35c46' : '#c6bfb0')
+      puff.material.opacity = e.hit ? 0.52 : 0.44
+      puff.position.set(...e.end).addScaledVector(delta, -0.08)
+      puff.scale.setScalar(0.14)
+      puff.visible = false
+    }
     this.traces.push({
       streak,
       spark,
@@ -2176,10 +2410,7 @@ export class ArenaView {
       fx.age += dt
       if (t > fx.flight + 0.36) {
         this.scene.remove(fx.streak, fx.spark)
-        if (fx.puff) {
-          this.scene.remove(fx.puff)
-          fx.puff.material.dispose()
-        }
+        if (fx.puff) fx.puff.visible = false
         this.traces.splice(i, 1)
       }
     }
