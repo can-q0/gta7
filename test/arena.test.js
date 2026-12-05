@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {
   STEP,
   WIN_SCORE,
+  arenaMap,
   addFighter,
   configureSquads,
   removeFighter,
@@ -787,4 +788,58 @@ test('WS and AD movement have grounded acceleration, calmer strafe speed, and da
   assert.equal(a.vx, 0)
   assert.equal(a.vz, 0)
   assert.equal(moveSpeedFactor(a, s, false), 0)
+})
+
+test('all 5 maps use first-to-5 with side swap after Round 4 and a final swap at 4-4 (Round 9), including Drydock', () => {
+  for (const id of ['drydock', 'breakwater', 'blacktop', 'alpine', 'blackwater']) {
+    const m = arenaMap(id)
+    assert.equal(m.swapAfter, 4, `${id} swaps after 4 rounds`)
+    assert.equal(m.winScore, 5, `${id} plays first to 5`)
+  }
+
+  const { s, a, b } = duel()
+  let now = 10_000
+  const finishRound = (winnerTeam) => {
+    const shooter = winnerTeam === 0 ? a : b
+    const target = winnerTeam === 0 ? b : a
+    Object.assign(shooter, { x: 6, z: 4, y: 0, yaw: 0, pitch: 0 })
+    Object.assign(target, { x: 6, z: -4, y: 0, yaw: Math.PI, pitch: 0 })
+    for (let n = 0; n < 4 && target.hp > 0; n++) {
+      applyInput(s, shooter, { ...idle, round: s.round, fire: true }, (now += 650), [])
+    }
+    assert.equal(target.hp, 0)
+  }
+
+  // Play 8 rounds alternating wins -> 4-4 tie
+  for (let r = 1; r <= 8; r++) {
+    assert.equal(s.round, r)
+    const expectSwapped = r >= 5
+    assert.equal(s.sidesSwapped, expectSwapped, `Drydock round ${r} sidesSwapped`)
+    assert.equal(s.attackTeam, expectSwapped ? 1 : 0)
+    if (!expectSwapped) {
+      assert.ok(a.z > 0, `Round ${r}: Team 0 spawns South (+z)`)
+      assert.ok(b.z < 0, `Round ${r}: Team 1 spawns North (-z)`)
+    } else {
+      assert.ok(a.z < 0, `Round ${r}: Team 0 swaps to North (-z)`)
+      assert.ok(b.z > 0, `Round ${r}: Team 1 swaps to South (+z)`)
+    }
+    finishRound(r % 2 === 1 ? 0 : 1)
+    assert.equal(s.phase, 'result')
+    advanceMatch(s, (now = s.until)) // Next round countdown
+    advanceMatch(s, (now = s.until)) // Next round live
+  }
+
+  // 4-4 tie -> Round 9 swaps sides ONE MORE TIME back to Team 0 South / Team 1 North!
+  assert.deepEqual(s.score, [4, 4])
+  assert.equal(s.round, 9)
+  assert.equal(s.sidesSwapped, false, 'Round 9 (4-4) switches sides one more time')
+  assert.equal(s.attackTeam, 0)
+  assert.ok(a.z > 0, 'Round 9: Team 0 back on South (+z)')
+  assert.ok(b.z < 0, 'Round 9: Team 1 back on North (-z)')
+
+  // Sudden-death deciding round -> 5-4 ends match immediately
+  finishRound(1)
+  assert.equal(s.phase, 'finished')
+  assert.equal(s.winner, 1)
+  assert.deepEqual(s.score, [4, 5])
 })

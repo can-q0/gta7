@@ -1,6 +1,7 @@
 // The room, local practice and client prediction use the same map and simulation.
 import {
   landing,
+  isBreakwaterRaider,
   tower,
   dryLand,
   onTowerDeck,
@@ -416,7 +417,7 @@ export const covers = [
   cover(-8.8, 13.5, 4.8, 1.65, 1.45, 'barrier'),
   cover(8.8, -13.5, 4.8, 1.65, 1.45, 'barrier')
 ]
-const drydock = { id: 'drydock', name: 'Drydock', ...yard, covers, teams }
+const drydock = { id: 'drydock', name: 'Drydock', ...yard, covers, teams, swapAfter: 4, winScore: WIN_SCORE }
 export const arenaMap = (id) =>
   id === landing.id
     ? landing
@@ -485,7 +486,8 @@ export function spawnHeading(x, team) {
 function spawn(p, s, now) {
   if (p.nextPrimary != null) p.primary = p.nextPrimary
   p.nextPrimary = null
-  const side = p.team ? -1 : 1
+  const effectiveTeam = s.sidesSwapped ? 1 - p.team : p.team
+  const side = effectiveTeam ? -1 : 1
   const x = spawnLanes[Math.floor(p.slot / teams.length)]
   const maxHp = s.rules?.maxHp || 100
   const startGun = s.rules?.weapons === 'sidearm' ? 1 : 0
@@ -493,7 +495,7 @@ function spawn(p, s, now) {
     x,
     y: 0,
     z: (yard.z - 3.2) * side,
-    yaw: spawnHeading(x, p.team),
+    yaw: spawnHeading(x, effectiveTeam),
     pitch: -0.009,
     crouch: false,
     vx: 0,
@@ -671,13 +673,14 @@ function beginRound(s, now) {
   s.roundStarted = now
   s.roundReason = ''
   if (s.map === landing.id) {
+    const swapped = Math.floor((s.round - 1) / landing.swapAfter) % 2 === 1
+    s.sidesSwapped = swapped
+    s.attackTeam = swapped ? 1 : 0
     s.until = now + landing.approach
     s.arrival = s.until
     s.boat = newBoat(now)
     s.heli = null
     s.bomb = null
-    s.attackTeam = 0
-    s.sidesSwapped = false
   } else if (s.map === blacktop.id) {
     const swapped = Math.floor((s.round - 1) / blacktop.swapAfter) % 2 === 1
     s.sidesSwapped = swapped
@@ -705,12 +708,13 @@ function beginRound(s, now) {
     s.heli = null
     s.bomb = newBomb()
   } else {
+    const swapped = Math.floor((s.round - 1) / drydock.swapAfter) % 2 === 1
+    s.sidesSwapped = swapped
+    s.attackTeam = swapped ? 1 : 0
     s.until = now + 6500
     s.boat = null
     s.heli = null
     s.bomb = null
-    s.attackTeam = 0
-    s.sidesSwapped = false
   }
   s.winner = -1
   s.grenades = []
@@ -1178,7 +1182,7 @@ export function deployed(s, p, now) {
   return !(
     s?.map === landing.id &&
     s.phase === 'countdown' &&
-    p.team === 1 &&
+    !isBreakwaterRaider(s, p) &&
     now < s.arrival - landing.approach + landing.defenderDelay
   )
 }
@@ -1566,7 +1570,7 @@ function shoot(s, p, cmd, now, events) {
     heliHit = false,
     heliDamage = 0,
     heliDestroyed = false
-  if (!hit && (!p.riding || p.team === 1)) {
+  if (!hit && (!p.riding || !isBreakwaterRaider(s, p))) {
     const bDist = boatImpact(s, origin, shotDir, dist)
     if (Number.isFinite(bDist)) {
       boatHit = true

@@ -8,6 +8,7 @@ import {
   startMatch,
   advanceMatch,
   applyInput,
+  deployed,
   walk,
   STEP,
   removeFighter,
@@ -584,4 +585,85 @@ test('raider bots drive the boat themselves when no human attacker is aboard, an
     ai2.step(withHuman, t2, [])
     assert.equal(withHuman.boat.driver, null, 'bots leave the helm open when a human attacker is on the boat')
   }
+})
+
+test('Breakwater switches Raiders and Defenders after Round 4 and swaps one more time at 4-4 (Round 9)', () => {
+  const s = round(2)
+  const [t0, t1] = s.players
+  let now = start
+
+  const scoreRound = (winnerTeam) => {
+    const shooter = winnerTeam === 0 ? t0 : t1
+    const victim = winnerTeam === 0 ? t1 : t0
+    // Advance into live phase so both teams are deployed
+    advanceMatch(s, (now = s.until))
+    assert.equal(s.phase, 'live')
+    Object.assign(shooter, { x: 0, z: -20, y: 0, riding: false, driving: false, swimming: false, yaw: 0, pitch: 0 })
+    Object.assign(victim, { x: 0, z: -28, y: 0, riding: false, driving: false, swimming: false, yaw: Math.PI, pitch: 0 })
+    for (let k = 0; k < 5 && victim.hp > 0; k++) {
+      now += 650
+      input(s, shooter, now, { yaw: 0, pitch: 0, fire: true })
+    }
+    assert.equal(victim.hp, 0)
+  }
+
+  // Rounds 1-4: Team 0 rides the boat, Team 1 defends the piers (2-2 tie after R4)
+  for (let r = 1; r <= 4; r++) {
+    assert.equal(s.round, r)
+    assert.equal(s.sidesSwapped, false)
+    assert.equal(s.attackTeam, 0)
+    assert.equal(t0.riding, true, `Round ${r}: Team 0 spawns on boat`)
+    assert.equal(t1.riding, false, `Round ${r}: Team 1 spawns on piers`)
+    assert.equal(deployed(s, t0, s.roundStarted + 500), true)
+    assert.equal(deployed(s, t1, s.roundStarted + 500), false, 'Defenders hold 2.5s delay')
+    scoreRound(r % 2 === 1 ? 0 : 1)
+    assert.equal(s.phase, 'result')
+    advanceMatch(s, (now = s.until))
+  }
+
+  // Rounds 5-8: SIDES SWAPPED! Team 1 rides & drives the boat, Team 0 defends the piers!
+  for (let r = 5; r <= 8; r++) {
+    assert.equal(s.round, r)
+    assert.equal(s.sidesSwapped, true, `Round ${r}: sides swapped after Round 4`)
+    assert.equal(s.attackTeam, 1, `Round ${r}: Team 1 attacks on the boat`)
+    assert.equal(t1.riding, true, `Round ${r}: Team 1 spawns on boat`)
+    assert.equal(t0.riding, false, `Round ${r}: Team 0 spawns on piers`)
+    assert.equal(deployed(s, t1, s.roundStarted + 500), true, 'New Raiders deploy immediately')
+    assert.equal(deployed(s, t0, s.roundStarted + 500), false, 'New Defenders hold 2.5s delay')
+    if (r === 5) {
+      // Verify Team 1 (now Raider) can take the helm and drive the boat in Round 5!
+      t1.x = s.boat.x + BOAT_HELM.x
+      t1.z = s.boat.z + BOAT_HELM.z
+      t1.boatLx = BOAT_HELM.x
+      t1.boatLz = BOAT_HELM.z
+      assert.equal(nearHelm(t1, s, s.roundStarted + 200), true, 'Swapped Raider near helm')
+      input(s, t1, s.roundStarted + 200, { drive: true })
+      assert.equal(t1.driving, true, 'Team 1 drives the boat after side swap')
+      assert.equal(s.boat.driver, t1.id)
+      // And Team 0 (now Defender) standing grounded on Pier 01 can shoot and damage the boat hull!
+      const dmgAt = s.roundStarted + landing.defenderDelay + 200
+      s.boat.x = -8
+      s.boat.z = 34
+      Object.assign(t0, { x: -8, z: 22, y: 0, vy: 0, vx: 0, vz: 0, riding: false, swimming: false })
+      const hpBefore = s.boat.hp
+      input(s, t0, dmgAt, { yaw: Math.PI, pitch: -0.14, focus: true, fire: true })
+      assert.ok(s.boat.hp < hpBefore, 'Swapped Defender can damage the boat hull')
+    }
+    scoreRound(r % 2 === 1 ? 0 : 1)
+    assert.equal(s.phase, 'result')
+    advanceMatch(s, (now = s.until))
+  }
+
+  // 4-4 tie -> Round 9 switches ONE MORE TIME back to Team 0 on boat / Team 1 on piers!
+  assert.deepEqual(s.score, [4, 4])
+  assert.equal(s.round, 9)
+  assert.equal(s.sidesSwapped, false, '4-4 Round 9 switches sides one more time')
+  assert.equal(s.attackTeam, 0)
+  assert.equal(t0.riding, true, 'Round 9: Team 0 back on the boat')
+  assert.equal(t1.riding, false, 'Round 9: Team 1 back on the piers')
+
+  scoreRound(0)
+  assert.equal(s.phase, 'finished')
+  assert.equal(s.winner, 0)
+  assert.deepEqual(s.score, [5, 4])
 })

@@ -18,6 +18,7 @@ import {
   boatState,
   boatWorld,
   dryLand,
+  isBreakwaterRaider,
   landing,
   landRects,
   nearHelm
@@ -309,7 +310,8 @@ const point = (x, z, y = 0) => ({ x, y, z })
 function patrol(s, bot) {
   const lane = Math.floor(bot.slot / 2)
   const side = (lane + s.round) % 2 ? -1 : 1
-  const front = bot.team ? 1 : -1
+  const effectiveTeam = s.sidesSwapped ? 1 - bot.team : bot.team
+  const front = effectiveTeam ? 1 : -1
   if (s.map === blackwater.id) {
     const siteA = blackwater.sites[0]
     const siteB = blackwater.sites[1]
@@ -391,7 +393,7 @@ function patrol(s, bot) {
       [-side * 5, -front * 12]
     ].map(([x, z]) => point(x, z))
   const pier = landing.piers[lane % 2]
-  return bot.team
+  return !isBreakwaterRaider(s, bot)
     ? [
         point(pier.x, pier.tip - 2),
         lane === 3 ? point(41, -24) : point(landing.piers[1 - (lane % 2)].x, 9.6),
@@ -939,9 +941,12 @@ export class ArenaBot {
       if (early) return early
     }
     const onHarbor = s.map === landing.id
+    const harborRaider = onHarbor && isBreakwaterRaider(s, bot)
     // When no real human attacker is on the boat, a Raider bot takes the helm and drives to dock.
-    if (onHarbor && !bot.team && bot.riding && s.boat && !s.boat.sinking) {
-      const humanOnBoat = s.players.some((p) => !p.bot && p.team === 0 && p.hp > 0 && p.riding)
+    if (harborRaider && bot.riding && s.boat && !s.boat.sinking) {
+      const humanOnBoat = s.players.some(
+        (p) => !p.bot && isBreakwaterRaider(s, p) && p.hp > 0 && p.riding
+      )
       if (bot.driving && s.boat.driver === bot.id) {
         if (humanOnBoat) {
           cmd.drive = true
@@ -996,7 +1001,9 @@ export class ArenaBot {
         if (s.boat.manual && boatDockExit(boat).gap < 4.8) {
           s.boat.botDocked = true
         } else {
-          const riders = s.players.filter((p) => p.bot && p.team === 0 && p.hp > 0 && p.riding)
+          const riders = s.players.filter(
+            (p) => p.bot && isBreakwaterRaider(s, p) && p.hp > 0 && p.riding
+          )
           const captain = riders.reduce(
             (best, cur) => (!best || cur.slot > best.slot ? cur : best),
             null
@@ -1155,7 +1162,7 @@ export class ArenaBot {
       }
     }
     cmd.reload = bot.mags[cmd.gun] === 0 || (!contact && bot.mags[cmd.gun] < gun.mag * 0.55)
-    const disembark = onHarbor && !bot.team && !bot.swimming && !dryLand(bot.x, bot.z)
+    const disembark = harborRaider && !bot.swimming && !dryLand(bot.x, bot.z)
     if (disembark || bot.swimming) {
       cmd.forward = cmd.side = 0
       if (bot.swimming) {

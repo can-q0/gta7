@@ -30,7 +30,7 @@ import {
   sanitizeCallsign,
   sanitizeRules
 } from '../../shared/ranking.js'
-import { boatThrottle } from '../../shared/breakwater.js'
+import { boatThrottle, isBreakwaterRaider } from '../../shared/breakwater.js'
 import { alpineZoneAt, cableCarState } from '../../shared/alpine.js'
 import { apcConvoyState, blackwaterZoneAt } from '../../shared/blackwater.js'
 import { MapTelemetry, renderMapThumbnail } from './alpine-stats.js'
@@ -564,10 +564,10 @@ class ArenaGame {
         : map.id === 'alpine'
           ? 'Cable car arrival · 3 vertical tiers · Plant C4 at Command Center (A · L2) or Power Station (B · L1) · First to 5.'
           : map.id === 'breakwater'
-            ? 'Steerable speedboat assault · Dock anywhere · Defend the harbor piers · First to 5.'
+            ? 'Steerable speedboat assault · Dock anywhere · Defend the harbor piers · First to 5 (sides switch after R4).'
             : map.id === 'blacktop'
-              ? 'Heli infiltration · Plant C4 at Reactor Core · Extract by air · First to 5.'
-              : 'Tight container yard · One life per round · First team to 5 wins.'
+              ? 'Heli infiltration · Plant C4 at Reactor Core · Extract by air · First to 5 (sides switch after R4).'
+              : 'Tight container yard · One life per round · First to 5 (sides switch after R4).'
     renderMapThumbnail(byId('map-thumb'), map.id)
     this.refreshMapTelemetry(map.id)
     for (const button of this.root.querySelectorAll('[data-map]'))
@@ -1645,7 +1645,7 @@ class ArenaGame {
     const inbound =
       displayMatch?.map === 'breakwater' &&
       audioSubj?.hp &&
-      !audioSubj.team &&
+      isBreakwaterRaider(displayMatch, audioSubj) &&
       !(this.practice && this.overlay)
     this.audio.boatEngine(inbound ? boatThrottle(displayMatch, now) * (audioSubj.riding ? 1 : 0.28) : 0)
     const heliActive =

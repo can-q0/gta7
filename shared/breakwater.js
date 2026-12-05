@@ -14,6 +14,8 @@ export const landing = {
   shore: 10,
   eastShore: 43,
   teams: ['Raiders', 'Defenders'],
+  swapAfter: 4,
+  winScore: 5,
   launchDelay: 1000,
   approach: 12000,
   defenderDelay: 2500,
@@ -214,8 +216,12 @@ export function aboard(x, z, centerOrBoat) {
   }
   return lz >= -4 && lz <= 4 && Math.abs(lx) <= Math.min(2.12, 1.05 + (lz + 4) * 0.82)
 }
+export function isBreakwaterRaider(s, p) {
+  if (!p) return false
+  return p.team === (s?.attackTeam ?? 0)
+}
 export function nearHelm(p, s, now) {
-  if (!p || p.team !== 0 || !p.riding || !p.hp || s?.map !== landing.id) return false
+  if (!p || !isBreakwaterRaider(s, p) || !p.riding || !p.hp || s?.map !== landing.id) return false
   const boat = boatState(s, now)
   if (boat.sinking) return false
   if (boat.driver && boat.driver !== p.id) return false
@@ -282,7 +288,7 @@ export function carryRider(p, centerOrBoat) {
 }
 export function seaSpawn(p, s, now) {
   const i = Math.floor(p.slot / 2)
-  if (p.team)
+  if (!isBreakwaterRaider(s, p))
     return {
       x: [-10, 3, 12, -20][i],
       z: -63.4 + (i % 2) * 0.4,
@@ -323,7 +329,7 @@ function mirrorRider(src, dst) {
 }
 export function toggleDrive(s, p, now) {
   if (!s || s.map !== landing.id || !s.boat || s.boat.sinking) return false
-  if (!p || p.team !== 0 || !p.hp) return false
+  if (!p || !isBreakwaterRaider(s, p) || !p.hp) return false
   const boat = s.boat
   const inList = s.players?.find((q) => q.id === p.id)
   if (boat.driver === p.id) {

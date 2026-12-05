@@ -1,4 +1,11 @@
-import { landing as harbor, boatHeld, boatState, nearHelm, BOAT_MAX_HP } from '../../shared/breakwater.js'
+import {
+  landing as harbor,
+  boatHeld,
+  boatState,
+  isBreakwaterRaider,
+  nearHelm,
+  BOAT_MAX_HP
+} from '../../shared/breakwater.js'
 import {
   blacktop,
   HELI_MAX_HP,
@@ -779,7 +786,10 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
       ? isAlpineAttacker(s, viewPlayer)
       : bwMap
         ? isBlackwaterAttacker(s, viewPlayer)
-        : viewPlayer.team === 0
+        : landing
+          ? isBreakwaterRaider(s, viewPlayer)
+          : viewPlayer.team === (s.attackTeam ?? 0)
+  const meRaider = landing && isBreakwaterRaider(s, me)
   const zonePos =
     specActive && specSnap.mode === 'free' && specSnap.freePos
       ? specSnap.freePos
@@ -815,7 +825,7 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
     landing &&
     boat &&
     watch?.hp &&
-    (watch.riding || watch.driving || (watch.team === 0 && boat.sinking))
+    (watch.riding || watch.driving || (isBreakwaterRaider(s, watch) && boat.sinking))
   )
   const showHeli = !!(heliMap && heli && watch?.hp && (watch.inHeli || atk || heli.destroyed))
   boatHud.hidden = !(showBoat || showHeli)
@@ -894,7 +904,7 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
     landing &&
     canWalk(s) &&
     me.hp &&
-    !me.team &&
+    meRaider &&
     me.riding &&
     boat &&
     !boat.sinking &&
@@ -1000,7 +1010,7 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
         ? 'ARRIVAL · '
         : 'ROUND ') +
     String(s.round).padStart(2, '0') +
-    (heliMap || objMap ? (atk ? ' · ATK' : ' · DEF') : '')
+    (heliMap || objMap || landing ? (atk ? ' · ATK' : ' · DEF') : '')
   byId('mode-tag').textContent =
     s.mode === 'competitive' ? 'COMPETITIVE' : s.rivals ? 'RIVALS' : practice ? 'OFFLINE' : 'FRIENDLY'
   byId('time').textContent = canWalk(s)
@@ -1009,7 +1019,15 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
       ? `0:0${Math.min(9, seconds)}`
       : '—'
   byId('identity').textContent =
-    (heliMap || objMap ? (atk ? 'Attackers' : 'Defenders') : teams[viewPlayer.team]) +
+    (heliMap || objMap
+      ? atk
+        ? 'Attackers'
+        : 'Defenders'
+      : landing
+        ? atk
+          ? 'Raiders'
+          : 'Defenders'
+        : teams[viewPlayer.team]) +
     '  /  ' +
     viewPlayer.name +
     '  ·  ' +
@@ -1236,7 +1254,7 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
     landing &&
     s.phase === 'live' &&
     me.hp &&
-    !me.team &&
+    meRaider &&
     me.riding &&
     boat &&
     !boat.sinking &&
@@ -1281,17 +1299,22 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
     sub = atk
       ? 'WASD fly · Space Up · Shift/C/Q Down · Land anywhere, plant C4 & extract'
       : 'Guard the central Substation Reactor Core or detach the C4'
-  } else if (me.hp && landing && !me.team && me.riding && boat?.sinking && canWalk(s)) {
+  } else if (me.hp && landing && meRaider && me.riding && boat?.sinking && canWalk(s)) {
     title = 'Boat sinking!'
     sub = 'Jump clear · Swim to a yellow dock ladder'
   } else if (
     me.hp &&
     (s.phase === 'countdown' || earlyLive) &&
-    (!landing || me.team || me.riding)
+    (!landing || !meRaider || me.riding)
   ) {
-    if (landing && !me.team) {
+    const swapAfter = arenaMap(s.map).swapAfter || 4
+    const swapBanner = s.phase === 'countdown' && s.round > 1 && (s.round - 1) % swapAfter === 0
+    if (landing && meRaider) {
       if (!me.driving) {
-        if (!boat?.driver) {
+        if (swapBanner && boatHeld(s, now)) {
+          title = 'SWITCHING SIDES!'
+          sub = 'You are now Raiders on the boat · Head to the rear helm · Press E to Drive'
+        } else if (!boat?.driver) {
           title = 'Drive the Boat'
           sub = boatHeld(s, now)
             ? 'Boat launches in 1s · Head to the rear helm · Press E or tap Drive'
@@ -1304,23 +1327,29 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
         }
       }
     } else {
-      title = landing
-        ? deployed(s, me, now)
-          ? 'Defend the landing'
-          : 'Deploy in ' +
-            Math.ceil((s.arrival - harbor.approach + harbor.defenderDelay - now) / 1000)
-        : 'Deploy in ' + Math.max(1, seconds)
+      title = swapBanner
+        ? 'SWITCHING SIDES!'
+        : landing
+          ? deployed(s, me, now)
+            ? 'Defend the landing'
+            : 'Deploy in ' +
+              Math.ceil((s.arrival - harbor.approach + harbor.defenderDelay - now) / 1000)
+          : 'Deploy in ' + Math.max(1, seconds)
       sub = landing
-        ? me.z < -54
-          ? 'Roof ladder behind Port Control'
-          : 'Move into position'
-        : (s.mode === 'competitive'
-            ? 'Competitive Ranked'
-            : practice
-              ? 'Offline match'
-              : teams[me.team]) +
-          '  /  Round ' +
-          s.round
+        ? swapBanner
+          ? 'You are now Defenders · Hold the harbor piers'
+          : me.z < -54
+            ? 'Roof ladder behind Port Control'
+            : 'Move into position'
+        : swapBanner
+          ? `Spawns swapped · Live in ${Math.max(1, seconds)}s`
+          : (s.mode === 'competitive'
+              ? 'Competitive Ranked'
+              : practice
+                ? 'Offline match'
+                : teams[me.team]) +
+            '  /  Round ' +
+            s.round
     }
   } else if (s.phase === 'result') {
     title =
@@ -1330,7 +1359,11 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
           ? s.winner === (s.attackTeam ?? 0)
             ? 'Attackers win'
             : 'Defenders win'
-          : teams[s.winner] + (landing ? ' win' : ' wins')
+          : landing
+            ? s.winner === (s.attackTeam ?? 0)
+              ? 'Raiders win'
+              : 'Defenders win'
+            : teams[s.winner] + ' wins'
     sub = (s.roundReason ? s.roundReason + '  ·  ' : '') + 'Next round in ' + seconds
   }
   announcement.hidden = !title
@@ -1453,9 +1486,11 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
                 : 'Add an opponent or invite a friend to the other team.'
               : 'Everyone is ready.'
   if (!finished && s.map === 'breakwater')
-    byId('room-note').textContent += me.team
-      ? ' Defenders deploy 2.5 seconds after round start. Climb the yellow ladder on the back of the harbor tower or head for the docks.'
-      : ' Raiders launch after 1 second — head to the rear helm to Drive the Boat to any dock. Weapons are stowed while swimming.'
+    byId('room-note').textContent +=
+      ' Breakwater: First to 5 wins (sides switch after Round 4). ' +
+      (isBreakwaterRaider(s, me)
+        ? 'Raiders launch after 1 second — head to the rear helm to Drive the Boat to any dock. Weapons are stowed while swimming.'
+        : 'Defenders deploy 2.5 seconds after round start. Climb the yellow ladder on the back of the harbor tower or head for the docks.')
   if (!finished && s.map === 'blacktop')
     byId('room-note').textContent +=
       ' Blacktop: First to 5 wins (sides switch after Round 4). Fly with WASD + Space (Up) / Shift, C, or Q (Down), land anywhere open, plant at the Reactor Core, and fly out before detonation.'
