@@ -606,34 +606,46 @@ function windowSight(g, m, z, height) {
 }
 
 function glassScope(g, m, front, rear, sight, bell, ocular) {
+  const waist = 0.0285
+  const bore = 0.0255
+  const frontShoulder = front + 0.034
+  const frontWaist = front + 0.078
+  const rearWaist = rear - 0.056
+  const rearShoulder = rear - 0.038
   turned(
     g,
     sight,
     [
       [front, bell - 0.004],
       [front, bell],
-      [front + 0.032, bell],
-      [front + 0.085, 0.02],
-      [rear - 0.057, 0.02],
-      [rear - 0.042, ocular],
+      [frontShoulder, bell],
+      [frontWaist, waist],
+      [rearWaist, waist],
+      [rearShoulder, ocular],
       [rear, ocular],
       [rear, ocular - 0.004],
-      [rear - 0.009, ocular - 0.005],
+      [rearShoulder, ocular - 0.005],
+      [rearWaist, bore],
+      [frontWaist, bore],
+      [frontShoulder, bell - 0.004],
       [front, bell - 0.004]
     ],
     m.dark
   )
-  mesh(g, new T.CircleGeometry(ocular - 0.005, 32), m.lens, 0, sight, rear - 0.01)
-  for (const z of [front + 0.091, rear - 0.078]) {
-    pad(g, 0, (sight + 0.04) / 2, z, 0.032, sight - 0.04, 0.021, m.blue)
+  mesh(g, new T.CircleGeometry(ocular - 0.0045, 32), m.lens, 0, sight, rear - 0.01)
+  const mountBottom = 0.046
+  const mountTop = sight - waist + 0.001
+  const mountH = Math.max(0.012, mountTop - mountBottom)
+  for (const z of [frontWaist + 0.014, rearWaist - 0.014]) {
+    pad(g, 0, mountBottom + mountH / 2, z, 0.032, mountH, 0.02, m.blue)
     turned(
       g,
       sight,
       [
-        [z - 0.008, 0.02],
-        [z - 0.008, 0.025],
-        [z + 0.008, 0.025],
-        [z + 0.008, 0.02]
+        [z - 0.008, waist],
+        [z - 0.008, waist + 0.0045],
+        [z + 0.008, waist + 0.0045],
+        [z + 0.008, waist]
       ],
       m.satin
     )
@@ -651,9 +663,9 @@ function glassScope(g, m, front, rear, sight, bell, ocular) {
       m.grip
     )
   }
-  const mid = (front + rear) / 2 + 0.018
-  rod(g, [0, sight + 0.014, mid], [0, sight + 0.043, mid], 0.015, m.dark, 16)
-  rod(g, [-0.014, sight, mid], [-0.035, sight, mid], 0.012, m.satin, 16)
+  const mid = (frontWaist + rearWaist) / 2
+  rod(g, [0, sight + waist - 0.001, mid], [0, sight + waist + 0.024, mid], 0.014, m.dark, 16)
+  rod(g, [-(waist - 0.001), sight, mid], [-(waist + 0.018), sight, mid], 0.011, m.satin, 16)
 }
 
 function eyelet(g, m, x, y, z) {
@@ -766,7 +778,7 @@ function longview(g, m) {
     }
     for (const z of [-0.18, 0.073, 0.252]) fastener(g, side * 0.041, -0.016, z, m)
   }
-  glassScope(g, m, -0.198, 0.046, 0.116, 0.035, 0.031)
+  glassScope(g, m, -0.178, 0.064, 0.116, 0.039, 0.036)
   eyelet(g, m, -0.035, -0.098, 0.298)
   badges(g, -0.043, -0.018, -0.067, ['LONGVIEW', 'LV / MATCH SERIES'])
 }
@@ -1250,23 +1262,28 @@ function sniper(g, m, heavy) {
     }
   }
   const optic = group(g, 0, 0, heavy ? 0.005 : -0.151)
+  const front = heavy ? -0.3 : -0.225,
+    rear = heavy ? 0.093 : 0.06,
+    bell = heavy ? 0.049 : 0.036,
+    waist = 0.025,
+    bore = 0.021
+  const sMountBottom = 0.022
+  const sMountTop = sight - waist + 0.001
+  const sMountH = Math.max(0.012, sMountTop - sMountBottom)
   for (const z of [-0.147, 0.001]) {
-    pad(optic, 0, (sight + 0.008) / 2, z, 0.033, sight - 0.008, 0.023, m.dark)
+    pad(optic, 0, sMountBottom + sMountH / 2, z, 0.033, sMountH, 0.023, m.dark)
     turned(
       optic,
       sight,
       [
-        [z - 0.009, 0.022],
+        [z - 0.009, waist],
         [z - 0.009, 0.03],
         [z + 0.009, 0.03],
-        [z + 0.009, 0.022]
+        [z + 0.009, waist]
       ],
       m.satin
     )
   }
-  const front = heavy ? -0.3 : -0.225,
-    rear = heavy ? 0.093 : 0.06,
-    bell = heavy ? 0.049 : 0.036
   turned(
     optic,
     sight,
@@ -1274,18 +1291,21 @@ function sniper(g, m, heavy) {
       [front, bell - 0.005],
       [front, bell],
       [front + 0.047, bell],
-      [front + 0.101, 0.025],
-      [rear - 0.064, 0.025],
+      [front + 0.101, waist],
+      [rear - 0.064, waist],
       [rear - 0.039, 0.036],
       [rear, 0.036],
       [rear, 0.031],
-      [rear - 0.012, 0.029],
-      [front, 0.022]
+      [rear - 0.039, 0.031],
+      [rear - 0.064, bore],
+      [front + 0.101, bore],
+      [front + 0.047, bell - 0.005],
+      [front, bell - 0.005]
     ],
     m.dark
   )
   mesh(optic, new T.CircleGeometry(0.03, 40), m.lens, 0, sight, rear - 0.012)
-  rod(optic, [0, sight + 0.02, -0.068], [0, sight + 0.044, -0.068], 0.015, m.satin, 16)
+  rod(optic, [0, sight + waist - 0.001, -0.068], [0, sight + waist + 0.022, -0.068], 0.015, m.satin, 16)
   for (const z of [rear - 0.01, rear - 0.017, rear - 0.024])
     turned(
       optic,
