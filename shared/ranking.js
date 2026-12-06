@@ -2,6 +2,317 @@ import { clamp } from '../src/random.js'
 
 export const DEFAULT_RP = 1000
 
+// Monthly Competitive Ranking Seasons (Season 1 launches January 1, 2027 00:00 UTC)
+export const SEASON_ONE_YEAR = 2027
+export const SEASON_ONE_START_UTC = Date.UTC(SEASON_ONE_YEAR, 0, 1)
+export const SEASON_TOP_COUNT = 10
+
+export const SEASON_PRIZES = Object.freeze([
+  Object.freeze({ pos: 1, amount: 500, label: '$500', tier: 'gold', title: '1st Place · $500 Cash Prize' }),
+  Object.freeze({ pos: 2, amount: 300, label: '$300', tier: 'silver', title: '2nd Place · $300 Cash Prize' }),
+  Object.freeze({ pos: 3, amount: 200, label: '$200', tier: 'bronze', title: '3rd Place · $200 Cash Prize' }),
+  Object.freeze({ pos: 4, amount: 5, label: '$5', tier: 'cash', title: '4th Place · $5 Cash Prize' }),
+  Object.freeze({ pos: 5, amount: 5, label: '$5', tier: 'cash', title: '5th Place · $5 Cash Prize' }),
+  Object.freeze({ pos: 6, amount: 5, label: '$5', tier: 'cash', title: '6th Place · $5 Cash Prize' }),
+  Object.freeze({ pos: 7, amount: 5, label: '$5', tier: 'cash', title: '7th Place · $5 Cash Prize' }),
+  Object.freeze({ pos: 8, amount: 5, label: '$5', tier: 'cash', title: '8th Place · $5 Cash Prize' }),
+  Object.freeze({ pos: 9, amount: 5, label: '$5', tier: 'cash', title: '9th Place · $5 Cash Prize' }),
+  Object.freeze({ pos: 10, amount: 5, label: '$5', tier: 'cash', title: '10th Place · $5 Cash Prize' })
+])
+
+export const SEASON_PRIZE_POOL = SEASON_PRIZES.reduce((sum, p) => sum + p.amount, 0)
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December'
+]
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+export function seasonPrizeForRank(pos) {
+  const n = Math.floor(Number(pos))
+  if (!Number.isFinite(n) || n < 1 || n > SEASON_TOP_COUNT) return null
+  return SEASON_PRIZES[n - 1]
+}
+
+export function seasonInfoById(id) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(id || ''))
+  if (!m) return null
+  const year = Number(m[1])
+  const month = Number(m[2]) - 1
+  if (month < 0 || month > 11) return null
+  const seasonNumber = Math.max(1, (year - SEASON_ONE_YEAR) * 12 + month + 1)
+  const startAt = Date.UTC(year, month, 1)
+  const endAt = Date.UTC(year, month + 1, 1)
+  return {
+    id: `${year}-${String(month + 1).padStart(2, '0')}`,
+    seasonNumber,
+    label: `Season ${seasonNumber}`,
+    monthName: MONTH_NAMES[month],
+    monthLabel: `${MONTH_NAMES[month]} ${year}`,
+    shortMonth: `${SHORT_MONTHS[month]} ${year}`,
+    startAt,
+    endAt
+  }
+}
+
+export function seasonInfo(now = Date.now()) {
+  const ts = Number.isFinite(now) ? now : Date.now()
+  if (ts < SEASON_ONE_START_UTC) {
+    const startAt = SEASON_ONE_START_UTC
+    const endAt = Date.UTC(SEASON_ONE_YEAR, 1, 1)
+    const preWindowStart = Date.UTC(SEASON_ONE_YEAR - 1, 11, 1)
+    const progress = clamp((ts - preWindowStart) / Math.max(1, startAt - preWindowStart), 0, 1)
+    return {
+      phase: 'upcoming',
+      id: `${SEASON_ONE_YEAR}-01`,
+      seasonNumber: 1,
+      label: 'Season 1',
+      monthName: 'January',
+      monthLabel: `January ${SEASON_ONE_YEAR}`,
+      shortMonth: `Jan ${SEASON_ONE_YEAR}`,
+      startAt,
+      endAt,
+      targetAt: startAt,
+      countdownLabel: 'Season 1 starts in',
+      payoutNote: 'Starts Jan 1 · Monthly results & rewards at month-end',
+      progress,
+      prizePool: SEASON_PRIZE_POOL
+    }
+  }
+  const d = new Date(ts)
+  const year = d.getUTCFullYear()
+  const month = d.getUTCMonth()
+  const seasonNumber = (year - SEASON_ONE_YEAR) * 12 + month + 1
+  const startAt = Date.UTC(year, month, 1)
+  const endAt = Date.UTC(year, month + 1, 1)
+  const nextMonthIdx = (month + 1) % 12
+  const nextYear = month === 11 ? year + 1 : year
+  const progress = clamp((ts - startAt) / Math.max(1, endAt - startAt), 0, 1)
+  return {
+    phase: 'active',
+    id: `${year}-${String(month + 1).padStart(2, '0')}`,
+    seasonNumber,
+    label: `Season ${seasonNumber}`,
+    monthName: MONTH_NAMES[month],
+    monthLabel: `${MONTH_NAMES[month]} ${year}`,
+    shortMonth: `${SHORT_MONTHS[month]} ${year}`,
+    nextLabel: `Season ${seasonNumber + 1}`,
+    nextMonthLabel: `${SHORT_MONTHS[nextMonthIdx]} ${nextYear}`,
+    startAt,
+    endAt,
+    targetAt: endAt,
+    countdownLabel: 'New season in',
+    payoutNote: 'Top 10 win cash · Results & rewards sent at month-end',
+    progress,
+    prizePool: SEASON_PRIZE_POOL
+  }
+}
+
+export function seasonCountdown(now = Date.now()) {
+  const info = seasonInfo(now)
+  const ts = Number.isFinite(now) ? now : Date.now()
+  const remainingMs = Math.max(0, info.targetAt - ts)
+  const totalMinutes = Math.floor(remainingMs / 60000)
+  const days = Math.floor(totalMinutes / 1440)
+  const hours = Math.floor((totalMinutes % 1440) / 60)
+  const minutes = totalMinutes % 60
+  return {
+    ...info,
+    now: ts,
+    remainingMs,
+    days,
+    hours,
+    minutes,
+    formatted: `${days}d ${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m`
+  }
+}
+
+export function softResetSeasonRp(rp) {
+  const cur = Math.max(0, Math.round(Number.isFinite(rp) ? rp : DEFAULT_RP))
+  return Math.max(0, Math.round(DEFAULT_RP + (cur - DEFAULT_RP) * 0.35))
+}
+
+export function buildSeasonSettlement(seasonId, profiles = [], now = Date.now()) {
+  const info = seasonInfoById(seasonId)
+  if (!info) return null
+  const ordered = [...profiles].sort(
+    (a, b) =>
+      (b.rp ?? DEFAULT_RP) - (a.rp ?? DEFAULT_RP) ||
+      (b.wins || 0) - (a.wins || 0) ||
+      (b.updated_at || b.updatedAt || 0) - (a.updated_at || a.updatedAt || 0)
+  )
+  const ranked = ordered.map((r, i) => {
+    const pos = i + 1
+    const rp = Math.max(0, Math.round(Number.isFinite(r.rp) ? r.rp : DEFAULT_RP))
+    const rank = rankForRp(rp)
+    const frags = Math.max(0, Math.round(Number(r.frags) || 0))
+    const deaths = Math.max(0, Math.round(Number(r.deaths) || 0))
+    const wins = Math.max(0, Math.round(Number(r.wins) || 0))
+    const losses = Math.max(0, Math.round(Number(r.losses) || 0))
+    const matches = Math.max(wins + losses, Math.round(Number(r.matches) || 0))
+    const kd = Number((frags / Math.max(1, deaths)).toFixed(2))
+    const prize = seasonPrizeForRank(pos)
+    const prizeUsd = prize ? prize.amount : 0
+    const rewardLabel = prize
+      ? pos <= 3
+        ? `${prize.label} cash prize`
+        : '$5 cash prize'
+      : `${rank.label} season finish`
+    return {
+      pos,
+      fullKey: r.key,
+      key: String(r.key || '').slice(0, 8),
+      name: r.name,
+      rp,
+      nextRp: softResetSeasonRp(rp),
+      rank,
+      wins,
+      losses,
+      matches,
+      kd,
+      title: r.title || 'contender',
+      prize,
+      prizeUsd,
+      rewardLabel
+    }
+  })
+
+  const standings = buildTopTenBoard(
+    ranked.map(({ fullKey: _fk, nextRp: _nr, prizeUsd: _pu, rewardLabel: _rl, ...rest }) => rest),
+    null
+  ).slots
+
+  return {
+    season: {
+      id: info.id,
+      seasonNumber: info.seasonNumber,
+      label: info.label,
+      monthLabel: info.monthLabel,
+      startAt: info.startAt,
+      endAt: info.endAt,
+      settledAt: now,
+      totalPlayers: ranked.length,
+      standings
+    },
+    playerRewards: ranked
+  }
+}
+
+export function buildTopTenBoard(entries = [], localProfile = null) {
+  const list = Array.isArray(entries) ? entries.filter(Boolean) : []
+  const localKeyShort = localProfile?.key ? String(localProfile.key).slice(0, 8) : ''
+  const localNameLow = localProfile?.name ? String(localProfile.name).toLowerCase() : ''
+
+  const matchesLocal = (row) => {
+    if (!localProfile || !row) return false
+    if (row.isSelf) return true
+    if (localKeyShort && row.key && String(row.key).slice(0, 8) === localKeyShort) return true
+    if (localNameLow && row.name && String(row.name).toLowerCase() === localNameLow) return true
+    return false
+  }
+
+  const normalized = list.map((row, idx) => {
+    const pos = Number.isFinite(row.pos) ? row.pos : idx + 1
+    const rp = Number.isFinite(row.rp) ? Math.round(row.rp) : DEFAULT_RP
+    const wins = Math.max(0, Math.round(Number(row.wins) || 0))
+    const losses = Math.max(0, Math.round(Number(row.losses) || 0))
+    const matches = Math.max(wins + losses, Math.round(Number(row.matches) || 0))
+    const kd = Number.isFinite(row.kd) ? Number(row.kd) : 0
+    return {
+      ...row,
+      pos,
+      rp,
+      rank: row.rank || rankForRp(rp),
+      wins,
+      losses,
+      matches,
+      kd,
+      occupied: true,
+      isSelf: matchesLocal(row),
+      prize: seasonPrizeForRank(pos)
+    }
+  })
+
+  // If offline/unconnected with no server rows, show the local player in slot #1
+  if (!normalized.length && localProfile) {
+    const rp = Number.isFinite(localProfile.rp) ? Math.round(localProfile.rp) : DEFAULT_RP
+    normalized.push({
+      pos: 1,
+      key: localKeyShort,
+      name: localProfile.name,
+      rp,
+      rank: localProfile.rank || rankForRp(rp),
+      wins: localProfile.wins || 0,
+      losses: localProfile.losses || 0,
+      matches: localProfile.matches || 0,
+      kd: localProfile.kd || 0,
+      occupied: true,
+      isSelf: true,
+      prize: seasonPrizeForRank(1)
+    })
+  }
+
+  const slots = []
+  for (let pos = 1; pos <= SEASON_TOP_COUNT; pos++) {
+    const existing = normalized[pos - 1]
+    if (existing) {
+      slots.push({ ...existing, pos, occupied: true, prize: seasonPrizeForRank(pos) })
+    } else {
+      slots.push({
+        pos,
+        key: '',
+        name: 'Open slot',
+        rp: null,
+        rank: null,
+        wins: 0,
+        losses: 0,
+        matches: 0,
+        kd: 0,
+        occupied: false,
+        isSelf: false,
+        prize: seasonPrizeForRank(pos)
+      })
+    }
+  }
+
+  const meInTop = slots.some((s) => s.occupied && s.isSelf)
+  let pinnedSelf = null
+  if (localProfile && !meInTop) {
+    const found = normalized.find((r) => r.isSelf)
+    if (found) {
+      pinnedSelf = found
+    } else {
+      const rp = Number.isFinite(localProfile.rp) ? Math.round(localProfile.rp) : DEFAULT_RP
+      pinnedSelf = {
+        pos: Math.max(SEASON_TOP_COUNT + 1, normalized.length + 1),
+        key: localKeyShort,
+        name: localProfile.name,
+        rp,
+        rank: localProfile.rank || rankForRp(rp),
+        wins: localProfile.wins || 0,
+        losses: localProfile.losses || 0,
+        matches: localProfile.matches || 0,
+        kd: localProfile.kd || 0,
+        occupied: true,
+        isSelf: true,
+        prize: null
+      }
+    }
+  }
+
+  return { slots, meInTop, pinnedSelf, totalRanked: normalized.length }
+}
+
 export const RANK_TIERS = [
   { id: 'bronze', name: 'Bronze', minRp: 0, span: 600, color: '#cd8a5b', accent: '#f3b78b', divisions: 3 },
   { id: 'silver', name: 'Silver', minRp: 600, span: 600, color: '#c2cfd4', accent: '#edf6f9', divisions: 3 },

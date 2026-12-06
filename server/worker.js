@@ -65,6 +65,9 @@ export default {
         const key = url.searchParams.get('key') || ''
         return json(req, await hub.getStatus(key))
       }
+      if (path === '/api/hub/seasons' && req.method === 'GET') {
+        return json(req, await hub.getSeasonsOverview())
+      }
       if (path === '/api/hub/profile' && req.method === 'POST') {
         const body = await readJson(req)
         if (!body?.key) return json(req, { error: 'Invalid profile request.' }, 400)

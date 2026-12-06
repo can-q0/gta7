@@ -62,9 +62,14 @@ import {
   FINISHES,
   RANK_TIERS,
   RETICLES,
+  SEASON_PRIZES,
+  SEASON_PRIZE_POOL,
   TITLES,
+  buildTopTenBoard,
   rankCrestSvg,
   rankForRp,
+  seasonCountdown,
+  seasonPrizeForRank,
   titleById
 } from '../../shared/ranking.js'
 import { isCompetitiveLiveLock } from '../../shared/spectator.js'
@@ -251,10 +256,30 @@ export function makeScreen() {
           <div class="ar-sec-head">
             <span>Rankings</span>
             <div class="ar-rail-tabs" role="tablist" aria-label="Rankings view">
-              <button type="button" data-arena="hub-ranks" class="is-active">All Tiers</button>
+              <button type="button" data-arena="hub-ranks" class="is-active">Top 10</button>
               <button type="button" data-arena="hub-online">Online</button>
             </div>
           </div>
+          <button id="ar-season-banner" type="button" data-arena="rewards" class="ar-season-banner" title="View monthly season prize pool and results">
+            <div class="ar-season-top">
+              <span class="ar-season-tag"><i class="ar-season-dot" aria-hidden="true"></i><b id="ar-season-title">SEASON 1 · JAN 1</b></span>
+              <span id="ar-season-pool" class="ar-season-pool">$${SEASON_PRIZE_POOL.toLocaleString('en-US')} POOL</span>
+            </div>
+            <div class="ar-season-mid">
+              <div class="ar-season-meta">
+                <small id="ar-season-label">Season 1 starts in</small>
+                <em id="ar-season-sub">Top 10 cash · Month-end payout</em>
+              </div>
+              <div id="ar-season-clock" class="ar-season-clock" aria-label="Time remaining in ranking season">
+                <span><b id="ar-cd-days">--</b><small>DAYS</small></span>
+                <i>:</i>
+                <span><b id="ar-cd-hours">--</b><small>HRS</small></span>
+                <i>:</i>
+                <span><b id="ar-cd-mins">--</b><small>MIN</small></span>
+              </div>
+            </div>
+            <div class="ar-season-bar" aria-hidden="true"><b id="ar-season-fill"></b></div>
+          </button>
           <div id="ar-home-tiers" class="ar-tier-strip" aria-label="Competitive rank tiers"></div>
           <div id="ar-hub-ranks" class="ar-hub-pane"></div>
           <div id="ar-hub-online" class="ar-hub-pane" hidden></div>
@@ -408,6 +433,10 @@ export function makeScreen() {
           <button type="button" data-arena="close-rewards" class="ar-icon-btn" aria-label="Close rewards">${icon('close')}</button>
         </div>
         <div id="ar-tier-ladder" class="ar-tier-ladder"></div>
+        <div class="ar-reward-group">
+          <h3>Monthly season rewards <small>(Top 10 cash prizes · starts Jan 1)</small></h3>
+          <div id="ar-season-rewards-box" class="ar-season-modal"></div>
+        </div>
         <div class="ar-reward-group">
           <h3>Weapon finishes <small>(visible in 3D)</small></h3>
           <div id="ar-finish-grid" class="ar-reward-grid"></div>
@@ -852,7 +881,53 @@ export function renderProfileCard(profile) {
   }
 }
 
-export function renderHubPresence(presence, localProfile) {
+let lastSeasonSig = ''
+
+export function updateSeasonCountdown(now = Date.now()) {
+  const cd = seasonCountdown(now)
+  const dStr = String(cd.days).padStart(2, '0')
+  const hStr = String(cd.hours).padStart(2, '0')
+  const mStr = String(cd.minutes).padStart(2, '0')
+  const pct = Math.max(4, Math.round(cd.progress * 100))
+  const sig = `${cd.id}|${cd.phase}|${dStr}|${hStr}|${mStr}|${pct}`
+  if (sig === lastSeasonSig) return cd
+  lastSeasonSig = sig
+
+  const titleEl = byId('season-title')
+  if (titleEl) {
+    titleEl.textContent =
+      cd.phase === 'upcoming'
+        ? `${cd.label.toUpperCase()} · STARTS JAN 1`
+        : `${cd.label.toUpperCase()} · ${cd.shortMonth.toUpperCase()}`
+  }
+  const labelEl = byId('season-label')
+  if (labelEl) labelEl.textContent = cd.countdownLabel
+  const subEl = byId('season-sub')
+  if (subEl)
+    subEl.textContent =
+      cd.phase === 'upcoming'
+        ? 'Monthly Top 10 cash · Results at month-end'
+        : `Next: ${cd.nextLabel} · Results at month-end`
+  const dEl = byId('cd-days')
+  const hEl = byId('cd-hours')
+  const mEl = byId('cd-mins')
+  if (dEl) dEl.textContent = dStr
+  if (hEl) hEl.textContent = hStr
+  if (mEl) mEl.textContent = mStr
+  const fillEl = byId('season-fill')
+  if (fillEl) fillEl.style.width = `${pct}%`
+  const modalCd = byId('modal-season-cd')
+  if (modalCd) modalCd.textContent = `${cd.days}d ${hStr}h ${mStr}m`
+  return cd
+}
+
+function renderPrizeBadge(prize) {
+  if (!prize) return ''
+  return `<span class="ar-prize-badge is-${prize.tier}" title="${esc(prize.title)}">${esc(prize.label)}</span>`
+}
+
+export function renderHubPresence(presence, localProfile, now = Date.now()) {
+  updateSeasonCountdown(now)
   const users = Math.max(1, presence?.activeUsers ?? 1)
   const players = presence?.activePlayers ?? 0
   const queued =
@@ -891,45 +966,33 @@ export function renderHubPresence(presence, localProfile) {
     )
     .join('')
 
-  const board = presence?.leaderboard?.length
-    ? presence.leaderboard
-    : [
-        {
-          pos: 1,
-          name: localProfile.name,
-          rp: localProfile.rp,
-          rank: localProfile.rank,
-          wins: localProfile.wins,
-          losses: localProfile.losses,
-          kd: localProfile.kd,
-          isSelf: true
-        }
-      ]
-  const topRows = board.slice(0, 5)
-  const meInTop = topRows.some(
-    (row) => row.isSelf || row.name.toLowerCase() === localProfile.name.toLowerCase()
-  )
-  const meRow =
-    board.find((row) => row.isSelf || row.name.toLowerCase() === localProfile.name.toLowerCase()) || {
-      pos: board.length + 1,
-      name: localProfile.name,
-      rp: localProfile.rp,
-      rank: localProfile.rank,
-      kd: localProfile.kd
-    }
+  const { slots, pinnedSelf } = buildTopTenBoard(presence?.leaderboard || [], localProfile)
   const renderLbRow = (row, pinMe = false) => {
-    const isMe = pinMe || row.isSelf || row.name.toLowerCase() === localProfile.name.toLowerCase()
+    const podium = row.pos <= 3 ? ` is-top${row.pos}` : ''
+    const prizeHtml = renderPrizeBadge(row.prize)
+    if (!row.occupied) {
+      return `<div class="ar-list-row ar-lb-row is-empty${podium}">
+        <span class="ar-list-who"><i class="ar-pos">#${row.pos}</i><span class="ar-open-dot" aria-hidden="true"></span><b class="ar-open-name">Open slot</b></span>
+        <span class="ar-lb-val">${prizeHtml}<em class="ar-open-rp">— RP</em></span>
+      </div>`
+    }
+    const isMe = pinMe || row.isSelf
     const tag = row.rank?.shortLabel || row.rank?.label || 'BRZ'
-    return `<div class="ar-list-row${isMe ? ' is-me' : ''}">
-      <span class="ar-list-who"><i class="ar-pos">#${row.pos}</i><b>${esc(row.name)}${isMe ? ' (You)' : ''}</b></span>
-      <span class="ar-lb-val"><em style="color:${row.rank?.color || '#ffb875'}">${esc(tag)}</em><b>${row.rp}</b></span>
+    const record = `${row.wins}W–${row.losses}L`
+    return `<div class="ar-list-row ar-lb-row${podium}${isMe ? ' is-me' : ''}" title="${esc(row.name)} · ${record} · ${row.kd.toFixed(2)} K/D">
+      <span class="ar-list-who"><i class="ar-pos">#${row.pos}</i>${rankCrestSvg(row.rank?.id || 'bronze', 14)}<span class="ar-lb-name"><b>${esc(row.name)}${isMe ? ' (You)' : ''}</b><small>${record}</small></span></span>
+      <span class="ar-lb-val">${prizeHtml}<span class="ar-lb-score"><em style="color:${row.rank?.color || '#ffb875'}">${esc(tag)}</em><b>${row.rp}</b></span></span>
     </div>`
   }
+
   byId('hub-ranks').innerHTML =
-    topRows.map((r) => renderLbRow(r)).join('') + (meInTop ? '' : renderLbRow(meRow, true))
+    slots.map((r) => renderLbRow(r)).join('') +
+    (pinnedSelf
+      ? `<div class="ar-lb-sep"><span>Your standing</span></div>${renderLbRow(pinnedSelf, true)}`
+      : '')
 }
 
-export function renderRewardsModal(profile) {
+export function renderRewardsModal(profile, presence = null, now = Date.now()) {
   const peak = profile.peakRp
   byId('tier-ladder').innerHTML = RANK_TIERS.map((t) => {
     const reached = peak >= t.minRp
@@ -940,6 +1003,73 @@ export function renderRewardsModal(profile) {
       <small>${t.minRp}+ RP</small>
     </div>`
   }).join('')
+
+  const seasonBox = byId('season-rewards-box')
+  if (seasonBox) {
+    const cd = seasonCountdown(now)
+    const { slots, pinnedSelf } = buildTopTenBoard(presence?.leaderboard || [], profile)
+    const mySlot = slots.find((s) => s.occupied && s.isSelf) || pinnedSelf
+    const myPos = mySlot?.pos ?? null
+    const projectedPrize = myPos ? seasonPrizeForRank(myPos) : null
+    const seasonResults = Array.isArray(profile.seasonResults) ? profile.seasonResults : []
+    const lastSeason = presence?.lastSeason || null
+
+    const prizeSummaryHtml = `
+      <div class="ar-sprize-grid">
+        <div class="ar-sprize-card is-gold"><span>1ST PLACE</span><b>$500</b><small>Cash prize</small></div>
+        <div class="ar-sprize-card is-silver"><span>2ND PLACE</span><b>$300</b><small>Cash prize</small></div>
+        <div class="ar-sprize-card is-bronze"><span>3RD PLACE</span><b>$200</b><small>Cash prize</small></div>
+        <div class="ar-sprize-card is-cash"><span>4TH – 10TH</span><b>$5</b><small>Cash prize each</small></div>
+      </div>`
+
+    const myStandingHtml = `
+      <div class="ar-smeta-bar">
+        <div>
+          <strong>${esc(cd.label)} · ${esc(cd.monthLabel)}</strong>
+          <small>${esc(cd.payoutNote)}</small>
+        </div>
+        <div class="ar-smeta-right">
+          <span>${esc(cd.countdownLabel)}</span>
+          <b id="ar-modal-season-cd">${cd.days}d ${String(cd.hours).padStart(2, '0')}h ${String(cd.minutes).padStart(2, '0')}m</b>
+        </div>
+      </div>
+      <div class="ar-sstatus-row">
+        <span>Current standing: <b>${myPos ? '#' + myPos : 'Unranked'}</b> (${profile.rp} RP)</span>
+        <span>${projectedPrize ? `Projected reward: <b class="is-cash-hi">${esc(projectedPrize.label)} cash prize</b>` : 'Climb into Top 10 for monthly cash rewards'}</span>
+      </div>`
+
+    const resultsHtml = seasonResults.length
+      ? `<div class="ar-sresults-list">${seasonResults
+          .map(
+            (r) => `<div class="ar-sresult-row">
+              <span><b>${esc(r.seasonLabel || r.seasonId)}</b> <small>${esc(r.monthLabel || '')}</small></span>
+              <span>#${r.finalPos} · ${r.finalRp} RP · ${r.wins}W–${r.losses}L</span>
+              <strong class="${r.prizeUsd > 0 ? 'is-cash-hi' : ''}">${esc(r.rewardLabel)}</strong>
+            </div>`
+          )
+          .join('')}</div>`
+      : `<p class="ar-sresult-note">Everyone receives their final monthly placement, stats, and Top 10 cash rewards automatically at the end of each month.</p>`
+
+    const lastTopHtml = lastSeason?.standings?.length
+      ? `<div class="ar-last-season">
+          <div class="ar-last-season-head"><b>${esc(lastSeason.label)} Final Top 10</b><small>${esc(lastSeason.monthLabel)}</small></div>
+          <div class="ar-last-season-grid">${lastSeason.standings
+            .slice(0, 10)
+            .map((s) => {
+              const prize = s.prize || seasonPrizeForRank(s.pos)
+              return `<div class="ar-last-row${s.occupied ? '' : ' is-empty'}">
+                <i>#${s.pos}</i>
+                <b>${esc(s.occupied ? s.name : 'Open slot')}</b>
+                ${renderPrizeBadge(prize)}
+                <span>${s.occupied ? s.rp + ' RP' : '—'}</span>
+              </div>`
+            })
+            .join('')}</div>
+        </div>`
+      : ''
+
+    seasonBox.innerHTML = myStandingHtml + prizeSummaryHtml + resultsHtml + lastTopHtml
+  }
 
   byId('finish-grid').innerHTML = FINISHES.map((f) => {
     const unlocked = peak >= f.minRp

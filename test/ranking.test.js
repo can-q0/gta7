@@ -2,10 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   COMPETITIVE_RULES,
+  SEASON_ONE_START_UTC,
+  SEASON_PRIZES,
+  SEASON_PRIZE_POOL,
+  SEASON_TOP_COUNT,
+  buildSeasonSettlement,
+  buildTopTenBoard,
   calculateMatchRating,
   newlyUnlockedRewards,
   rankForRp,
   sanitizeLoadout,
+  seasonCountdown,
+  seasonInfo,
+  seasonPrizeForRank,
+  softResetSeasonRp,
   unlockedRewards
 } from '../shared/ranking.js'
 import {
@@ -345,6 +355,15 @@ test('MatchHub tracks active users/players, runs competitive & friendly random m
   assert.ok(status.activeUsers >= 2)
   assert.ok(status.activePlayers >= 2)
   assert.ok(status.activeMatches >= 1)
+  assert.ok(status.season && Number.isInteger(status.season.days) && Number.isInteger(status.season.hours) && Number.isInteger(status.season.minutes))
+  assert.equal(status.leaderboard[0].prize.amount, 500)
+  assert.equal(status.leaderboard[1].prize.amount, 300)
+  assert.ok(Array.isArray(status.seasonResults))
+  const seasonsRes = await fetch(`${base}/api/hub/seasons`)
+  assert.equal(seasonsRes.status, 200)
+  const seasonsData = await seasonsRes.json()
+  assert.equal(seasonsData.current.prizePool, 1035)
+  assert.ok(Array.isArray(seasonsData.settled))
   await arenaA.close()
   await arenaB.close()
 
@@ -398,3 +417,164 @@ test('MatchHub tracks active users/players, runs competitive & friendly random m
   assert.equal(hubA.matched.mode, 'friendly')
   assert.equal(hubA.matched.code, hubB.matched.code)
 })
+
+test('monthly ranking seasons start Jan 1, compute days/hours/minutes countdowns, and define Top 10 cash prizes', () => {
+  assert.equal(SEASON_TOP_COUNT, 10)
+  assert.equal(SEASON_PRIZES.length, 10)
+  assert.equal(seasonPrizeForRank(1).amount, 500)
+  assert.equal(seasonPrizeForRank(2).amount, 300)
+  assert.equal(seasonPrizeForRank(3).amount, 200)
+  for (let pos = 4; pos <= 10; pos++) {
+    assert.equal(seasonPrizeForRank(pos).amount, 5)
+    assert.equal(seasonPrizeForRank(pos).label, '$5')
+  }
+  assert.equal(seasonPrizeForRank(11), null)
+  assert.equal(SEASON_PRIZE_POOL, 1035)
+
+  // Before Jan 1, 2027: counts down to Season 1 launch on Jan 1
+  const pre = seasonCountdown(Date.UTC(2026, 11, 6, 13, 56, 0))
+  assert.equal(pre.phase, 'upcoming')
+  assert.equal(pre.seasonNumber, 1)
+  assert.equal(pre.id, '2027-01')
+  assert.equal(pre.targetAt, SEASON_ONE_START_UTC)
+  assert.equal(pre.days, 25)
+  assert.equal(pre.hours, 10)
+  assert.equal(pre.minutes, 4)
+
+  // Jan 1, 2027 00:00 UTC: Season 1 is live with full 31 days left
+  const jan1 = seasonCountdown(Date.UTC(2027, 0, 1, 0, 0, 0))
+  assert.equal(jan1.phase, 'active')
+  assert.equal(jan1.seasonNumber, 1)
+  assert.equal(jan1.monthLabel, 'January 2027')
+  assert.equal(jan1.days, 31)
+  assert.equal(jan1.hours, 0)
+  assert.equal(jan1.minutes, 0)
+
+  // Mid-January countdown
+  const janMid = seasonCountdown(Date.UTC(2027, 0, 20, 12, 30, 0))
+  assert.equal(janMid.days, 11)
+  assert.equal(janMid.hours, 11)
+  assert.equal(janMid.minutes, 30)
+
+  // Feb 2027 -> Season 2 (28 days); Feb 2028 -> Season 14 (29 days leap year)
+  const feb27 = seasonCountdown(Date.UTC(2027, 1, 1, 0, 0, 0))
+  assert.equal(feb27.seasonNumber, 2)
+  assert.equal(feb27.id, '2027-02')
+  assert.equal(feb27.days, 28)
+
+  const feb28 = seasonCountdown(Date.UTC(2028, 1, 1, 0, 0, 0))
+  assert.equal(feb28.seasonNumber, 14)
+  assert.equal(feb28.days, 29)
+
+  // Year wrap Dec 2027 -> Jan 2028
+  const dec27 = seasonInfo(Date.UTC(2027, 11, 15))
+  assert.equal(dec27.seasonNumber, 12)
+  assert.equal(dec27.nextLabel, 'Season 13')
+  assert.equal(dec27.endAt, Date.UTC(2028, 0, 1))
+
+  // Soft reset compresses RP toward 1000 cleanly
+  assert.equal(softResetSeasonRp(1000), 1000)
+  assert.ok(softResetSeasonRp(2400) > 1000 && softResetSeasonRp(2400) < 2400)
+})
+
+test('Top 10 leaderboard always shows all 10 slots with prize badges whether occupied or open', () => {
+  const local = {
+    key: '11111111111111111111111111111111',
+    name: 'Valkyrie',
+    rp: 1420,
+    wins: 6,
+    losses: 2,
+    kd: 1.85
+  }
+
+  // Partial board (2 players): slots 1-2 occupied, slots 3-10 open with prizes still visible
+  const partial = buildTopTenBoard(
+    [
+      { pos: 1, key: 'aaaaaaaa', name: 'ApexOne', rp: 2600, wins: 15, losses: 3, kd: 2.4 },
+      { pos: 2, key: '11111111', name: 'Valkyrie', rp: 1420, wins: 6, losses: 2, kd: 1.85 }
+    ],
+    local
+  )
+  assert.equal(partial.slots.length, 10)
+  assert.equal(partial.slots[0].occupied, true)
+  assert.equal(partial.slots[0].prize.label, '$500')
+  assert.equal(partial.slots[1].occupied, true)
+  assert.equal(partial.slots[1].isSelf, true)
+  assert.equal(partial.slots[1].prize.label, '$300')
+  assert.equal(partial.slots[2].occupied, false)
+  assert.equal(partial.slots[2].name, 'Open slot')
+  assert.equal(partial.slots[2].prize.label, '$200')
+  for (let i = 3; i < 10; i++) {
+    assert.equal(partial.slots[i].occupied, false)
+    assert.equal(partial.slots[i].prize.label, '$5')
+  }
+  assert.equal(partial.meInTop, true)
+  assert.equal(partial.pinnedSelf, null)
+
+  // Empty board with local profile: local player in #1, slots #2-#10 open
+  const offline = buildTopTenBoard([], local)
+  assert.equal(offline.slots.length, 10)
+  assert.equal(offline.slots[0].occupied, true)
+  assert.equal(offline.slots[0].isSelf, true)
+  assert.equal(offline.slots[9].occupied, false)
+  assert.equal(offline.slots[9].prize.amount, 5)
+
+  // Full 12-player board where local player is #12: pinned below Top 10
+  const twelve = Array.from({ length: 12 }, (_, i) => ({
+    pos: i + 1,
+    key: i === 11 ? '11111111' : `p${String(i).padStart(7, '0')}`,
+    name: i === 11 ? 'Valkyrie' : `Pilot${i + 1}`,
+    rp: 2200 - i * 80,
+    wins: 12 - i,
+    losses: i,
+    kd: 1.5
+  }))
+  const full = buildTopTenBoard(twelve, local)
+  assert.equal(full.slots.length, 10)
+  assert.ok(full.slots.every((s) => s.occupied && s.prize !== null))
+  assert.equal(full.meInTop, false)
+  assert.equal(full.pinnedSelf.pos, 12)
+  assert.equal(full.pinnedSelf.prize, null)
+})
+
+test('end-of-month season settlement awards Top 10 cash prizes and records results for every player', () => {
+  const players = Array.from({ length: 12 }, (_, i) => ({
+    key: `key${String(i + 1).padStart(29, '0')}`,
+    name: `Player${i + 1}`,
+    rp: 2800 - i * 140,
+    wins: 15 - i,
+    losses: i + 1,
+    frags: 60 - i * 3,
+    deaths: 20 + i * 2,
+    matches: 16
+  }))
+  const settledAt = Date.UTC(2027, 1, 1, 0, 0, 1)
+  const res = buildSeasonSettlement('2027-01', players, settledAt)
+  assert.equal(res.season.id, '2027-01')
+  assert.equal(res.season.label, 'Season 1')
+  assert.equal(res.season.monthLabel, 'January 2027')
+  assert.equal(res.season.totalPlayers, 12)
+  assert.equal(res.season.standings.length, 10)
+  assert.equal(res.playerRewards.length, 12)
+
+  // Top 10 get exact monthly cash prizes
+  assert.equal(res.playerRewards[0].prizeUsd, 500)
+  assert.equal(res.playerRewards[0].rewardLabel, '$500 cash prize')
+  assert.equal(res.playerRewards[1].prizeUsd, 300)
+  assert.equal(res.playerRewards[1].rewardLabel, '$300 cash prize')
+  assert.equal(res.playerRewards[2].prizeUsd, 200)
+  assert.equal(res.playerRewards[2].rewardLabel, '$200 cash prize')
+  for (let i = 3; i < 10; i++) {
+    assert.equal(res.playerRewards[i].prizeUsd, 5)
+    assert.equal(res.playerRewards[i].rewardLabel, '$5 cash prize')
+  }
+  // Players ranked 11+ still receive their monthly result & finish label
+  assert.equal(res.playerRewards[10].finalPos ?? res.playerRewards[10].pos, 11)
+  assert.equal(res.playerRewards[10].prizeUsd, 0)
+  assert.match(res.playerRewards[10].rewardLabel, /season finish/)
+  assert.equal(res.playerRewards[11].pos, 12)
+  assert.equal(res.playerRewards[11].prizeUsd, 0)
+  assert.ok(res.playerRewards[0].nextRp < res.playerRewards[0].rp)
+})
+
+

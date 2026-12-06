@@ -64,7 +64,8 @@ import {
   roomList,
   loadoutHud,
   inspectMarketWeapon,
-  showMapLoading
+  showMapLoading,
+  updateSeasonCountdown
 } from './screen.js'
 
 const base =
@@ -423,7 +424,7 @@ class ArenaGame {
     this.view.setFinish(fin)
     if (this.marketThumbsFinish && this.marketThumbsFinish !== fin) this.marketThumbDirty = true
     if (this.marketOpen) this.refreshMarketInspector()
-    if (!byId('rewards-modal').hidden) renderRewardsModal(this.profile)
+    if (!byId('rewards-modal').hidden) renderRewardsModal(this.profile, this.presence)
   }
   refreshHubUi() {
     renderHubPresence(this.presence, this.profile)
@@ -498,7 +499,7 @@ class ArenaGame {
       if (m.t === 'presence') {
         this.presence = m
         if (m.profile) {
-          this.profile = mergeServerProfile(this.profile, m.profile, m.history)
+          this.profile = mergeServerProfile(this.profile, m.profile, m.history, m.seasonResults)
           this.refreshProfileUi()
         }
         this.refreshHubUi()
@@ -899,7 +900,7 @@ class ArenaGame {
     if (key === 'hub-online') this.setHubTab('online')
     if (key === 'hub-ranks') this.setHubTab('ranks')
     if (key === 'rewards') {
-      renderRewardsModal(this.profile)
+      renderRewardsModal(this.profile, this.presence)
       byId('rewards-modal').hidden = false
       return
     }
@@ -1789,6 +1790,10 @@ class ArenaGame {
       if (note) byId('room-note').textContent = note
     }
     if (!this.match && t >= this.nextList && location.protocol !== 'file:') this.refreshRooms()
+    if (!this.match && t - (this.lastSeasonTick || 0) >= 1000) {
+      this.lastSeasonTick = t
+      updateSeasonCountdown(Date.now())
+    }
     this.time += dt
     this.accumulator += dt
     while (this.accumulator >= STEP) {

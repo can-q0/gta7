@@ -1,12 +1,17 @@
 import { DurableObject } from 'cloudflare:workers'
 import {
   DEFAULT_RP,
+  buildSeasonSettlement,
   calculateMatchRating,
   newlyUnlockedRewards,
   rankForRp,
   rankedRivalsFor,
   sanitizeCallsign,
   sanitizeLoadout,
+  seasonCountdown,
+  seasonInfo,
+  seasonInfoById,
+  seasonPrizeForRank,
   unlockedRewards
 } from '../shared/ranking.js'
 import { crewNames } from '../shared/network.js'
@@ -93,6 +98,37 @@ export class MatchHub extends DurableObject {
         rivals TEXT NOT NULL,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS season_meta (
+        k TEXT PRIMARY KEY,
+        v TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS seasons (
+        id TEXT PRIMARY KEY,
+        season_number INTEGER NOT NULL,
+        label TEXT NOT NULL,
+        month_label TEXT NOT NULL,
+        start_at INTEGER NOT NULL,
+        end_at INTEGER NOT NULL,
+        settled_at INTEGER NOT NULL,
+        total_players INTEGER NOT NULL DEFAULT 0,
+        standings TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS season_rewards (
+        season_id TEXT NOT NULL,
+        player_key TEXT NOT NULL,
+        player_name TEXT NOT NULL,
+        final_pos INTEGER NOT NULL,
+        final_rp INTEGER NOT NULL,
+        rank_label TEXT NOT NULL,
+        rank_id TEXT NOT NULL,
+        wins INTEGER NOT NULL DEFAULT 0,
+        losses INTEGER NOT NULL DEFAULT 0,
+        kd REAL NOT NULL DEFAULT 0,
+        prize_usd INTEGER NOT NULL DEFAULT 0,
+        reward_label TEXT NOT NULL,
+        settled_at INTEGER NOT NULL,
+        PRIMARY KEY (season_id, player_key)
+      );
     `)
     this.clients = new Map()
     this.rooms = new Map()
@@ -110,6 +146,148 @@ export class MatchHub extends DurableObject {
         })
       }
     }
+    this.checkSeasonRollover()
+  }
+
+  getSeasonMeta(k) {
+    const row = this.sql.exec('SELECT v FROM season_meta WHERE k = ?', k).toArray()[0]
+    return row ? row.v : null
+  }
+
+  setSeasonMeta(k, v) {
+    this.sql.exec(
+      'INSERT INTO season_meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+      k,
+      String(v)
+    )
+  }
+
+  settleSeason(seasonId, now = Date.now()) {
+    const info = seasonInfoById(seasonId)
+    if (!info) return null
+    const existing = this.sql.exec('SELECT * FROM seasons WHERE id = ?', info.id).toArray()[0]
+    if (existing) return this.hydrateSeasonRow(existing)
+
+    const rows = this.sql
+      .exec(
+        'SELECT key, name, rp, peak_rp, wins, losses, draws, frags, deaths, matches, title, updated_at FROM profiles ORDER BY rp DESC, wins DESC, updated_at DESC'
+      )
+      .toArray()
+    const settlement = buildSeasonSettlement(info.id, rows, now)
+    if (!settlement) return null
+    const { season, playerRewards } = settlement
+
+    this.sql.exec(
+      `INSERT INTO seasons(id, season_number, label, month_label, start_at, end_at, settled_at, total_players, standings)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      season.id,
+      season.seasonNumber,
+      season.label,
+      season.monthLabel,
+      season.startAt,
+      season.endAt,
+      season.settledAt,
+      season.totalPlayers,
+      JSON.stringify(season.standings)
+    )
+
+    for (const r of playerRewards) {
+      this.sql.exec(
+        `INSERT OR REPLACE INTO season_rewards(
+           season_id, player_key, player_name, final_pos, final_rp, rank_label, rank_id,
+           wins, losses, kd, prize_usd, reward_label, settled_at
+         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        season.id,
+        r.fullKey,
+        r.name,
+        r.pos,
+        r.rp,
+        r.rank.label,
+        r.rank.id,
+        r.wins,
+        r.losses,
+        r.kd,
+        r.prizeUsd,
+        r.rewardLabel,
+        now
+      )
+      this.sql.exec('UPDATE profiles SET rp = ?, updated_at = ? WHERE key = ?', r.nextRp, now, r.fullKey)
+      for (const [ws, client] of this.clients) {
+        if (client.key === r.fullKey) {
+          client.rp = r.nextRp
+          ws.serializeAttachment(client)
+        }
+      }
+    }
+
+    return season
+  }
+
+  checkSeasonRollover(now = Date.now()) {
+    const current = seasonInfo(now)
+    if (current.phase !== 'active') return null
+    const activeId = this.getSeasonMeta('active_season_id')
+    if (!activeId) {
+      this.setSeasonMeta('active_season_id', current.id)
+      return null
+    }
+    if (activeId < current.id) {
+      const settled = this.settleSeason(activeId, now)
+      this.setSeasonMeta('active_season_id', current.id)
+      return settled
+    }
+    return null
+  }
+
+  hydrateSeasonRow(row) {
+    let standings = []
+    try {
+      standings = JSON.parse(row.standings || '[]')
+    } catch {
+      standings = []
+    }
+    return {
+      id: row.id,
+      seasonNumber: row.season_number,
+      label: row.label,
+      monthLabel: row.month_label,
+      startAt: row.start_at,
+      endAt: row.end_at,
+      settledAt: row.settled_at,
+      totalPlayers: row.total_players,
+      standings
+    }
+  }
+
+  getSettledSeasons(limit = 6) {
+    return this.sql
+      .exec('SELECT * FROM seasons ORDER BY id DESC LIMIT ?', limit)
+      .toArray()
+      .map((r) => this.hydrateSeasonRow(r))
+  }
+
+  getLastSeason() {
+    const row = this.sql.exec('SELECT * FROM seasons ORDER BY id DESC LIMIT 1').toArray()[0]
+    return row ? this.hydrateSeasonRow(row) : null
+  }
+
+  getPlayerSeasonResults(key, limit = 6) {
+    if (!validPlayerKey(key)) return []
+    return this.sql
+      .exec(
+        `SELECT sr.season_id AS seasonId, s.season_number AS seasonNumber, s.label AS seasonLabel,
+                s.month_label AS monthLabel, sr.final_pos AS finalPos, sr.final_rp AS finalRp,
+                sr.rank_label AS rankLabel, sr.rank_id AS rankId, sr.wins, sr.losses, sr.kd,
+                sr.prize_usd AS prizeUsd, sr.reward_label AS rewardLabel, sr.settled_at AS settledAt
+         FROM season_rewards sr
+         LEFT JOIN seasons s ON s.id = sr.season_id
+         WHERE sr.player_key = ?
+         ORDER BY sr.season_id DESC
+         LIMIT ?`,
+        key,
+        limit
+      )
+      .toArray()
   }
 
   ensureProfile(key, preferredName = '') {
@@ -180,7 +358,7 @@ export class MatchHub extends DurableObject {
     return updated
   }
 
-  leaderboard(limit = 12) {
+  leaderboard(limit = 25) {
     return this.sql
       .exec(
         'SELECT key, name, rp, peak_rp, wins, losses, draws, frags, deaths, matches, title FROM profiles ORDER BY rp DESC, wins DESC, updated_at DESC LIMIT ?',
@@ -197,7 +375,8 @@ export class MatchHub extends DurableObject {
         losses: r.losses,
         matches: r.matches,
         kd: Number((r.frags / Math.max(1, r.deaths)).toFixed(2)),
-        title: r.title
+        title: r.title,
+        prize: seasonPrizeForRank(i + 1)
       }))
   }
 
@@ -207,8 +386,9 @@ export class MatchHub extends DurableObject {
     }
   }
 
-  presenceSummary() {
-    this.pruneRooms()
+  presenceSummary(now = Date.now()) {
+    this.checkSeasonRollover(now)
+    this.pruneRooms(now)
     const seen = new Map()
     let compQueue = 0
     let friendlyQueue = 0
@@ -270,7 +450,9 @@ export class MatchHub extends DurableObject {
       activeMatches,
       openFriendlyRooms,
       onlineList,
-      leaderboard: this.leaderboard(12)
+      leaderboard: this.leaderboard(25),
+      season: seasonCountdown(now),
+      lastSeason: this.getLastSeason()
     }
   }
 
@@ -278,7 +460,16 @@ export class MatchHub extends DurableObject {
     const summary = this.presenceSummary()
     const profile = validPlayerKey(key) ? this.ensureProfile(key) : null
     const history = validPlayerKey(key) ? this.getHistory(key, 8) : []
-    return { ...summary, profile, history }
+    const seasonResults = validPlayerKey(key) ? this.getPlayerSeasonResults(key, 6) : []
+    return { ...summary, profile, history, seasonResults }
+  }
+
+  getSeasonsOverview(now = Date.now()) {
+    this.checkSeasonRollover(now)
+    return {
+      current: seasonCountdown(now),
+      settled: this.getSettledSeasons(6)
+    }
   }
 
   send(ws, msg) {
@@ -383,6 +574,7 @@ export class MatchHub extends DurableObject {
   }
 
   recordCompetitiveMatch({ score = [0, 0], winner = -1, players = [] }) {
+    this.checkSeasonRollover()
     const teamRps = [[], []]
     for (const p of players) {
       let rp = Number.isFinite(p.rp) ? p.rp : DEFAULT_RP
@@ -651,6 +843,7 @@ export class MatchHub extends DurableObject {
   }
 
   async alarm() {
+    this.checkSeasonRollover()
     await this.tryMatchmake()
   }
 
@@ -677,7 +870,8 @@ export class MatchHub extends DurableObject {
       t: 'presence',
       ...summary,
       profile,
-      history: profile ? this.getHistory(profile.key, 8) : []
+      history: profile ? this.getHistory(profile.key, 8) : [],
+      seasonResults: profile ? this.getPlayerSeasonResults(profile.key, 6) : []
     })
     this.broadcastPresence()
     return new Response(null, { status: 101, webSocket: client })
@@ -702,7 +896,8 @@ export class MatchHub extends DurableObject {
         t: 'presence',
         ...this.presenceSummary(),
         profile,
-        history: this.getHistory(profile.key, 8)
+        history: this.getHistory(profile.key, 8),
+        seasonResults: this.getPlayerSeasonResults(profile.key, 6)
       })
       this.broadcastPresence()
     } else if (m.t === 'queue' && (m.mode === 'competitive' || m.mode === 'friendly')) {

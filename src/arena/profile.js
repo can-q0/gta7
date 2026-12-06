@@ -38,6 +38,7 @@ export function hydrateLocalProfile(raw = {}) {
   const matches = Math.max(wins + losses + draws, Math.round(Number(raw.matches) || 0))
   const loadout = sanitizeLoadout(raw.loadout || raw, peakRp)
   const history = Array.isArray(raw.history) ? raw.history.slice(0, 10) : []
+  const seasonResults = Array.isArray(raw.seasonResults) ? raw.seasonResults.slice(0, 6) : []
   return {
     key,
     name: sanitizeCallsign(raw.name, defaultName(key)),
@@ -54,7 +55,8 @@ export function hydrateLocalProfile(raw = {}) {
     kd: Number((frags / Math.max(1, deaths)).toFixed(2)),
     loadout,
     unlocked: unlockedRewards(peakRp),
-    history
+    history,
+    seasonResults
   }
 }
 
@@ -85,7 +87,8 @@ export function saveLocalProfile(profile) {
         deaths: profile.deaths,
         matches: profile.matches,
         loadout: profile.loadout,
-        history: (profile.history || []).slice(0, 10)
+        history: (profile.history || []).slice(0, 10),
+        seasonResults: (profile.seasonResults || []).slice(0, 6)
       })
     )
   } catch {
@@ -93,12 +96,20 @@ export function saveLocalProfile(profile) {
   }
 }
 
-export function mergeServerProfile(localProfile, serverProfile, serverHistory = null) {
+export function mergeServerProfile(
+  localProfile,
+  serverProfile,
+  serverHistory = null,
+  serverSeasonResults = null
+) {
   if (!serverProfile) return localProfile
   const merged = hydrateLocalProfile({
     ...localProfile,
     ...serverProfile,
-    history: Array.isArray(serverHistory) ? serverHistory : localProfile.history
+    history: Array.isArray(serverHistory) ? serverHistory : localProfile.history,
+    seasonResults: Array.isArray(serverSeasonResults)
+      ? serverSeasonResults
+      : localProfile.seasonResults
   })
   saveLocalProfile(merged)
   return merged
