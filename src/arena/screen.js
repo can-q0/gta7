@@ -151,24 +151,29 @@ export function makeScreen() {
     </header>
     <section id="ar-home" class="ar-home">
       <div id="ar-operator" class="ar-operator ar-glass" aria-label="Operator account and rank">
-        <button id="ar-op-crest" type="button" data-arena="rewards" class="ar-op-crest" aria-label="Open rank and rewards"></button>
-        <div class="ar-op-body">
-          <div class="ar-op-top">
-            <button id="ar-op-identity" type="button" data-arena="account" class="ar-op-identity" title="Manage account">
-              <b id="ar-op-handle">Guest</b>
-              <span id="ar-op-acct-badge" class="ar-acct-badge is-guest">GUEST</span>
-            </button>
-            <span id="ar-op-rank" class="ar-op-rank"></span>
+        <div class="ar-op-main">
+          <button id="ar-op-crest" type="button" data-arena="rewards" class="ar-op-crest" aria-label="Open rank and rewards"></button>
+          <div class="ar-op-body">
+            <div class="ar-op-top">
+              <button id="ar-op-identity" type="button" data-arena="account" class="ar-op-identity" title="Manage account">
+                <b id="ar-op-handle">Guest</b>
+                <span id="ar-op-acct-badge" class="ar-acct-badge is-guest">GUEST</span>
+              </button>
+              <span id="ar-op-rank" class="ar-op-rank"></span>
+            </div>
+            <div class="ar-rp-bar"><i id="ar-op-bar"></i></div>
+            <div class="ar-op-foot">
+              <span id="ar-op-stats" class="ar-op-stats"></span>
+              <span class="ar-op-links">
+                <button id="ar-op-account-link" type="button" data-arena="account" class="ar-op-link" hidden>Account</button>
+                <button type="button" data-arena="rewards" class="ar-op-link is-loadout">Loadout ›</button>
+              </span>
+            </div>
           </div>
-          <div class="ar-rp-bar"><i id="ar-op-bar"></i></div>
-          <div class="ar-op-foot">
-            <span id="ar-op-stats"></span>
-            <span class="ar-op-actions">
-              <button id="ar-op-auth-btn" type="button" data-arena="auth-register" class="ar-op-acct-cta">Create Account</button>
-              <button id="ar-op-signin-btn" type="button" data-arena="auth-login" class="ar-op-link">Sign In</button>
-              <button type="button" data-arena="rewards" class="ar-op-link">Loadout ›</button>
-            </span>
-          </div>
+        </div>
+        <div id="ar-op-auth-bar" class="ar-op-auth-bar">
+          <button id="ar-op-auth-btn" type="button" data-arena="auth-register" class="ar-op-acct-cta">Create Account</button>
+          <button id="ar-op-signin-btn" type="button" data-arena="auth-login" class="ar-op-signin">Sign In</button>
         </div>
       </div>
 
@@ -439,6 +444,7 @@ export function makeScreen() {
           </div>
           <button type="button" data-arena="close-auth" class="ar-icon-btn" aria-label="Close account modal">${icon('close')}</button>
         </div>
+        <div class="ar-modal-body">
         <div id="ar-auth-guest-view">
           <p id="ar-auth-prompt" class="ar-auth-prompt" hidden></p>
           <div class="ar-auth-tabs" role="tablist" aria-label="Account mode">
@@ -517,6 +523,7 @@ export function makeScreen() {
             <button type="button" data-arena="auth-logout" class="ar-btn ar-btn-danger">Sign Out</button>
           </div>
         </div>
+        </div>
       </section>
     </div>
     <div id="ar-rewards-modal" class="ar-overlay" hidden>
@@ -528,26 +535,28 @@ export function makeScreen() {
           </div>
           <button type="button" data-arena="close-rewards" class="ar-icon-btn" aria-label="Close rewards">${icon('close')}</button>
         </div>
-        <div id="ar-tier-ladder" class="ar-tier-ladder"></div>
-        <div class="ar-reward-group">
-          <h3>Monthly season rewards <small>(Top 10 cash prizes · starts Jan 1)</small></h3>
-          <div id="ar-season-rewards-box" class="ar-season-modal"></div>
-        </div>
-        <div class="ar-reward-group">
-          <h3>Weapon finishes <small>(visible in 3D)</small></h3>
-          <div id="ar-finish-grid" class="ar-reward-grid"></div>
-        </div>
-        <div class="ar-reward-group">
-          <h3>Reticle styles</h3>
-          <div id="ar-reticle-grid" class="ar-reward-grid"></div>
-        </div>
-        <div class="ar-reward-group">
-          <h3>Callsign titles</h3>
-          <div id="ar-title-grid" class="ar-reward-grid"></div>
-        </div>
-        <div class="ar-reward-group">
-          <h3>Recent ranked matches</h3>
-          <div id="ar-history-list" class="ar-history-list"></div>
+        <div class="ar-rewards-body">
+          <div id="ar-tier-ladder" class="ar-tier-ladder"></div>
+          <div class="ar-reward-group">
+            <h3>Monthly season rewards <small>(Top 10 cash prizes · starts Jan 1)</small></h3>
+            <div id="ar-season-rewards-box" class="ar-season-modal"></div>
+          </div>
+          <div class="ar-reward-group">
+            <h3>Weapon finishes <small>(visible in 3D)</small></h3>
+            <div id="ar-finish-grid" class="ar-reward-grid"></div>
+          </div>
+          <div class="ar-reward-group">
+            <h3>Reticle styles</h3>
+            <div id="ar-reticle-grid" class="ar-reward-grid"></div>
+          </div>
+          <div class="ar-reward-group">
+            <h3>Callsign titles</h3>
+            <div id="ar-title-grid" class="ar-reward-grid"></div>
+          </div>
+          <div class="ar-reward-group">
+            <h3>Recent ranked matches</h3>
+            <div id="ar-history-list" class="ar-history-list"></div>
+          </div>
         </div>
       </section>
     </div>
@@ -948,27 +957,19 @@ export function renderProfileCard(profile, account = null) {
   }
   const handleEl = byId('op-handle')
   if (handleEl) handleEl.textContent = account?.username || profile.name || 'Guest'
+  const signedIn = !!account?.username
   const badgeEl = byId('op-acct-badge')
   if (badgeEl) {
-    const signedIn = !!account?.username
     badgeEl.textContent = signedIn ? 'ACCOUNT' : 'GUEST'
     badgeEl.classList.toggle('is-verified', signedIn)
     badgeEl.classList.toggle('is-guest', !signedIn)
   }
-  const authBtn = byId('op-auth-btn')
+  const authBar = byId('op-auth-bar')
+  if (authBar) authBar.hidden = signedIn
+  const acctLink = byId('op-account-link')
+  if (acctLink) acctLink.hidden = !signedIn
   const signinBtn = byId('op-signin-btn')
-  if (authBtn) {
-    if (account?.username) {
-      authBtn.textContent = 'Account'
-      authBtn.dataset.arena = 'account'
-      authBtn.className = 'ar-op-link'
-    } else {
-      authBtn.textContent = 'Create Account'
-      authBtn.dataset.arena = 'auth-register'
-      authBtn.className = 'ar-op-acct-cta'
-    }
-  }
-  if (signinBtn) signinBtn.hidden = !!account?.username
+  if (signinBtn) signinBtn.hidden = signedIn
   const rankEl = byId('op-rank')
   if (rankEl) {
     rankEl.innerHTML = `<b style="color:${r.color}">${esc(r.label)}</b> · ${r.rp} RP`
@@ -1312,7 +1313,7 @@ export function renderRewardsModal(profile, presence = null, now = Date.now()) {
           const oppRank = rankForRp(h.oppRp)
           return `<div class="ar-history-row">
             <span class="ar-hist-outcome is-${outcome.toLowerCase()}">${outcome}</span>
-            <span><b>${esc(h.score)}</b> · ${h.frags}K/${h.deaths}D vs <em style="color:${oppRank.color}">${esc(oppRank.shortLabel)}</em></span>
+            <span><b>${esc(h.score)}</b> · ${h.frags}K/${h.deaths}D vs <em style="color:${oppRank.color}">${esc(oppRank.label)}</em></span>
             <strong class="${cls}">${sign}${h.delta} RP</strong>
           </div>`
         })
