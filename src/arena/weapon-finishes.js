@@ -2,74 +2,169 @@ import * as T from 'three'
 
 let palette
 
-// These small tiles belong to the props. They repeat in model space, so a moving
-// slide or a weapon carried by another player keeps the same surface detail.
-function surfaceTile(kind, random) {
-  const size = 256
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = size
-  const ctx = canvas.getContext('2d')
-  const pixels = ctx.createImageData(size, size)
+// Procedural 3-channel PBR material generator (Albedo + Sobel Tangent Normal + Roughness Map).
+// Runs once at startup & caches across all 9 weapons, 1st-person hands, and 3rd-person operators.
+function surfacePBR(kind, random) {
+  const size = 384
+  const height = new Float32Array(size * size)
+  const albedoData = new Uint8ClampedArray(size * size * 4)
+  const roughData = new Uint8Array(size * size * 4)
+  const normalData = new Uint8Array(size * size * 4)
+
+  // Generate seamless procedural heightfield + albedo + physical roughness per material class
   for (let y = 0; y < size; y++) {
-    const row = random()
+    const rowJitter = random() - 0.5
     for (let x = 0; x < size; x++) {
-      const u = (x * Math.PI * 2) / size,
-        v = (y * Math.PI * 2) / size
-      const i = (y * size + x) * 4
-      let r, g, b
+      const u = (x * Math.PI * 2) / size
+      const v = (y * Math.PI * 2) / size
+      const idx = y * size + x
+      const p4 = idx * 4
       const grit = random() - 0.5
+      let r, g, b, h, rough
+
       if (kind === 'walnut') {
-        const grain = v + 0.13 * Math.sin(u + 0.75 * Math.sin(v)) + 0.04 * Math.sin(2 * u - 3 * v)
-        const ring = 0.5 + 0.5 * Math.cos(grain * 18 + 1.3 * Math.sin(grain * 3))
-        const fibre =
-          Math.pow(ring, 5) * 24 +
-          Math.pow(0.5 + 0.5 * Math.cos(grain * 81 + Math.sin(u * 2)), 6) * 9
-        const shade = 12 * Math.sin(grain * 3) - fibre + grit * 9
-        r = 128 + shade * 1.25
-        g = 80 + shade
-        b = 44 + shade * 0.7
+        const grain = v + 0.14 * Math.sin(u + 0.75 * Math.sin(v)) + 0.045 * Math.sin(2 * u - 3 * v)
+        const ring = 0.5 + 0.5 * Math.cos(grain * 20 + 1.35 * Math.sin(grain * 3))
+        const pore = Math.pow(0.5 + 0.5 * Math.cos(grain * 86 + Math.sin(u * 3)), 7)
+        const fibre = Math.pow(ring, 4.5) * 26 + pore * 12
+        const shade = 13 * Math.sin(grain * 3) - fibre + grit * 8
+        r = 132 + shade * 1.26
+        g = 82 + shade
+        b = 45 + shade * 0.68
+        h = 0.62 - pore * 0.42 - Math.pow(ring, 5) * 0.18 + grit * 0.06
+        rough = 0.78 + pore * 0.36 + grit * 0.08
       } else if (kind === 'polymer') {
-        // Fine cast texture for broad surfaces; the grip inserts have a coarser weave.
-        r = g = b = 213 + grit * 16 + 2.4 * Math.sin(u * 3 + Math.cos(v * 2))
+        const stipple =
+          Math.sin(u * 26 + Math.cos(v * 24)) * 0.35 +
+          Math.cos(v * 34 - Math.sin(u * 30)) * 0.35
+        const val = 214 + grit * 15 + stipple * 6 + 2.4 * Math.sin(u * 3 + Math.cos(v * 2))
+        r = g = b = val
+        h = 0.5 + stipple * 0.22 + grit * 0.28
+        rough = 0.90 + grit * 0.14 - stipple * 0.08
       } else if (kind === 'fabric') {
-        const weave = ((x >> 1) + (y >> 1)) % 2 ? Math.cos(u * 64) : Math.cos(v * 64)
-        r = g = b = 187 + weave * 28 + grit * 26
+        // Woven ripstop tactical grid + fine warp/weft thread relief
+        const ripX = x % 24 === 0 || x % 24 === 1 ? 1 : 0
+        const ripY = y % 24 === 0 || y % 24 === 1 ? 1 : 0
+        const rip = Math.max(ripX, ripY)
+        const weave = ((x >> 1) + (y >> 1)) % 2 ? Math.cos(u * 96) : Math.cos(v * 96)
+        const val = 186 + weave * 26 + rip * 18 + grit * 22
+        r = g = b = val
+        h = 0.48 + weave * 0.26 + rip * 0.28 + grit * 0.12
+        rough = 0.94 - rip * 0.12 + grit * 0.10
       } else if (kind === 'grip') {
-        const knurl = Math.abs(((x + y) % 12) - 6) + Math.abs(((x - y + size * 3) % 12) - 6)
-        r = g = b = 148 + knurl * 6 + grit * 23
+        // Deep crisp tactical diamond knurling with beveled pyramid peaks
+        const period = 16
+        const a = Math.abs(((x + y) % period) - period * 0.5) / (period * 0.5)
+        const d = Math.abs(((x - y + size * 4) % period) - period * 0.5) / (period * 0.5)
+        const pyramid = Math.max(0, 1 - Math.max(a, d))
+        const val = 138 + pyramid * 92 + grit * 18
+        r = g = b = val
+        h = pyramid * 0.88 + grit * 0.08
+        rough = 1.08 - pyramid * 0.34 + grit * 0.08
       } else {
-        r = g = b = 202 + 8 * Math.sin(u + v * 2) + 7 * Math.sin(u * 3 - v) + 14 * row + grit * 18
+        // Brushed & CNC-machined parkerized gunmetal with directional satin milling sheen
+        const brush =
+          Math.sin(v * 48 + Math.sin(u * 2) * 0.3) * 5.5 +
+          Math.sin(v * 112) * 3.0 +
+          rowJitter * 14
+        const patina = 8 * Math.sin(u + v * 2) + 7 * Math.sin(u * 3 - v)
+        const val = 204 + patina + brush + grit * 14
+        r = g = b = val
+        h = 0.5 + (brush / 48) + grit * 0.12
+        rough = 0.88 - (brush / 110) + grit * 0.12
       }
-      pixels.data.set([r, g, b, 255], i)
+
+      height[idx] = h
+      albedoData[p4] = Math.max(0, Math.min(255, Math.round(r)))
+      albedoData[p4 + 1] = Math.max(0, Math.min(255, Math.round(g)))
+      albedoData[p4 + 2] = Math.max(0, Math.min(255, Math.round(b)))
+      albedoData[p4 + 3] = 255
+
+      const rv = Math.max(40, Math.min(255, Math.round(rough * 220)))
+      roughData[p4] = roughData[p4 + 1] = roughData[p4 + 2] = rv
+      roughData[p4 + 3] = 255
     }
   }
-  ctx.putImageData(pixels, 0, 0)
+
+  // Subtle fine directional wear scratches on metal & walnut (baked onto both albedo & heightfield!)
   if (kind === 'metal' || kind === 'walnut') {
-    for (let i = 0; i < (kind === 'metal' ? 270 : 480); i++) {
-      const x = random() * size,
-        y = random() * size
-      ctx.strokeStyle =
-        kind === 'walnut'
-          ? 'rgba(49,27,15,.20)'
-          : i % 4
-            ? 'rgba(255,255,245,.58)'
-            : 'rgba(44,50,47,.48)'
-      ctx.lineWidth = 0.35 + random() * 0.4
-      ctx.beginPath()
-      ctx.moveTo(x, y)
-      ctx.lineTo(x + 2 + random() * (kind === 'metal' ? 36 : 10), y + (random() - 0.5) * 3)
-      ctx.stroke()
+    const scratchCount = kind === 'metal' ? 280 : 360
+    for (let s = 0; s < scratchCount; s++) {
+      let sx = random() * size
+      let sy = random() * size
+      const len = 4 + random() * (kind === 'metal' ? 46 : 16)
+      const angle = (random() - 0.5) * (kind === 'metal' ? 0.14 : 0.32)
+      const dx = Math.cos(angle)
+      const dy = Math.sin(angle)
+      const bright = kind === 'metal' && s % 4 !== 0
+      const steps = Math.ceil(len)
+      for (let k = 0; k < steps; k++) {
+        const px = ((Math.floor(sx + dx * k) % size) + size) % size
+        const py = ((Math.floor(sy + dy * k) % size) + size) % size
+        const idx = py * size + px
+        const p4 = idx * 4
+        if (bright) {
+          albedoData[p4] = Math.min(255, albedoData[p4] + 24)
+          albedoData[p4 + 1] = Math.min(255, albedoData[p4 + 1] + 24)
+          albedoData[p4 + 2] = Math.min(255, albedoData[p4 + 2] + 22)
+          roughData[p4] = roughData[p4 + 1] = roughData[p4 + 2] = Math.max(45, roughData[p4] - 52)
+          height[idx] -= 0.08
+        } else {
+          albedoData[p4] = Math.max(0, albedoData[p4] - 18)
+          albedoData[p4 + 1] = Math.max(0, albedoData[p4 + 1] - 16)
+          albedoData[p4 + 2] = Math.max(0, albedoData[p4 + 2] - 15)
+          height[idx] -= 0.12
+        }
+      }
     }
   }
-  const map = new T.CanvasTexture(canvas)
-  map.colorSpace = T.SRGBColorSpace
-  map.wrapS = map.wrapT = T.RepeatWrapping
-  map.anisotropy = 4
-  return map
+
+  // Convert heightfield into crisp seamless Sobel tangent-space Normal Map!
+  const strength =
+    kind === 'grip' ? 3.2 : kind === 'fabric' ? 2.2 : kind === 'walnut' ? 1.8 : kind === 'polymer' ? 1.4 : 1.5
+  const hAt = (x, y) => height[((y + size) % size) * size + ((x + size) % size)]
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const tl = hAt(x - 1, y - 1)
+      const t = hAt(x, y - 1)
+      const tr = hAt(x + 1, y - 1)
+      const l = hAt(x - 1, y)
+      const r = hAt(x + 1, y)
+      const bl = hAt(x - 1, y + 1)
+      const b = hAt(x, y + 1)
+      const br = hAt(x + 1, y + 1)
+      const gx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength
+      const gy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength
+      const nz = 1.0
+      const invLen = 1 / Math.hypot(gx, gy, nz)
+      const p4 = (y * size + x) * 4
+      normalData[p4] = Math.round((-gx * invLen * 0.5 + 0.5) * 255)
+      normalData[p4 + 1] = Math.round((-gy * invLen * 0.5 + 0.5) * 255)
+      normalData[p4 + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255)
+      normalData[p4 + 3] = 255
+    }
+  }
+
+  const makeTex = (raw, isColor) => {
+    const tex = new T.DataTexture(raw, size, size, T.RGBAFormat)
+    tex.colorSpace = isColor ? T.SRGBColorSpace : T.NoColorSpace
+    tex.wrapS = tex.wrapT = T.RepeatWrapping
+    tex.minFilter = T.LinearMipmapLinearFilter
+    tex.magFilter = T.LinearFilter
+    tex.generateMipmaps = true
+    tex.anisotropy = 8
+    tex.needsUpdate = true
+    return tex
+  }
+
+  return {
+    map: makeTex(albedoData, true),
+    normalMap: makeTex(normalData, false),
+    roughnessMap: makeTex(roughData, false)
+  }
 }
 
-// A cool sky, dark quay and warm horizon give curved metal readable reflections
-// even in the separately rendered first-person scene.
+// Fallback HDR reflection environment if called before ArenaView binds the active map's PMREM.
 function dockReflections() {
   const w = 128,
     h = 64,
@@ -81,15 +176,15 @@ function dockReflections() {
       const sky = Math.max(0, Math.sin(latitude))
       const horizon = Math.exp(-Math.pow((latitude - 0.11) / 0.12, 2))
       const sun =
-        4 * Math.exp(-Math.pow((longitude - 4.5) / 0.33, 2) - Math.pow((latitude - 0.38) / 0.28, 2))
+        5.5 * Math.exp(-Math.pow((longitude - 4.5) / 0.28, 2) - Math.pow((latitude - 0.38) / 0.24, 2))
       const strip = Math.exp(
-        -Math.pow((longitude - 1.3) / 0.48, 2) - Math.pow((latitude - 0.5) / 0.65, 2)
+        -Math.pow((longitude - 1.3) / 0.45, 2) - Math.pow((latitude - 0.5) / 0.60, 2)
       )
       data.set(
         [
-          0.11 + 0.55 * sky + 0.39 * horizon + sun + 0.8 * strip,
-          0.1 + 0.7 * sky + 0.32 * horizon + 0.74 * sun + strip,
-          0.09 + 0.92 * sky + 0.26 * horizon + 0.5 * sun + 1.3 * strip,
+          0.11 + 0.55 * sky + 0.42 * horizon + sun + 0.85 * strip,
+          0.1 + 0.7 * sky + 0.34 * horizon + 0.78 * sun + strip,
+          0.09 + 0.95 * sky + 0.26 * horizon + 0.52 * sun + 1.35 * strip,
           1
         ],
         4 * (y * w + x)
@@ -105,18 +200,19 @@ function opticGlass() {
   const c = document.createElement('canvas')
   c.width = c.height = 128
   const ctx = c.getContext('2d')
+  // Multi-layer anti-reflective optical lens coating (emerald-teal center + deep sapphire-magenta edge)
   const coating = ctx.createRadialGradient(54, 52, 4, 64, 64, 64)
-  coating.addColorStop(0, 'rgba(130,210,198,.045)')
-  coating.addColorStop(0.68, 'rgba(66,144,148,.10)')
-  coating.addColorStop(0.9, 'rgba(42,126,138,.32)')
-  coating.addColorStop(1, 'rgba(20,74,90,.54)')
+  coating.addColorStop(0, 'rgba(138,224,212,.05)')
+  coating.addColorStop(0.62, 'rgba(64,158,162,.12)')
+  coating.addColorStop(0.86, 'rgba(54,116,158,.36)')
+  coating.addColorStop(1, 'rgba(32,58,108,.60)')
   ctx.fillStyle = coating
   ctx.fillRect(0, 0, 128, 128)
-  // Subtle diagonal lens sheen
-  const sheen = ctx.createLinearGradient(12, 12, 116, 116)
+  const sheen = ctx.createLinearGradient(10, 10, 118, 118)
   sheen.addColorStop(0, 'rgba(255,244,218,0)')
-  sheen.addColorStop(0.45, 'rgba(255,244,218,.11)')
-  sheen.addColorStop(0.55, 'rgba(140,224,220,.08)')
+  sheen.addColorStop(0.42, 'rgba(255,246,222,.14)')
+  sheen.addColorStop(0.52, 'rgba(130,235,226,.12)')
+  sheen.addColorStop(0.62, 'rgba(182,148,255,.07)')
   sheen.addColorStop(1, 'rgba(255,244,218,0)')
   ctx.fillStyle = sheen
   ctx.fillRect(0, 0, 128, 128)
@@ -142,22 +238,25 @@ export function weaponFinishes() {
   let seed = 23981
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
   const envMap = sharedEnv || dockReflections()
-  const tiles = Object.fromEntries(
-    ['metal', 'walnut', 'grip', 'fabric', 'polymer'].map((k) => [k, surfaceTile(k, random)])
+  const pbrSets = Object.fromEntries(
+    ['metal', 'walnut', 'grip', 'fabric', 'polymer'].map((k) => [k, surfacePBR(k, random)])
   )
   function finish(color, metalness, roughness, grain, scale) {
-    const map = tiles[grain]
+    const set = pbrSets[grain]
+    const nScale =
+      grain === 'grip' ? 0.65 : grain === 'fabric' ? 0.48 : grain === 'walnut' ? 0.36 : grain === 'metal' ? 0.28 : 0.24
     const mat = new T.MeshStandardMaterial({
       color,
       metalness,
       roughness,
       envMap,
-      envMapIntensity: metalness > 0.5 ? 1.22 : 0.78,
-      ...(map
+      envMapIntensity: metalness > 0.5 ? 1.48 : 0.88,
+      ...(set
         ? {
-            map,
-            bumpMap: map,
-            bumpScale: grain === 'fabric' ? 0.00055 : grain === 'grip' ? 0.00048 : 0.00028
+            map: set.map,
+            normalMap: set.normalMap,
+            normalScale: new T.Vector2(nScale, nScale),
+            roughnessMap: set.roughnessMap
           }
         : {})
     })
@@ -166,27 +265,27 @@ export function weaponFinishes() {
   }
   palette = {
     lens: opticGlass(),
-    redDot: new T.MeshBasicMaterial({ color: new T.Color('#ff5540').multiplyScalar(1.85) }),
-    sand: finish('#c29a6b', 0.42, 0.45, 'metal', 0.25),
-    olive: finish('#78845e', 0.38, 0.49, 'metal', 0.25),
-    chalk: finish('#c6c6b4', 0.08, 0.5, 'polymer', 0.17),
-    petrol: finish('#447377', 0.08, 0.44, 'polymer', 0.15),
-    amber: finish('#a76e31', 0.28, 0.3, 'metal', 0.14),
-    bronze: finish('#b99560', 0.72, 0.32, 'metal', 0.13),
-    nickel: finish('#c4ccd2', 0.82, 0.24, 'metal', 0.19),
-    cherry: finish('#f1b494', 0.05, 0.3, 'walnut', 0.31),
+    redDot: new T.MeshBasicMaterial({ color: new T.Color('#ff5540').multiplyScalar(2.15) }),
+    sand: finish('#c29a6b', 0.44, 0.43, 'metal', 0.25),
+    olive: finish('#78845e', 0.40, 0.47, 'metal', 0.25),
+    chalk: finish('#c6c6b4', 0.08, 0.48, 'polymer', 0.17),
+    petrol: finish('#447377', 0.08, 0.42, 'polymer', 0.15),
+    amber: finish('#a76e31', 0.30, 0.28, 'metal', 0.14),
+    bronze: finish('#b99560', 0.76, 0.28, 'metal', 0.13),
+    nickel: finish('#c4ccd2', 0.86, 0.20, 'metal', 0.19),
+    cherry: finish('#f1b494', 0.05, 0.28, 'walnut', 0.31),
     canvas: finish('#ab9a74', 0.01, 0.88, 'fabric', 0.095),
-    blue: finish('#4d5458', 0.86, 0.3, 'metal', 0.22),
-    satin: finish('#6d7478', 0.84, 0.25, 'metal', 0.22),
-    edge: finish('#8f928e', 0.88, 0.28, 'metal', 0.22),
-    dark: finish('#2a2e30', 0.68, 0.4, 'metal', 0.22),
-    wood: finish('#ffffff', 0.04, 0.36, 'walnut', 0.42),
-    rubber: finish('#323432', 0.03, 0.8, 'grip', 0.1),
-    grip: finish('#3d3e38', 0.04, 0.66, 'grip', 0.085),
+    blue: finish('#4d5458', 0.88, 0.27, 'metal', 0.22),
+    satin: finish('#6d7478', 0.86, 0.22, 'metal', 0.22),
+    edge: finish('#8f928e', 0.90, 0.24, 'metal', 0.22),
+    dark: finish('#2a2e30', 0.70, 0.36, 'metal', 0.22),
+    wood: finish('#ffffff', 0.04, 0.34, 'walnut', 0.42),
+    rubber: finish('#323432', 0.03, 0.78, 'grip', 0.1),
+    grip: finish('#3d3e38', 0.04, 0.64, 'grip', 0.085),
     glove: finish('#4e4b40', 0.01, 0.76, 'fabric', 0.1),
-    leather: finish('#38352e', 0.03, 0.52, 'grip', 0.14),
+    leather: finish('#38352e', 0.03, 0.50, 'grip', 0.14),
     sleeve: finish('#5b5c4e', 0.01, 0.86, 'fabric', 0.12),
-    white: finish('#e5dfc6', 0.06, 0.46),
+    white: finish('#e5dfc6', 0.06, 0.44),
     recess: finish('#181a1c', 0.14, 0.82)
   }
   return palette

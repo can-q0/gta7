@@ -402,7 +402,7 @@ function guardHouseBlock(parent, b) {
 }
 
 export function buildBlacktop(scene, gl) {
-  dockLighting(scene, 105, gl, 'blacktop')
+  const { sun, skyDome } = dockLighting(scene, 78, gl, 'blacktop')
   const p = group(scene)
 
   // Expansive realistic compacted desert/coastal gravel plateau surrounding the airbase
@@ -635,9 +635,10 @@ export function buildBlacktop(scene, gl) {
   let rotorAngle = 0,
     lastTime = 0
 
-  return (s, now, time, overrideHeli = null) => {
+  const update = (s, now, time, overrideHeli = null) => {
     const dt = Math.min(0.1, Math.max(0, time - lastTime))
     lastTime = time
+    if (skyDome.material.uniforms?.uTime) skyDome.material.uniforms.uTime.value = time % 2400
     animateBirds(time)
     atcBeacon.material.opacity = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2.6))
     const h = overrideHeli || s?.heli
@@ -725,4 +726,13 @@ export function buildBlacktop(scene, gl) {
       blastRoot.visible = false
     }
   }
+  update.setQuality = (level) => {
+    const shadowSize = level === 'low' ? 1024 : level === 'high' ? 2048 : 1536
+    if (sun.shadow.mapSize.x !== shadowSize) {
+      sun.shadow.mapSize.set(shadowSize, shadowSize)
+      sun.shadow.map?.dispose()
+      sun.shadow.map = null
+    }
+  }
+  return update
 }

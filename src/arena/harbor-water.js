@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { landing, surfaceOffset } from '../../shared/breakwater.js'
-import { SKY_PRESETS, SUN_DIR_GLSL } from './atmosphere.js'
+import { SKY_PRESETS, SUN_DIR_GLSL, cloudNoiseTexture } from './atmosphere.js'
 
 // Displacement and shading sample the same waves. The wake travels out from the
 // sailing line and continues spreading for several seconds after docking.
@@ -36,9 +36,10 @@ export function harborSurface(scene) {
       { value: k === 'boatX' ? -8 : k === 'boatCos' ? 1 : 0 }
     ])
   )
+  uniforms.uCloudTex = { value: cloudNoiseTexture() }
   const fogC = new T.Color(SKY_PRESETS.breakwater.fogHex)
   const fogVec = `vec3(${fogC.r.toFixed(4)}, ${fogC.g.toFixed(4)}, ${fogC.b.toFixed(4)})`
-  const geometry = new T.PlaneGeometry(1, 1, 112, 88)
+  const geometry = new T.PlaneGeometry(1, 1, 96, 76)
   // Concentrate vertices around the harbor while keeping the distant horizon.
   const pos = geometry.attributes.position
   for (let i = 0; i < pos.count; i++) {
@@ -64,6 +65,7 @@ export function harborSurface(scene) {
       fragmentShader:
         surface +
         `
+      uniform sampler2D uCloudTex;
       varying vec3 wp;
       void main(){
         vec2 p = wp.xz;
@@ -90,60 +92,68 @@ export function harborSurface(scene) {
         }
         vec3 n = normalize(
           vec3((h - hx) / 0.09, 1.0, (h - hz) / 0.09)
-          + vec3(r1.x, 0.0, r1.y) * 0.068 * midField
-          + vec3(r2.x, 0.0, r2.y) * 0.036 * nearField
-          + vec3(r3.x, 0.0, r3.y) * 0.018 * nearField
+          + vec3(r1.x, 0.0, r1.y) * 0.072 * midField
+          + vec3(r2.x, 0.0, r2.y) * 0.038 * nearField
+          + vec3(r3.x, 0.0, r3.y) * 0.020 * nearField
         );
 
         vec3 sunDir = ${SUN_DIR_GLSL};
         float ndv = max(0.0, dot(n, v));
-        // Physical Schlick Fresnel (F0 = 0.025 for seawater)
-        float fresnel = 0.025 + 0.975 * pow(1.0 - ndv, 4.4);
+        // Physical Schlick Fresnel (F0 = 0.024 for coastal seawater)
+        float fresnel = 0.024 + 0.976 * pow(1.0 - ndv, 4.5);
         vec3 reflDir = reflect(-v, n);
-        float reflH = max(reflDir.y, 0.0);
-        vec3 skyRefl = mix(vec3(0.68, 0.62, 0.52), vec3(0.14, 0.34, 0.50), smoothstep(0.0, 0.58, reflH));
-        // Subtle warm golden sunward horizon tint in reflection
+        float reflH = max(reflDir.y, 0.02);
+        vec3 skyRefl = mix(vec3(0.76, 0.67, 0.54), vec3(0.11, 0.31, 0.50), smoothstep(0.0, 0.56, reflH));
+        // Live drifting sunlit cloud reflection across the ocean surface!
+        vec2 cUV = reflDir.xz / (reflH + 0.22) * 0.28 + vec2(clock * 0.0038, -clock * 0.0019);
+        vec2 cRef = texture2D(uCloudTex, cUV).rg;
+        float cMask = smoothstep(0.46, 0.78, cRef.r * 0.65 + cRef.g * 0.35) * smoothstep(0.04, 0.24, reflH);
+        skyRefl = mix(skyRefl, vec3(0.95, 0.88, 0.78), cMask * 0.42);
         float sunRefl = pow(max(dot(reflDir, sunDir), 0.0), 6.0);
-        skyRefl += vec3(0.55, 0.38, 0.18) * sunRefl * 0.42;
+        skyRefl += vec3(0.62, 0.42, 0.20) * sunRefl * 0.48;
 
-        // Deep coastal ocean color + emerald-turquoise subsurface crest backlighting
-        vec3 deepSea = vec3(0.010, 0.058, 0.078);
-        vec3 sssTint = vec3(0.035, 0.22, 0.19);
+        // Deep coastal ocean color + emerald-turquoise subsurface crest backlighting & shallow quay glow
+        float nearSouth = (1.0 - smoothstep(0.0, 1.75, abs(p.y - 10.05))) * step(-38.5, p.x) * step(p.x, 38.8);
+        float nearEast = (1.0 - smoothstep(0.0, 1.75, abs(p.x - 38.05))) * step(-68.0, p.y) * step(p.y, 10.8);
+        float nearJetty = (1.0 - smoothstep(0.0, 2.2, abs(p.x + 47.0))) * step(-28.0, p.y) * step(p.y, 46.5);
+        float shallowMask = clamp(max(max(nearSouth, nearEast), nearJetty) * 1.4, 0.0, 1.0);
+        vec3 deepSea = mix(vec3(0.009, 0.054, 0.076), vec3(0.022, 0.135, 0.145), shallowMask * 0.65);
+        vec3 sssTint = vec3(0.036, 0.24, 0.20);
         float crest = smoothstep(-0.02, 0.14, h);
         float backLit = pow(max(dot(-v, sunDir + n * 0.45), 0.0), 3.0) * (0.45 + 0.55 * crest);
-        vec3 waterBody = deepSea + sssTint * (0.28 * crest + 0.72 * backLit);
+        vec3 waterBody = deepSea + sssTint * (0.30 * crest + 0.78 * backLit);
 
-        vec3 c = mix(waterBody, skyRefl, clamp(fresnel * 1.08, 0.0, 0.95));
+        vec3 c = mix(waterBody, skyRefl, clamp(fresnel * 1.10, 0.0, 0.96));
 
-        // Dual-lobe HDR golden solar glitter across the ripples
+        // Dual-lobe HDR golden GGX-style solar glitter across the ripples
         vec3 halfV = normalize(v + sunDir);
         float ndh = max(dot(n, halfV), 0.0);
-        c += vec3(2.35, 1.68, 0.90) * pow(ndh, 240.0) + vec3(0.55, 0.39, 0.21) * pow(ndh, 34.0) * 0.45;
+        c += vec3(2.85, 1.98, 1.05) * pow(ndh, 280.0) + vec3(0.62, 0.44, 0.23) * pow(ndh, 36.0) * 0.48;
 
         // Frothy boat stern wake, twin-outboard jet wash & bow wave spray
         float aft = lb.y - 3.5, beam = abs(lb.x);
         float jet = step(0.0, aft) * exp(-max(aft, 0.0) * 0.21) * exp(-pow(beam / (1.3 + 0.10 * max(0.0, aft)), 2.0)) * throttle;
         float bowSpray = exp(-pow((lb.y + 3.8) / 1.4, 2.0)) * exp(-pow((beam - 0.9) / 0.85, 2.0)) * throttle * 0.65;
-        float cell = 0.52 + 0.26 * sin(p.y * 5.8 + clock * 4.7 + sin(p.x * 7.8)) + 0.22 * r2.x;
+        float foamTex = texture2D(uCloudTex, p * 0.22 + vec2(clock * 0.02, -clock * 0.015)).b;
+        float cell = 0.44 + 0.36 * foamTex + 0.20 * r2.x;
         float wakeFoam = smoothstep(0.08, 0.24, wake) * (0.50 + 0.36 * cell) + (jet + bowSpray) * (0.42 + 0.52 * cell);
 
-        // Realistic coastal shoreline surf foam lapping along South quay (z=10), East quay (x=38) & lighthouse jetty
-        float nearSouth = (1.0 - smoothstep(0.0, 1.65, abs(p.y - 10.05))) * step(-38.5, p.x) * step(p.x, 38.8);
-        float nearEast = (1.0 - smoothstep(0.0, 1.65, abs(p.x - 38.05))) * step(-68.0, p.y) * step(p.y, 10.8);
-        float nearJetty = (1.0 - smoothstep(0.0, 2.1, abs(p.x + 47.0))) * step(-28.0, p.y) * step(p.y, 46.5);
+        // Realistic coastal shoreline surf foam lapping along South quay, East quay & lighthouse jetty
         float shoreWave = 0.55 + 0.45 * sin(clock * 2.2 + (p.x + p.y) * 1.4 + r1.x * 1.5);
-        float shoreFoam = max(max(nearSouth, nearEast), nearJetty) * shoreWave * (0.52 + 0.48 * cell) * 0.72;
+        float shoreFoam = max(max(nearSouth, nearEast), nearJetty) * shoreWave * (0.46 + 0.54 * cell) * 0.76;
 
         float totalFoam = clamp(wakeFoam + shoreFoam, 0.0, 0.94);
-        vec3 foamCol = vec3(0.84, 0.89, 0.86) * (0.85 + 0.22 * max(dot(n, sunDir), 0.0));
+        vec3 foamCol = vec3(0.86, 0.91, 0.88) * (0.86 + 0.22 * max(dot(n, sunDir), 0.0));
         c = mix(c, foamCol, totalFoam);
 
         // Ambient occlusion directly beneath the RHIB hull
-        c *= 1.0 - 0.42 * (1.0 - smoothstep(0.75, 1.48, length(lb * vec2(0.43, 0.22))));
+        c *= 1.0 - 0.44 * (1.0 - smoothstep(0.75, 1.48, length(lb * vec2(0.43, 0.22))));
 
-        // Seamless Breakwater coastal horizon fog
+        // Seamless Breakwater coastal horizon fog with directional warm Mie sun inscattering
         float fogAmt = 1.0 - exp(-pow(dist * ${SKY_PRESETS.breakwater.fogDensity.toFixed(4)}, 1.75));
-        c = mix(c, ${fogVec}, clamp(fogAmt, 0.0, 0.96));
+        float sunInscatter = pow(max(dot(-v, sunDir), 0.0), 4.5);
+        vec3 fogCol = ${fogVec} + vec3(0.24, 0.17, 0.09) * sunInscatter;
+        c = mix(c, fogCol, clamp(fogAmt, 0.0, 0.96));
 
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>

@@ -856,26 +856,39 @@ export function blackwaterPineForest(scene, trees = []) {
   const uTime = { value: 0 }
   const crownMat = new T.MeshStandardMaterial({
     color: '#ffffff',
-    roughness: 0.88,
+    roughness: 0.80,
     metalness: 0.02,
-    envMapIntensity: 0.48
+    envMapIntensity: 0.56
   })
-  // Subtle GPU vertex wind sway on upper conifer branches (zero CPU overhead!)
+  // GPU vertex wind sway + organic rain-damp conifer needle shading & inner branch self-shadowing!
   crownMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime
     shader.vertexShader =
-      'uniform float uTime;\n' +
+      'uniform float uTime; varying vec3 vPinePos; varying float vPineH;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        vPineH = transformed.y;
         float swayH = max(0.0, transformed.y - 0.25);
         vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
         float windPh = instOrigin.x * 0.13 + instOrigin.z * 0.11;
         transformed.x += sin(uTime * 1.35 + windPh) * 0.032 * swayH * swayH;
-        transformed.z += cos(uTime * 1.05 + windPh * 1.3) * 0.024 * swayH * swayH;`
+        transformed.z += cos(uTime * 1.05 + windPh * 1.3) * 0.024 * swayH * swayH;
+        vPinePos = (instanceMatrix * vec4(transformed, 1.0)).xyz;`
+      )
+    shader.fragmentShader =
+      'varying vec3 vPinePos; varying float vPineH;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float boughBand = fract(vPineH * 5.2);
+        float branchAO = 0.62 + 0.38 * smoothstep(0.05, 0.72, boughBand);
+        float needleTex = sin(vPinePos.x * 9.5 + vPinePos.z * 7.8) * cos(vPinePos.y * 12.0 - vPinePos.x * 6.2);
+        float crownLift = 0.74 + 0.36 * clamp(vPineH, 0.0, 1.15);
+        diffuseColor.rgb *= branchAO * crownLift * (1.0 + needleTex * 0.14);`
       )
   }
-  crownMat.customProgramCacheKey = () => 'BlackwaterPineSway'
+  crownMat.customProgramCacheKey = () => 'BlackwaterPineSwayV2'
 
   const trunkInst = new T.InstancedMesh(trunkGeo, trunkMat, count)
   const crownInst = new T.InstancedMesh(crownGeo, crownMat, count)

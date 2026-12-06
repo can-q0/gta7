@@ -111,9 +111,11 @@ function skin(paint, end) {
   map.anisotropy = 8
   const mat = new T.MeshStandardMaterial({
     map,
-    roughness: 0.78,
-    metalness: 0.12,
-    envMapIntensity: 0.65
+    bumpMap: map,
+    bumpScale: 0.022,
+    roughness: 0.72,
+    metalness: 0.16,
+    envMapIntensity: 0.85
   })
   skins.set(key, mat)
   return mat
@@ -253,9 +255,11 @@ export function coverPaint(crate) {
   map.anisotropy = 8
   return new T.MeshStandardMaterial({
     map,
-    roughness: crate ? 0.88 : 0.92,
+    bumpMap: map,
+    bumpScale: crate ? 0.028 : 0.02,
+    roughness: crate ? 0.84 : 0.88,
     metalness: 0.02,
-    envMapIntensity: 0.6
+    envMapIntensity: 0.72
   })
 }
 export function crane(parent, x, z, scale, yaw) {
@@ -293,9 +297,11 @@ export function crane(parent, x, z, scale, yaw) {
 export function dockLighting(scene, extent = 39, gl = null, presetKey = 'drydock') {
   const preset = SKY_PRESETS[presetKey] || SKY_PRESETS.drydock
   scene.fog = new T.FogExp2(preset.fogHex, preset.fogDensity)
-  scene.add(createSkyDome(presetKey))
+  const skyDome = createSkyDome(presetKey)
+  scene.add(skyDome)
   if (gl) {
     scene.environment = arenaEnvMap(gl, presetKey)
+    scene.environmentIntensity = 0.95
   }
   scene.add(new T.HemisphereLight('#cce3f5', '#877d6b', 1.05))
   const sun = new T.DirectionalLight('#ffdcb0', 2.85)
@@ -319,11 +325,12 @@ export function dockLighting(scene, extent = 39, gl = null, presetKey = 'drydock
   const skyFill = new T.DirectionalLight('#9bc2df', 0.52)
   skyFill.position.set(-SUN_DIR.x * 40, 22, -SUN_DIR.z * 40)
   scene.add(skyFill)
-  return { sun, skyFill }
+  return { sun, skyFill, skyDome }
 }
 export function buildYard(scene, gl) {
-  dockLighting(scene, 39, gl, 'drydock')
+  const { sun, skyDome } = dockLighting(scene, 39, gl, 'drydock')
   const p = group(scene),
+    backdrop = group(scene),
     random = seeded(617)
   const floor = box(scene, 37, -0.13, 0, 115.2, 0.25, 165, quayPaving())
   floor.receiveShadow = true
@@ -398,13 +405,13 @@ export function buildYard(scene, gl) {
   const tide = harborWater(scene, gl, harbor(p))
   turbineHall(p)
   signalBridge(p)
-  // The working port continues beyond the playable quay.
+  // The working port continues beyond the playable quay (separate non-shadow-casting backdrop batch for faster shadow passes!).
   for (let i = 0; i < 32; i++) {
     const x = -47 + (i % 8) * 12.2,
       z = -30 - Math.floor(i / 8) * 6
     const palette = ['teal', 'bone', 'oxide']
     for (let level = 0, count = 1 + Math.floor(random() * 3); level < count; level++)
-      container(p, x, level * 3.15, z, 11.7, 3.4, 3.15, palette[Math.floor(random() * 3)], true)
+      container(backdrop, x, level * 3.15, z, 11.7, 3.4, 3.15, palette[Math.floor(random() * 3)], true)
   }
   for (const side of [-1, 1]) {
     for (const z of [-20, 17]) {
@@ -413,9 +420,9 @@ export function buildYard(scene, gl) {
       box(p, side * (yard.x + 2), 10.84, z + 0.02, 2.15, 0.08, 0.6, neon('#ffe8c4', 1.45))
     }
   }
-  crane(p, 11, -34, 1.03, 0.17)
-  crane(p, -37, -51, 1.3, -0.46)
-  crane(p, 43, 31, 0.94, 2.75)
+  crane(backdrop, 11, -34, 1.03, 0.17)
+  crane(backdrop, -37, -51, 1.3, -0.46)
+  crane(backdrop, 43, 31, 0.94, 2.75)
   // Sculpted 3D coastal headland ridges across the harbor channel (replacing flat cutout)
   createCoastalRidge(scene, {
     x: -118,
@@ -448,9 +455,9 @@ export function buildYard(scene, gl) {
       w = 4.5 + random() * 7.5,
       h = 3.5 + random() ** 2 * 16.5,
       d = 5.4 + random() * 4.5
-    box(p, x, h / 2 - 0.3, z, w, h, d, skylineTone[i % skylineTone.length])
-    box(p, x, h - 0.2, z, w + 0.25, 0.28, d + 0.25, dark)
-    if (h > 8) box(p, x - w * 0.18, h + 0.45, z, w * 0.34, 0.9, d * 0.36, rail)
+    box(backdrop, x, h / 2 - 0.3, z, w, h, d, skylineTone[i % skylineTone.length])
+    box(backdrop, x, h - 0.2, z, w + 0.25, 0.28, d + 0.25, dark)
+    if (h > 8) box(backdrop, x - w * 0.18, h + 0.45, z, w * 0.34, 0.9, d * 0.36, rail)
   }
   bake(p, true)
   p.traverse((o) => {
@@ -460,9 +467,28 @@ export function buildYard(scene, gl) {
       o.material = weatheredPaint(o.material)
     if (o.material.isMeshPhongMaterial) o.material.flatShading = false
   })
+  bake(backdrop, true)
+  backdrop.traverse((o) => {
+    if (!o.isMesh) return
+    o.castShadow = false
+    o.receiveShadow = true
+    if (o.material.userData.batch === 'matte' || o.material.userData.batch === 'metal')
+      o.material = weatheredPaint(o.material)
+    if (o.material.isMeshPhongMaterial) o.material.flatShading = false
+  })
   const updateBirds = createSeabirds(scene, { x: -24, y: 23, z: -8, radius: 32, count: 5 })
-  return (s, now, time) => {
+  const update = (s, now, time) => {
     tide.value = time
+    if (skyDome.material.uniforms?.uTime) skyDome.material.uniforms.uTime.value = time % 2400
     updateBirds(time)
   }
+  update.setQuality = (level) => {
+    const shadowSize = level === 'low' ? 1024 : level === 'high' ? 2048 : 1536
+    if (sun.shadow.mapSize.x !== shadowSize) {
+      sun.shadow.mapSize.set(shadowSize, shadowSize)
+      sun.shadow.map?.dispose()
+      sun.shadow.map = null
+    }
+  }
+  return update
 }

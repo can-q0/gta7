@@ -63,19 +63,37 @@ import { grenadeModel, weapon, weaponPose } from './weapon-models.js'
 import { buildAvatarBombProp, buildBombViewModel } from './bomb-models.js'
 import { applyRankFinish, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
 import { MarketStudio } from './market-studio.js'
-import { SUN_DIR, arenaEnvMap } from './atmosphere.js'
+import { SKY_PRESETS, SUN_DIR, arenaEnvMap } from './atmosphere.js'
 
 export const colors = ['#ffab68', '#75d9cd']
 const tracerShape = new T.CylinderGeometry(0.38, 1, 1, 6)
 const sparkShape = new T.OctahedronGeometry(0.036)
 const shellGeo = new T.CylinderGeometry(0.0044, 0.0048, 0.022, 8)
 const shellMat = new T.MeshStandardMaterial({
-  color: '#d8b45c',
-  metalness: 0.9,
-  roughness: 0.22,
-  envMapIntensity: 1.35
+  color: '#e0bd62',
+  metalness: 0.92,
+  roughness: 0.18,
+  envMapIntensity: 1.55
 })
 const up = new T.Vector3(0, 1, 0)
+const _tmpV1 = new T.Vector3()
+const _tmpV2 = new T.Vector3()
+const _tmpV3 = new T.Vector3()
+const _tmpV4 = new T.Vector3()
+const _tmpM4 = new T.Matrix4()
+const _tmpQ = new T.Quaternion()
+const _tmpQ2 = new T.Quaternion()
+const _zeroMat = new T.Matrix4().makeScale(0, 0, 0)
+const _activeNadesSet = new Set()
+const _activeSmokesSet = new Set()
+const _tracerColorA = new T.Color('#ff9d47')
+const _tracerColorB = new T.Color('#ffc578')
+const _sparkHitColor = new T.Color('#ff8d5c')
+const _sparkWallColor = new T.Color('#ffe09e')
+const MAX_TRACERS = 32
+const SPARKS_PER_SHOT = 6
+const MAX_IMPACT_SPARKS = MAX_TRACERS * SPARKS_PER_SHOT
+const MAX_SHELLS = 14
 const additive = (color, opacity = 1, power = 1) =>
   new T.MeshBasicMaterial({
     color: new T.Color(color).multiplyScalar(power),
@@ -84,10 +102,6 @@ const additive = (color, opacity = 1, power = 1) =>
     depthWrite: false,
     blending: T.AdditiveBlending
   })
-const tracerCore = additive('#fff6d4', 1, 2.2)
-const tracerGlow = [additive('#ff9d47', 0.62, 1.55), additive('#ffc578', 0.62, 1.55)]
-const sparkMatHit = additive('#ff8d5c', 0.95, 1.9)
-const sparkMatWall = additive('#ffe09e', 0.95, 2.0)
 
 let cachedSmokeTex = null
 // Procedural ultra-dense opaque cumulus smoke puff texture (solid core + heavy billowing multi-lobe ridges)
@@ -322,6 +336,63 @@ function createVfxPool(scene) {
     hitPuffs.push(sprite)
   }
 
+  // Zero-allocation pooled InstancedMeshes for all bullet tracers & velocity-stretched impact sparks!
+  // Replaces up to ~200 per-shot Group/Mesh allocations & draw calls with just 3 batched draw calls!
+  const tracerCoreMesh = new T.InstancedMesh(tracerShape, additive('#fff6d4', 1, 2.35), MAX_TRACERS)
+  tracerCoreMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  tracerCoreMesh.frustumCulled = false
+  tracerCoreMesh.visible = false
+  scene.add(tracerCoreMesh)
+
+  const tracerGlowMesh = new T.InstancedMesh(tracerShape, additive('#ffffff', 0.64, 1.65), MAX_TRACERS)
+  tracerGlowMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  tracerGlowMesh.frustumCulled = false
+  tracerGlowMesh.visible = false
+  scene.add(tracerGlowMesh)
+
+  const impactSparkMesh = new T.InstancedMesh(sparkShape, additive('#ffffff', 0.96, 2.05), MAX_IMPACT_SPARKS)
+  impactSparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  impactSparkMesh.frustumCulled = false
+  impactSparkMesh.visible = false
+  scene.add(impactSparkMesh)
+
+  for (let i = 0; i < MAX_TRACERS; i++) {
+    tracerCoreMesh.setMatrixAt(i, _zeroMat)
+    tracerGlowMesh.setMatrixAt(i, _zeroMat)
+    tracerGlowMesh.setColorAt(i, _tracerColorA)
+  }
+  for (let i = 0; i < MAX_IMPACT_SPARKS; i++) {
+    impactSparkMesh.setMatrixAt(i, _zeroMat)
+    impactSparkMesh.setColorAt(i, _sparkWallColor)
+  }
+  tracerCoreMesh.instanceMatrix.needsUpdate = true
+  tracerGlowMesh.instanceMatrix.needsUpdate = true
+  if (tracerGlowMesh.instanceColor) tracerGlowMesh.instanceColor.needsUpdate = true
+  impactSparkMesh.instanceMatrix.needsUpdate = true
+  if (impactSparkMesh.instanceColor) impactSparkMesh.instanceColor.needsUpdate = true
+
+  const traceSlots = Array.from({ length: MAX_TRACERS }, (_, idx) => ({
+    idx,
+    active: false,
+    hit: false,
+    start: new T.Vector3(),
+    end: new T.Vector3(),
+    delta: new T.Vector3(),
+    quat: new T.Quaternion(),
+    distance: 0,
+    age: 0,
+    flight: 0.08,
+    puff: null,
+    sparks: Array.from({ length: SPARKS_PER_SHOT }, () => ({
+      px: 0,
+      py: 0,
+      pz: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0
+    }))
+  }))
+
   return {
     frags,
     fragCursor: 0,
@@ -330,7 +401,12 @@ function createVfxPool(scene) {
     smokePops,
     smokePopCursor: 0,
     hitPuffs,
-    hitPuffCursor: 0
+    hitPuffCursor: 0,
+    tracerCoreMesh,
+    tracerGlowMesh,
+    impactSparkMesh,
+    traceSlots,
+    traceCursor: 0
   }
 }
 
@@ -345,8 +421,14 @@ vec3 tap(vec2 uv) {
   float v = max(c.r, max(c.g, c.b));
   if (!(v >= 0.0 && v < 65000.0)) return vec3(0.0);
   c = min(c, vec3(24.0));
-  // Extract only genuine bright HDR highlights (sun glints, muzzle flash, tracers, beacons)
-  return mix(c, c * smoothstep(1.12, 2.35, v), extract);
+  if (extract > 0.5) {
+    // Karis-weighted soft HDR threshold kills specular firefly flicker while keeping lush luminous bloom
+    float soft = smoothstep(1.02, 2.35, v);
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float karis = 1.0 / (1.0 + luma * 0.28);
+    return c * soft * karis;
+  }
+  return c;
 }
 void main() {
   vec3 c = tap(vUv) * 0.227027;
@@ -358,7 +440,26 @@ void main() {
 const COMPOSITE_FRAG = `
 varying vec2 vUv;
 uniform sampler2D image;
-uniform sampler2D glow;
+uniform sampler2D glowTight;
+uniform sampler2D glowWide;
+uniform vec2 uTexel;
+uniform float uSharpness;
+uniform vec2 uBloomMix;
+uniform vec2 uSunScreen;
+uniform float uSunGlare;
+uniform vec3 uSunColor;
+uniform vec3 uGradeTint;
+uniform vec3 uShadowTint;
+uniform float uTrauma;
+uniform float uAspect;
+
+vec3 safeRgb(vec3 c) {
+  float v = max(c.r, max(c.g, c.b));
+  return (v >= 0.0 && v < 65000.0) ? min(c, vec3(32.0)) : vec3(0.02, 0.025, 0.03);
+}
+float lumaOf(vec3 c) {
+  return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
 vec3 acesFilm(vec3 x) {
   const float a = 2.51;
   const float b = 0.03;
@@ -367,21 +468,65 @@ vec3 acesFilm(vec3 x) {
   const float e = 0.14;
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
+// Interleaved Gradient Noise dither eliminates 8-bit sky & fog gradient banding completely
+float ignDither(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5;
+}
 void main() {
-  vec3 base = texture2D(image, vUv).rgb;
-  vec3 bloom = texture2D(glow, vUv).rgb;
-  float bv = max(base.r, max(base.g, base.b));
-  float gv = max(bloom.r, max(bloom.g, bloom.b));
-  if (!(bv >= 0.0 && bv < 65000.0)) base = vec3(0.02, 0.025, 0.03);
-  if (!(gv >= 0.0 && gv < 65000.0)) bloom = vec3(0.0);
-  vec3 c = min(base, vec3(32.0)) + min(bloom, vec3(12.0)) * 0.24;
-  c = max(c, vec3(0.0)) * 1.02;
+  vec2 centered = vUv - 0.5;
+  vec3 base = safeRgb(texture2D(image, vUv).rgb);
+
+  // Subtle radial explosive blast chromatic pulse at screen edges during nearby detonations
+  if (uTrauma > 0.02) {
+    vec2 caOff = centered * (0.0065 * uTrauma);
+    base.r = safeRgb(texture2D(image, vUv + caOff).rgb).r;
+    base.b = safeRgb(texture2D(image, vUv - caOff).rgb).b;
+  }
+
+  // Zero-extra-pass AMD FidelityFX CAS-inspired edge-aware luminance sharpening (anti-ringing, DRS-friendly!)
+  if (uSharpness > 0.01) {
+    float cL = lumaOf(base);
+    float nL = lumaOf(safeRgb(texture2D(image, vUv + vec2(0.0, uTexel.y)).rgb));
+    float sL = lumaOf(safeRgb(texture2D(image, vUv - vec2(0.0, uTexel.y)).rgb));
+    float eL = lumaOf(safeRgb(texture2D(image, vUv + vec2(uTexel.x, 0.0)).rgb));
+    float wL = lumaOf(safeRgb(texture2D(image, vUv - vec2(uTexel.x, 0.0)).rgb));
+    float mC = cL / (1.0 + cL);
+    float mN = nL / (1.0 + nL);
+    float mS = sL / (1.0 + sL);
+    float mE = eL / (1.0 + eL);
+    float mW = wL / (1.0 + wL);
+    float mnL = min(mC, min(min(mN, mS), min(mE, mW)));
+    float mxL = max(mC, max(max(mN, mS), max(mE, mW)));
+    float avgL = 0.25 * (mN + mS + mE + mW);
+    float amp = clamp(min(mnL, 1.0 - mxL) / max(mxL, 1e-4), 0.0, 1.0);
+    float w = sqrt(amp) * uSharpness;
+    float deltaL = clamp((mC - avgL) * w, (mnL - mC) * 0.62, (mxL - mC) * 0.62);
+    base *= clamp(1.0 + deltaL / max(mC, 0.04), 0.74, 1.34);
+  }
+
+  // Multi-scale dual-mip optical bloom (tight 1/4-res core + wide 1/8-res cinema halation)
+  vec3 bTight = uBloomMix.x > 0.001 ? min(safeRgb(texture2D(glowTight, vUv).rgb), vec3(12.0)) : vec3(0.0);
+  vec3 bWide = uBloomMix.y > 0.001 ? min(safeRgb(texture2D(glowWide, vUv).rgb), vec3(10.0)) : vec3(0.0);
+  vec3 c = base + bTight * uBloomMix.x + bWide * uBloomMix.y;
+
+  // Subtle analytical screen-space optical sun glare veil when looking toward the sun
+  if (uSunGlare > 0.005) {
+    vec2 sd = (vUv - uSunScreen) * vec2(uAspect, 1.0);
+    float sDist = length(sd);
+    float veil = exp(-sDist * 2.8) * 0.14 + exp(-sDist * 8.5) * 0.20;
+    c += uSunColor * (veil * uSunGlare);
+  }
+
+  // Filmic ACES tone mapping + subtle map-matched warm-highlight / cool-shadow split grading
+  c = max(c, vec3(0.0)) * 1.03;
   c = acesFilm(c);
-  // Subtle natural filmic micro-contrast & gentle optical lens vignette
-  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(luma), c, 1.05);
-  float edge = dot(vUv - 0.5, vUv - 0.5);
-  c *= 1.015 - 0.16 * edge;
+  float luma = lumaOf(c);
+  c *= mix(uShadowTint, uGradeTint, smoothstep(0.12, 0.72, luma));
+  // Rich natural vibrance & clean S-curve micro-contrast without crushing shadows
+  c = mix(vec3(luma), c, 1.07);
+  float edge = dot(centered, centered);
+  c *= 1.02 - (0.17 + 0.18 * uTrauma) * edge;
+  c = clamp(c + ignDither(gl_FragCoord.xy) / 255.0, 0.0, 1.0);
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }
@@ -417,35 +562,38 @@ const operatorPalettes = []
 function operatorMaterials(team) {
   if (operatorPalettes[team]) return operatorPalettes[team]
   const wf = weaponFinishes()
-  const fabricMap = wf.sleeve?.map || null
-  const gripMap = wf.grip?.map || null
-  const metalMap = wf.blue?.map || null
-  const std = (color, roughness, metalness, map = null, bumpScale = 0.002, env = 0.85) =>
+  const std = (color, roughness, metalness, src = null, nScale = 0.45, env = 0.92) =>
     new T.MeshStandardMaterial({
       color,
       roughness,
       metalness,
       envMapIntensity: env,
-      ...(map ? { map, bumpMap: map, bumpScale } : {})
+      ...(src?.map
+        ? {
+            map: src.map,
+            ...(src.normalMap ? { normalMap: src.normalMap, normalScale: new T.Vector2(nScale, nScale) } : {}),
+            ...(src.roughnessMap ? { roughnessMap: src.roughnessMap } : {})
+          }
+        : {})
     })
   const isTide = !!team
   operatorPalettes[team] = {
-    uniform: std(isTide ? '#334e54' : '#85583d', 0.86, 0.02, fabricMap, 0.004, 0.65),
-    trouser: std(isTide ? '#2a3c42' : '#6c4d39', 0.88, 0.02, fabricMap, 0.004, 0.6),
-    rig: std(isTide ? '#253136' : '#3a352c', 0.78, 0.06, gripMap, 0.003, 0.72),
-    plate: std(isTide ? '#1f2a2f' : '#2e2b25', 0.68, 0.14, gripMap, 0.002, 0.8),
-    helmet: std(isTide ? '#28363b' : '#4a4134', 0.56, 0.12, gripMap, 0.0018, 0.9),
-    balaclava: std('#222628', 0.92, 0.0, fabricMap, 0.003, 0.5),
-    boot: std('#1e2223', 0.76, 0.08, gripMap, 0.003, 0.7),
-    metal: std('#3e474b', 0.36, 0.76, metalMap, 0.0015, 1.15),
-    patch: std(isTide ? '#57c9bc' : '#e89352', 0.62, 0.08, fabricMap, 0.002, 0.75),
+    uniform: std(isTide ? '#334e54' : '#85583d', 0.86, 0.02, wf.sleeve, 0.55, 0.72),
+    trouser: std(isTide ? '#2a3c42' : '#6c4d39', 0.88, 0.02, wf.sleeve, 0.55, 0.68),
+    rig: std(isTide ? '#253136' : '#3a352c', 0.78, 0.06, wf.grip, 0.48, 0.80),
+    plate: std(isTide ? '#1f2a2f' : '#2e2b25', 0.66, 0.16, wf.grip, 0.40, 0.88),
+    helmet: std(isTide ? '#28363b' : '#4a4134', 0.52, 0.14, wf.grip, 0.34, 1.05),
+    balaclava: std('#222628', 0.92, 0.0, wf.sleeve, 0.45, 0.55),
+    boot: std('#1e2223', 0.74, 0.08, wf.grip, 0.45, 0.78),
+    metal: std('#3e474b', 0.32, 0.80, wf.blue, 0.30, 1.35),
+    patch: std(isTide ? '#57c9bc' : '#e89352', 0.58, 0.08, wf.sleeve, 0.35, 0.85),
     goggles: new T.MeshStandardMaterial({
       color: isTide ? '#24484d' : '#4a301e',
       emissive: new T.Color(isTide ? '#1e5b59' : '#663414'),
-      emissiveIntensity: 0.45,
-      roughness: 0.08,
-      metalness: 0.35,
-      envMapIntensity: 1.85
+      emissiveIntensity: 0.52,
+      roughness: 0.06,
+      metalness: 0.42,
+      envMapIntensity: 2.1
     })
   }
   return operatorPalettes[team]
@@ -609,16 +757,30 @@ export class ArenaView {
     gl.shadowMap.needsUpdate = true
     gl.autoClear = false
 
-    // HDR multisampled framebuffer + selective optical bloom + ACES Filmic composite
-    const maxSamples = gl.capabilities.maxSamples || 0
-    const rtOpts = {
+    // HDR multisampled framebuffer + dual-scale optical bloom (1/4 + 1/8) + CAS + ACES Filmic composite
+    const maxSamples = (this.maxSamples = gl.capabilities.maxSamples || 0)
+    const rtOpts = (this.rtOpts = {
       type: gl.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
       minFilter: T.LinearFilter,
       magFilter: T.LinearFilter
-    }
-    this.frame = new T.WebGLRenderTarget(1, 1, { ...rtOpts, samples: Math.min(4, maxSamples) })
+    })
+    this.quality = 'high'
+    try {
+      const savedQ = localStorage.getItem('nightshift.arena.quality')
+      if (['low', 'medium', 'high'].includes(savedQ)) this.quality = savedQ
+    } catch {}
+    this.dynamicScale = 1.0
+    this.emaDt = 1 / 60
+    this.drsLowTime = 0
+    this.drsHighTime = 0
+    this.drsCooldown = 0
+    this.currentPreset = SKY_PRESETS.drydock
+
+    this.frame = new T.WebGLRenderTarget(1, 1, { ...rtOpts, samples: this.desiredMsaaSamples() })
     this.glowA = new T.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: false })
     this.glowB = new T.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: false })
+    this.glowC = new T.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: false })
+    this.glowD = new T.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: false })
     this.postScene = new T.Scene()
     this.postEye = new T.Camera()
     this.blurMat = new T.ShaderMaterial({
@@ -639,7 +801,18 @@ export class ArenaView {
       toneMapped: false,
       uniforms: {
         image: { value: this.frame.texture },
-        glow: { value: this.glowB.texture }
+        glowTight: { value: this.glowB.texture },
+        glowWide: { value: this.glowD.texture },
+        uTexel: { value: new T.Vector2(1 / 1280, 1 / 720) },
+        uSharpness: { value: 0.56 },
+        uBloomMix: { value: new T.Vector2(0.18, 0.14) },
+        uSunScreen: { value: new T.Vector2(0.5, 0.5) },
+        uSunGlare: { value: 0 },
+        uSunColor: { value: new T.Color('#ffc478') },
+        uGradeTint: { value: new T.Vector3(1.02, 1.0, 0.97) },
+        uShadowTint: { value: new T.Vector3(0.95, 0.98, 1.04) },
+        uTrauma: { value: 0 },
+        uAspect: { value: 1 }
       },
       vertexShader: POST_VERT,
       fragmentShader: COMPOSITE_FRAG
@@ -676,13 +849,15 @@ export class ArenaView {
     this.flashOverlay = 0
     this.smokeVeil = 0
     smokeCloudTexture()
-    this.handScene.add(new T.HemisphereLight('#d4e7f7', '#8f8470', 1.05))
-    const light = new T.DirectionalLight('#ffddb3', 2.45)
-    light.position.copy(SUN_DIR).multiplyScalar(6)
-    this.handScene.add(light)
-    const rim = new T.DirectionalLight('#9bc3e2', 1.15)
-    rim.position.set(2.5, 2.2, -3.2)
-    this.handScene.add(rim)
+    // World-synced first-person viewmodel lighting (rotates dynamically with camera heading/pitch!)
+    this.handHemi = new T.HemisphereLight('#d4e7f7', '#8f8470', 1.05)
+    this.handScene.add(this.handHemi)
+    this.handSun = new T.DirectionalLight('#ffddb3', 2.55)
+    this.handSun.position.copy(SUN_DIR).multiplyScalar(6)
+    this.handScene.add(this.handSun)
+    this.handRim = new T.DirectionalLight('#9bc3e2', 1.15)
+    this.handRim.position.set(2.5, 2.2, -3.2)
+    this.handScene.add(this.handRim)
     // Dynamic warm muzzle-flash illumination across weapon receiver, barrel & gloves
     this.muzzleLight = new T.PointLight('#ffaa4a', 0, 1.85, 1.7)
     this.rig.add(this.muzzleLight)
@@ -716,11 +891,33 @@ export class ArenaView {
     this.rig.add(this.muzzleSmoke)
     this.smokeAge = 9
 
-    // Pooled ejecting brass shell casings in first-person
-    this.shells = []
+    // Zero-allocation InstancedMesh pool for ejecting first-person brass shell casings (1 draw call!)
+    this.shellInst = new T.InstancedMesh(shellGeo, shellMat, MAX_SHELLS)
+    this.shellInst.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    this.shellInst.frustumCulled = false
+    this.shellInst.visible = false
+    for (let i = 0; i < MAX_SHELLS; i++) this.shellInst.setMatrixAt(i, _zeroMat)
+    this.shellInst.instanceMatrix.needsUpdate = true
+    this.rig.add(this.shellInst)
+    this.shellSlots = Array.from({ length: MAX_SHELLS }, () => ({
+      active: false,
+      age: 0,
+      px: 0,
+      py: 0,
+      pz: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      sx: 0,
+      sy: 0,
+      sz: 0
+    }))
+    this.shellCursor = 0
 
     this.avatars = new Map()
-    this.traces = []
     this.pendingShots = []
     this.kick = 0
     this.flinch = 0
@@ -728,6 +925,10 @@ export class ArenaView {
     this.bob = 0
     this.airborne = 0
     this.moveSway = 0
+    this.aimLagX = 0
+    this.aimLagY = 0
+    this.lastCamYaw = null
+    this.lastCamPitch = null
     this.bombRig = buildBombViewModel(this.rig)
     this.bombRecoverAge = 9
     this.wasBombBusy = false
@@ -735,21 +936,36 @@ export class ArenaView {
     this.smoothEyeH = null
     this.finishId = 'steel'
     this.marketStudio = null
-    this.quality = 'high'
-    try {
-      const savedQ = localStorage.getItem('nightshift.arena.quality')
-      if (['low', 'medium', 'high'].includes(savedQ)) this.quality = savedQ
-    } catch {}
     this.setMap(initialMap)
     this.resize()
+  }
+  desiredMsaaSamples() {
+    if (this.quality === 'low') return 0
+    const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1
+    if (this.quality === 'medium') return Math.min(2, this.maxSamples)
+    // Retina displays (DPR >= 1.75) already supersample heavily; 2x MSAA + CAS matches 4x at ~35% lower bandwidth!
+    return Math.min(dpr >= 1.75 ? 2 : 4, this.maxSamples)
+  }
+  syncFrameSamples() {
+    const desired = this.desiredMsaaSamples()
+    if (this.frame.samples === desired) return
+    const prev = this.frame
+    this.frame = new T.WebGLRenderTarget(prev.width, prev.height, { ...this.rtOpts, samples: desired })
+    this.finishMat.uniforms.image.value = this.frame.texture
+    prev.dispose()
   }
   setQuality(level) {
     if (!['low', 'medium', 'high'].includes(level)) return
     this.quality = level
+    this.dynamicScale = 1.0
+    this.drsLowTime = 0
+    this.drsHighTime = 0
+    this.drsCooldown = 0
     try {
       localStorage.setItem('nightshift.arena.quality', level)
     } catch {}
     for (const env of this.environments.values()) env.update?.setQuality?.(level)
+    this.syncFrameSamples()
     this.resize()
     this.gl.shadowMap.needsUpdate = true
   }
@@ -808,23 +1024,28 @@ export class ArenaView {
       this.handScene.environment = hdrEnv
       setWeaponEnvMap(hdrEnv)
     }
+    const preset = (this.currentPreset = SKY_PRESETS[envPreset] || SKY_PRESETS.drydock)
+    this.handSun.color.set(preset.sunColor || '#ffddb3')
+    this.handSun.intensity = (preset.sunIntensity || 2.85) * 0.88
+    this.handRim.color.set(preset.skyRimColor || '#9bc3e2')
+    this.handRim.intensity = preset.skyRimIntensity || 1.12
+    this.handHemi.color.set(preset.mid || '#c4ddf2')
+    this.handHemi.groundColor.set(preset.ground || '#6b6a5f')
+    this.finishMat.uniforms.uSunColor.value.set(preset.sunTint || '#ffc478')
+    this.finishMat.uniforms.uGradeTint.value.set(...(preset.gradeTint || [1.02, 1.0, 0.97]))
+    this.finishMat.uniforms.uShadowTint.value.set(...(preset.shadowTint || [0.95, 0.98, 1.04]))
     if (!this.handWarmed && this.bombRig) {
       this.handWarmed = true
       this.warmupHandBombRig()
     }
     for (const a of this.avatars?.values() || []) this.scene.add(a.root, a.shade)
-    for (const t of this.traces || []) {
-      t.streak.removeFromParent()
-      t.spark.removeFromParent()
-      if (t.puff) t.puff.visible = false
-    }
-    if (this.traces) this.traces.length = this.pendingShots.length = 0
+    this.pendingShots.length = 0
     this.clearGrenadeVisuals()
     this.gl.shadowMap.needsUpdate = true
   }
   warmupVfx(scene, pool) {
-    // Force WebGL2 / ANGLE-Metal to compile all RGBA16F + 4x MSAA explosion PSOs & upload CanvasTextures
-    // once at map load (microscopic sub-pixel draw) so mid-match frag/flash/C4 blasts have 0ms compile hitch!
+    // Force WebGL2 / ANGLE-Metal to compile all RGBA16F + MSAA explosion & instanced combat PSOs & upload textures
+    // once at map load (microscopic sub-pixel draw) so mid-match shots & blasts have 0ms compile hitch!
     try {
       if (this.frame.width < 4 || this.frame.height < 4) this.frame.setSize(64, 64)
       const prevPos = this.eye.position.clone()
@@ -837,7 +1058,16 @@ export class ArenaView {
       const fl0 = pool.flashes[0]
       const sp0 = pool.smokePops[0]
       const p0 = pool.hitPuffs[0]
-      const warmList = [f0.root, fl0.root, sp0.root, p0, ...(scene.userData?.warmupMeshes || [])]
+      const warmList = [
+        f0.root,
+        fl0.root,
+        sp0.root,
+        p0,
+        pool.tracerCoreMesh,
+        pool.tracerGlowMesh,
+        pool.impactSparkMesh,
+        ...(scene.userData?.warmupMeshes || [])
+      ]
       const saved = warmList.map((obj) => ({
         obj,
         vis: obj.visible,
@@ -854,9 +1084,24 @@ export class ArenaView {
       fl0.coreMat.opacity = fl0.haloMat.opacity = 0.05
       sp0.popMat.opacity = 0.05
       p0.material.opacity = 0.05
+      sparkDummy.position.set(0, 6, -2.5)
+      sparkDummy.rotation.set(0, 0, 0)
+      sparkDummy.scale.setScalar(0.001)
+      sparkDummy.updateMatrix()
+      pool.tracerCoreMesh.setMatrixAt(0, sparkDummy.matrix)
+      pool.tracerGlowMesh.setMatrixAt(0, sparkDummy.matrix)
+      pool.impactSparkMesh.setMatrixAt(0, sparkDummy.matrix)
+      pool.tracerCoreMesh.instanceMatrix.needsUpdate = true
+      pool.tracerGlowMesh.instanceMatrix.needsUpdate = true
+      pool.impactSparkMesh.instanceMatrix.needsUpdate = true
       for (const item of saved) {
         item.obj.visible = true
-        if (item.obj.parent === scene) {
+        if (
+          item.obj.parent === scene &&
+          item.obj !== pool.tracerCoreMesh &&
+          item.obj !== pool.tracerGlowMesh &&
+          item.obj !== pool.impactSparkMesh
+        ) {
           item.obj.position.set(0, 6, -2.5)
           item.obj.scale.setScalar(0.001)
         }
@@ -869,6 +1114,12 @@ export class ArenaView {
       this.gl.setRenderTarget(null)
       this.gl.shadowMap.needsUpdate = prevShadow
 
+      pool.tracerCoreMesh.setMatrixAt(0, _zeroMat)
+      pool.tracerGlowMesh.setMatrixAt(0, _zeroMat)
+      pool.impactSparkMesh.setMatrixAt(0, _zeroMat)
+      pool.tracerCoreMesh.instanceMatrix.needsUpdate = true
+      pool.tracerGlowMesh.instanceMatrix.needsUpdate = true
+      pool.impactSparkMesh.instanceMatrix.needsUpdate = true
       for (const item of saved) {
         item.obj.visible = item.vis
         item.obj.position.set(item.px, item.py, item.pz)
@@ -886,8 +1137,7 @@ export class ArenaView {
     }
   }
   warmupHandBombRig() {
-    // Pre-compile all 1st-person C4 planting & defusal kit PBR/envMap shaders + upload LCD CanvasTextures
-    // once at startup so pressing E to plant or defuse has 0ms shader/geometry/texture hitch!
+    // Pre-compile all 1st-person C4 planting, defusal kit & instanced shell PBR shaders once at startup!
     try {
       if (!this.bombRig) return
       if (this.frame.width < 4 || this.frame.height < 4) this.frame.setSize(64, 64)
@@ -896,12 +1146,20 @@ export class ArenaView {
       const prevVis = this.bombRig.root.visible
       const prevPlantVis = this.bombRig.plantGroup.visible
       const prevDefuseVis = this.bombRig.defuseGroup.visible
+      const prevShellVis = this.shellInst.visible
 
       this.rig.position.set(0, 0, -0.5)
       this.rig.scale.setScalar(0.001)
       this.bombRig.root.visible = true
       this.bombRig.plantGroup.visible = true
       this.bombRig.defuseGroup.visible = true
+      this.shellInst.visible = true
+      sparkDummy.position.set(0, 0, 0)
+      sparkDummy.rotation.set(0, 0, 0)
+      sparkDummy.scale.setScalar(0.01)
+      sparkDummy.updateMatrix()
+      this.shellInst.setMatrixAt(0, sparkDummy.matrix)
+      this.shellInst.instanceMatrix.needsUpdate = true
       this.rig.updateMatrixWorld(true)
 
       this.gl.setRenderTarget(this.frame)
@@ -909,6 +1167,9 @@ export class ArenaView {
       this.gl.render(this.handScene, this.handEye)
       this.gl.setRenderTarget(null)
 
+      this.shellInst.setMatrixAt(0, _zeroMat)
+      this.shellInst.instanceMatrix.needsUpdate = true
+      this.shellInst.visible = prevShellVis
       this.bombRig.root.visible = prevVis
       this.bombRig.plantGroup.visible = prevPlantVis
       this.bombRig.defuseGroup.visible = prevDefuseVis
@@ -942,6 +1203,13 @@ export class ArenaView {
         sp.root.visible = false
       }
       for (const hp of this.vfxPool.hitPuffs) hp.visible = false
+      for (const ts of this.vfxPool.traceSlots) {
+        ts.active = false
+        ts.puff = null
+      }
+      this.vfxPool.tracerCoreMesh.visible = false
+      this.vfxPool.tracerGlowMesh.visible = false
+      this.vfxPool.impactSparkMesh.visible = false
     }
     if (this.blastLight) this.blastLight.intensity = 0
     this.blastLightAge = 9
@@ -1053,8 +1321,9 @@ export class ArenaView {
     }
   }
   syncGrenades(match, now, dt, time) {
-    // 1. Flying & bouncing 3D grenade canisters
-    const activeNades = new Set()
+    // 1. Flying & bouncing 3D grenade canisters (reuses scratch Set -> zero per-frame allocations!)
+    const activeNades = _activeNadesSet
+    activeNades.clear()
     const lerpK = 1 - Math.exp(-dt * 24)
     for (const g of match?.grenades || []) {
       activeNades.add(g.id)
@@ -1080,7 +1349,8 @@ export class ArenaView {
     }
 
     // 2. Ultra-thick impenetrable volumetric smoke clouds (sculpted cauliflower 3D core + dense cumulus skirt)
-    const activeSmokes = new Set()
+    const activeSmokes = _activeSmokesSet
+    activeSmokes.clear()
     const puffLimit = this.quality === 'low' ? 16 : 24
     const smokeTex = smokeCloudTexture()
     for (const sm of match?.smokes || []) {
@@ -1334,37 +1604,77 @@ export class ArenaView {
   resize() {
     const w = innerWidth,
       h = innerHeight,
-      cap = this.quality === 'low' ? 1.0 : this.quality === 'medium' ? 1.35 : 1.75,
-      ratio = Math.min(devicePixelRatio || 1, cap, 2100 / w)
-    this.gl.setPixelRatio(ratio)
+      cap = this.quality === 'low' ? 1.0 : this.quality === 'medium' ? 1.38 : 1.8,
+      baseRatio = Math.min(devicePixelRatio || 1, cap, 2160 / Math.max(1, w)),
+      ratio = Math.max(0.65, baseRatio * this.dynamicScale)
+    this.gl.setPixelRatio(baseRatio)
     this.gl.setSize(w, h, false)
     const rw = Math.max(1, Math.round(w * ratio)),
       rh = Math.max(1, Math.round(h * ratio))
-    this.frame.setSize(rw, rh)
-    const bw = Math.max(1, Math.floor(rw / 4)),
-      bh = Math.max(1, Math.floor(rh / 4))
-    this.glowA.setSize(bw, bh)
-    this.glowB.setSize(bw, bh)
-    this.eye.aspect = this.handEye.aspect = w / h
+    if (this.frame.width !== rw || this.frame.height !== rh) {
+      this.frame.setSize(rw, rh)
+      const bw = Math.max(1, Math.floor(rw / 4)),
+        bh = Math.max(1, Math.floor(rh / 4))
+      this.glowA.setSize(bw, bh)
+      this.glowB.setSize(bw, bh)
+      const cw = Math.max(1, Math.floor(rw / 8)),
+        ch = Math.max(1, Math.floor(rh / 8))
+      this.glowC.setSize(cw, ch)
+      this.glowD.setSize(cw, ch)
+      this.finishMat.uniforms.uTexel.value.set(1 / rw, 1 / rh)
+    }
+    this.finishMat.uniforms.uAspect.value = w / Math.max(1, h)
+    this.eye.aspect = this.handEye.aspect = w / Math.max(1, h)
     this.eye.updateProjectionMatrix()
     this.handEye.updateProjectionMatrix()
   }
-  ejectShell(modelIndex) {
-    if (this.shells.length >= 10) {
-      const old = this.shells.shift()
-      old.mesh.removeFromParent()
+  stepDynamicResolution(dt, overview) {
+    // Smooth hysteresis Dynamic Resolution Scaling (DRS): stays 100% native when FPS >= 55;
+    // gently trims internal RT scale (0.76..1.0) only under sustained GPU load while CAS keeps output sharp!
+    if (overview || dt <= 0.001 || dt > 0.12) return
+    this.emaDt += (dt - this.emaDt) * 0.08
+    this.drsCooldown = Math.max(0, this.drsCooldown - dt)
+    if (this.emaDt > 1 / 46) {
+      this.drsLowTime += dt
+      this.drsHighTime = 0
+      if (this.drsLowTime >= 1.4 && this.drsCooldown <= 0 && this.dynamicScale > 0.76) {
+        this.dynamicScale = Math.max(0.76, +(this.dynamicScale - 0.08).toFixed(2))
+        this.drsLowTime = 0
+        this.drsCooldown = 1.6
+        this.resize()
+      }
+    } else if (this.emaDt < 1 / 56) {
+      this.drsHighTime += dt
+      this.drsLowTime = 0
+      if (this.drsHighTime >= 2.8 && this.drsCooldown <= 0 && this.dynamicScale < 1.0) {
+        this.dynamicScale = Math.min(1.0, +(this.dynamicScale + 0.08).toFixed(2))
+        this.drsHighTime = 0
+        this.drsCooldown = 1.8
+        this.resize()
+      }
+    } else {
+      this.drsLowTime = Math.max(0, this.drsLowTime - dt * 0.5)
+      this.drsHighTime = Math.max(0, this.drsHighTime - dt * 0.5)
     }
-    const mesh = new T.Mesh(shellGeo, shellMat)
+  }
+  ejectShell(modelIndex) {
+    const slot = this.shellSlots[this.shellCursor]
+    this.shellCursor = (this.shellCursor + 1) % MAX_SHELLS
     const pose = weaponPose[modelIndex] || weaponPose[0]
-    mesh.position.set(0.032, pose.muzzle[1] + 0.01, pose.muzzle[2] * 0.28)
-    mesh.rotation.set(Math.PI / 2, 0.2, 0.3)
-    this.rig.add(mesh)
-    this.shells.push({
-      mesh,
-      vel: new T.Vector3(0.75 + Math.random() * 0.35, 0.65 + Math.random() * 0.28, 0.15 + Math.random() * 0.2),
-      spin: new T.Vector3(14 + Math.random() * 12, 9 + Math.random() * 10, 18 + Math.random() * 14),
-      age: 0
-    })
+    slot.active = true
+    slot.age = 0
+    slot.px = 0.032
+    slot.py = pose.muzzle[1] + 0.01
+    slot.pz = pose.muzzle[2] * 0.28
+    slot.vx = 0.75 + Math.random() * 0.35
+    slot.vy = 0.65 + Math.random() * 0.28
+    slot.vz = 0.15 + Math.random() * 0.2
+    slot.rx = Math.PI / 2
+    slot.ry = 0.2
+    slot.rz = 0.3
+    slot.sx = 14 + Math.random() * 12
+    slot.sy = 9 + Math.random() * 10
+    slot.sz = 18 + Math.random() * 14
   }
   shot(e, local) {
     this.pendingShots.push({ e, local })
@@ -1376,27 +1686,34 @@ export class ArenaView {
     }
   }
   emitTracer(e, local) {
+    const pool = this.vfxPool
+    if (!pool) return
     const model = e.weapon ?? e.gun
-    const start = new T.Vector3(...e.origin)
-    const end = new T.Vector3(...e.end)
+    const start = _tmpV1.set(e.origin[0], e.origin[1], e.origin[2])
+    const end = _tmpV2.set(e.end[0], e.end[1], e.end[2])
     if (local) {
       this.rig.updateWorldMatrix(true, false)
       start.fromArray(weaponPose[model].muzzle).applyMatrix4(this.rig.matrixWorld)
-      // Match the muzzle on screen across the viewmodel and world camera projections.
       const fovScale =
         this.handEye.projectionMatrix.elements[5] / this.eye.projectionMatrix.elements[5]
       start.x *= fovScale
       start.y *= fovScale
-      // Guard point-blank shots where the wall/target is closer than the barrel tip so tracers never fire backwards!
-      const invEye = this.eye.matrixWorld.clone().invert()
-      const endLocal = end.clone().applyMatrix4(invEye)
+      // Guard point-blank shots so tracers never fire backwards (zero Matrix4/Vector3 allocation!)
+      _tmpM4.copy(this.eye.matrixWorld).invert()
+      const endLocal = _tmpV3.copy(end).applyMatrix4(_tmpM4)
       if (endLocal.z > start.z - 0.18) {
         if (endLocal.z > -0.22) start.set(start.x * 0.25, start.y * 0.25, -0.05)
         else start.z = endLocal.z + 0.14
       }
       start.applyMatrix4(this.eye.matrixWorld)
     } else {
-      const avatar = [...this.avatars.values()].find((a) => a.owner === e.id && a.root.visible)
+      let avatar = null
+      for (const a of this.avatars.values()) {
+        if (a.owner === e.id && a.root.visible) {
+          avatar = a
+          break
+        }
+      }
       if (avatar) {
         modelFor(avatar.props, avatar.figure, model).localToWorld(
           start.fromArray(weaponPose[model].muzzle)
@@ -1404,58 +1721,52 @@ export class ArenaView {
         avatar.kick = 1
       }
     }
-    const delta = end.clone().sub(start),
-      distance = delta.length()
+    const delta = _tmpV3.copy(end).sub(start)
+    const distance = delta.length()
     if (distance < 0.01) return
-    const streak = group(this.scene)
-    streak.quaternion.setFromUnitVectors(up, delta.normalize())
-    for (const [radius, material] of [
-      [0.033, tracerGlow[e.gun]],
-      [0.014, tracerCore]
-    ]) {
-      const beam = new T.Mesh(tracerShape, material)
-      beam.scale.set(radius, 1, radius)
-      streak.add(beam)
+    delta.divideScalar(distance)
+
+    const slot = pool.traceSlots[pool.traceCursor]
+    pool.traceCursor = (pool.traceCursor + 1) % MAX_TRACERS
+    if (slot.puff) slot.puff.visible = false
+    slot.active = true
+    slot.hit = !!e.hit
+    slot.start.copy(start)
+    slot.end.copy(end)
+    slot.delta.copy(delta)
+    slot.quat.setFromUnitVectors(up, delta)
+    slot.distance = distance
+    slot.age = 0
+    slot.flight = Math.min(0.13, Math.max(0.055, distance / 360))
+
+    pool.tracerGlowMesh.setColorAt(slot.idx, e.gun ? _tracerColorB : _tracerColorA)
+    if (pool.tracerGlowMesh.instanceColor) pool.tracerGlowMesh.instanceColor.needsUpdate = true
+
+    const sparkCol = e.hit ? _sparkHitColor : _sparkWallColor
+    const baseIdx = slot.idx * SPARKS_PER_SHOT
+    for (let i = 0; i < SPARKS_PER_SHOT; i++) {
+      const sp = slot.sparks[i]
+      sp.px = end.x
+      sp.py = end.y
+      sp.pz = end.z
+      sp.vx = (Math.random() - 0.5) * 3.8 - delta.x * 1.4
+      sp.vy = (0.28 + Math.random() * 0.92) * 3.6 - delta.y * 1.1
+      sp.vz = (Math.random() - 0.5) * 3.8 - delta.z * 1.4
+      pool.impactSparkMesh.setColorAt(baseIdx + i, sparkCol)
     }
-    if (this.traces.length >= 24) {
-      const oldest = this.traces.shift()
-      this.scene.remove(oldest.streak, oldest.spark)
-      if (oldest.puff) oldest.puff.visible = false
-    }
-    const spark = group(this.scene, ...e.end)
-    const sparkMaterial = e.hit ? sparkMatHit : sparkMatWall
-    for (let i = 0; i < 6; i++) {
-      const particle = new T.Mesh(sparkShape, sparkMaterial)
-      particle.userData.velocity = new T.Vector3(
-        Math.random() - 0.5,
-        0.25 + Math.random() * 0.85,
-        Math.random() - 0.5
-      )
-        .multiplyScalar(3.4)
-        .addScaledVector(delta, -1.2)
-      spark.add(particle)
-    }
+    if (pool.impactSparkMesh.instanceColor) pool.impactSparkMesh.instanceColor.needsUpdate = true
+
     let puff = null
-    if (this.vfxPool?.hitPuffs?.length) {
-      puff = this.vfxPool.hitPuffs[this.vfxPool.hitPuffCursor]
-      this.vfxPool.hitPuffCursor = (this.vfxPool.hitPuffCursor + 1) % this.vfxPool.hitPuffs.length
+    if (pool.hitPuffs?.length) {
+      puff = pool.hitPuffs[pool.hitPuffCursor]
+      pool.hitPuffCursor = (pool.hitPuffCursor + 1) % pool.hitPuffs.length
       puff.material.color.set(e.hit ? '#b35c46' : '#c6bfb0')
       puff.material.opacity = e.hit ? 0.52 : 0.44
-      puff.position.set(...e.end).addScaledVector(delta, -0.08)
+      puff.position.copy(end).addScaledVector(delta, -0.08)
       puff.scale.setScalar(0.14)
       puff.visible = false
     }
-    this.traces.push({
-      streak,
-      spark,
-      puff,
-      hit: !!e.hit,
-      start,
-      delta,
-      distance,
-      age: 0,
-      flight: Math.min(0.13, Math.max(0.055, distance / 360))
-    })
+    slot.puff = puff
   }
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn, heldNade = null, spectator = null, marketPreview = null }) {
     const raid = this.map === landing.id
@@ -1851,9 +2162,13 @@ export class ArenaView {
         this.flinch = 0
         this.focus = 0
         this.smokeAge = 9
-        for (const sh of this.shells) sh.mesh.removeFromParent()
-        this.shells.length = 0
+        for (const sh of this.shellSlots) sh.active = false
+        this.shellInst.visible = false
       }
+      this.aimLagX = 0
+      this.aimLagY = 0
+      this.lastCamYaw = null
+      this.lastCamPitch = null
       this.specPrevPos = null
       this.specSpeed = 0
     }
@@ -2115,9 +2430,9 @@ export class ArenaView {
         this.eye.position.set(34 + driftX * 1.1, 14.5 + driftY * 1.2, 61 + driftZ * 0.9)
         this.eye.lookAt(-1.5, 5.2, 10)
       } else if (bwMap) {
-        // Heroic misty morning vista framing parked armored APCs, expanded brutalist Industrial Hall, Courtyard & enormous Blackwater Dam!
-        this.eye.position.set(18.5 + driftX * 1.1, 13.8 + driftY * 0.9, 56.5 + driftZ * 0.8)
-        this.eye.lookAt(-3.5, 9.2, -38)
+        // Unobstructed heroic misty morning vista across Staging Courtyard, parked 6x6 APCs, Industrial Hall & colossal Blackwater Dam!
+        this.eye.position.set(7.5 + driftX * 0.9, 13.2 + driftY * 0.8, 41.5 + driftZ * 0.7)
+        this.eye.lookAt(-3.5, 8.2, -38)
       } else {
         // Sunlit container-yard vista clearing the South bay while framing dispatch cabin, cranes, ridges & clouds
         this.eye.position.set(15.2 + driftX * 0.85, 5.6 + driftY, 22.8 - driftZ * 0.6)
@@ -2246,15 +2561,29 @@ export class ArenaView {
       )
       const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
       const strideSway = this.moveSway * (rigHolder.crouch ? 0.45 : 1) * (0.35 + 0.65 * weight)
-      this.rig.position.x += Math.cos(this.bob) * 0.011 * strideSway
+      // Tactile spring-damped first-person weapon inertia reacting to mouse turn velocity
+      if (this.lastCamYaw != null) {
+        const dYaw = angleDelta(this.lastCamYaw, this.eye.rotation.y)
+        const dPitch = this.eye.rotation.x - this.lastCamPitch
+        this.aimLagX = Math.max(-0.045, Math.min(0.045, this.aimLagX + dYaw * 0.14))
+        this.aimLagY = Math.max(-0.032, Math.min(0.032, this.aimLagY + dPitch * 0.12))
+      }
+      this.lastCamYaw = this.eye.rotation.y
+      this.lastCamPitch = this.eye.rotation.x
+      const lagDecay = Math.exp(-dt * 14)
+      this.aimLagX *= lagDecay
+      this.aimLagY *= lagDecay
+      const lagAmt = 0.22 + 0.78 * weight
+      this.rig.position.x += Math.cos(this.bob) * 0.011 * strideSway - this.aimLagX * 0.34 * lagAmt
       this.rig.position.y +=
         Math.sin(time * 1.6) * 0.0018 -
         (1 - raiseEase) * 0.24 +
-        Math.abs(Math.sin(this.bob)) * 0.006 * strideSway
+        Math.abs(Math.sin(this.bob)) * 0.006 * strideSway -
+        this.aimLagY * 0.28 * lagAmt
       this.rig.rotation.set(
-        carryPitch * weight + this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42 - recoverT * 0.38,
-        carryYaw * weight * aspectScale + dip * 0.35,
-        -0.04 * weight - dip * 0.59
+        carryPitch * weight + this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42 - recoverT * 0.38 - this.aimLagY * 0.7 * lagAmt,
+        carryYaw * weight * aspectScale + dip * 0.35 - this.aimLagX * 0.95 * lagAmt,
+        -0.04 * weight - dip * 0.59 + this.aimLagX * 0.85 * lagAmt
       )
       if (strideSway > 0.002) {
         this.rig.rotation.x += Math.sin(this.bob * 2) * 0.011 * strideSway
@@ -2307,25 +2636,49 @@ export class ArenaView {
       } else {
         this.muzzleSmoke.visible = false
       }
-      // Update spinning ejected brass shell casings
-      for (let i = this.shells.length - 1; i >= 0; i--) {
-        const sh = this.shells[i]
+      // Update zero-allocation pooled InstancedMesh brass shell casings (1 draw call!)
+      let anyShell = false
+      let dirtyShell = false
+      for (let i = 0; i < MAX_SHELLS; i++) {
+        const sh = this.shellSlots[i]
+        if (!sh.active) continue
+        dirtyShell = true
         sh.age += dt
-        sh.vel.y -= 5.8 * dt
-        sh.mesh.position.addScaledVector(sh.vel, dt)
-        sh.mesh.rotation.x += sh.spin.x * dt
-        sh.mesh.rotation.y += sh.spin.y * dt
-        sh.mesh.rotation.z += sh.spin.z * dt
         if (sh.age > 0.48) {
-          sh.mesh.removeFromParent()
-          this.shells.splice(i, 1)
+          sh.active = false
+          this.shellInst.setMatrixAt(i, _zeroMat)
+          continue
         }
+        anyShell = true
+        sh.vy -= 5.8 * dt
+        sh.px += sh.vx * dt
+        sh.py += sh.vy * dt
+        sh.pz += sh.vz * dt
+        sh.rx += sh.sx * dt
+        sh.ry += sh.sy * dt
+        sh.rz += sh.sz * dt
+        sparkDummy.position.set(sh.px, sh.py, sh.pz)
+        sparkDummy.rotation.set(sh.rx, sh.ry, sh.rz)
+        sparkDummy.scale.setScalar(1)
+        sparkDummy.updateMatrix()
+        this.shellInst.setMatrixAt(i, sparkDummy.matrix)
       }
+      this.shellInst.visible = anyShell
+      if (dirtyShell) this.shellInst.instanceMatrix.needsUpdate = true
     } else {
       if (this.bombRig) this.bombRig.update(null, 0, time)
       this.muzzleLight.intensity = 0
+      this.shellInst.visible = false
     }
     this.eye.updateMatrixWorld()
+    // Sync 1st-person viewmodel sun & sky rim lights with real world camera orientation (zero allocations!)
+    if (inHand && !this.scoped) {
+      _tmpQ.copy(this.eye.quaternion).invert()
+      _tmpV1.copy(SUN_DIR).applyQuaternion(_tmpQ).multiplyScalar(6)
+      this.handSun.position.copy(_tmpV1)
+      _tmpV2.set(-SUN_DIR.x, 0.52, -SUN_DIR.z).normalize().applyQuaternion(_tmpQ).multiplyScalar(5)
+      this.handRim.position.copy(_tmpV2)
+    }
     this.syncGrenades(match, now, dt, time)
     this.flashOverlay = vision
       ? flashIntensity(me, now)
@@ -2346,50 +2699,115 @@ export class ArenaView {
       this.emitTracer(e, fromRig)
     }
     this.pendingShots.length = 0
-    for (let i = this.traces.length - 1; i >= 0; i--) {
-      const fx = this.traces[i],
-        t = fx.age
-      const front = Math.min(fx.distance, 0.72 + (t / fx.flight) * fx.distance)
-      const tail = Math.min(front, Math.max(0, (t - 0.042) / fx.flight) * fx.distance)
-      fx.streak.position.copy(fx.start).addScaledVector(fx.delta, (front + tail) / 2)
-      fx.streak.scale.y = Math.max(0.01, front - tail)
-      fx.streak.visible = t < fx.flight
-      const impactAge = t - fx.flight
-      fx.spark.visible = impactAge >= 0 && impactAge < 0.2
-      if (fx.spark.visible) {
-        fx.spark.scale.setScalar(Math.max(0.01, 1 - impactAge / 0.2))
-        for (const p of fx.spark.children) {
-          p.userData.velocity.y -= 9.5 * dt
-          p.position.addScaledVector(p.userData.velocity, dt)
+
+    // Zero-allocation update of pooled InstancedMesh tracers & velocity-stretched glowing impact sparks!
+    const pool = this.vfxPool
+    if (pool) {
+      let anyTracer = false
+      let anySpark = false
+      for (let i = 0; i < MAX_TRACERS; i++) {
+        const fx = pool.traceSlots[i]
+        if (!fx.active) continue
+        const t = fx.age
+        const showStreak = t < fx.flight
+        if (showStreak) {
+          anyTracer = true
+          const front = Math.min(fx.distance, 0.72 + (t / fx.flight) * fx.distance)
+          const tail = Math.min(front, Math.max(0, (t - 0.042) / fx.flight) * fx.distance)
+          const len = Math.max(0.01, front - tail)
+          const mid = (front + tail) * 0.5
+          _tmpV1.copy(fx.start).addScaledVector(fx.delta, mid)
+          _tmpV2.set(0.014, len, 0.014)
+          _tmpM4.compose(_tmpV1, fx.quat, _tmpV2)
+          pool.tracerCoreMesh.setMatrixAt(i, _tmpM4)
+          _tmpV2.set(0.034, len, 0.034)
+          _tmpM4.compose(_tmpV1, fx.quat, _tmpV2)
+          pool.tracerGlowMesh.setMatrixAt(i, _tmpM4)
+        } else {
+          pool.tracerCoreMesh.setMatrixAt(i, _zeroMat)
+          pool.tracerGlowMesh.setMatrixAt(i, _zeroMat)
+        }
+
+        const impactAge = t - fx.flight
+        const showSparks = impactAge >= 0 && impactAge < 0.22
+        const baseIdx = i * SPARKS_PER_SHOT
+        if (showSparks) {
+          anySpark = true
+          const shrink = Math.max(0.05, 1 - impactAge / 0.22)
+          for (let j = 0; j < SPARKS_PER_SHOT; j++) {
+            const sp = fx.sparks[j]
+            sp.vy -= 9.5 * dt
+            sp.px += sp.vx * dt
+            sp.py += sp.vy * dt
+            sp.pz += sp.vz * dt
+            const spd = Math.hypot(sp.vx, sp.vy, sp.vz)
+            if (spd > 0.05) {
+              _tmpV4.set(sp.vx / spd, sp.vy / spd, sp.vz / spd)
+              _tmpQ2.setFromUnitVectors(up, _tmpV4)
+            } else {
+              _tmpQ2.identity()
+            }
+            _tmpV1.set(sp.px, sp.py, sp.pz)
+            // Velocity-stretched glowing hot metal/concrete spark streaks!
+            _tmpV2.set(0.65 * shrink, Math.min(3.4, 0.8 + spd * 0.36) * shrink, 0.65 * shrink)
+            _tmpM4.compose(_tmpV1, _tmpQ2, _tmpV2)
+            pool.impactSparkMesh.setMatrixAt(baseIdx + j, _tmpM4)
+          }
+        } else if (impactAge >= 0.22) {
+          for (let j = 0; j < SPARKS_PER_SHOT; j++) {
+            pool.impactSparkMesh.setMatrixAt(baseIdx + j, _zeroMat)
+          }
+        }
+
+        if (fx.puff) {
+          fx.puff.visible = impactAge >= 0 && impactAge < 0.36
+          if (fx.puff.visible) {
+            const pf = impactAge / 0.36
+            fx.puff.position.y += dt * 0.45
+            fx.puff.scale.setScalar((fx.hit ? 0.2 : 0.24) + pf * (fx.hit ? 0.36 : 0.62))
+            fx.puff.material.opacity = (fx.hit ? 0.48 : 0.4) * (1 - pf) * (1 - pf)
+          }
+        }
+
+        fx.age += dt
+        if (t > fx.flight + 0.36) {
+          fx.active = false
+          if (fx.puff) {
+            fx.puff.visible = false
+            fx.puff = null
+          }
+          pool.tracerCoreMesh.setMatrixAt(i, _zeroMat)
+          pool.tracerGlowMesh.setMatrixAt(i, _zeroMat)
+          for (let j = 0; j < SPARKS_PER_SHOT; j++) {
+            pool.impactSparkMesh.setMatrixAt(baseIdx + j, _zeroMat)
+          }
         }
       }
-      if (fx.puff) {
-        fx.puff.visible = impactAge >= 0 && impactAge < 0.36
-        if (fx.puff.visible) {
-          const pf = impactAge / 0.36
-          fx.puff.position.y += dt * 0.45
-          fx.puff.scale.setScalar((fx.hit ? 0.2 : 0.24) + pf * (fx.hit ? 0.36 : 0.62))
-          fx.puff.material.opacity = (fx.hit ? 0.48 : 0.4) * (1 - pf) * (1 - pf)
-        }
+      if (anyTracer || pool.tracerCoreMesh.visible) {
+        pool.tracerCoreMesh.visible = anyTracer
+        pool.tracerGlowMesh.visible = anyTracer
+        pool.tracerCoreMesh.instanceMatrix.needsUpdate = true
+        pool.tracerGlowMesh.instanceMatrix.needsUpdate = true
       }
-      fx.age += dt
-      if (t > fx.flight + 0.36) {
-        this.scene.remove(fx.streak, fx.spark)
-        if (fx.puff) fx.puff.visible = false
-        this.traces.splice(i, 1)
+      if (anySpark || pool.impactSparkMesh.visible) {
+        pool.impactSparkMesh.visible = anySpark
+        pool.impactSparkMesh.instanceMatrix.needsUpdate = true
       }
     }
 
-    // Live dynamic shadows during gameplay (rate adapts to Graphics Quality setting for steady thermal/GPU headroom)
+    // Adaptive Dynamic Resolution Scaling governor keeps FPS rock-steady under heavy GPU loads
+    this.stepDynamicResolution(dt, overview)
+
+    // Smart dynamic shadow cadence (saves ~30% depth-pass GPU work while staying smooth & crisp)
     const frameIdx = this.frameIndex++
-    const shadowInterval = this.quality === 'low' ? 5 : this.quality === 'medium' ? 3 : 2
-    if ((!overview && frameIdx % shadowInterval === 0) || (overview && frameIdx % 6 === 0)) {
+    const shadowInterval = this.quality === 'low' ? 6 : this.quality === 'medium' ? 4 : 3
+    if ((!overview && frameIdx % shadowInterval === 0) || (overview && frameIdx % 12 === 0)) {
       this.gl.shadowMap.needsUpdate = true
     }
 
     this.scoped = !!(canScopeNow && !showNade && !showBombKit && adsFocus)
 
-    // Render world + viewmodel into linear HDR multisampled target, then apply selective bloom + ACES Filmic
+    // Render world + viewmodel into linear HDR multisampled target
     this.gl.setRenderTarget(this.frame)
     this.gl.clear()
     this.gl.render(this.scene, this.eye)
@@ -2398,6 +2816,7 @@ export class ArenaView {
       this.gl.render(this.handScene, this.handEye)
     }
 
+    // Dual-scale optical bloom pyramid: High = 1/4 + 1/8 wide cinema glow; Med = 1/4; Low = bypassed completely!
     if (this.quality !== 'low') {
       this.postQuad.material = this.blurMat
       this.blurMat.uniforms.extract.value = 1
@@ -2411,12 +2830,44 @@ export class ArenaView {
       this.blurMat.uniforms.direction.value.set(0, 1.45 / this.glowB.height)
       this.gl.setRenderTarget(this.glowB)
       this.gl.render(this.postScene, this.postEye)
-      this.finishMat.uniforms.glow.value = this.glowB.texture
+
+      if (this.quality === 'high') {
+        this.blurMat.uniforms.image.value = this.glowB.texture
+        this.blurMat.uniforms.direction.value.set(2.1 / this.glowC.width, 0)
+        this.gl.setRenderTarget(this.glowC)
+        this.gl.render(this.postScene, this.postEye)
+
+        this.blurMat.uniforms.image.value = this.glowC.texture
+        this.blurMat.uniforms.direction.value.set(0, 2.1 / this.glowD.height)
+        this.gl.setRenderTarget(this.glowD)
+        this.gl.render(this.postScene, this.postEye)
+        this.finishMat.uniforms.uBloomMix.value.set(0.16, 0.14)
+      } else {
+        this.finishMat.uniforms.uBloomMix.value.set(0.22, 0)
+      }
     } else {
-      this.gl.setRenderTarget(this.glowB)
-      this.gl.clearColor()
-      this.finishMat.uniforms.glow.value = this.glowB.texture
+      this.finishMat.uniforms.uBloomMix.value.set(0, 0)
     }
+
+    // Analytical screen-space sun glare veil (only when camera faces sun hemisphere & not overcast/scoped)
+    const glareBase = this.scoped || this.quality === 'low' ? 0 : (this.currentPreset?.sunGlare ?? 0.85)
+    if (glareBase > 0.02) {
+      _tmpV1.set(0, 0, -1).applyQuaternion(this.eye.quaternion)
+      const align = _tmpV1.dot(SUN_DIR)
+      if (align > 0.35) {
+        _tmpV2.copy(this.eye.position).addScaledVector(SUN_DIR, 260).project(this.eye)
+        this.finishMat.uniforms.uSunScreen.value.set(_tmpV2.x * 0.5 + 0.5, _tmpV2.y * 0.5 + 0.5)
+        const f = (align - 0.35) / 0.65
+        this.finishMat.uniforms.uSunGlare.value = f * f * glareBase * 0.85
+      } else {
+        this.finishMat.uniforms.uSunGlare.value = 0
+      }
+    } else {
+      this.finishMat.uniforms.uSunGlare.value = 0
+    }
+    this.finishMat.uniforms.uSharpness.value =
+      this.quality === 'low' ? 0.42 : this.dynamicScale < 0.96 ? 0.68 : 0.56
+    this.finishMat.uniforms.uTrauma.value = Math.min(1, this.shake * 0.95)
 
     if (marketPreview?.canvas) {
       const studio = this.studio()

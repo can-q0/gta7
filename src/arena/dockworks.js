@@ -3,7 +3,7 @@ import * as T from 'three'
 import { box, cylinder, group, neon, panel, rod, sign, solid } from '../geometry.js'
 import { canvasSurface } from '../art.js'
 import { dockGlass } from './quay-materials.js'
-import { SKY_PRESETS, SUN_DIR_GLSL } from './atmosphere.js'
+import { SKY_PRESETS, SUN_DIR_GLSL, cloudNoiseTexture } from './atmosphere.js'
 import { seeded } from '../random.js'
 
 const iron = solid('#39474a'),
@@ -65,9 +65,11 @@ function wallFinish(kind) {
   if (masonry) tex.repeat.set(5, 1.4)
   return new T.MeshStandardMaterial({
     map: tex,
-    roughness: masonry ? 0.92 : 0.68,
-    metalness: masonry ? 0.02 : 0.24,
-    envMapIntensity: masonry ? 0.58 : 0.72
+    bumpMap: tex,
+    bumpScale: masonry ? 0.036 : 0.024,
+    roughness: masonry ? 0.90 : 0.62,
+    metalness: masonry ? 0.02 : 0.28,
+    envMapIntensity: masonry ? 0.65 : 0.88
   })
 }
 
@@ -439,12 +441,13 @@ export function harborWater(scene, gl, ship) {
     new T.ShaderMaterial({
       uniforms: {
         clock: t,
+        uCloudTex: { value: cloudNoiseTexture() },
         shipMap: { value: shipReflection(gl, ship) },
         shipOrigin: { value: ship.position.clone() },
         shipAngle: { value: ship.rotation.y }
       },
       vertexShader: `varying vec3 wp;void main(){vec4 p=modelMatrix*vec4(position,1.);wp=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
-      fragmentShader: `varying vec3 wp;uniform float clock; uniform sampler2D shipMap; uniform vec3 shipOrigin; uniform float shipAngle;
+      fragmentShader: `varying vec3 wp;uniform float clock; uniform sampler2D uCloudTex; uniform sampler2D shipMap; uniform vec3 shipOrigin; uniform float shipAngle;
     void main(){
       vec2 p = wp.xz;
       vec3 toCam = cameraPosition - wp;
@@ -466,25 +469,30 @@ export function harborWater(scene, gl, ship) {
         0.072 * cos(w1.y * 2.1 - clock * 0.9) + 0.042 * b - 0.020 * cap * nearF
       ));
 
-      // Physical Schlick Fresnel with realistic coastal sky reflection and deep harbor absorption
+      // Physical Schlick Fresnel with live drifting cloud reflections and deep harbor absorption
       float ndv = max(dot(n, eye), 0.0);
-      float fresnel = 0.028 + 0.972 * pow(1.0 - ndv, 4.2);
+      float fresnel = 0.026 + 0.974 * pow(1.0 - ndv, 4.3);
       vec3 sunDir = ${SUN_DIR_GLSL};
       vec3 reflDir = reflect(-eye, n);
-      vec3 skyRefl = mix(vec3(0.56, 0.54, 0.48), vec3(0.16, 0.32, 0.44), smoothstep(0.0, 0.55, max(reflDir.y, 0.0)));
-      vec3 deepWater = vec3(0.015, 0.068, 0.082);
-      vec3 shallowScatter = vec3(0.042, 0.145, 0.140);
-      float sss = pow(max(dot(-eye, sunDir + n * 0.4), 0.0), 3.0) * 0.38;
-      vec3 col = mix(deepWater + shallowScatter * sss, skyRefl, clamp(fresnel * 1.05, 0.0, 0.94));
+      float reflH = max(reflDir.y, 0.02);
+      vec3 skyRefl = mix(vec3(0.64, 0.59, 0.50), vec3(0.14, 0.31, 0.45), smoothstep(0.0, 0.55, reflH));
+      vec2 cUV = reflDir.xz / (reflH + 0.22) * 0.28 + vec2(clock * 0.0038, -clock * 0.0019);
+      vec2 cRef = texture2D(uCloudTex, cUV).rg;
+      float cMask = smoothstep(0.46, 0.78, cRef.r * 0.65 + cRef.g * 0.35) * smoothstep(0.04, 0.24, reflH);
+      skyRefl = mix(skyRefl, vec3(0.92, 0.86, 0.76), cMask * 0.38);
+      vec3 deepWater = vec3(0.014, 0.064, 0.080);
+      vec3 shallowScatter = vec3(0.042, 0.155, 0.148);
+      float sss = pow(max(dot(-eye, sunDir + n * 0.4), 0.0), 3.0) * 0.42;
+      vec3 col = mix(deepWater + shallowScatter * sss, skyRefl, clamp(fresnel * 1.08, 0.0, 0.95));
 
       // Crisp HDR golden sun sparkle path on ripples
       vec3 halfVec = normalize(eye + sunDir);
       float ndh = max(dot(n, halfVec), 0.0);
-      col += vec3(1.85, 1.32, 0.72) * pow(ndh, 190.0) + vec3(0.45, 0.32, 0.18) * pow(ndh, 28.0) * 0.42;
+      col += vec3(2.25, 1.58, 0.84) * pow(ndh, 220.0) + vec3(0.48, 0.34, 0.19) * pow(ndh, 30.0) * 0.44;
 
       // Hull shadow & moored Calder Star rippled reflection
       float shade = smoothstep(4.0, 8.6, abs(p.x + 37.0 + 0.12 * (p.y + 4.0))) + smoothstep(15.0, 23.0, abs(p.y + 4.0));
-      col *= mix(0.55, 1.0, min(1.0, shade));
+      col *= mix(0.54, 1.0, min(1.0, shade));
       vec3 beam = vec3(cos(shipAngle), 0.0, -sin(shipAngle)), keel = vec3(sin(shipAngle), 0.0, cos(shipAngle));
       vec3 ray = reflect(-eye, normalize(vec3(n.x * 0.46, 1.0, n.z * 0.46)));
       float along = dot(shipOrigin + beam * 3.85 - wp, beam) / min(-0.001, dot(ray, beam));
@@ -492,19 +500,21 @@ export function harborWater(scene, gl, ship) {
       vec2 uv = vec2(0.5 - dot(local, keel) / 44.0, 0.5 + (local.y - 4.8) / 18.0);
       vec4 reflection = texture2D(shipMap, clamp(uv, 0.0, 1.0));
       if (along > 0.0 && dot(ray, beam) < 0.0 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))))
-        col = mix(col, reflection.rgb * 0.72, reflection.a * (0.20 + 0.65 * fresnel));
+        col = mix(col, reflection.rgb * 0.76, reflection.a * (0.22 + 0.66 * fresnel));
 
       // Gentle lapping shoreline foam & ambient shadow right along the east quay wall (x = -20.1)
       float wallDist = max(0.0, -20.1 - p.x);
       float wallAO = smoothstep(0.0, 2.8, wallDist);
-      col *= mix(0.66, 1.0, wallAO);
+      col *= mix(0.64, 1.0, wallAO);
       float lap = sin(p.y * 1.9 + clock * 1.8) * 0.25 + sin(p.y * 5.2 - clock * 2.4) * 0.15;
       float foam = (1.0 - smoothstep(0.08, 0.75 + lap, wallDist)) * (0.55 + 0.45 * sin(p.y * 7.5 + clock * 2.1));
-      col = mix(col, vec3(0.76, 0.80, 0.77), clamp(foam * 0.62, 0.0, 0.72));
+      col = mix(col, vec3(0.78, 0.82, 0.79), clamp(foam * 0.66, 0.0, 0.74));
 
-      // Match Drydock atmospheric exponential fog
+      // Match Drydock atmospheric exponential fog with subtle warm Mie sun inscattering
       float fogAmt = 1.0 - exp(-pow(dist * ${SKY_PRESETS.drydock.fogDensity.toFixed(4)}, 2.0));
-      col = mix(col, ${fogVec}, clamp(fogAmt, 0.0, 0.96));
+      float sunInscatter = pow(max(dot(-eye, sunDir), 0.0), 4.5);
+      vec3 fogCol = ${fogVec} + vec3(0.22, 0.15, 0.08) * sunInscatter;
+      col = mix(col, fogCol, clamp(fogAmt, 0.0, 0.96));
 
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>

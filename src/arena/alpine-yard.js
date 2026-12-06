@@ -53,17 +53,18 @@ import {
 function alpineLighting(scene, gl) {
   const preset = SKY_PRESETS.alpine
   scene.fog = new T.FogExp2(preset.fogHex, preset.fogDensity)
-  scene.add(createSkyDome('alpine'))
+  const skyDome = createSkyDome('alpine')
+  scene.add(skyDome)
   const envMap = arenaEnvMap(gl, 'alpine')
   if (envMap) {
     scene.environment = envMap
     scene.environmentIntensity = 0.88
   }
-  // Crisp high-altitude cold hemisphere bounce (glacial blue sky + snow reflection)
-  scene.add(new T.HemisphereLight('#c4e0f7', '#55687a', 1.15))
+  // Crisp high-altitude cold hemisphere bounce (glacial blue sky + snow reflection with strong sunlit shadow contrast!)
+  scene.add(new T.HemisphereLight('#b8daf5', '#3d4f62', 0.90))
 
-  // Primary alpine winter sun casting crisp shadows across buildings, skybridge & cable cars
-  const sun = new T.DirectionalLight('#fff0da', 2.65)
+  // Primary alpine winter sun casting crisp dramatic shadows across buildings, skybridge & cable cars
+  const sun = new T.DirectionalLight('#fff0d8', 3.05)
   sun.position.copy(SUN_DIR).multiplyScalar(92)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -80,12 +81,12 @@ function alpineLighting(scene, gl) {
   })
   scene.add(sun)
 
-  // Opposite-azimuth cool glacial sky fill so shaded north rock & metal read with depth
-  const skyFill = new T.DirectionalLight('#86bce6', 0.85)
+  // Opposite-azimuth cool glacial sky fill so shaded north rock & metal read with sculpted blue depth
+  const skyFill = new T.DirectionalLight('#7bb4e4', 0.62)
   skyFill.position.set(-SUN_DIR.x * 55, 28, -SUN_DIR.z * 55)
   scene.add(skyFill)
 
-  return { sun, skyFill }
+  return { sun, skyFill, skyDome }
 }
 
 // Build exact 3D cableway curves matching cableElevationAtZ() 1:1 so bogie wheels stay locked to the cables!
@@ -209,7 +210,7 @@ function buildCommsTower(staticParent, animParent, beacons) {
 }
 
 export function buildAlpine(scene, gl) {
-  const { sun } = alpineLighting(scene, gl)
+  const { sun, skyDome } = alpineLighting(scene, gl)
   const staticArch = group(scene)
   const glassGroup = group(scene)
   const animGroup = group(scene)
@@ -573,7 +574,8 @@ export function buildAlpine(scene, gl) {
       b.mat.color.copy(b.color).multiplyScalar(0.35 + 2.4 * pulse)
     }
 
-    // 5. Drifting valley fog & GPU snowfall centered on camera
+    // 5. Drifting sky clouds, valley fog & GPU snowfall centered on camera
+    if (skyDome.material.uniforms?.uTime) skyDome.material.uniforms.uTime.value = time % 2400
     valleyFogHigh.update(time)
     valleyFogLow.update(time * 0.72 + 12)
     snowfall.update(time, camPos)

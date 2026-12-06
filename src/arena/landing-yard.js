@@ -422,7 +422,7 @@ function lighthouse(p, x, z) {
 }
 
 export function buildLanding(scene, gl) {
-  dockLighting(scene, 75, gl, 'breakwater')
+  const { sun, skyDome } = dockLighting(scene, 68, gl, 'breakwater')
   const p = group(scene)
   // A single connected corner quay open to the sea on both South and East sides.
   const quay = landRects[0]
@@ -772,7 +772,8 @@ export function buildLanding(scene, gl) {
     boat = boatMesh(scene),
     updateBirds = createSeabirds(scene, { x: 8, y: 26, z: 22, radius: 46, count: 6 })
   boat.root.rotation.order = 'YXZ'
-  return (s, now, time, overrideBoat = null) => {
+  const update = (s, now, time, overrideBoat = null) => {
+    if (skyDome.material.uniforms?.uTime) skyDome.material.uniforms.uTime.value = time % 2400
     updateBirds(time)
     const t = s?.arrival != null ? seaTime(s, now) : time
     const b = overrideBoat || boatState(s, now),
@@ -806,4 +807,13 @@ export function buildLanding(scene, gl) {
     buoys.instanceMatrix.needsUpdate = true
     splashes(s, now, t, z, u.sinceDock.value)
   }
+  update.setQuality = (level) => {
+    const shadowSize = level === 'low' ? 1024 : level === 'high' ? 2048 : 1536
+    if (sun.shadow.mapSize.x !== shadowSize) {
+      sun.shadow.mapSize.set(shadowSize, shadowSize)
+      sun.shadow.map?.dispose()
+      sun.shadow.map = null
+    }
+  }
+  return update
 }
