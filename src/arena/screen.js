@@ -458,8 +458,9 @@ export function makeScreen() {
               <small>3–16 characters · letters, numbers, _ or -</small>
             </label>
             <label class="ar-auth-field">
-              <span>Email <em class="ar-auth-opt">(optional)</em></span>
-              <input id="ar-reg-email" type="email" maxlength="120" autocomplete="email" placeholder="For monthly cash prize payout contact">
+              <span>Email</span>
+              <input id="ar-reg-email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" required>
+              <small>We'll send a 6-digit confirmation code &amp; link (also used for cash prizes)</small>
             </label>
             <div class="ar-auth-row2">
               <label class="ar-auth-field">
@@ -486,11 +487,61 @@ export function makeScreen() {
             </label>
             <div id="ar-login-error" class="ar-auth-msg is-error" role="alert" hidden></div>
             <button id="ar-login-submit" type="submit" class="ar-btn ar-primary ar-auth-submit">Sign In</button>
+            <button type="button" data-arena="auth-forgot" class="ar-auth-skip">Forgot password?</button>
+          </form>
+          <form id="ar-reset-req-form" class="ar-auth-form" hidden novalidate>
+            <p class="ar-auth-hint">Enter your account email and we'll send you a 6-digit password reset code.</p>
+            <label class="ar-auth-field">
+              <span>Account email</span>
+              <input id="ar-reset-email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" required>
+            </label>
+            <div id="ar-reset-msg" class="ar-auth-msg" role="status" hidden></div>
+            <button id="ar-reset-req-btn" type="submit" class="ar-btn ar-primary ar-auth-submit">Send Reset Code</button>
+            <button type="button" data-arena="auth-reset-have-code" class="ar-auth-skip">Already have a code? Enter it</button>
+            <button type="button" data-arena="auth-tab-login" class="ar-auth-skip">Back to Sign In</button>
+          </form>
+          <form id="ar-reset-confirm-form" class="ar-auth-form" hidden novalidate>
+            <p class="ar-auth-hint">Enter the 6-digit code sent to your email and choose a new password.</p>
+            <label class="ar-auth-field">
+              <span>Account email</span>
+              <input id="ar-reset-confirm-email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" required>
+            </label>
+            <div class="ar-auth-row2">
+              <label class="ar-auth-field">
+                <span>6-digit code</span>
+                <input id="ar-reset-code" type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" class="ar-code-input" required>
+              </label>
+              <label class="ar-auth-field">
+                <span>New password</span>
+                <input id="ar-reset-new-pass" type="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="Min 6 characters" required>
+              </label>
+            </div>
+            <div id="ar-reset-confirm-msg" class="ar-auth-msg" role="status" hidden></div>
+            <button id="ar-reset-confirm-btn" type="submit" class="ar-btn ar-primary ar-auth-submit">Reset Password &amp; Sign In</button>
+            <button type="button" data-arena="auth-forgot" class="ar-auth-skip">Resend reset code</button>
+            <button type="button" data-arena="auth-tab-login" class="ar-auth-skip">Back to Sign In</button>
           </form>
           <button id="ar-auth-guest-skip" type="button" data-arena="auth-continue-guest" class="ar-auth-skip" hidden>Continue as guest instead</button>
         </div>
         <div id="ar-auth-member-view" hidden>
+          <p id="ar-member-prompt" class="ar-auth-prompt" hidden></p>
           <div id="ar-acct-card" class="ar-acct-member-card"></div>
+          <div id="ar-verify-box" class="ar-verify-box" hidden>
+            <div class="ar-verify-head">
+              <strong>Confirm your email address</strong>
+              <small id="ar-verify-dest">Enter the 6-digit code or click the link we sent to your inbox.</small>
+            </div>
+            <form id="ar-verify-form" class="ar-auth-form" novalidate>
+              <div class="ar-auth-inline">
+                <input id="ar-verify-code" type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" class="ar-code-input" aria-label="6-digit verification code" required>
+                <button id="ar-verify-btn" type="submit" class="ar-btn ar-primary">Confirm</button>
+              </div>
+            </form>
+            <div class="ar-verify-actions">
+              <button id="ar-resend-btn" type="button" data-arena="auth-resend" class="ar-op-link">Resend confirmation email</button>
+              <button type="button" data-arena="close-auth" class="ar-verify-later">Verify later (Rivals &amp; Friendly unlocked)</button>
+            </div>
+          </div>
           <form id="ar-acct-email-form" class="ar-auth-form" novalidate>
             <label class="ar-auth-field">
               <span>Payout &amp; contact email</span>
@@ -958,16 +1009,21 @@ export function renderProfileCard(profile, account = null) {
   const handleEl = byId('op-handle')
   if (handleEl) handleEl.textContent = account?.username || profile.name || 'Guest'
   const signedIn = !!account?.username
+  const verified = signedIn && !!account.emailVerified
   const badgeEl = byId('op-acct-badge')
   if (badgeEl) {
-    badgeEl.textContent = signedIn ? 'ACCOUNT' : 'GUEST'
-    badgeEl.classList.toggle('is-verified', signedIn)
+    badgeEl.textContent = verified ? 'VERIFIED' : signedIn ? 'UNVERIFIED' : 'GUEST'
+    badgeEl.classList.toggle('is-verified', verified)
+    badgeEl.classList.toggle('is-unverified', signedIn && !verified)
     badgeEl.classList.toggle('is-guest', !signedIn)
   }
   const authBar = byId('op-auth-bar')
   if (authBar) authBar.hidden = signedIn
   const acctLink = byId('op-account-link')
-  if (acctLink) acctLink.hidden = !signedIn
+  if (acctLink) {
+    acctLink.hidden = !signedIn
+    acctLink.textContent = verified ? 'Account' : 'Verify Email'
+  }
   const signinBtn = byId('op-signin-btn')
   if (signinBtn) signinBtn.hidden = signedIn
   const rankEl = byId('op-rank')
@@ -1010,7 +1066,13 @@ export function renderAccountModal(profile, account = null, { tab = 'register', 
   if (account?.username) {
     guestView.hidden = true
     memberView.hidden = false
-    if (titleEl) titleEl.textContent = 'Account'
+    const verified = !!account.emailVerified
+    if (titleEl) titleEl.textContent = verified ? 'Account' : 'Verify Email'
+    const memberPrompt = byId('member-prompt')
+    if (memberPrompt) {
+      memberPrompt.hidden = !prompt
+      memberPrompt.textContent = prompt || ''
+    }
     const joined = account.createdAt
       ? new Date(account.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
       : 'Active'
@@ -1022,27 +1084,39 @@ export function renderAccountModal(profile, account = null, { tab = 'register', 
         <div class="ar-acct-info">
           <div class="ar-acct-head">
             <strong>${esc(account.username)}</strong>
-            <span class="ar-acct-badge is-verified">VERIFIED</span>
+            <span class="ar-acct-badge ${verified ? 'is-verified' : 'is-unverified'}">${verified ? 'VERIFIED' : 'EMAIL UNVERIFIED'}</span>
           </div>
           <div class="ar-acct-meta">
             <b style="color:${r.color}">${esc(r.label)}</b> · ${profile.rp} RP · ${profile.wins}W–${profile.losses}L · Member ${esc(joined)}
           </div>
         </div>`
     }
-    const emailInput = byId('acct-email')
-    if (emailInput) emailInput.value = account.email || ''
-    const msg = byId('acct-msg')
-    if (msg) {
-      msg.hidden = true
-      msg.textContent = ''
+    const verifyBox = byId('verify-box')
+    if (verifyBox) {
+      verifyBox.hidden = verified
+      const dest = byId('verify-dest')
+      if (dest) {
+        dest.textContent = account.email
+          ? `Enter the 6-digit code or click the confirmation link sent to ${account.email}.`
+          : 'Save your email below to receive a 6-digit verification code and confirmation link.'
+      }
     }
+    const emailInput = byId('acct-email')
+    if (emailInput && document.activeElement !== emailInput) emailInput.value = account.email || ''
     return
   }
 
   guestView.hidden = false
   memberView.hidden = true
   const isLogin = tab === 'login'
-  if (titleEl) titleEl.textContent = isLogin ? 'Sign In' : 'Create Account'
+  const isResetReq = tab === 'reset-request'
+  const isResetConfirm = tab === 'reset-confirm'
+  if (titleEl) {
+    titleEl.textContent =
+      isResetReq || isResetConfirm ? 'Reset Password' : isLogin ? 'Sign In' : 'Create Account'
+  }
+  const tabsWrap = guestView.querySelector('.ar-auth-tabs')
+  if (tabsWrap) tabsWrap.hidden = isResetReq || isResetConfirm
   const regTab = byId('auth-tab-register')
   const logTab = byId('auth-tab-login')
   if (regTab) {
@@ -1055,25 +1129,26 @@ export function renderAccountModal(profile, account = null, { tab = 'register', 
   }
   const regForm = byId('register-form')
   const logForm = byId('login-form')
-  if (regForm) regForm.hidden = isLogin
+  const resetReqForm = byId('reset-req-form')
+  const resetConfForm = byId('reset-confirm-form')
+  if (regForm) regForm.hidden = isLogin || isResetReq || isResetConfirm
   if (logForm) logForm.hidden = !isLogin
+  if (resetReqForm) resetReqForm.hidden = !isResetReq
+  if (resetConfForm) resetConfForm.hidden = !isResetConfirm
 
   const promptEl = byId('auth-prompt')
   if (promptEl) {
-    promptEl.hidden = !prompt
+    promptEl.hidden = !prompt || isResetReq || isResetConfirm
     promptEl.textContent = prompt || ''
   }
   const skipBtn = byId('auth-guest-skip')
-  if (skipBtn) skipBtn.hidden = !allowGuestSkip
-  const regErr = byId('auth-error')
-  const logErr = byId('login-error')
-  if (regErr) {
-    regErr.hidden = true
-    regErr.textContent = ''
-  }
-  if (logErr) {
-    logErr.hidden = true
-    logErr.textContent = ''
+  if (skipBtn) skipBtn.hidden = !allowGuestSkip || isResetReq || isResetConfirm
+  for (const id of ['auth-error', 'login-error', 'reset-msg', 'reset-confirm-msg']) {
+    const el = byId(id)
+    if (el) {
+      el.hidden = true
+      el.textContent = ''
+    }
   }
 }
 

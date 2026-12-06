@@ -15,18 +15,27 @@ import {
   unlockedRewards,
   validateEmail,
   validatePassword,
-  validateUsername
+  validateUsername,
+  validateVerificationCode
 } from '../shared/ranking.js'
 import { crewNames } from '../shared/network.js'
 import { AnalyticsStore } from './analytics-store.js'
+import { emailConfig, sendPasswordResetEmail, sendVerificationEmail } from './email.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => alphabet[n % 32]).join('')
 const randomHex = (bytes) =>
   Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('')
+const randomSixDigitCode = () => {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000
+  return String(n).padStart(6, '0')
+}
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const EMAIL_TOKEN_TTL_MS = 15 * 60 * 1000
+const EMAIL_RESEND_COOLDOWN_MS = 60 * 1000
+const EMAIL_MAX_ATTEMPTS = 5
 const PBKDF2_ITERS = 100000
 
 const normMap = (m) =>
@@ -75,12 +84,19 @@ async function verifyPassword(password, stored) {
   return timingSafeEqualHex(candidate, stored)
 }
 
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text)))
+  return bytesToHex(digest)
+}
+
 function publicAccount(row) {
   if (!row) return null
   return {
     id: row.id,
     username: row.username,
     email: row.email || '',
+    emailVerified: Boolean(row.email_verified),
+    verifiedAt: row.verified_at || 0,
     playerKey: row.player_key,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at
@@ -200,6 +216,8 @@ export class MatchHub extends DurableObject {
         email_norm TEXT NOT NULL DEFAULT '',
         password_hash TEXT NOT NULL,
         player_key TEXT NOT NULL UNIQUE,
+        email_verified INTEGER NOT NULL DEFAULT 0,
+        verified_at INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         last_login_at INTEGER NOT NULL
       );
@@ -210,7 +228,24 @@ export class MatchHub extends DurableObject {
         created_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS email_tokens (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        email TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        link_hash TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
     `)
+    try {
+      this.sql.exec('ALTER TABLE accounts ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0')
+    } catch {}
+    try {
+      this.sql.exec('ALTER TABLE accounts ADD COLUMN verified_at INTEGER NOT NULL DEFAULT 0')
+    } catch {}
     this.analytics = new AnalyticsStore(this.sql)
     this.clients = new Map()
     this.rooms = new Map()
@@ -451,7 +486,8 @@ export class MatchHub extends DurableObject {
     const row = this.sql
       .exec(
         `SELECT s.token, s.account_id, s.player_key, s.expires_at,
-                a.id, a.username, a.email, a.created_at, a.last_login_at, a.password_hash
+                a.id, a.username, a.email, a.email_verified, a.verified_at,
+                a.created_at, a.last_login_at, a.password_hash
          FROM sessions s
          JOIN accounts a ON a.id = s.account_id
          WHERE s.token = ?`,
@@ -480,10 +516,81 @@ export class MatchHub extends DurableObject {
     return token
   }
 
-  async registerAccount({ username: rawUser, password: rawPass, email: rawEmail = '', guestKey = '' } = {}) {
+  async issueEmailToken(accountRow, purpose, origin = '', now = Date.now()) {
+    if (!accountRow?.email) {
+      return { ok: false, status: 400, error: 'Add an email address to your account first.' }
+    }
+    this.sql.exec('DELETE FROM email_tokens WHERE expires_at <= ?', now)
+    const recent = this.sql
+      .exec(
+        'SELECT created_at FROM email_tokens WHERE account_id = ? AND purpose = ? ORDER BY created_at DESC LIMIT 1',
+        accountRow.id,
+        purpose
+      )
+      .toArray()[0]
+    if (recent && now - recent.created_at < EMAIL_RESEND_COOLDOWN_MS) {
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((EMAIL_RESEND_COOLDOWN_MS - (now - recent.created_at)) / 1000)
+      )
+      return {
+        ok: false,
+        status: 429,
+        retryAfterSec,
+        error: `Please wait ${retryAfterSec}s before requesting another email.`
+      }
+    }
+
+    const code = randomSixDigitCode()
+    const linkToken = randomHex(32)
+    const codeHash = await sha256Hex(`${purpose}:${code}`)
+    const linkHash = await sha256Hex(`link:${linkToken}`)
+    this.sql.exec('DELETE FROM email_tokens WHERE account_id = ? AND purpose = ?', accountRow.id, purpose)
+    this.sql.exec(
+      `INSERT INTO email_tokens(id, account_id, purpose, email, code_hash, link_hash, attempts, created_at, expires_at)
+       VALUES(?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      randomHex(16),
+      accountRow.id,
+      purpose,
+      accountRow.email,
+      codeHash,
+      linkHash,
+      now,
+      now + EMAIL_TOKEN_TTL_MS
+    )
+
+    const cleanOrigin = (origin || 'https://nightshift-after-hours.hotel-atlas-can.workers.dev').replace(/\/+$/, '')
+    const verifyUrl = `${cleanOrigin}/?arena=1&verify=${linkToken}`
+    const delivery =
+      purpose === 'reset'
+        ? await sendPasswordResetEmail(this.env, {
+            to: accountRow.email,
+            username: accountRow.username,
+            code
+          })
+        : await sendVerificationEmail(this.env, {
+            to: accountRow.email,
+            username: accountRow.username,
+            code,
+            verifyUrl
+          })
+
+    return {
+      ok: true,
+      status: 200,
+      emailSent: delivery.sent,
+      emailConfigured: delivery.configured,
+      emailError: delivery.error || ''
+    }
+  }
+
+  async registerAccount(
+    { username: rawUser, password: rawPass, email: rawEmail = '', guestKey = '' } = {},
+    origin = ''
+  ) {
     const uCheck = validateUsername(rawUser)
     if (!uCheck.ok) return { ok: false, status: 400, error: uCheck.error }
-    const eCheck = validateEmail(rawEmail)
+    const eCheck = validateEmail(rawEmail, { required: true })
     if (!eCheck.ok) return { ok: false, status: 400, error: eCheck.error }
     const pCheck = validatePassword(rawPass)
     if (!pCheck.ok) return { ok: false, status: 400, error: pCheck.error }
@@ -493,12 +600,10 @@ export class MatchHub extends DurableObject {
       .toArray()[0]
     if (takenUser) return { ok: false, status: 409, error: 'That username is already taken.' }
 
-    if (eCheck.normalized) {
-      const takenEmail = this.sql
-        .exec('SELECT id FROM accounts WHERE email_norm = ?', eCheck.normalized)
-        .toArray()[0]
-      if (takenEmail) return { ok: false, status: 409, error: 'An account with that email already exists.' }
-    }
+    const takenEmail = this.sql
+      .exec('SELECT id FROM accounts WHERE email_norm = ?', eCheck.normalized)
+      .toArray()[0]
+    if (takenEmail) return { ok: false, status: 409, error: 'An account with that email already exists.' }
 
     const now = Date.now()
     let playerKey = ''
@@ -518,8 +623,8 @@ export class MatchHub extends DurableObject {
     const accountId = randomHex(16)
     const passwordHash = await hashPassword(rawPass)
     this.sql.exec(
-      `INSERT INTO accounts(id, username, username_norm, email, email_norm, password_hash, player_key, created_at, last_login_at)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO accounts(id, username, username_norm, email, email_norm, password_hash, player_key, email_verified, verified_at, created_at, last_login_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
       accountId,
       uCheck.username,
       uCheck.normalized,
@@ -531,14 +636,206 @@ export class MatchHub extends DurableObject {
       now
     )
 
+    const accountRow = this.sql.exec('SELECT * FROM accounts WHERE id = ?', accountId).one()
+    const verification = await this.issueEmailToken(accountRow, 'verify', origin, now)
     const token = this.createSession(accountId, playerKey, now)
-    const account = publicAccount(this.sql.exec('SELECT * FROM accounts WHERE id = ?', accountId).one())
+    const account = publicAccount(accountRow)
     const profile = this.ensureProfile(playerKey, uCheck.username)
     const history = this.getHistory(playerKey, 8)
     const seasonResults = this.getPlayerSeasonResults(playerKey, 6)
     this.analytics.recordServerEvent('registration_completed', { playerKey, playerName: uCheck.username }, now)
     this.broadcastPresence()
-    return { ok: true, status: 201, token, account, profile, history, seasonResults }
+    return {
+      ok: true,
+      status: 201,
+      token,
+      account,
+      profile,
+      history,
+      seasonResults,
+      verification: {
+        sent: Boolean(verification.emailSent),
+        configured: Boolean(verification.emailConfigured),
+        error: verification.emailError || ''
+      }
+    }
+  }
+
+  async resendVerification(token = '', origin = '') {
+    const row = this.resolveSessionRow(token)
+    if (!row) return { ok: false, status: 401, error: 'Sign in to verify your email.' }
+    if (row.email_verified) return { ok: true, status: 200, alreadyVerified: true, account: publicAccount(row) }
+    const issued = await this.issueEmailToken(row, 'verify', origin)
+    if (!issued.ok) return issued
+    return {
+      ok: true,
+      status: 200,
+      sent: Boolean(issued.emailSent),
+      configured: Boolean(issued.emailConfigured),
+      error: issued.emailError || ''
+    }
+  }
+
+  async verifyEmailCode(token = '', rawCode = '') {
+    const row = this.resolveSessionRow(token)
+    if (!row) return { ok: false, status: 401, error: 'Sign in to verify your email.' }
+    if (row.email_verified) {
+      return {
+        ok: true,
+        status: 200,
+        account: publicAccount(row),
+        profile: this.ensureProfile(row.player_key, row.username),
+        history: this.getHistory(row.player_key, 8),
+        seasonResults: this.getPlayerSeasonResults(row.player_key, 6)
+      }
+    }
+    const cCheck = validateVerificationCode(rawCode)
+    if (!cCheck.ok) return { ok: false, status: 400, error: cCheck.error }
+    const now = Date.now()
+    const tok = this.sql
+      .exec(
+        'SELECT * FROM email_tokens WHERE account_id = ? AND purpose = ? ORDER BY created_at DESC LIMIT 1',
+        row.id,
+        'verify'
+      )
+      .toArray()[0]
+    if (!tok || tok.expires_at <= now) {
+      return { ok: false, status: 400, error: 'Verification code expired. Request a new code.' }
+    }
+    if (tok.attempts >= EMAIL_MAX_ATTEMPTS) {
+      this.sql.exec('DELETE FROM email_tokens WHERE id = ?', tok.id)
+      return { ok: false, status: 429, error: 'Too many incorrect attempts. Request a new code.' }
+    }
+    const candidate = await sha256Hex(`verify:${cCheck.code}`)
+    if (!timingSafeEqualHex(candidate, tok.code_hash)) {
+      this.sql.exec('UPDATE email_tokens SET attempts = attempts + 1 WHERE id = ?', tok.id)
+      return { ok: false, status: 400, error: 'Incorrect verification code.' }
+    }
+    this.sql.exec('UPDATE accounts SET email_verified = 1, verified_at = ? WHERE id = ?', now, row.id)
+    this.sql.exec('DELETE FROM email_tokens WHERE account_id = ? AND purpose = ?', row.id, 'verify')
+    const updated = this.sql.exec('SELECT * FROM accounts WHERE id = ?', row.id).one()
+    return {
+      ok: true,
+      status: 200,
+      account: publicAccount(updated),
+      profile: this.ensureProfile(updated.player_key, updated.username),
+      history: this.getHistory(updated.player_key, 8),
+      seasonResults: this.getPlayerSeasonResults(updated.player_key, 6)
+    }
+  }
+
+  async verifyEmailLink(rawLinkToken = '') {
+    const clean = String(rawLinkToken || '').trim()
+    if (!/^[a-f0-9]{64}$/i.test(clean)) {
+      return { ok: false, status: 400, error: 'Invalid verification link.' }
+    }
+    const now = Date.now()
+    const linkHash = await sha256Hex(`link:${clean}`)
+    const tok = this.sql
+      .exec('SELECT * FROM email_tokens WHERE link_hash = ? AND purpose = ?', linkHash, 'verify')
+      .toArray()[0]
+    if (!tok || tok.expires_at <= now) {
+      return { ok: false, status: 400, error: 'Verification link expired or already used.' }
+    }
+    const accountRow = this.sql.exec('SELECT * FROM accounts WHERE id = ?', tok.account_id).toArray()[0]
+    if (!accountRow) return { ok: false, status: 404, error: 'Account not found.' }
+    this.sql.exec(
+      'UPDATE accounts SET email_verified = 1, verified_at = ?, last_login_at = ? WHERE id = ?',
+      now,
+      now,
+      accountRow.id
+    )
+    this.sql.exec('DELETE FROM email_tokens WHERE account_id = ? AND purpose = ?', accountRow.id, 'verify')
+    const updated = this.sql.exec('SELECT * FROM accounts WHERE id = ?', accountRow.id).one()
+    const sessionToken = this.createSession(updated.id, updated.player_key, now)
+    return {
+      ok: true,
+      status: 200,
+      token: sessionToken,
+      account: publicAccount(updated),
+      profile: this.ensureProfile(updated.player_key, updated.username),
+      history: this.getHistory(updated.player_key, 8),
+      seasonResults: this.getPlayerSeasonResults(updated.player_key, 6)
+    }
+  }
+
+  async requestPasswordReset({ email: rawEmail = '' } = {}, origin = '') {
+    const eCheck = validateEmail(rawEmail, { required: true })
+    if (!eCheck.ok) return { ok: false, status: 400, error: eCheck.error }
+    const row = this.sql
+      .exec('SELECT * FROM accounts WHERE email_norm = ?', eCheck.normalized)
+      .toArray()[0]
+    let delivery = { emailSent: false, emailConfigured: emailConfig(this.env).configured, emailError: '' }
+    if (row) {
+      const issued = await this.issueEmailToken(row, 'reset', origin)
+      if (!issued.ok && issued.status === 429) return issued
+      if (issued.ok) delivery = issued
+    }
+    return {
+      ok: true,
+      status: 200,
+      sent: Boolean(delivery.emailSent),
+      configured: Boolean(delivery.emailConfigured),
+      message: delivery.emailConfigured
+        ? 'If an account matches that email, a 6-digit reset code has been sent.'
+        : 'Email delivery is not configured on this server yet.'
+    }
+  }
+
+  async confirmPasswordReset({ email: rawEmail = '', code: rawCode = '', newPassword = '' } = {}) {
+    const eCheck = validateEmail(rawEmail, { required: true })
+    if (!eCheck.ok) return { ok: false, status: 400, error: eCheck.error }
+    const cCheck = validateVerificationCode(rawCode)
+    if (!cCheck.ok) return { ok: false, status: 400, error: cCheck.error }
+    const pCheck = validatePassword(newPassword)
+    if (!pCheck.ok) return { ok: false, status: 400, error: pCheck.error }
+
+    const row = this.sql
+      .exec('SELECT * FROM accounts WHERE email_norm = ?', eCheck.normalized)
+      .toArray()[0]
+    if (!row) return { ok: false, status: 400, error: 'Invalid or expired reset code.' }
+    const now = Date.now()
+    const tok = this.sql
+      .exec(
+        'SELECT * FROM email_tokens WHERE account_id = ? AND purpose = ? ORDER BY created_at DESC LIMIT 1',
+        row.id,
+        'reset'
+      )
+      .toArray()[0]
+    if (!tok || tok.expires_at <= now) {
+      return { ok: false, status: 400, error: 'Reset code expired. Request a new code.' }
+    }
+    if (tok.attempts >= EMAIL_MAX_ATTEMPTS) {
+      this.sql.exec('DELETE FROM email_tokens WHERE id = ?', tok.id)
+      return { ok: false, status: 429, error: 'Too many incorrect attempts. Request a new code.' }
+    }
+    const candidate = await sha256Hex(`reset:${cCheck.code}`)
+    if (!timingSafeEqualHex(candidate, tok.code_hash)) {
+      this.sql.exec('UPDATE email_tokens SET attempts = attempts + 1 WHERE id = ?', tok.id)
+      return { ok: false, status: 400, error: 'Incorrect reset code.' }
+    }
+
+    const nextHash = await hashPassword(newPassword)
+    this.sql.exec(
+      'UPDATE accounts SET password_hash = ?, email_verified = 1, verified_at = CASE WHEN verified_at > 0 THEN verified_at ELSE ? END, last_login_at = ? WHERE id = ?',
+      nextHash,
+      now,
+      now,
+      row.id
+    )
+    this.sql.exec('DELETE FROM email_tokens WHERE account_id = ?', row.id)
+    this.sql.exec('DELETE FROM sessions WHERE account_id = ?', row.id)
+    const updated = this.sql.exec('SELECT * FROM accounts WHERE id = ?', row.id).one()
+    const sessionToken = this.createSession(updated.id, updated.player_key, now)
+    return {
+      ok: true,
+      status: 200,
+      token: sessionToken,
+      account: publicAccount(updated),
+      profile: this.ensureProfile(updated.player_key, updated.username),
+      history: this.getHistory(updated.player_key, 8),
+      seasonResults: this.getPlayerSeasonResults(updated.player_key, 6)
+    }
   }
 
   async loginAccount({ username: rawId, password: rawPass } = {}) {
@@ -586,25 +883,34 @@ export class MatchHub extends DurableObject {
     return { ok: true }
   }
 
-  async updateAccount(token = '', { email: rawEmail, currentPassword, newPassword } = {}) {
+  async updateAccount(token = '', { email: rawEmail, currentPassword, newPassword } = {}, origin = '') {
     const row = this.resolveSessionRow(token)
     if (!row) return { ok: false, status: 401, error: 'Sign in to manage your account.' }
 
+    let verification = null
     if (rawEmail !== undefined) {
-      const eCheck = validateEmail(rawEmail)
+      const eCheck = validateEmail(rawEmail, { required: true })
       if (!eCheck.ok) return { ok: false, status: 400, error: eCheck.error }
-      if (eCheck.normalized) {
+      const changed = eCheck.normalized !== String(row.email || '').trim().toLowerCase()
+      if (changed) {
         const other = this.sql
           .exec('SELECT id FROM accounts WHERE email_norm = ? AND id != ?', eCheck.normalized, row.id)
           .toArray()[0]
         if (other) return { ok: false, status: 409, error: 'That email is already linked to another account.' }
+        this.sql.exec(
+          'UPDATE accounts SET email = ?, email_norm = ?, email_verified = 0, verified_at = 0 WHERE id = ?',
+          eCheck.email,
+          eCheck.normalized,
+          row.id
+        )
+        const updatedRow = this.sql.exec('SELECT * FROM accounts WHERE id = ?', row.id).one()
+        const issued = await this.issueEmailToken(updatedRow, 'verify', origin)
+        verification = {
+          sent: Boolean(issued.emailSent),
+          configured: Boolean(issued.emailConfigured),
+          error: issued.emailError || issued.error || ''
+        }
       }
-      this.sql.exec(
-        'UPDATE accounts SET email = ?, email_norm = ? WHERE id = ?',
-        eCheck.email,
-        eCheck.normalized,
-        row.id
-      )
     }
 
     if (newPassword !== undefined && newPassword !== '') {
@@ -618,7 +924,7 @@ export class MatchHub extends DurableObject {
     }
 
     const updated = this.sql.exec('SELECT * FROM accounts WHERE id = ?', row.id).one()
-    return { ok: true, status: 200, account: publicAccount(updated) }
+    return { ok: true, status: 200, account: publicAccount(updated), verification }
   }
 
   leaderboard(limit = 25) {
@@ -1229,6 +1535,19 @@ export class MatchHub extends DurableObject {
       })
       this.broadcastPresence()
     } else if (m.t === 'queue' && (m.mode === 'competitive' || m.mode === 'friendly')) {
+      if (m.mode === 'competitive' && validPlayerKey(info.key)) {
+        const owner = this.sql
+          .exec('SELECT email_verified FROM accounts WHERE player_key = ?', info.key)
+          .toArray()[0]
+        if (owner && !owner.email_verified) {
+          this.send(ws, {
+            t: 'queue-error',
+            code: 'email-unverified',
+            error: 'Verify your email address to enter Competitive Ranked matchmaking.'
+          })
+          return
+        }
+      }
       if (validPlayerKey(info.key)) {
         const profile = this.ensureProfile(info.key)
         if (profile) {

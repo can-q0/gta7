@@ -174,7 +174,7 @@ export default {
       if (path === '/api/hub/auth/register' && req.method === 'POST') {
         const body = await readJson(req)
         if (!body) return json(req, { error: 'Invalid registration payload.' }, 400)
-        const res = await hub.registerAccount(body)
+        const res = await hub.registerAccount(body, url.origin)
         return json(req, res, res.status || (res.ok ? 201 : 400))
       }
       if (path === '/api/hub/auth/login' && req.method === 'POST') {
@@ -182,6 +182,37 @@ export default {
         if (!body) return json(req, { error: 'Invalid login payload.' }, 400)
         const res = await hub.loginAccount(body)
         return json(req, res, res.status || (res.ok ? 200 : 401))
+      }
+      if (path === '/api/hub/auth/verify-code' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body) return json(req, { error: 'Invalid verification request.' }, 400)
+        const token = bearerToken(req) || body?.token || ''
+        const res = await hub.verifyEmailCode(token, body.code)
+        return json(req, res, res.status || (res.ok ? 200 : 400))
+      }
+      if (path === '/api/hub/auth/verify-link' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body?.token) return json(req, { error: 'Missing verification token.' }, 400)
+        const res = await hub.verifyEmailLink(body.token)
+        return json(req, res, res.status || (res.ok ? 200 : 400))
+      }
+      if (path === '/api/hub/auth/resend' && req.method === 'POST') {
+        const body = await readJson(req)
+        const token = bearerToken(req) || body?.token || ''
+        const res = await hub.resendVerification(token, url.origin)
+        return json(req, res, res.status || (res.ok ? 200 : 400))
+      }
+      if (path === '/api/hub/auth/reset-request' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body) return json(req, { error: 'Invalid reset request.' }, 400)
+        const res = await hub.requestPasswordReset(body, url.origin)
+        return json(req, res, res.status || (res.ok ? 200 : 400))
+      }
+      if (path === '/api/hub/auth/reset-confirm' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body) return json(req, { error: 'Invalid reset confirmation.' }, 400)
+        const res = await hub.confirmPasswordReset(body)
+        return json(req, res, res.status || (res.ok ? 200 : 400))
       }
       if (path === '/api/hub/auth/me' && req.method === 'GET') {
         const token = bearerToken(req) || url.searchParams.get('token') || ''
@@ -196,7 +227,7 @@ export default {
         const body = await readJson(req)
         if (!body) return json(req, { error: 'Invalid account update.' }, 400)
         const token = bearerToken(req) || body?.token || ''
-        const res = await hub.updateAccount(token, body)
+        const res = await hub.updateAccount(token, body, url.origin)
         return json(req, res, res.status || (res.ok ? 200 : 400))
       }
       if (path === '/api/hub/profile' && req.method === 'POST') {

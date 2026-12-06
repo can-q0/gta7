@@ -137,6 +137,11 @@
   border: 1px solid rgba(110, 240, 178, 0.45);
   color: #8df5c2;
 }
+.ar-acct-badge.is-unverified {
+  background: rgba(255, 192, 92, 0.18);
+  border: 1px solid rgba(255, 204, 114, 0.52);
+  color: #ffe09e;
+}
 .ar-acct-badge.is-guest {
   background: rgba(255, 245, 228, 0.08);
   border: 1px solid rgba(255, 245, 228, 0.2);
@@ -1757,6 +1762,53 @@
 .ar-auth-inline { display: flex; gap: 7px; }
 .ar-auth-inline input { flex: 1; min-width: 0; }
 .ar-auth-inline .ar-btn { min-height: 38px; padding: 0 14px; font-size: 12px; cursor: pointer; }
+.ar-verify-box {
+  margin-bottom: 13px;
+  padding: 12px;
+  border-radius: 4px;
+  background: linear-gradient(155deg, rgba(44, 36, 20, 0.56), rgba(14, 22, 26, 0.94));
+  border: 1px solid rgba(255, 204, 114, 0.42);
+  display: grid;
+  gap: 9px;
+}
+.ar-verify-head strong {
+  display: block;
+  font: 800 14px/1.15 Condensed, sans-serif;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #ffe2a4;
+}
+#arena .ar-verify-head small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #d0dbd5;
+  line-height: 1.4;
+}
+.ar-code-input {
+  text-align: center;
+  font: 800 18px/1 Condensed, sans-serif !important;
+  letter-spacing: .22em;
+  font-variant-numeric: tabular-nums;
+}
+.ar-verify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ar-verify-later {
+  border: 0;
+  background: transparent;
+  color: rgba(196, 210, 204, 0.72);
+  font: 600 11px/1 Barlow, sans-serif;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.ar-verify-later:hover { color: var(--ivory); text-decoration: underline; }
 .ar-auth-details {
   margin-top: 12px;
   padding: 9px 11px;

@@ -532,13 +532,24 @@ export function validateUsername(raw) {
   return { ok: true, username, normalized: username.toLowerCase(), error: '' }
 }
 
-export function validateEmail(raw) {
+export function validateEmail(raw, { required = false } = {}) {
   const email = String(raw || '').trim()
-  if (!email) return { ok: true, email: '', normalized: '', error: '' }
+  if (!email) {
+    if (required) return { ok: false, email: '', normalized: '', error: 'Enter your email address.' }
+    return { ok: true, email: '', normalized: '', error: '' }
+  }
   if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-    return { ok: false, email, normalized: '', error: 'Enter a valid email address or leave it blank.' }
+    return { ok: false, email, normalized: '', error: 'Enter a valid email address.' }
   }
   return { ok: true, email, normalized: email.toLowerCase(), error: '' }
+}
+
+export function validateVerificationCode(raw) {
+  const digits = String(raw || '').replace(/[\s-]+/g, '')
+  if (!/^\d{6}$/.test(digits)) {
+    return { ok: false, code: '', error: 'Enter the 6-digit code from your email.' }
+  }
+  return { ok: true, code: digits, error: '' }
 }
 
 export function validatePassword(raw) {

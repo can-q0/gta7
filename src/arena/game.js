@@ -32,7 +32,8 @@ import {
   sanitizeRules,
   validateEmail,
   validatePassword,
-  validateUsername
+  validateUsername,
+  validateVerificationCode
 } from '../../shared/ranking.js'
 import { boatThrottle, isBreakwaterRaider } from '../../shared/breakwater.js'
 import { alpineZoneAt, cableCarState } from '../../shared/alpine.js'
@@ -229,6 +230,18 @@ class ArenaGame {
     byId('acct-pass-form')?.addEventListener('submit', (e) => {
       e.preventDefault()
       this.submitAccountPassword()
+    })
+    byId('verify-form')?.addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.submitVerifyCode()
+    })
+    byId('reset-req-form')?.addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.submitResetRequest()
+    })
+    byId('reset-confirm-form')?.addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.submitResetConfirm()
     })
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape') {
@@ -473,7 +486,17 @@ class ArenaGame {
     trackEvent('page_load', { map: this.selectedMap })
     trackEvent('arena_enter', { map: this.selectedMap })
     trackEvent('profile_ready', { map: this.selectedMap })
-    const code = new URL(location.href).searchParams.get('arena')
+    const initParams = new URL(location.href).searchParams
+    const verifyTok = initParams.get('verify')
+    if (verifyTok) {
+      const cleanUrl = new URL(location.href)
+      cleanUrl.searchParams.delete('verify')
+      try {
+        history.replaceState(null, '', cleanUrl)
+      } catch {}
+      this.verifyEmailFromLink(verifyTok)
+    }
+    const code = initParams.get('arena')
     if (code && code !== '1') {
       byId('code').value = code
       this.notice('Sign in or join the room to play.')
@@ -590,6 +613,19 @@ class ArenaGame {
         this.queueMode = null
         this.queuedAt = 0
         this.updateQueueUi()
+      } else if (m.t === 'queue-error') {
+        this.queueMode = null
+        this.queuedAt = 0
+        this.updateQueueUi()
+        if (m.code === 'email-unverified') {
+          this.openAuthModal(
+            'account',
+            'Verify your email address to enter Competitive Ranked and qualify for monthly Top 10 cash prizes.',
+            () => this.startQueue('competitive')
+          )
+        } else if (m.error) {
+          this.notice(m.error)
+        }
       } else if (m.t === 'pong' && this.pingSentAt) {
         const rtt = Math.max(1, Math.round(performance.now() - this.pingSentAt))
         const jitter = this.lastRttMs ? Math.abs(rtt - this.lastRttMs) : 0
@@ -682,8 +718,16 @@ class ArenaGame {
     if (mode === 'competitive' && !this.auth?.token && !allowGuest) {
       this.openAuthModal(
         'register',
-        'Create a free account or sign in to lock in your Ranked RP and monthly Top 10 cash prizes.',
+        'Create a free account and verify your email to compete in Competitive Ranked and monthly Top 10 cash prizes.',
         () => this.startQueue('competitive', true)
+      )
+      return
+    }
+    if (mode === 'competitive' && this.auth?.account && !this.auth.account.emailVerified) {
+      this.openAuthModal(
+        'account',
+        'Confirm your email address to unlock Competitive Ranked matchmaking and monthly Top 10 cash prizes.',
+        () => this.startQueue('competitive')
       )
       return
     }
@@ -718,7 +762,7 @@ class ArenaGame {
   openAuthModal(tab = 'register', prompt = '', pendingAction = null) {
     trackEvent('modal_open', { meta: { modal: 'auth', tab } })
     if (tab === 'register' && !this.auth?.account) trackEvent('registration_started')
-    this.authTab = tab === 'login' ? 'login' : 'register'
+    this.authTab = ['login', 'reset-request', 'reset-confirm'].includes(tab) ? tab : 'register'
     this.authPromptText = prompt || ''
     this.authPendingAction = pendingAction
     byId('rewards-modal').hidden = true
@@ -729,8 +773,17 @@ class ArenaGame {
     })
     byId('auth-modal').hidden = false
     if (!this.auth?.account) {
-      const target = this.authTab === 'login' ? byId('login-user') : byId('reg-user')
+      const target =
+        this.authTab === 'login'
+          ? byId('login-user')
+          : this.authTab === 'reset-request'
+            ? byId('reset-email')
+            : this.authTab === 'reset-confirm'
+              ? byId('reset-code')
+              : byId('reg-user')
       target?.focus()
+    } else if (!this.auth.account.emailVerified) {
+      byId('verify-code')?.focus()
     }
   }
   closeAuthModal() {
@@ -784,7 +837,7 @@ class ArenaGame {
     const confirm = byId('reg-pass2')?.value || ''
     const uCheck = validateUsername(username)
     if (!uCheck.ok) return this.setAuthError('auth-error', uCheck.error)
-    const eCheck = validateEmail(email)
+    const eCheck = validateEmail(email, { required: true })
     if (!eCheck.ok) return this.setAuthError('auth-error', eCheck.error)
     const pCheck = validatePassword(password)
     if (!pCheck.ok) return this.setAuthError('auth-error', pCheck.error)
@@ -852,19 +905,15 @@ class ArenaGame {
       if (btn) btn.disabled = false
     }
   }
-  applyAuthSuccess(data) {
+  applyAuthSuccess(data, { keepOpenForVerify = false } = {}) {
     const pending = this.authPendingAction
     this.auth = { token: data.token, account: data.account }
     saveAuthSession(data.token, data.account)
     this.profile = mergeServerProfile(this.profile, data.profile, data.history, data.seasonResults)
-    for (const id of ['reg-user', 'reg-email', 'reg-pass', 'reg-pass2', 'login-user', 'login-pass']) {
+    for (const id of ['reg-user', 'reg-email', 'reg-pass', 'reg-pass2', 'login-user', 'login-pass', 'verify-code']) {
       const input = byId(id)
       if (input) input.value = ''
     }
-    this.closeAuthModal()
-    this.refreshProfileUi()
-    this.refreshHubUi()
-    this.notice(`Signed in as ${data.account.username}.`)
     if (this.hubSocket) {
       const old = this.hubSocket
       this.hubSocket = null
@@ -873,12 +922,234 @@ class ArenaGame {
       } catch {}
     }
     this.connectHub()
+    const needsVerify = !data.account?.emailVerified && (keepOpenForVerify || !!data.verification)
+    if (needsVerify) {
+      this.refreshProfileUi()
+      this.refreshHubUi()
+      renderAccountModal(this.profile, this.auth.account, {
+        tab: 'account',
+        prompt: this.authPromptText || ''
+      })
+      byId('auth-modal').hidden = false
+      const v = data.verification
+      if (v?.sent) {
+        this.setAuthError(
+          'acct-msg',
+          `Confirmation email sent to ${data.account.email}. Enter the 6-digit code or click the link in your inbox.`,
+          true
+        )
+      } else if (v && !v.configured) {
+        this.setAuthError(
+          'acct-msg',
+          'Account created! Email sending needs RESEND_API_KEY configured on the Cloudflare Worker to deliver codes.',
+          false
+        )
+      } else if (v?.error) {
+        this.setAuthError('acct-msg', v.error, false)
+      }
+      byId('verify-code')?.focus()
+      return
+    }
+    this.closeAuthModal()
+    this.refreshProfileUi()
+    this.refreshHubUi()
+    this.notice(`Signed in as ${data.account.username}.`)
     if (typeof pending === 'function') pending()
+  }
+  async submitVerifyCode() {
+    if (this.authBusy || !this.auth?.token) return
+    const raw = byId('verify-code')?.value || ''
+    const cCheck = validateVerificationCode(raw)
+    if (!cCheck.ok) return this.setAuthError('acct-msg', cCheck.error)
+    this.authBusy = true
+    const btn = byId('verify-btn')
+    if (btn) btn.disabled = true
+    try {
+      const res = await fetch(base + '/api/hub/auth/verify-code', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + this.auth.token
+        },
+        body: JSON.stringify({ code: cCheck.code })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('acct-msg', data.error || 'Could not verify code.')
+        return
+      }
+      const pending = this.authPendingAction
+      this.auth = { token: this.auth.token, account: data.account }
+      saveAuthSession(this.auth.token, data.account)
+      if (data.profile) {
+        this.profile = mergeServerProfile(this.profile, data.profile, data.history, data.seasonResults)
+      }
+      if (byId('verify-code')) byId('verify-code').value = ''
+      this.closeAuthModal()
+      this.refreshProfileUi()
+      this.refreshHubUi()
+      this.notice('Email confirmed! Competitive Ranked & monthly cash prizes unlocked.')
+      if (typeof pending === 'function') pending()
+    } catch {
+      this.setAuthError('acct-msg', 'Network error verifying code. Try again.')
+    } finally {
+      this.authBusy = false
+      if (btn) btn.disabled = false
+    }
+  }
+  async verifyEmailFromLink(linkToken) {
+    if (location.protocol === 'file:') return
+    this.notice('Confirming your email…')
+    try {
+      const res = await fetch(base + '/api/hub/auth/verify-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: linkToken })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.notice(data.error || 'Verification link expired or invalid.')
+        return
+      }
+      this.auth = { token: data.token, account: data.account }
+      saveAuthSession(data.token, data.account)
+      if (data.profile) {
+        this.profile = mergeServerProfile(this.profile, data.profile, data.history, data.seasonResults)
+      }
+      this.closeAuthModal()
+      this.refreshProfileUi()
+      this.refreshHubUi()
+      this.notice(`Email confirmed for ${data.account.username}! Competitive Ranked unlocked.`)
+      if (this.hubSocket) {
+        const old = this.hubSocket
+        this.hubSocket = null
+        try {
+          old.close(1000, 'Verified')
+        } catch {}
+      }
+      this.connectHub()
+    } catch {
+      this.notice('Could not verify email link right now. Try entering the 6-digit code.')
+    }
+  }
+  async resendVerificationEmail() {
+    if (this.authBusy || !this.auth?.token) return
+    this.authBusy = true
+    const btn = byId('resend-btn')
+    if (btn) btn.disabled = true
+    try {
+      const res = await fetch(base + '/api/hub/auth/resend', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + this.auth.token
+        },
+        body: JSON.stringify({})
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('acct-msg', data.error || 'Could not resend email.')
+        return
+      }
+      if (data.alreadyVerified) {
+        this.auth = { token: this.auth.token, account: data.account }
+        saveAuthSession(this.auth.token, data.account)
+        this.refreshProfileUi()
+        this.setAuthError('acct-msg', 'Your email is already verified.', true)
+        return
+      }
+      if (data.sent) {
+        this.setAuthError('acct-msg', `New confirmation email sent to ${this.auth.account.email}.`, true)
+      } else if (!data.configured) {
+        this.setAuthError(
+          'acct-msg',
+          'Email sending needs RESEND_API_KEY configured on the Cloudflare Worker.',
+          false
+        )
+      } else {
+        this.setAuthError('acct-msg', data.error || 'Could not deliver confirmation email.', false)
+      }
+    } catch {
+      this.setAuthError('acct-msg', 'Network error resending email.')
+    } finally {
+      this.authBusy = false
+      if (btn) btn.disabled = false
+    }
+  }
+  async submitResetRequest() {
+    if (this.authBusy) return
+    const email = byId('reset-email')?.value || ''
+    const eCheck = validateEmail(email, { required: true })
+    if (!eCheck.ok) return this.setAuthError('reset-msg', eCheck.error)
+    this.authBusy = true
+    const btn = byId('reset-req-btn')
+    if (btn) btn.disabled = true
+    try {
+      const res = await fetch(base + '/api/hub/auth/reset-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: eCheck.email })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('reset-msg', data.error || 'Could not send reset code.')
+        return
+      }
+      if (byId('reset-confirm-email')) byId('reset-confirm-email').value = eCheck.email
+      this.authTab = 'reset-confirm'
+      renderAccountModal(this.profile, null, { tab: 'reset-confirm' })
+      this.setAuthError(
+        'reset-confirm-msg',
+        data.message || 'Check your inbox for a 6-digit reset code.',
+        Boolean(data.configured)
+      )
+      byId('reset-code')?.focus()
+    } catch {
+      this.setAuthError('reset-msg', 'Network error requesting reset code.')
+    } finally {
+      this.authBusy = false
+      if (btn) btn.disabled = false
+    }
+  }
+  async submitResetConfirm() {
+    if (this.authBusy) return
+    const email = byId('reset-confirm-email')?.value || ''
+    const code = byId('reset-code')?.value || ''
+    const newPassword = byId('reset-new-pass')?.value || ''
+    const eCheck = validateEmail(email, { required: true })
+    if (!eCheck.ok) return this.setAuthError('reset-confirm-msg', eCheck.error)
+    const cCheck = validateVerificationCode(code)
+    if (!cCheck.ok) return this.setAuthError('reset-confirm-msg', cCheck.error)
+    const pCheck = validatePassword(newPassword)
+    if (!pCheck.ok) return this.setAuthError('reset-confirm-msg', pCheck.error)
+    this.authBusy = true
+    const btn = byId('reset-confirm-btn')
+    if (btn) btn.disabled = true
+    try {
+      const res = await fetch(base + '/api/hub/auth/reset-confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: eCheck.email, code: cCheck.code, newPassword })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('reset-confirm-msg', data.error || 'Could not reset password.')
+        return
+      }
+      if (byId('reset-code')) byId('reset-code').value = ''
+      if (byId('reset-new-pass')) byId('reset-new-pass').value = ''
+      this.applyAuthSuccess(data)
+    } catch {
+      this.setAuthError('reset-confirm-msg', 'Network error resetting password.')
+    } finally {
+      this.authBusy = false
+      if (btn) btn.disabled = false
+    }
   }
   async submitAccountEmail() {
     if (this.authBusy || !this.auth?.token) return
     const email = byId('acct-email')?.value || ''
-    const eCheck = validateEmail(email)
+    const eCheck = validateEmail(email, { required: true })
     if (!eCheck.ok) return this.setAuthError('acct-msg', eCheck.error)
     this.authBusy = true
     const btn = byId('acct-email-btn')
@@ -899,7 +1170,18 @@ class ArenaGame {
       }
       this.auth = { token: this.auth.token, account: data.account }
       saveAuthSession(this.auth.token, data.account)
-      this.setAuthError('acct-msg', eCheck.email ? 'Payout email saved.' : 'Email cleared.', true)
+      this.refreshProfileUi()
+      if (data.verification?.sent) {
+        this.setAuthError('acct-msg', `Confirmation email sent to ${data.account.email}.`, true)
+      } else if (data.verification && !data.verification.configured) {
+        this.setAuthError(
+          'acct-msg',
+          'Email updated. Configure RESEND_API_KEY on the Cloudflare Worker to deliver verification codes.',
+          false
+        )
+      } else {
+        this.setAuthError('acct-msg', 'Email saved.', true)
+      }
     } catch {
       this.setAuthError('acct-msg', 'Network error saving email.')
     } finally {
@@ -1290,6 +1572,17 @@ class ArenaGame {
         prompt: this.authPromptText || '',
         allowGuestSkip: !!this.authPendingAction
       })
+      return
+    }
+    if (key === 'auth-forgot' || key === 'auth-reset-have-code') {
+      this.authTab = key === 'auth-forgot' ? 'reset-request' : 'reset-confirm'
+      renderAccountModal(this.profile, null, { tab: this.authTab })
+      const target = key === 'auth-forgot' ? byId('reset-email') : byId('reset-confirm-email')
+      target?.focus()
+      return
+    }
+    if (key === 'auth-resend') {
+      this.resendVerificationEmail()
       return
     }
     if (key === 'auth-continue-guest') {
