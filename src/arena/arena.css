@@ -323,15 +323,14 @@
   border-bottom: 1px solid rgba(255, 245, 228, 0.09);
   background: transparent;
   color: var(--ivory);
-  cursor: pointer;
   text-align: left;
   font: 600 12.5px Barlow, sans-serif;
   transition: background .12s;
 }
 .ar-room-row:last-child { border-bottom: 0; }
-.ar-room-row:hover:not(:disabled) { background: rgba(255, 245, 228, 0.06); }
-.ar-room-row:disabled { opacity: 0.48; cursor: default; }
+.ar-room-row:hover { background: rgba(255, 245, 228, 0.05); }
 .ar-room-meta { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.ar-room-acts, .ar-online-right { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .ar-room-meta b { font: 800 14px/1 Condensed, sans-serif; letter-spacing: .06em; color: var(--ivory); }
 .ar-room-meta em { font-style: normal; font-size: 11.5px; color: rgba(214, 224, 219, 0.72); font-variant-numeric: tabular-nums; }
 .ar-mtag {
@@ -348,6 +347,20 @@
 .ar-mtag.is-bt { background: rgba(255, 184, 117, 0.22); color: #ffce94; }
 .ar-mtag.is-bw { background: rgba(110, 210, 255, 0.2); color: #9ce0ff; }
 .ar-mtag.is-dd { background: rgba(140, 226, 208, 0.18); color: #a7ebdd; }
+.ar-mini-watch {
+  border: 1px solid rgba(122, 232, 255, 0.52);
+  background: rgba(110, 220, 248, 0.14);
+  color: #a8f2ff;
+  font: 800 10px/1 Barlow, sans-serif;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  padding: 4px 8px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+.ar-mini-watch:hover { background: #7ae8ff; color: #101b20; }
+.ar-search-form .ar-mini-watch { min-height: 30px; padding: 0 10px; font-size: 11px; }
 .ar-mini-join {
   border: 1px solid rgba(255, 184, 117, 0.55);
   background: rgba(255, 184, 117, 0.14);
@@ -357,8 +370,11 @@
   text-transform: uppercase;
   padding: 4px 9px;
   border-radius: 2px;
+  cursor: pointer;
+  transition: background .12s, color .12s;
 }
-.ar-room-row:hover:not(:disabled) .ar-mini-join { background: var(--amber); color: #161b1c; }
+.ar-mini-join:hover:not(:disabled) { background: var(--amber); color: #161b1c; }
+.ar-mini-join:disabled { opacity: 0.45; cursor: default; }
 
 .ar-rail-tabs { display: inline-flex; gap: 4px; }
 .ar-rail-tabs button {
@@ -664,9 +680,6 @@
   justify-content: center;
   align-items: center;
 }
-.ar-lb-prize .ar-prize-badge {
-  width: 100%;
-}
 .ar-lb-score {
   display: grid;
   grid-template-columns: 1fr 34px;
@@ -695,6 +708,9 @@
   color: rgba(176, 192, 186, 0.45);
 }
 
+.ar-lb-prize .ar-prize-badge {
+  width: 100%;
+}
 .ar-prize-badge {
   display: inline-flex;
   align-items: center;
@@ -1229,32 +1245,13 @@
   filter: drop-shadow(0 0 3px #291b16);
 }
 #ar-report {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 13px;
   background: #152123f0;
   border: 1px solid #b6bca763;
   border-top: 2px solid #e97e67;
-  padding: 9px 28px 9px 9px;
-  pointer-events: auto;
-}
-.ar-report-close {
-  position: absolute;
-  top: 4px;
-  right: 5px;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 2px;
-  background: rgba(255, 245, 228, 0.08);
-  color: #e4e2d5;
-  font: 700 15px/1 Barlow, sans-serif;
-  cursor: pointer;
-}
-.ar-report-close:hover {
-  background: rgba(233, 126, 103, 0.36);
-  color: #fff;
+  padding: 9px 15px 9px 9px;
 }
 #ar-report-slot {
   position: absolute;
@@ -2132,18 +2129,29 @@
   .ar-quality-select { display: none; }
 }
 
-/* Pro Spectator Control Dock & HUD modes */
-#ar-hud.is-spec-free .ar-health,
-#ar-hud.is-spec-free .ar-armory,
-#ar-hud.is-spec-free .ar-utility {
+/* Minimal First-Person Spectator Banner & Cursor Hiding during Match */
+html.ar-cursor-hidden,
+html.ar-cursor-hidden body,
+html.ar-cursor-hidden #arena,
+html.ar-cursor-hidden #ar-world,
+html.ar-cursor-hidden #ar-hud,
+html.ar-cursor-hidden #ar-hud *,
+#arena.playing:not(.has-overlay):not(.has-market),
+#arena.playing:not(.has-overlay):not(.has-market) #ar-world,
+#arena.playing:not(.has-overlay):not(.has-market) #ar-hud,
+#arena.playing:not(.has-overlay):not(.has-market) #ar-hud * {
+  cursor: none !important;
+}
+#ar-hud.is-spec-empty .ar-health,
+#ar-hud.is-spec-empty .ar-armory,
+#ar-hud.is-spec-empty .ar-utility {
   display: none;
 }
 #ar-hud.is-spectating .ar-utility {
   pointer-events: none;
   opacity: 0.88;
 }
-#ar-hud.is-spectating .ar-touch-actions,
-#ar-hud.is-spectating:not(.is-spec-free) #ar-stick {
+#ar-hud.is-spectating .ar-touch {
   display: none;
 }
 .ar-spec-bar {
@@ -2151,53 +2159,18 @@
   left: 50%;
   bottom: 48px;
   transform: translateX(-50%);
-  width: min(600px, calc(100vw - 32px));
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  pointer-events: auto;
-  z-index: 6;
-}
-.ar-spec-top {
-  display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 9px;
-  background: rgba(11, 19, 23, 0.9);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  background: rgba(11, 19, 23, 0.84);
   border: 1px solid rgba(220, 230, 224, 0.2);
   border-top: 2px solid var(--team, var(--amber));
-  border-radius: 4px;
-  box-shadow: 0 12px 34px rgba(4, 10, 14, 0.56);
-  backdrop-filter: blur(8px);
-}
-.ar-spec-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.ar-spec-arrow {
-  width: 30px;
-  height: 36px;
-  flex: none;
-  border: 1px solid rgba(255, 245, 228, 0.2);
   border-radius: 3px;
-  background: rgba(255, 245, 228, 0.06);
-  color: var(--ivory);
-  font: 700 21px/1 Barlow, sans-serif;
-  cursor: pointer;
-  transition: background .12s, border-color .12s;
+  box-shadow: 0 8px 24px rgba(4, 10, 14, 0.45);
+  pointer-events: none;
+  white-space: nowrap;
 }
-.ar-spec-arrow:hover:not(:disabled) {
-  background: rgba(255, 184, 117, 0.22);
-  border-color: rgba(255, 184, 117, 0.65);
-  color: #fff6e6;
-}
-.ar-spec-arrow:disabled { opacity: 0.34; cursor: default; }
-.ar-spec-info { min-width: 0; flex: 1 1 auto; }
-.ar-spec-meta { display: flex; align-items: center; gap: 7px; margin-bottom: 2px; }
 .ar-spec-badge {
   display: inline-block;
   padding: 2px 6px;
@@ -2219,156 +2192,19 @@
   border-color: rgba(124, 232, 255, 0.58);
   color: #b4f3ff;
 }
+.ar-spec-bar strong {
+  font: 800 19px/1 Condensed, sans-serif;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
 .ar-spec-sub {
-  font: 600 10.5px/1.1 Barlow, sans-serif;
+  font: 600 11px/1 Barlow, sans-serif;
   color: rgba(214, 226, 222, 0.74);
   letter-spacing: .04em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ar-spec-focus {
-  display: flex;
-  align-items: baseline;
-  gap: 9px;
-  min-width: 0;
-}
-.ar-spec-focus strong {
-  font: 800 22px/1.05 Condensed, sans-serif;
-  letter-spacing: .03em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ar-spec-focus span {
-  font: 600 11.5px/1.1 Barlow, sans-serif;
-  color: rgba(232, 238, 232, 0.86);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ar-spec-modes {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-.ar-spec-modes button {
-  min-height: 30px;
-  padding: 0 9px;
-  border: 1px solid rgba(255, 245, 228, 0.16);
-  border-radius: 3px;
-  background: rgba(17, 27, 32, 0.78);
-  color: rgba(220, 230, 226, 0.76);
-  font: 800 10px/1 Barlow, sans-serif;
-  letter-spacing: .09em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: background .12s, border-color .12s, color .12s;
-}
-.ar-spec-modes button:hover:not(:disabled) {
-  border-color: rgba(255, 245, 228, 0.42);
-  color: #fff;
-}
-.ar-spec-modes button.is-active {
-  background: rgba(255, 184, 117, 0.22);
-  border-color: rgba(255, 184, 117, 0.78);
-  color: #ffe0b5;
-}
-.ar-spec-modes button:disabled { opacity: 0.34; cursor: default; }
-.ar-spec-roster {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px;
-}
-.ar-spec-pill {
-  position: relative;
-  overflow: hidden;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px 6px;
-  border: 1px solid rgba(220, 230, 224, 0.16);
-  border-radius: 3px;
-  background: rgba(11, 19, 23, 0.82);
-  color: rgba(232, 238, 232, 0.88);
-  font: 600 11px/1 Barlow, sans-serif;
-  cursor: pointer;
-  transition: border-color .12s, background .12s, transform .1s;
-}
-.ar-spec-pill:hover {
-  border-color: var(--pcol, var(--amber));
-  background: rgba(20, 32, 38, 0.92);
-  transform: translateY(-1px);
-}
-.ar-spec-pill.is-active {
-  border-color: var(--pcol, var(--amber));
-  background: rgba(28, 42, 48, 0.94);
-  color: #ffffff;
-  box-shadow: 0 0 12px rgba(255, 245, 224, 0.14);
-}
-.ar-spec-pill kbd {
-  padding: 1px 4px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  font: 700 9.5px/1 Barlow, sans-serif;
-  color: #e6efe9;
-}
-.ar-spec-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--pcol, var(--amber));
-  flex: none;
-}
-.ar-spec-pill b {
-  font: 700 11.5px/1 Barlow, sans-serif;
-  max-width: 96px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ar-spec-pill em {
-  font-style: normal;
-  font-size: 10.5px;
-  color: rgba(214, 226, 222, 0.72);
-  font-variant-numeric: tabular-nums;
-}
-.ar-spec-pill i {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 2px;
-  background: var(--pcol, var(--amber));
-  opacity: 0.85;
-}
-@media (max-width: 1120px) {
-  #ar-hud.is-spectating:not(.is-spec-free) .ar-spec-bar { bottom: 108px; }
 }
 @media (max-width: 780px) {
-  .ar-spec-bar { bottom: 38px; width: calc(100vw - 20px); }
-  #ar-hud.is-spectating:not(.is-spec-free) .ar-spec-bar { bottom: 102px; }
-  .ar-spec-top { flex-direction: column; gap: 6px; }
-  .ar-spec-modes { justify-content: center; }
-  .ar-spec-modes button { flex: 1 1 0; }
-}
-@media (pointer: coarse) {
-  .ar-spec-bar { bottom: 18px; }
-  #ar-hud.is-spectating:not(.is-spec-free) .ar-spec-bar { bottom: 18px; }
-  #ar-hud.is-spectating .ar-health,
-  #ar-hud.is-spectating .ar-armory { bottom: 152px; }
-}
-
-html.ar-cursor-hidden,
-html.ar-cursor-hidden body,
-html.ar-cursor-hidden #arena,
-html.ar-cursor-hidden #ar-world,
-html.ar-cursor-hidden #ar-hud,
-html.ar-cursor-hidden #ar-hud * {
-  cursor: none !important;
+  .ar-spec-bar { bottom: 38px; padding: 5px 10px; gap: 7px; }
+  .ar-spec-bar strong { font-size: 16px; }
 }
 
 /* ============================================================================

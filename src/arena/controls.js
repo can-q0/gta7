@@ -21,7 +21,6 @@ export class ArenaControls {
     this.gun = 0
     this.nade = null
     this.pendingThrow = null
-    this.suppressPauseOnUnlock = false
     this.yaw = this.pitch = 0
     this.clear()
     window.addEventListener('keydown', (e) => this.key(e, true))
@@ -50,18 +49,13 @@ export class ArenaControls {
         this.lastUnlockAt = performance.now()
         this.endMenuStageDrag()
       }
-      if (this.suppressPauseOnUnlock) {
-        this.suppressPauseOnUnlock = false
-        this.syncCursor()
-        return
-      }
       if (hadLock && !this.locked && game.match && !game.overlay && game.marketOpen) {
         this.marketClosedByUnlockAt = performance.now()
         game.setMarket(false, false)
         return
       }
       this.syncCursor()
-      if (hadLock && !this.locked && game.match && canWalk(game.match) && !game.overlay && !this.isSpectating)
+      if (hadLock && !this.locked && game.match && canWalk(game.match) && !game.overlay)
         game.menu('pause')
     })
     this.canvas.addEventListener('click', (e) => {
@@ -95,7 +89,7 @@ export class ArenaControls {
           }
           return
         }
-        if (this.isSpectating && !game.overlay && !game.marketOpen) {
+        if (this.isWatchingMatch && !game.overlay && !game.marketOpen) {
           e.preventDefault()
           game.spectatorZoom(e.deltaY)
         }
@@ -107,7 +101,14 @@ export class ArenaControls {
       if (!game.playing || game.overlay || game.marketOpen || this.menuPointer) return
       this.canvas.focus({ preventScroll: true })
       game.audio.unlock()
-      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dist: 0, button: e.button }
+      if (this.isSpectating && !this.isWatchingMatch) {
+        if (e.pointerType === 'touch') {
+          e.preventDefault()
+          game.spectatorCycle(1)
+        }
+        return
+      }
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
       if (!this.locked) this.canvas.setPointerCapture(e.pointerId)
       if (e.pointerType === 'touch') e.preventDefault()
     })
@@ -134,10 +135,12 @@ export class ArenaControls {
       )
         return
       if (this.isSpectating) {
-        if (this.locked) {
-          if (e.button === 0) game.spectatorCycle(1)
-          else if (e.button === 2) game.spectatorCycle(-1)
-        }
+        if (this.isWatchingMatch && e.button === 1) {
+          e.preventDefault()
+          game.spectatorToggleFreeCam()
+        } else if (e.button === 0) game.spectatorCycle(1)
+        else if (e.button === 2) game.spectatorCycle(-1)
+        this.capture()
         return
       }
       // Re-capturing desktop pointer lock should never waste a bullet or throw a grenade.
@@ -190,19 +193,17 @@ export class ArenaControls {
         return
       }
       if (!game.playing || game.overlay || game.marketOpen) return
-      if (this.isSpectating) {
+      if (this.isWatchingMatch) {
         if (this.locked) {
           game.spectatorLook(e.movementX, e.movementY)
         } else if (this.drag?.id === e.pointerId) {
-          const dx = e.clientX - this.drag.x
-          const dy = e.clientY - this.drag.y
-          this.drag.dist += Math.hypot(dx, dy)
+          game.spectatorLook(e.clientX - this.drag.x, e.clientY - this.drag.y)
           this.drag.x = e.clientX
           this.drag.y = e.clientY
-          game.spectatorLook(dx, dy)
         }
         return
       }
+      if (this.isSpectating) return
       if (
         this.locked ||
         (e.pointerType === 'mouse' && canWalk(game.match) && !this.drag && e.target === this.canvas)
@@ -216,21 +217,7 @@ export class ArenaControls {
     })
     const finish = (e) => {
       this.endMenuStageDrag()
-      if (this.drag?.id === e.pointerId) {
-        const d = this.drag
-        this.drag = null
-        if (
-          e.type === 'pointerup' &&
-          this.isSpectating &&
-          !game.overlay &&
-          !game.marketOpen &&
-          !this.locked &&
-          d.dist < 7
-        ) {
-          if (d.button === 0) game.spectatorCycle(1)
-          else if (d.button === 2) game.spectatorCycle(-1)
-        }
-      }
+      if (this.drag?.id === e.pointerId) this.drag = null
       if (e.pointerType !== 'touch') {
         this.fireDown = !!(e.buttons & 1)
         this.focus = !!(e.buttons & 2)
@@ -294,17 +281,15 @@ export class ArenaControls {
     bindHold('touch-down', 'downHold')
     bindHold('touch-plant', 'interactHold')
   }
-  get isSpectating() {
-    return !!(this.game.playing && this.game.match && this.game.player && !this.game.player.hp)
+  get isWatchingMatch() {
+    return !!(this.game.playing && this.game.match && this.game.watchingMatch)
   }
-  releaseForSpectator() {
-    this.clear()
-    this.nade = null
-    if (document.pointerLockElement === this.canvas) {
-      this.suppressPauseOnUnlock = true
-      document.exitPointerLock()
-    }
-    this.syncCursor()
+  get isSpectating() {
+    return !!(
+      this.game.playing &&
+      this.game.match &&
+      (this.game.watchingMatch || (this.game.player && !this.game.player.hp))
+    )
   }
   freeCamInput() {
     const k = (code) => Number(this.keys.has(code))
@@ -327,12 +312,7 @@ export class ArenaControls {
     )
   }
   get hideOsCursor() {
-    return !!(
-      this.game.playing &&
-      !this.game.overlay &&
-      !this.game.marketOpen &&
-      !this.isSpectating
-    )
+    return !!(this.game.playing && !this.game.overlay && !this.game.marketOpen)
   }
   canPointerLock() {
     return (
@@ -439,6 +419,7 @@ export class ArenaControls {
     if (!this.game.match) return
     if (
       !this.game.overlay &&
+      !this.game.watchingMatch &&
       (e.code === 'KeyB' || (e.code === 'Escape' && this.game.marketOpen))
     ) {
       e.preventDefault()
@@ -475,17 +456,9 @@ export class ArenaControls {
       if (!down && this.game.overlay === 'tab') this.game.resume(false)
       return
     }
-    if (
-      this.game.overlay ||
-      !/^(Key[WASDFRCEQGVH]|Arrow(Up|Down|Left|Right)|Digit[1-9]|Bracket(Left|Right)|Space|ShiftLeft|ShiftRight)$/.test(
-        e.code
-      )
-    )
-      return
-    if (this.isSpectating) {
-      if (e.target instanceof HTMLButtonElement && e.code === 'Space') {
-        e.target.blur()
-      }
+    if (this.isWatchingMatch && !this.game.overlay) {
+      if (!/^(Key[WASDCQEFV]|Arrow(Up|Down|Left|Right)|Space|ShiftLeft|ShiftRight)$/.test(e.code))
+        return
       e.preventDefault()
       if (!down) {
         this.keys.delete(e.code)
@@ -494,40 +467,19 @@ export class ArenaControls {
       this.keys.add(e.code)
       if (e.repeat) return
       this.game.audio.unlock()
-      if (e.code === 'KeyV') {
-        this.game.spectatorCycleMode()
+      if (e.code === 'KeyF' || e.code === 'KeyV') {
+        this.game.spectatorToggleFreeCam()
         return
       }
       if (e.code === 'Space' && this.game.spectator?.mode !== 'free') {
-        this.game.spectatorCycleMode()
+        this.game.spectatorToggleFreeCam()
         return
-      }
-      if (e.code === 'KeyH') {
-        this.game.action('dismiss-report')
-        return
-      }
-      if (
-        e.code === 'BracketLeft' ||
-        (e.code === 'KeyQ' && this.game.spectator?.mode !== 'free') ||
-        (e.code === 'ArrowLeft' && this.game.spectator?.mode === 'first')
-      ) {
-        this.game.spectatorCycle(-1)
-        return
-      }
-      if (
-        e.code === 'BracketRight' ||
-        (e.code === 'KeyE' && this.game.spectator?.mode !== 'free') ||
-        (e.code === 'ArrowRight' && this.game.spectator?.mode === 'first')
-      ) {
-        this.game.spectatorCycle(1)
-        return
-      }
-      if (/^Digit[1-9]$/.test(e.code)) {
-        this.game.spectatorSelectIndex(Number(e.code.slice(-1)) - 1)
       }
       return
     }
     if (
+      this.game.overlay ||
+      this.isSpectating ||
       !/^(Key[WASDFRCEQG]|Arrow(Up|Down|Left|Right)|Digit[1-5]|Space|ShiftLeft|ShiftRight)$/.test(
         e.code
       )

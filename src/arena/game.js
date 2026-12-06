@@ -149,6 +149,7 @@ class ArenaGame {
     this.spectator = new SpectatorController()
     this.specSnapshot = null
     this.wasSpectating = false
+    this.watchingMatch = false
     this.lastDoorRound = 0
     this.stepDist = 0
     this.lastStepPos = null
@@ -420,10 +421,12 @@ class ArenaGame {
           level: byId('bot-level').value
         })
       }
+      const watchRoom = e.target.closest('[data-watch-room]')?.dataset.watchRoom
       const actionBtn = e.target.closest('[data-arena]')
       const action = actionBtn?.dataset.arena
       const room = e.target.closest('[data-room]')?.dataset.room
-      if (room) this.join(room)
+      if (watchRoom) this.watch(watchRoom)
+      else if (room) this.join(room)
       else if (action) this.action(action, actionBtn)
     })
     root.addEventListener('change', (e) => {
@@ -434,7 +437,8 @@ class ArenaGame {
       this.onRuleChange(scope, key, value)
     })
     byId('code').addEventListener('input', () => {
-      if (this.latestRooms.length) roomList(this.latestRooms, byId('code').value)
+      const merged = this.mergedRoomList()
+      if (merged.length) roomList(merged, byId('code').value)
     })
     byId('join-form').onsubmit = (e) => {
       e.preventDefault()
@@ -499,9 +503,25 @@ class ArenaGame {
     const code = initParams.get('arena')
     if (code && code !== '1') {
       byId('code').value = code
-      this.notice('Sign in or join the room to play.')
+      if (initParams.get('watch') === '1') {
+        this.watch(code)
+      } else {
+        this.notice('Sign in or join the room to play.')
+      }
     }
     requestAnimationFrame((t) => this.frame(t))
+  }
+  mergedRoomList() {
+    const byCode = new Map()
+    for (const r of this.latestRooms || []) byCode.set(r.code, r)
+    for (const r of this.presence?.liveMatches || []) {
+      if (!byCode.has(r.code)) byCode.set(r.code, r)
+      else {
+        const cur = byCode.get(r.code)
+        byCode.set(r.code, { ...cur, mode: r.mode || cur.mode, state: r.state || cur.state })
+      }
+    }
+    return [...byCode.values()]
   }
   get activeCallsign() {
     return this.auth?.account?.username || this.profile.name
@@ -525,6 +545,14 @@ class ArenaGame {
   refreshHubUi() {
     renderHubPresence(this.presence, this.profile)
     this.updateQueueUi()
+    if (!this.match) {
+      const merged = this.mergedRoomList()
+      const sig = JSON.stringify(merged)
+      if (sig !== this.listSignature && merged.length) {
+        this.listSignature = sig
+        roomList(merged, byId('code')?.value || '')
+      }
+    }
   }
   setModeTab(mode) {
     if (this.homeMode !== mode) trackEvent('mode_select', { map: this.selectedMap, mode })
@@ -1425,7 +1453,7 @@ class ArenaGame {
       this.releaseMarketFocus()
     }
     this.refreshMarket()
-    if (capture && this.playing && !this.controls.isSpectating) this.controls.capture()
+    if (capture && this.playing) this.controls.capture()
   }
   onMenuHover(button) {
     if (!this.marketOpen || !this.match || !this.player) return
@@ -1472,6 +1500,14 @@ class ArenaGame {
   }
   refreshMarket() {
     if (!this.match) return
+    if (this.watchingMatch || !this.player) {
+      this.marketOpen = false
+      byId('hud').classList.remove('arming')
+      this.root.classList.remove('has-market')
+      byId('market-overlay').hidden = true
+      this.controls.syncCursor()
+      return
+    }
     loadoutHud(this.match, this.player, this.marketOpen, {
       inspectGun: this.marketInspectGun,
       previewFinish: this.marketHoverFinish || this.marketPreviewFinish || this.profile?.loadout?.finish,
@@ -1493,44 +1529,31 @@ class ArenaGame {
     }
   }
   spectatorCycle(delta) {
-    if (!this.playing || !this.match || !this.player) return
-    this.spectator.cycleTarget(this.match, this.player, this.practice, delta, this.now)
+    if (!this.playing || !this.match || (!this.player && !this.watchingMatch)) return
+    this.spectator.cycleTarget(this.match, this.player || null, delta, this.watchingMatch)
     this.lastHud = 0
   }
-  spectatorSelectId(playerId) {
-    if (!this.playing || !this.match || !this.player || !playerId) return
-    this.spectator.selectTarget(this.match, this.player, this.practice, playerId, this.now)
-    this.lastHud = 0
-  }
-  spectatorSelectIndex(index) {
-    if (!this.playing || !this.match || !this.player) return
-    this.spectator.selectIndex(this.match, this.player, this.practice, index, this.now)
-    this.lastHud = 0
-  }
-  spectatorSetMode(mode) {
-    if (!this.playing || !this.match || !this.player) return
-    this.spectator.setMode(mode, this.match, this.player, this.practice, this.now, this.currentEyePose())
-    this.lastHud = 0
-  }
-  spectatorCycleMode() {
-    if (!this.playing || !this.match || !this.player) return
-    this.spectator.cycleMode(this.match, this.player, this.practice, this.now, this.currentEyePose())
+  spectatorToggleFreeCam() {
+    if (!this.playing || !this.match || !this.watchingMatch) return
+    this.spectator.toggleFreeCam(this.match, null, true, this.currentEyePose())
     this.lastHud = 0
   }
   spectatorLook(dx, dy) {
-    if (!this.playing || !this.match || !this.player || this.player.hp) return
+    if (!this.playing || !this.match || !this.watchingMatch) return
     this.spectator.look(dx, dy)
   }
   spectatorZoom(deltaY) {
-    if (!this.playing || !this.match || !this.player || this.player.hp) return
+    if (!this.playing || !this.match || !this.watchingMatch) return
     this.spectator.zoom(deltaY)
   }
   action(key, button = null) {
     if (key === 'finish-market') return this.setMarket(false, true)
     if (key === 'market' && this.match) {
+      if (this.watchingMatch) return
       if (this.overlay) this.resume(false)
       return this.setMarket(!this.marketOpen, true)
     }
+    if (key === 'watch-code') return this.watch(byId('code').value)
     if (key === 'city') return backToCity()
     if (key === 'sound') {
       this.audio.toggle()
@@ -1631,16 +1654,6 @@ class ArenaGame {
     if (key === 'refresh') this.refreshRooms()
     if (key === 'aim') this.controls.focus = !this.controls.focus
     if (key === 'crouch') this.controls.crouchToggle = !this.controls.crouchToggle
-    if (key === 'spec-prev') this.spectatorCycle(-1)
-    if (key === 'spec-next') this.spectatorCycle(1)
-    if (key === 'spec-mode-first') this.spectatorSetMode('first')
-    if (key === 'spec-mode-third') this.spectatorSetMode('third')
-    if (key === 'spec-mode-free') this.spectatorSetMode('free')
-    if (key === 'spec-pick') this.spectatorSelectId(button?.dataset?.playerId)
-    if (key === 'dismiss-report') {
-      const rep = byId('report')
-      if (rep) rep.hidden = true
-    }
     if (key === 'nade-smoke' || key === 'nade-flash' || key === 'nade-frag') {
       const t = key.slice(5)
       if (matchMedia('(pointer:coarse)').matches) {
@@ -1666,8 +1679,9 @@ class ArenaGame {
       if (!res.ok) throw new Error()
       const { rooms } = await res.json()
       this.latestRooms = rooms
-      const signature = JSON.stringify(rooms)
-      if (signature !== this.listSignature) roomList(rooms, byId('code')?.value || '')
+      const merged = this.mergedRoomList()
+      const signature = JSON.stringify(merged)
+      if (signature !== this.listSignature) roomList(merged, byId('code')?.value || '')
       this.listSignature = signature
     } catch {
       this.listSignature = null
@@ -1701,6 +1715,7 @@ class ArenaGame {
     this.spectator.reset()
     this.specSnapshot = null
     this.wasSpectating = false
+    this.watchingMatch = false
     const flashEl = byId('flash')
     if (flashEl) flashEl.style.opacity = '0'
     const smokeEl = byId('smoke-veil')
@@ -1869,26 +1884,49 @@ class ArenaGame {
     }
     this.cancelQueue()
     trackEvent('room_join', { map: this.selectedMap, mode: 'friendly', meta: { code } })
-    this.connect(code)
+    this.connect(code, { spectate: false })
   }
-  connect(code) {
+  watch(value) {
+    if (this.busy || !this.onlineAvailable()) return
+    const raw = String(value || '').trim()
+    let code = parseCode(raw)
+    if (!validCode(code)) {
+      const merged = this.mergedRoomList()
+      const q = raw.toLowerCase()
+      const picked = q
+        ? merged.find((r) => `${r.code} ${arenaMap(r.map).name} ${r.state}`.toLowerCase().includes(q))
+        : merged.find((r) => r.state === 'Running') || merged[0]
+      if (picked) code = picked.code
+    }
+    if (!validCode(code)) {
+      byId('code').focus()
+      this.notice('Enter a room code or pick a live room to watch.')
+      return
+    }
+    this.cancelQueue()
+    this.connect(code, { spectate: true })
+  }
+  connect(code, { spectate = false } = {}) {
     const url = new URL('/api/arenas/' + code + '/socket', base)
     url.searchParams.set('arsenal', '2')
     url.searchParams.set('maps', '4')
     url.searchParams.set('key', this.profile.key)
     url.searchParams.set('name', this.activeCallsign)
+    if (spectate) url.searchParams.set('spectate', '1')
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = (this.socket = new WebSocket(url))
     this.code = code
+    this.watchingMatch = !!spectate
     this.localSettlement = null
     this.setBusy(true)
-    this.notice('Joining arena…')
+    this.notice(spectate ? 'Connecting to watch match…' : 'Joining arena…')
     this.deadline = setTimeout(() => ws.close(4000, 'Connection timed out.'), 12000)
     ws.onmessage = (e) => {
       if (ws !== this.socket) return
       const m = JSON.parse(e.data)
       if (m.t === 'welcome') {
         this.id = m.id
+        this.watchingMatch = !!(m.spectating || spectate)
         return
       }
       if (m.t !== 'arena' || !this.id) return
@@ -1902,14 +1940,18 @@ class ArenaGame {
           : this.offset + (sample - this.offset) * 0.15
       this.match = m.match
       const p = this.player
-      if (!p) return
+      if (!p && !this.watchingMatch) return
       if (this.busy) {
         this.setBusy(false)
         this.notice('')
-        history.replaceState(null, '', arenaUrl(code, arenaMap(this.match.map).id))
-        this.sendHub({ t: 'status', status: 'in-match', mode: this.match.mode, roomCode: code })
+        const nextUrl = arenaUrl(code, arenaMap(this.match.map).id)
+        if (this.watchingMatch) nextUrl.searchParams.set('watch', '1')
+        history.replaceState(null, '', nextUrl)
+        if (!this.watchingMatch) {
+          this.sendHub({ t: 'status', status: 'in-match', mode: this.match.mode, roomCode: code })
+        }
       }
-      const settled = this.match.settlement?.[this.id]
+      const settled = !this.watchingMatch ? this.match.settlement?.[this.id] : null
       if (settled?.profile && phase !== 'finished') {
         this.profile = mergeServerProfile(this.profile, settled.profile)
         this.refreshProfileUi()
@@ -1923,27 +1965,32 @@ class ArenaGame {
       ) {
         this.sync(phase, round)
       }
-      this.predicted = { ...p, ...(p.nades ? { nades: { ...p.nades } } : {}) }
-      this.predictedBoat = this.match.boat ? { ...this.match.boat } : null
-      this.predictedHeli = this.match.heli ? { ...this.match.heli } : null
-      this.predictedBomb = this.match.bomb ? { ...this.match.bomb } : null
-      this.pending = this.pending.filter((cmd) => cmd.seq > p.ack && cmd.round === this.match.round)
-      if (canWalk(this.match) && p.hp) {
-        const predMatch =
-          this.predictedBoat || this.predictedHeli || this.predictedBomb
-            ? {
-                ...this.match,
-                ...(this.predictedBoat ? { boat: this.predictedBoat } : {}),
-                ...(this.predictedHeli ? { heli: this.predictedHeli } : {}),
-                ...(this.predictedBomb ? { bomb: this.predictedBomb } : {})
-              }
-            : this.match
-        for (const cmd of this.pending) {
-          walk(this.predicted, cmd, predMatch, Math.max(m.now, cmd.at))
-          if (cmd.throwNade && this.predicted.nades?.[cmd.throwNade] > 0) {
-            this.predicted.nades[cmd.throwNade]--
+      if (p) {
+        this.predicted = { ...p, ...(p.nades ? { nades: { ...p.nades } } : {}) }
+        this.predictedBoat = this.match.boat ? { ...this.match.boat } : null
+        this.predictedHeli = this.match.heli ? { ...this.match.heli } : null
+        this.predictedBomb = this.match.bomb ? { ...this.match.bomb } : null
+        this.pending = this.pending.filter((cmd) => cmd.seq > p.ack && cmd.round === this.match.round)
+        if (canWalk(this.match) && p.hp) {
+          const predMatch =
+            this.predictedBoat || this.predictedHeli || this.predictedBomb
+              ? {
+                  ...this.match,
+                  ...(this.predictedBoat ? { boat: this.predictedBoat } : {}),
+                  ...(this.predictedHeli ? { heli: this.predictedHeli } : {}),
+                  ...(this.predictedBomb ? { bomb: this.predictedBomb } : {})
+                }
+              : this.match
+          for (const cmd of this.pending) {
+            walk(this.predicted, cmd, predMatch, Math.max(m.now, cmd.at))
+            if (cmd.throwNade && this.predicted.nades?.[cmd.throwNade] > 0) {
+              this.predicted.nades[cmd.throwNade]--
+            }
           }
         }
+      } else {
+        this.predicted = this.predictedBoat = this.predictedHeli = this.predictedBomb = null
+        this.pending = []
       }
       this.effects(m.events)
     }
@@ -2011,9 +2058,11 @@ class ArenaGame {
       this.controls.clear()
       this.controls.nade = null
       this.marketOpen = false
-      this.controls.yaw = me.yaw
-      this.controls.pitch = me.pitch
-      this.controls.gun = me.gun
+      if (me) {
+        this.controls.yaw = me.yaw
+        this.controls.pitch = me.pitch
+        this.controls.gun = me.gun
+      }
       this.batch = []
       this.pending = []
       this.localShotCredits = 0
@@ -2035,42 +2084,44 @@ class ArenaGame {
       if (s.phase === 'live' || s.phase === 'result' || s.phase === 'finished')
         this.audio.play(s.map === 'breakwater' && s.phase === 'live' ? 'harbor horn' : 'round')
       if (s.phase === 'result' || s.phase === 'finished') {
-        this.audio.roundSting(s.winner != null && s.winner === me?.team)
+        if (me) this.audio.roundSting(s.winner != null && s.winner === me.team)
         this.telemetry.recordRoundEnd(s, this.now)
         this.refreshMapTelemetry(s.map)
-        const modeLabel = this.matchModeLabel()
-        const roundSec = this.telemetryRoundStart
-          ? Math.max(1, Math.round((performance.now() - this.telemetryRoundStart) / 1000))
-          : 0
-        const atkTeam = s.bomb?.attackerTeam ?? s.raiderTeam ?? 0
-        const sideWon = s.winner == null ? 'draw' : s.winner === atkTeam ? 'atk' : 'def'
-        trackEvent('round_complete', {
-          map: s.map,
-          mode: modeLabel,
-          value: roundSec,
-          meta: { round: s.round || 0, sideWon, bombState: s.bomb?.state || '' }
-        })
-        if (s.phase === 'finished') {
-          const matchSec = this.telemetryMatchStart
-            ? Math.max(1, Math.round((performance.now() - this.telemetryMatchStart) / 1000))
+        if (!this.watchingMatch) {
+          const modeLabel = this.matchModeLabel()
+          const roundSec = this.telemetryRoundStart
+            ? Math.max(1, Math.round((performance.now() - this.telemetryRoundStart) / 1000))
             : 0
-          trackEvent('match_complete', {
+          const atkTeam = s.bomb?.attackerTeam ?? s.raiderTeam ?? 0
+          const sideWon = s.winner == null ? 'draw' : s.winner === atkTeam ? 'atk' : 'def'
+          trackEvent('round_complete', {
             map: s.map,
             mode: modeLabel,
-            value: matchSec,
-            meta: {
-              score: (s.score || [0, 0]).join('-'),
-              winner: s.winner ?? -1,
-              won: me ? s.winner === me.team : false,
-              rounds: s.round || 0,
-              frags: me?.frags || 0,
-              deaths: me?.deaths || 0,
-              plants: this.telemetryMatchPlants || 0,
-              defuses: this.telemetryMatchDefuses || 0,
-              detonations: this.telemetryMatchDetonations || 0,
-              bots: (s.players || []).filter((p) => p.bot).length
-            }
+            value: roundSec,
+            meta: { round: s.round || 0, sideWon, bombState: s.bomb?.state || '' }
           })
+          if (s.phase === 'finished') {
+            const matchSec = this.telemetryMatchStart
+              ? Math.max(1, Math.round((performance.now() - this.telemetryMatchStart) / 1000))
+              : 0
+            trackEvent('match_complete', {
+              map: s.map,
+              mode: modeLabel,
+              value: matchSec,
+              meta: {
+                score: (s.score || [0, 0]).join('-'),
+                winner: s.winner ?? -1,
+                won: me ? s.winner === me.team : false,
+                rounds: s.round || 0,
+                frags: me?.frags || 0,
+                deaths: me?.deaths || 0,
+                plants: this.telemetryMatchPlants || 0,
+                defuses: this.telemetryMatchDefuses || 0,
+                detonations: this.telemetryMatchDetonations || 0,
+                bots: (s.players || []).filter((p) => p.bot).length
+              }
+            })
+          }
         }
       }
       if (s.phase === 'countdown' && s.round === 1 && (!oldPhase || ['lobby', 'finished'].includes(oldPhase))) {
@@ -2084,22 +2135,24 @@ class ArenaGame {
         byId('overlay').hidden = true
         if (document.pointerLockElement) document.exitPointerLock()
       } else if (!oldPhase || ['lobby', 'finished'].includes(oldPhase)) {
-        setTelemetryActivity('gameplay')
+        setTelemetryActivity(this.watchingMatch ? 'spectating' : 'gameplay')
         setTelemetryPage('in_match')
-        this.telemetryMatchStart = performance.now()
-        this.telemetryRoundStart = performance.now()
-        this.telemetryMatchPlants = 0
-        this.telemetryMatchDefuses = 0
-        this.telemetryMatchDetonations = 0
-        trackEvent('match_start', {
-          map: s.map,
-          mode: this.matchModeLabel(),
-          meta: {
-            code: this.code || '',
-            players: s.players?.length || 0,
-            bots: (s.players || []).filter((p) => p.bot).length
-          }
-        })
+        if (!this.watchingMatch) {
+          this.telemetryMatchStart = performance.now()
+          this.telemetryRoundStart = performance.now()
+          this.telemetryMatchPlants = 0
+          this.telemetryMatchDefuses = 0
+          this.telemetryMatchDetonations = 0
+          trackEvent('match_start', {
+            map: s.map,
+            mode: this.matchModeLabel(),
+            meta: {
+              code: this.code || '',
+              players: s.players?.length || 0,
+              bots: (s.players || []).filter((p) => p.bot).length
+            }
+          })
+        }
         byId('world').focus({ preventScroll: true })
       }
     }
@@ -2115,7 +2168,12 @@ class ArenaGame {
     this.controls.syncCursor()
     this.refreshMarket()
     if (this.overlay === 'pause') this.updateBotMenu()
-    if (!this.playing) roomHud(s, me, this.practice, this.code, this.localSettlement, this.now)
+    if (!this.playing)
+      roomHud(s, me, this.practice, this.code, this.localSettlement, this.now, this.watchingMatch)
+    const hudMarketBtn = byId('hud')?.querySelector('[data-arena="market"]')
+    if (hudMarketBtn) hudMarketBtn.hidden = !!this.watchingMatch
+    const pauseMarketBtn = byId('overlay')?.querySelector('[data-arena="market"]')
+    if (pauseMarketBtn) pauseMarketBtn.hidden = !!this.watchingMatch
     if (this.overlay === 'board' || this.overlay === 'tab')
       renderRoster(byId('score-list'), s, this.id, true)
   }
@@ -2139,8 +2197,9 @@ class ArenaGame {
     byId('score-list').hidden = !scores
     if (scores) renderRoster(byId('score-list'), this.match, this.id, true)
     this.refreshMapTelemetry(this.match.map)
-    byId('game-mode').textContent =
-      this.match.mode === 'competitive'
+    byId('game-mode').textContent = this.watchingMatch
+      ? 'Watching · Room ' + this.code
+      : this.match.mode === 'competitive'
         ? 'Competitive · Ranked'
         : this.match.rivals
           ? 'Rivals · Unranked vs bots'
@@ -2159,7 +2218,7 @@ class ArenaGame {
     byId('overlay').hidden = true
     this.controls.clear()
     byId('world').focus({ preventScroll: true })
-    if (capture && !this.controls.isSpectating) this.controls.capture()
+    if (capture) this.controls.capture()
   }
   effects(events) {
     if (performance.now() > this.localShotUntil) this.localShotCredits = 0
@@ -2298,7 +2357,6 @@ class ArenaGame {
       if (!predictedAlready) {
         const watchedPov = !!(
           this.specSnapshot?.active &&
-          this.specSnapshot.mode === 'first' &&
           this.specSnapshot.target?.id === e.id
         )
         this.view.shot(e, local || watchedPov)
@@ -2364,9 +2422,10 @@ class ArenaGame {
     }
   }
   step() {
-    if (!this.playing || (this.practice && this.overlay)) return
+    if (!this.playing || this.watchingMatch || (this.practice && this.overlay)) return
     const s = this.match,
       p = this.player
+    if (!p) return
     if (p.primaryLost) this.controls.gun = 1
     const cmd = this.controls.command(s.round, ++this.seq)
     if (this.marketOpen || !p.hp)
@@ -2621,7 +2680,7 @@ class ArenaGame {
       this.accumulator -= STEP
       this.step()
     }
-    const me = this.practice ? this.player : this.predicted
+    const me = this.watchingMatch ? null : this.practice ? this.player : this.predicted
     const now = this.now
     // Continuous sub-tick render timestamp eliminates 30Hz step judder on 60/120Hz displays for APC convoy & cable cars!
     const renderNow =
@@ -2638,30 +2697,24 @@ class ArenaGame {
           }
         : this.match
     const specSnap = this.playing
-      ? this.spectator.sync(displayMatch, me, this.practice, now, this.currentEyePose())
-      : { active: false, mode: 'first', target: null, deadHold: null, candidates: [], allowedModes: [] }
+      ? this.spectator.sync(displayMatch, me, now, this.watchingMatch, this.currentEyePose())
+      : { active: false, external: false, mode: 'first', target: null, deadHold: null, candidates: [] }
     if (specSnap.active && !this.wasSpectating) {
-      this.controls.releaseForSpectator()
+      this.controls.clear()
+      this.controls.nade = null
       this.lastHud = 0
     } else if (!specSnap.active && this.wasSpectating) {
-      this.controls.syncCursor()
       this.lastHud = 0
     }
     this.wasSpectating = specSnap.active
-    if (specSnap.active && !this.overlay && !this.marketOpen) {
+    if (specSnap.active && this.watchingMatch && specSnap.mode === 'free' && !this.overlay) {
       const fIn = this.controls.freeCamInput()
-      if (specSnap.mode === 'free') {
-        if (fIn.lookX || fIn.lookY) this.spectator.look(fIn.lookX * dt * 520, fIn.lookY * dt * 420)
-        this.spectator.stepFreeCam(dt, fIn, displayMatch.map)
-        specSnap.freePos = { ...this.spectator.freePos }
-        specSnap.freeYaw = this.spectator.freeYaw
-        specSnap.freePitch = this.spectator.freePitch
-        specSnap.freeSpeed = this.spectator.freeSpeed
-      } else if (specSnap.mode === 'third' && (fIn.lookX || fIn.lookY)) {
-        this.spectator.look(fIn.lookX * dt * 520, fIn.lookY * dt * 420)
-        specSnap.orbitYaw = this.spectator.orbitYaw
-        specSnap.orbitPitch = this.spectator.orbitPitch
-      }
+      if (fIn.lookX || fIn.lookY) this.spectator.look(fIn.lookX * dt * 520, fIn.lookY * dt * 420)
+      this.spectator.stepFreeCam(dt, fIn, displayMatch.map)
+      specSnap.freePos = { ...this.spectator.freePos }
+      specSnap.freeYaw = this.spectator.freeYaw
+      specSnap.freePitch = this.spectator.freePitch
+      specSnap.freeSpeed = this.spectator.freeSpeed
     }
     this.specSnapshot = specSnap
 
@@ -2837,29 +2890,35 @@ class ArenaGame {
         if (b.state === 'planted' && this.lastBombState !== 'planted') {
           this.audio.play('bomb-armed', false)
           this.lastBombBeepAt = t
-          this.telemetryMatchPlants = (this.telemetryMatchPlants || 0) + 1
-          trackEvent('bomb_plant', {
-            map: displayMatch.map,
-            mode: this.matchModeLabel(),
-            meta: { site: b.site || '' }
-          })
+          if (!this.watchingMatch) {
+            this.telemetryMatchPlants = (this.telemetryMatchPlants || 0) + 1
+            trackEvent('bomb_plant', {
+              map: displayMatch.map,
+              mode: this.matchModeLabel(),
+              meta: { site: b.site || '' }
+            })
+          }
         } else if (b.state === 'defused' && this.lastBombState !== 'defused') {
           this.audio.play('bomb-defused', false)
-          this.telemetryMatchDefuses = (this.telemetryMatchDefuses || 0) + 1
-          trackEvent('bomb_defuse', {
-            map: displayMatch.map,
-            mode: this.matchModeLabel(),
-            meta: { site: b.site || '' }
-          })
+          if (!this.watchingMatch) {
+            this.telemetryMatchDefuses = (this.telemetryMatchDefuses || 0) + 1
+            trackEvent('bomb_defuse', {
+              map: displayMatch.map,
+              mode: this.matchModeLabel(),
+              meta: { site: b.site || '' }
+            })
+          }
         } else if (b.state === 'detonated' && this.lastDetonatedRound !== displayMatch.round) {
           this.lastDetonatedRound = displayMatch.round
           this.audio.play('bomb-blast')
-          this.telemetryMatchDetonations = (this.telemetryMatchDetonations || 0) + 1
-          trackEvent('bomb_detonate', {
-            map: displayMatch.map,
-            mode: this.matchModeLabel(),
-            meta: { site: b.site || '' }
-          })
+          if (!this.watchingMatch) {
+            this.telemetryMatchDetonations = (this.telemetryMatchDetonations || 0) + 1
+            trackEvent('bomb_detonate', {
+              map: displayMatch.map,
+              mode: this.matchModeLabel(),
+              meta: { site: b.site || '' }
+            })
+          }
         }
         this.lastBombState = b.state
 
@@ -2873,25 +2932,21 @@ class ArenaGame {
         }
       }
     }
-    if (this.playing && me && t - this.lastHud > 82) {
+    if (this.playing && (me || this.watchingMatch) && t - this.lastHud > 82) {
       this.lastHud = t
-      if (me.fallHit && now - me.fallHit.at < 700) {
+      if (me?.fallHit && now - me.fallHit.at < 700) {
         this.fallUntil = t + 160
         byId('hit-feedback').textContent = 'Fall damage · ' + me.fallHit.damage + ' HP'
         byId('hit-feedback').classList.remove('head')
       }
       hud(displayMatch, me, now, specSnap, this.practice, this.profile.loadout.reticle, this.controls.nade)
       byId('aim').setAttribute('aria-pressed', String(this.controls.focus))
-      byId('crouch').setAttribute('aria-pressed', String(!!me.crouch))
+      byId('crouch').setAttribute('aria-pressed', String(!!me?.crouch))
     }
-    if (this.playing && me) {
-      const aimSubj = me.hp
-        ? me
-        : specSnap.active && specSnap.mode === 'first'
-          ? specSnap.target
-          : null
+    if (this.playing && (me || this.watchingMatch)) {
+      const aimSubj = me?.hp ? me : specSnap.active && specSnap.mode === 'first' ? specSnap.target : null
       if (aimSubj) {
-        const ownAim = aimSubj.id === me.id
+        const ownAim = !!(me && aimSubj.id === me.id)
         const gear = guns[equipped(aimSubj)],
           heat = heatAt(aimSubj, now),
           airborne = isAirborne(aimSubj, displayMatch),
@@ -2965,7 +3020,7 @@ class ArenaGame {
       pitch: this.controls.pitch,
       time: this.time,
       dt,
-      move: this.overlay ? 0 : moveSpeedFactor(me, displayMatch, this.controls.focus),
+      move: this.overlay || !me ? 0 : moveSpeedFactor(me, displayMatch, this.controls.focus),
       focus: this.controls.focus,
       now: renderNow,
       heldNade: this.controls.nade,

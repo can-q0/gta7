@@ -451,6 +451,7 @@ export class MatchHub extends DurableObject {
     }
     const current = this.ensureProfile(key)
     if (!current) return null
+    // Authenticated account usernames are managed by the account record, not free-form callsign edits
     const name = !owner && patch.name ? sanitizeCallsign(patch.name, current.name) : current.name
     const loadout = sanitizeLoadout(
       {
@@ -984,11 +985,24 @@ export class MatchHub extends DurableObject {
     let roomPlayers = 0
     let activeMatches = 0
     let openFriendlyRooms = 0
+    const liveMatches = []
     for (const r of this.rooms.values()) {
       roomPlayers += r.players
       if (r.phase === 'live' || r.phase === 'countdown' || r.phase === 'result') activeMatches++
       if (r.mode === 'friendly' && r.publicMatch && r.phase === 'lobby' && r.players < 8)
         openFriendlyRooms++
+      const watchable = !!(r.players > 0 && (r.publicMatch || r.mode === 'competitive'))
+      if (watchable && r.phase !== 'finished') {
+        liveMatches.push({
+          code: r.code,
+          map: r.map || 'drydock',
+          mode: r.mode || 'friendly',
+          state: r.phase === 'lobby' ? 'Lobby' : 'Running',
+          players: r.players,
+          humans: r.humans ?? r.players,
+          capacity: 8
+        })
+      }
       // Ensure players in rooms without a hub socket are still counted
       for (const p of r.roster || []) {
         const id = p.key || 'room-' + r.code + '-' + p.name
@@ -998,11 +1012,16 @@ export class MatchHub extends DurableObject {
             rp: p.rp ?? DEFAULT_RP,
             rank: rankForRp(p.rp ?? DEFAULT_RP),
             status: 'in-match',
-            mode: r.mode
+            mode: r.mode,
+            ...(watchable ? { roomCode: r.code, map: r.map || 'drydock' } : {})
           })
         } else {
           seen.get(id).status = 'in-match'
           seen.get(id).mode = r.mode
+          if (watchable) {
+            seen.get(id).roomCode = r.code
+            seen.get(id).map = r.map || 'drydock'
+          }
         }
       }
     }
@@ -1018,6 +1037,7 @@ export class MatchHub extends DurableObject {
       inQueue: { competitive: compQueue, friendly: friendlyQueue },
       activeMatches,
       openFriendlyRooms,
+      liveMatches: liveMatches.slice(0, 12),
       onlineList,
       leaderboard: this.leaderboard(25),
       season: seasonCountdown(now),

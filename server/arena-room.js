@@ -61,11 +61,16 @@ export class ArenaRoom extends DurableObject {
       ? JSON.parse(this.sql.exec('SELECT data FROM meta WHERE id=1').one().data)
       : {}
     this.peers = new Map()
+    this.spectators = new Map()
+    this.spectatorsPeak = 0
     this.bots = new ArenaBots()
     const now = Date.now()
     for (const ws of ctx.getWebSockets()) {
-      const id = ws.deserializeAttachment()?.id
-      if (id && ws.readyState === 1) this.attach(id, ws, now)
+      const att = ws.deserializeAttachment()
+      if (att?.id && ws.readyState === 1) {
+        if (att.spectate) this.attachSpectator(att.id, ws)
+        else this.attach(att.id, ws, now)
+      }
     }
     if (this.match) {
       for (const p of [...this.match.players]) {
@@ -163,6 +168,7 @@ export class ArenaRoom extends DurableObject {
             startedAt: this.match.matchStartedAt || createdAt,
             durationSec,
             terminationReason: 'completed',
+            spectatorsPeak: Math.max(this.spectatorsPeak || 0, this.spectators?.size || 0),
             players: this.match.players.map((p) => {
               const s = this.match.settlement?.[p.id]
               const rpBefore = rpBeforeMap.get(p.id) ?? p.rp ?? 1000
@@ -199,6 +205,29 @@ export class ArenaRoom extends DurableObject {
       count: 0
     })
   }
+  attachSpectator(id, ws) {
+    this.spectators.set(id, {
+      ws,
+      arsenal: !!ws.deserializeAttachment()?.arsenal
+    })
+    this.spectatorsPeak = Math.max(this.spectatorsPeak || 0, this.spectators.size)
+  }
+  arenaPayload(now, events = []) {
+    const competitive = this.match.mode === 'competitive'
+    // In competitive matches, strip bot flags with a shallow clone so V8 uses native fast JSON.stringify.
+    const matchOut = competitive
+      ? {
+          ...this.match,
+          compWaves: undefined,
+          players: this.match.players.map((p) => {
+            if (p.bot === undefined) return p
+            const { bot: _b, ...rest } = p
+            return rest
+          })
+        }
+      : this.match
+    return { t: 'arena', now, match: matchOut, events, spectators: this.spectators.size }
+  }
   async create(publicCode = null, map, options = {}) {
     if (this.match) return false
     this.sql.exec('CREATE TABLE IF NOT EXISTS match(id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
@@ -207,11 +236,11 @@ export class ArenaRoom extends DurableObject {
     this.match.publicCode = publicCode
     this.meta = {
       code: options?.code || publicCode || '',
+      createdAt: Date.now(),
       autoStart: !!options?.autoStart,
       expectedCount: Number(options?.expectedCount) || 0,
       teamMap: options?.teamMap || {},
-      publicMatch: !!(options?.publicMatch || publicCode),
-      createdAt: Date.now()
+      publicMatch: !!(options?.publicMatch || publicCode)
     }
     this.sql.exec('INSERT OR REPLACE INTO meta(id,data) VALUES(1,?)', JSON.stringify(this.meta))
     this.save(Date.now())
@@ -325,6 +354,28 @@ export class ArenaRoom extends DurableObject {
       ws.close(4004, 'Refresh the game to join Breakwater.')
       return new Response(null, { status: 101, webSocket: client })
     }
+    if (url.searchParams.get('spectate') === '1') {
+      if (!this.match) {
+        ws.close(4004, 'Room not found.')
+      } else if (this.spectators.size >= 16) {
+        ws.close(4003, 'Spectator slots are full.')
+      } else {
+        const specId = 'spec-' + crypto.randomUUID()
+        const arsenal = url.searchParams.get('arsenal') === '2'
+        ws.serializeAttachment({ id: specId, spectate: true, arsenal })
+        this.attachSpectator(specId, ws)
+        ws.send(JSON.stringify({ t: 'welcome', id: specId, spectating: true }))
+        const payload = this.arenaPayload(now)
+        ws.send(
+          arsenal
+            ? JSON.stringify(payload)
+            : JSON.stringify(payload, (k, v) =>
+                k === 'primary' || k === 'weapon' ? (legacyModel[v] ?? v) : v
+              )
+        )
+      }
+      return new Response(null, { status: 101, webSocket: client })
+    }
     const key = url.searchParams.get('key') || ''
     const rawName = url.searchParams.get('name') || ''
     let fighterMeta = {}
@@ -427,37 +478,30 @@ export class ArenaRoom extends DurableObject {
   frame(now, events = []) {
     this.scheduleBots()
     if (this.match.publicCode) this.ctx.waitUntil(this.publishListing(now))
-    const competitive = this.match.mode === 'competitive'
-    // In competitive matches, strip bot flags with a shallow clone so V8 uses native fast JSON.stringify.
-    const matchOut = competitive
-      ? {
-          ...this.match,
-          compWaves: undefined,
-          players: this.match.players.map((p) => {
-            if (p.bot === undefined) return p
-            const { bot: _b, ...rest } = p
-            return rest
-          })
-        }
-      : this.match
-    const payload = { t: 'arena', now, match: matchOut, events }
+    const payload = this.arenaPayload(now, events)
     const message = JSON.stringify(payload)
     let legacy
-    for (const { ws, arsenal } of this.peers.values()) {
-      if (ws.readyState !== 1) continue
-      if (arsenal) ws.send(message)
-      else {
-        // Older tabs only have models for the original four weapon IDs.
-        legacy ??= JSON.stringify(payload, (key, value) =>
-          key === 'primary' || key === 'weapon' ? (legacyModel[value] ?? value) : value
-        )
-        ws.send(legacy)
+    const deliver = (group) => {
+      for (const { ws, arsenal } of group) {
+        if (ws.readyState !== 1) continue
+        if (arsenal) ws.send(message)
+        else {
+          // Older tabs only have models for the original four weapon IDs.
+          legacy ??= JSON.stringify(payload, (key, value) =>
+            key === 'primary' || key === 'weapon' ? (legacyModel[value] ?? value) : value
+          )
+          ws.send(legacy)
+        }
       }
     }
+    deliver(this.peers.values())
+    deliver(this.spectators.values())
     this.lastFrame = now
   }
   async webSocketMessage(ws, raw) {
-    const id = ws.deserializeAttachment()?.id,
+    const att = ws.deserializeAttachment()
+    if (att?.spectate) return
+    const id = att?.id,
       peer = this.peers.get(id)
     if (!peer || !this.match || peer.ws !== ws) return
     const now = Date.now(),
@@ -550,7 +594,13 @@ export class ArenaRoom extends DurableObject {
       this.frame(now, events)
   }
   webSocketClose(ws, code) {
-    const id = ws.deserializeAttachment()?.id
+    const att = ws.deserializeAttachment()
+    const id = att?.id
+    if (att?.spectate) {
+      if (this.spectators.get(id)?.ws === ws) this.spectators.delete(id)
+      ws.close(code === 1000 ? 1000 : 1001)
+      return
+    }
     if (this.peers.get(id)?.ws === ws) {
       const now = Date.now()
       this.peers.delete(id)

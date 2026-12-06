@@ -652,7 +652,6 @@ export class ArenaView {
     this.environments = new Map()
     this.eye = new T.PerspectiveCamera(69, 1, 0.22, 950)
     this.cameraTarget = new T.Vector3()
-    this.orbitLook = new T.Vector3()
     this.cameraMode = null
     this.specPrevPos = null
     this.specSpeed = 0
@@ -1566,22 +1565,20 @@ export class ArenaView {
     }
     const displayedZ = (p) => p.z + (raid && p.riding && !boat?.manual ? center - p.boatZ : 0)
     const specActive = !!(spectator?.active && !overview)
-    const specMode = specActive ? spectator.mode : null
-    const specTarget = specActive ? spectator.target : null
-    const specDeadHold = specActive ? spectator.deadHold : null
+    const freeCamSpec = !!(specActive && spectator.external && spectator.mode === 'free' && spectator.freePos)
+    const specTarget = specActive && !freeCamSpec ? spectator.target : null
+    const specDeadHold = specActive && !freeCamSpec ? spectator.deadHold : null
     const subject =
       !overview &&
       (me?.hp
         ? me
         : specActive
-          ? specMode === 'free'
+          ? freeCamSpec
             ? null
             : specTarget
           : match.players.find((p) => p.id !== id && p.team === me?.team && p.hp))
     const vision = !!(subject && subject.id === id)
-    const firstPersonSpec = !!(specActive && specMode === 'first' && subject)
-    const thirdPersonSpec = !!(specActive && specMode === 'third' && subject)
-    const freeCamSpec = !!(specActive && specMode === 'free')
+    const firstPersonSpec = !!(specActive && !freeCamSpec && subject)
     const alpineCinematic = !!(
       alpineMap &&
       subject &&
@@ -1843,11 +1840,9 @@ export class ArenaView {
       ? 'free'
       : specDeadHold && !subject
         ? 'dead-hold'
-        : thirdPersonSpec
-          ? 'third'
-          : subject
-            ? 'first'
-            : 'overview'
+        : subject
+          ? 'first'
+          : 'overview'
     const nextOwner = subject ? subject.id : freeCamSpec ? '__free__' : specDeadHold ? '__dead__' : null
     if (nextOwner !== this.cameraOwner || desiredCamMode !== this.cameraMode) {
       // Clear stale first-person transient VFX when switching spectator target or camera mode
@@ -1900,13 +1895,11 @@ export class ArenaView {
     const interiorFovBoost = bwInterior ? 6 * (1 - bwDoorEase) : 0
     const nextFov = freeCamSpec
       ? 76
-      : thirdPersonSpec
-        ? 74
-        : specDeadHold && !subject
-          ? 70
-          : subject
-            ? 73 + interiorFovBoost - this.focus * (73 - guns[equipped(subject)].aimFov)
-            : 44
+      : specDeadHold && !subject
+        ? 70
+        : subject
+          ? 73 + interiorFovBoost - this.focus * (73 - guns[equipped(subject)].aimFov)
+          : 44
     if (Math.abs(nextFov - this.eye.fov) > 1e-4) {
       this.eye.fov = nextFov
       this.eye.updateProjectionMatrix()
@@ -1946,81 +1939,10 @@ export class ArenaView {
       const hitDist = wallDistance([pivotX, pivotY, pivotZ], [dirX, dirY, dirZ], match.map)
       const safeDist = Math.max(0.9, Math.min(rawDist, hitDist - 0.35))
       this.cameraTarget.set(pivotX + dirX * safeDist, pivotY + dirY * safeDist, pivotZ + dirZ * safeDist)
-      if (this.cameraMode === 'dead-hold' && this.cameraRound === match.round) {
-        this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 8))
-      } else {
-        this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 12))
-      }
+      this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 10))
       this.eye.lookAt(pivotX, (dp.y || 0) + 0.75, pivotZ)
       this.cameraOwner = '__dead__'
       this.cameraMode = 'dead-hold'
-      this.cameraRound = match.round
-      this.cameraDeckZ = null
-    } else if (subject && thirdPersonSpec) {
-      const manualOnDeck = !!(raid && boat && boat.manual && subject.riding)
-      const subjLoc = manualOnDeck ? riderLocal(subject) : null
-      const subjWorld = manualOnDeck ? boatWorld(boat, subjLoc.x, subjLoc.z) : null
-      const pilotingHeli = !!(heliMap && heli && subject.inHeli && subject.piloting)
-      const ridingHeli = !!(heliMap && heli && subject.inHeli && !subject.piloting)
-      let px = subjWorld ? subjWorld.x : subject.x
-      let py = subject.y + deckLift(subject, subjLoc) + eyeHeight(subject) + 0.14
-      let pz = subjWorld ? subjWorld.z : displayedZ(subject)
-      if (alpineMap && subject.inCableCar && alpineCar) {
-        const bay = CABLE_BAYS[subject.cableBay || 0] || CABLE_BAYS[0]
-        px = bay.x + (subject.cabinLx || 0)
-        py = alpineCar.y + eyeHeight(subject) + 0.2
-        pz = alpineCar.z + (subject.cabinLz || 0)
-      } else if (bwMap && subject.inApc && bwConvoy) {
-        const v = bwConvoy.vehicles[subject.apcIndex || 0] || bwConvoy.vehicles[0]
-        const pt = apcWorldPoint(v, subject.apcLx || 0, subject.apcLz || 0)
-        px = pt.x
-        py = BLACKWATER_APC_FLOOR_Y + 1.85 + v.bounce
-        pz = pt.z
-      } else if (pilotingHeli) {
-        px = heli.x
-        py = (heli.y || 0) + 2.2
-        pz = heli.z
-      } else if (ridingHeli) {
-        const seat = HELI_CABIN_SEATS[(subject.heliSeat || 0) % HELI_CABIN_SEATS.length]
-        const hw = heliWorld(heli, seat.x, seat.y, seat.z)
-        px = hw.x
-        py = hw.y + eyeHeight(subject)
-        pz = hw.z
-      }
-      const oYaw = spectator.orbitYaw ?? subject.yaw ?? 0
-      const oPitch = spectator.orbitPitch ?? -0.24
-      const baseDist = pilotingHeli ? Math.max(spectator.orbitDist || 3.8, 10.5) : spectator.orbitDist || 3.8
-      // Orbit arm extends backward along +Z rotated by oYaw/oPitch, plus subtle right-shoulder offset
-      const cosP = Math.cos(oPitch)
-      const sinP = Math.sin(oPitch)
-      const sinY = Math.sin(oYaw)
-      const cosY = Math.cos(oYaw)
-      const shoulder = pilotingHeli ? 0 : 0.42
-      const offX = sinY * cosP * baseDist + cosY * shoulder
-      const offY = -sinP * baseDist
-      const offZ = cosY * cosP * baseDist - sinY * shoulder
-      const offLen = Math.hypot(offX, offY, offZ) || 1
-      const hitDist = wallDistance([px, py, pz], [offX / offLen, offY / offLen, offZ / offLen], match.map)
-      const safeDist = Math.max(0.65, Math.min(offLen, hitDist - 0.34))
-      const scaleDist = safeDist / offLen
-      const camX = px + offX * scaleDist
-      const camZ = pz + offZ * scaleDist
-      const floorFloor = alpineMap
-        ? (alpineFloorAt(camX, camZ, py)?.y ?? 0)
-        : bwMap
-          ? (blackwaterFloorAt(camX, camZ, py)?.y ?? 0)
-          : 0
-      const camY = Math.max(floorFloor + 0.35, py + offY * scaleDist)
-      this.cameraTarget.set(camX, camY, camZ)
-      const sameThird =
-        this.cameraOwner === subject.id && this.cameraMode === 'third' && this.cameraRound === match.round
-      if (sameThird) this.eye.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 18))
-      else this.eye.position.copy(this.cameraTarget)
-      // Look slightly ahead of shoulder in orbit direction so aiming line stays centered
-      this.orbitLook.set(px - sinY * 2.2, py + sinP * 1.4 - 0.14, pz - cosY * 2.2)
-      this.eye.lookAt(this.orbitLook)
-      this.cameraOwner = subject.id
-      this.cameraMode = 'third'
       this.cameraRound = match.round
       this.cameraDeckZ = null
     } else if (subject) {
