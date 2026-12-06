@@ -262,12 +262,12 @@ export function makeScreen() {
           </div>
           <button id="ar-season-banner" type="button" data-arena="rewards" class="ar-season-banner" title="View monthly season prize pool and results">
             <div class="ar-season-top">
-              <span class="ar-season-tag"><i class="ar-season-dot" aria-hidden="true"></i><b id="ar-season-title">SEASON 1 · JAN 1</b></span>
-              <span id="ar-season-pool" class="ar-season-pool">$${SEASON_PRIZE_POOL.toLocaleString('en-US')} POOL</span>
+              <span class="ar-season-tag"><i class="ar-season-dot" aria-hidden="true"></i><b id="ar-season-title">SEASON 1</b><span id="ar-season-date" class="ar-season-date">JAN 1</span></span>
+              <span id="ar-season-pool" class="ar-season-pool">$${SEASON_PRIZE_POOL.toLocaleString('en-US')} PRIZE POOL</span>
             </div>
             <div class="ar-season-mid">
               <div class="ar-season-meta">
-                <small id="ar-season-label">Season 1 starts in</small>
+                <small id="ar-season-label">Launches in</small>
                 <em id="ar-season-sub">Top 10 cash · Month-end payout</em>
               </div>
               <div id="ar-season-clock" class="ar-season-clock" aria-label="Time remaining in ranking season">
@@ -894,20 +894,19 @@ export function updateSeasonCountdown(now = Date.now()) {
   lastSeasonSig = sig
 
   const titleEl = byId('season-title')
-  if (titleEl) {
-    titleEl.textContent =
-      cd.phase === 'upcoming'
-        ? `${cd.label.toUpperCase()} · STARTS JAN 1`
-        : `${cd.label.toUpperCase()} · ${cd.shortMonth.toUpperCase()}`
+  if (titleEl) titleEl.textContent = cd.label.toUpperCase()
+  const dateEl = byId('season-date')
+  if (dateEl) {
+    dateEl.textContent = cd.phase === 'upcoming' ? 'STARTS JAN 1' : cd.shortMonth.toUpperCase()
   }
   const labelEl = byId('season-label')
-  if (labelEl) labelEl.textContent = cd.countdownLabel
+  if (labelEl) labelEl.textContent = cd.phase === 'upcoming' ? 'Launches in' : 'New season in'
   const subEl = byId('season-sub')
   if (subEl)
     subEl.textContent =
       cd.phase === 'upcoming'
-        ? 'Monthly Top 10 cash · Results at month-end'
-        : `Next: ${cd.nextLabel} · Results at month-end`
+        ? 'Top 10 cash · Month-end results'
+        : `Next: ${cd.nextLabel} · Month-end results`
   const dEl = byId('cd-days')
   const hEl = byId('cd-hours')
   const mEl = byId('cd-mins')
@@ -971,17 +970,23 @@ export function renderHubPresence(presence, localProfile, now = Date.now()) {
     const podium = row.pos <= 3 ? ` is-top${row.pos}` : ''
     const prizeHtml = renderPrizeBadge(row.prize)
     if (!row.occupied) {
-      return `<div class="ar-list-row ar-lb-row is-empty${podium}">
-        <span class="ar-list-who"><i class="ar-pos">#${row.pos}</i><span class="ar-open-dot" aria-hidden="true"></span><b class="ar-open-name">Open slot</b></span>
-        <span class="ar-lb-val">${prizeHtml}<em class="ar-open-rp">— RP</em></span>
+      return `<div class="ar-lb-row is-empty${podium}">
+        <i class="ar-pos">#${row.pos}</i>
+        <span class="ar-lb-crest"><span class="ar-open-dot" aria-hidden="true"></span></span>
+        <span class="ar-lb-name"><b class="ar-open-name">Open slot</b></span>
+        <span class="ar-lb-prize">${prizeHtml}</span>
+        <span class="ar-lb-score is-empty"><em class="ar-open-tier">—</em><b class="ar-open-rp">RP</b></span>
       </div>`
     }
     const isMe = pinMe || row.isSelf
     const tag = row.rank?.shortLabel || row.rank?.label || 'BRZ'
     const record = `${row.wins}W–${row.losses}L`
-    return `<div class="ar-list-row ar-lb-row${podium}${isMe ? ' is-me' : ''}" title="${esc(row.name)} · ${record} · ${row.kd.toFixed(2)} K/D">
-      <span class="ar-list-who"><i class="ar-pos">#${row.pos}</i>${rankCrestSvg(row.rank?.id || 'bronze', 14)}<span class="ar-lb-name"><b>${esc(row.name)}${isMe ? ' (You)' : ''}</b><small>${record}</small></span></span>
-      <span class="ar-lb-val">${prizeHtml}<span class="ar-lb-score"><em style="color:${row.rank?.color || '#ffb875'}">${esc(tag)}</em><b>${row.rp}</b></span></span>
+    return `<div class="ar-lb-row${podium}${isMe ? ' is-me' : ''}" title="${esc(row.name)} · ${record} · ${row.kd.toFixed(2)} K/D">
+      <i class="ar-pos">#${row.pos}</i>
+      <span class="ar-lb-crest">${rankCrestSvg(row.rank?.id || 'bronze', 14)}</span>
+      <span class="ar-lb-name"><b>${esc(row.name)}${isMe ? ' (You)' : ''}</b><small>${record}</small></span>
+      <span class="ar-lb-prize">${prizeHtml}</span>
+      <span class="ar-lb-score"><em style="color:${row.rank?.color || '#ffb875'}">${esc(tag)}</em><b>${row.rp}</b></span>
     </div>`
   }
 

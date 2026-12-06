@@ -333,40 +333,44 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  margin-bottom: 9px;
-  padding: 9px 11px 8px;
-  border: 1px solid rgba(255, 204, 117, 0.34);
-  border-top: 2px solid #ffd16e;
-  border-radius: 4px;
+  gap: 9px;
+  margin-bottom: 10px;
+  padding: 11px 12px 12px;
+  border: 1px solid rgba(255, 208, 128, 0.28);
+  border-radius: 5px;
   background:
-    radial-gradient(ellipse at 85% 0%, rgba(255, 194, 92, 0.2), transparent 62%),
-    radial-gradient(ellipse at 12% 100%, rgba(68, 224, 170, 0.12), transparent 60%),
-    linear-gradient(160deg, rgba(24, 34, 38, 0.94), rgba(11, 18, 22, 0.96));
-  box-shadow: 0 8px 22px rgba(4, 9, 12, 0.45), inset 0 1px 0 rgba(255, 240, 198, 0.14);
+    radial-gradient(ellipse 90% 70% at 50% -15%, rgba(255, 198, 98, 0.22), transparent 68%),
+    radial-gradient(ellipse 65% 65% at 100% 100%, rgba(62, 214, 158, 0.12), transparent 65%),
+    linear-gradient(175deg, rgba(22, 32, 36, 0.96), rgba(10, 16, 20, 0.98));
+  box-shadow:
+    0 10px 26px rgba(3, 8, 11, 0.5),
+    inset 0 1px 0 rgba(255, 228, 164, 0.22);
   color: var(--ivory);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
-  transition: border-color .15s, transform .14s, box-shadow .15s;
+  transition: border-color .16s, transform .14s, box-shadow .16s;
 }
 .ar-season-banner::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(115deg, transparent 35%, rgba(255, 226, 152, 0.08) 50%, transparent 65%);
+  background: linear-gradient(115deg, transparent 36%, rgba(255, 228, 160, 0.08) 50%, transparent 64%);
   transform: translateX(-100%);
   animation: ar-season-sheen 6.5s ease-in-out infinite;
   pointer-events: none;
 }
 @keyframes ar-season-sheen {
-  0%, 72%, 100% { transform: translateX(-100%); }
-  88% { transform: translateX(100%); }
+  0%, 74%, 100% { transform: translateX(-100%); }
+  89% { transform: translateX(100%); }
 }
 .ar-season-banner:hover {
-  border-color: rgba(255, 214, 122, 0.72);
+  border-color: rgba(255, 216, 134, 0.62);
   transform: translateY(-1px);
-  box-shadow: 0 10px 26px rgba(4, 9, 12, 0.56), 0 0 16px rgba(255, 196, 98, 0.16);
+  box-shadow:
+    0 12px 30px rgba(3, 8, 11, 0.6),
+    0 0 18px rgba(255, 196, 98, 0.14),
+    inset 0 1px 0 rgba(255, 232, 174, 0.34);
 }
 .ar-season-top {
   display: flex;
@@ -394,46 +398,55 @@
   50% { opacity: 0.45; transform: scale(0.82); }
 }
 .ar-season-tag b {
-  font: 800 11.5px/1 Condensed, sans-serif;
-  letter-spacing: .12em;
-  color: #ffe3a3;
+  font: 800 14px/1 Condensed, sans-serif;
+  letter-spacing: .09em;
+  color: #fff2d2;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.ar-season-date {
+  padding: 2px 5px;
+  border-radius: 2px;
+  background: rgba(255, 206, 122, 0.12);
+  border: 1px solid rgba(255, 206, 122, 0.24);
+  font: 700 8.5px/1.1 Barlow, sans-serif;
+  letter-spacing: .1em;
+  color: #ffd78a;
+  white-space: nowrap;
 }
 .ar-season-pool {
   flex: none;
-  padding: 2px 7px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, rgba(58, 196, 134, 0.24), rgba(26, 98, 68, 0.34));
-  border: 1px solid rgba(110, 240, 178, 0.48);
-  color: #93f7c4;
-  font: 800 9.5px/1.15 Barlow, sans-serif;
-  letter-spacing: .09em;
+  padding: 3px 7px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(58, 196, 134, 0.22), rgba(24, 92, 64, 0.36));
+  border: 1px solid rgba(110, 240, 178, 0.44);
+  color: #96f8c6;
+  font: 800 9.5px/1.1 Barlow, sans-serif;
+  letter-spacing: .08em;
   font-variant-numeric: tabular-nums;
 }
 .ar-season-mid {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding-top: 2px;
 }
 .ar-season-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 #arena .ar-season-meta small {
-  font: 800 9.5px/1.1 Barlow, sans-serif;
+  font: 800 10px/1.1 Barlow, sans-serif;
   letter-spacing: .12em;
   text-transform: uppercase;
-  color: rgba(244, 232, 206, 0.9);
+  color: rgba(246, 234, 208, 0.92);
 }
 .ar-season-meta em {
   font-style: normal;
-  font: 600 9.5px/1.15 Barlow, sans-serif;
-  color: rgba(196, 214, 208, 0.72);
+  font: 600 10px/1.2 Barlow, sans-serif;
+  color: rgba(188, 208, 202, 0.72);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -446,100 +459,109 @@
   font-variant-numeric: tabular-nums;
 }
 .ar-season-clock > span {
-  min-width: 34px;
-  padding: 4px 5px 3px;
+  min-width: 38px;
+  padding: 5px 5px 4px;
   border-radius: 3px;
-  background: rgba(7, 13, 16, 0.86);
-  border: 1px solid rgba(255, 206, 122, 0.26);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: linear-gradient(180deg, rgba(8, 14, 18, 0.92), rgba(14, 22, 26, 0.88));
+  border: 1px solid rgba(255, 208, 128, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.32);
   text-align: center;
 }
 .ar-season-clock b {
   display: block;
-  font: 800 16px/1 Condensed, sans-serif;
+  font: 800 18px/1 Condensed, sans-serif;
   letter-spacing: .04em;
-  color: #ffdd92;
-  text-shadow: 0 0 10px rgba(255, 192, 92, 0.34);
+  color: #ffe096;
+  text-shadow: 0 0 12px rgba(255, 192, 92, 0.36);
 }
 #arena .ar-season-clock small {
   display: block;
   margin-top: 2px;
   font: 700 7.5px/1 Barlow, sans-serif;
-  letter-spacing: .1em;
-  color: rgba(200, 214, 208, 0.62);
+  letter-spacing: .11em;
+  color: rgba(196, 212, 206, 0.62);
 }
 .ar-season-clock > i {
   font-style: normal;
-  font: 800 13px/1 Condensed, sans-serif;
-  color: rgba(255, 206, 122, 0.56);
-  margin-top: -6px;
+  font: 800 14px/1 Condensed, sans-serif;
+  color: rgba(255, 206, 122, 0.5);
+  margin-top: -7px;
 }
 .ar-season-bar {
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.08);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: rgba(255, 255, 255, 0.06);
   overflow: hidden;
 }
 .ar-season-bar b {
   display: block;
   height: 100%;
   width: 20%;
-  border-radius: 2px;
   background: linear-gradient(90deg, #52df9f, #ffd06d 65%, #ff9f54);
-  box-shadow: 0 0 8px rgba(255, 204, 110, 0.45);
+  box-shadow: 0 0 8px rgba(255, 204, 110, 0.5);
   transition: width .4s ease;
 }
 
-/* Always-Visible Top 10 Rows & Cash Prize Badges */
+/* Always-Visible Top 10 Rows & Cash Prize Badges (strict grid alignment) */
 .ar-lb-row {
-  padding: 4px 6px;
+  display: grid;
+  grid-template-columns: 24px 16px minmax(0, 1fr) 46px 76px;
+  align-items: center;
+  column-gap: 6px;
+  padding: 4px 7px;
   margin-bottom: 2px;
-  border-top: 0;
+  border: 1px solid transparent;
   border-radius: 3px;
-  border-left: 2px solid transparent;
   background: rgba(11, 19, 22, 0.44);
+  font-size: 12px;
   transition: background .12s;
 }
 .ar-lb-row:hover { background: rgba(22, 34, 39, 0.68); }
+.ar-lb-row .ar-pos {
+  width: auto;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
 .ar-lb-row.is-top1 {
-  border-left-color: #ffd464;
-  background: linear-gradient(90deg, rgba(255, 212, 100, 0.14), rgba(14, 22, 26, 0.56) 65%);
+  background: linear-gradient(90deg, rgba(255, 212, 100, 0.14), rgba(14, 22, 26, 0.54) 70%);
 }
 .ar-lb-row.is-top2 {
-  border-left-color: #d6e4ec;
-  background: linear-gradient(90deg, rgba(214, 228, 236, 0.11), rgba(14, 22, 26, 0.52) 65%);
+  background: linear-gradient(90deg, rgba(214, 228, 236, 0.11), rgba(14, 22, 26, 0.5) 70%);
 }
 .ar-lb-row.is-top3 {
-  border-left-color: #e89e64;
-  background: linear-gradient(90deg, rgba(232, 158, 100, 0.12), rgba(14, 22, 26, 0.52) 65%);
+  background: linear-gradient(90deg, rgba(232, 158, 100, 0.12), rgba(14, 22, 26, 0.5) 70%);
 }
 .ar-lb-row.is-top1 .ar-pos { color: #ffd970; }
 .ar-lb-row.is-top2 .ar-pos { color: #e2eff6; }
 .ar-lb-row.is-top3 .ar-pos { color: #f2ae78; }
+.ar-lb-row.is-me {
+  background: rgba(242, 201, 107, 0.16);
+  border-color: rgba(242, 201, 107, 0.48);
+}
 .ar-lb-row.is-empty {
   background: rgba(9, 15, 18, 0.28);
-  border-top: 1px dashed rgba(205, 218, 212, 0.08);
 }
-.ar-lb-row.is-empty .ar-pos { opacity: 0.72; }
+.ar-lb-row.is-empty .ar-pos { opacity: 0.68; }
+.ar-lb-crest {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
 .ar-open-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   border: 1px dashed rgba(190, 206, 200, 0.42);
-  flex: none;
 }
 .ar-open-name {
   font-weight: 600 !important;
   font-style: italic;
   color: rgba(182, 198, 192, 0.5);
   font-size: 11px;
-}
-.ar-open-rp {
-  min-width: 48px;
-  text-align: right;
-  font-style: normal;
-  font-size: 10.5px;
-  color: rgba(176, 192, 186, 0.45);
 }
 .ar-lb-name {
   display: flex;
@@ -551,34 +573,60 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 98px;
   font-size: 12px;
 }
 #arena .ar-lb-name small {
-  font: 600 9px/1 Barlow, sans-serif;
+  font: 600 9.5px/1 Barlow, sans-serif;
   letter-spacing: .02em;
   text-transform: none;
-  color: rgba(188, 202, 196, 0.65);
+  color: rgba(188, 202, 196, 0.66);
   white-space: nowrap;
+  flex: none;
+}
+.ar-lb-prize {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.ar-lb-prize .ar-prize-badge {
+  width: 100%;
 }
 .ar-lb-score {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: 1fr 34px;
   align-items: baseline;
-  justify-content: flex-end;
-  gap: 4px;
-  min-width: 56px;
+  column-gap: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
-.ar-lb-score em { font-size: 9.5px; font-weight: 700; }
-.ar-lb-score b { font: 800 12px/1 Barlow, sans-serif; color: var(--ivory); }
+.ar-lb-score em {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #aeb8ae;
+  text-align: right;
+}
+.ar-lb-score b {
+  font: 800 12px/1 Barlow, sans-serif;
+  color: var(--ivory);
+  text-align: right;
+}
+.ar-lb-score.is-empty em,
+.ar-lb-score.is-empty b {
+  font-weight: 600;
+  font-size: 10.5px;
+  color: rgba(176, 192, 186, 0.45);
+}
 
 .ar-prize-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 34px;
-  padding: 2px 6px;
+  min-width: 42px;
+  padding: 2px 5px;
   border-radius: 2px;
-  font: 800 10px/1.1 Barlow, sans-serif;
+  font: 800 10px/1.15 Barlow, sans-serif;
   letter-spacing: .03em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -587,7 +635,7 @@
   background: linear-gradient(180deg, rgba(255, 214, 102, 0.28), rgba(184, 128, 30, 0.34));
   border: 1px solid rgba(255, 218, 114, 0.72);
   color: #ffe594;
-  box-shadow: 0 0 10px rgba(255, 204, 88, 0.24);
+  box-shadow: 0 0 10px rgba(255, 204, 88, 0.22);
 }
 .ar-prize-badge.is-silver {
   background: linear-gradient(180deg, rgba(224, 238, 246, 0.22), rgba(126, 148, 162, 0.28));
