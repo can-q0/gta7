@@ -362,7 +362,7 @@ test('MatchHub tracks active users/players, runs competitive & friendly random m
   const seasonsRes = await fetch(`${base}/api/hub/seasons`)
   assert.equal(seasonsRes.status, 200)
   const seasonsData = await seasonsRes.json()
-  assert.equal(seasonsData.current.prizePool, 1035)
+  assert.equal(seasonsData.current.prizePool, 1350)
   assert.ok(Array.isArray(seasonsData.settled))
   await arenaA.close()
   await arenaB.close()
@@ -425,11 +425,11 @@ test('monthly ranking seasons start Jan 1, compute days/hours/minutes countdowns
   assert.equal(seasonPrizeForRank(2).amount, 300)
   assert.equal(seasonPrizeForRank(3).amount, 200)
   for (let pos = 4; pos <= 10; pos++) {
-    assert.equal(seasonPrizeForRank(pos).amount, 5)
-    assert.equal(seasonPrizeForRank(pos).label, '$5')
+    assert.equal(seasonPrizeForRank(pos).amount, 50)
+    assert.equal(seasonPrizeForRank(pos).label, '$50')
   }
   assert.equal(seasonPrizeForRank(11), null)
-  assert.equal(SEASON_PRIZE_POOL, 1035)
+  assert.equal(SEASON_PRIZE_POOL, 1350)
 
   // Before Jan 1, 2027: counts down to Season 1 launch on Jan 1
   const pre = seasonCountdown(Date.UTC(2026, 11, 6, 13, 56, 0))
@@ -506,7 +506,7 @@ test('Top 10 leaderboard always shows all 10 slots with prize badges whether occ
   assert.equal(partial.slots[2].prize.label, '$200')
   for (let i = 3; i < 10; i++) {
     assert.equal(partial.slots[i].occupied, false)
-    assert.equal(partial.slots[i].prize.label, '$5')
+    assert.equal(partial.slots[i].prize.label, '$50')
   }
   assert.equal(partial.meInTop, true)
   assert.equal(partial.pinnedSelf, null)
@@ -517,7 +517,7 @@ test('Top 10 leaderboard always shows all 10 slots with prize badges whether occ
   assert.equal(offline.slots[0].occupied, true)
   assert.equal(offline.slots[0].isSelf, true)
   assert.equal(offline.slots[9].occupied, false)
-  assert.equal(offline.slots[9].prize.amount, 5)
+  assert.equal(offline.slots[9].prize.amount, 50)
 
   // Full 12-player board where local player is #12: pinned below Top 10
   const twelve = Array.from({ length: 12 }, (_, i) => ({
@@ -565,8 +565,8 @@ test('end-of-month season settlement awards Top 10 cash prizes and records resul
   assert.equal(res.playerRewards[2].prizeUsd, 200)
   assert.equal(res.playerRewards[2].rewardLabel, '$200 cash prize')
   for (let i = 3; i < 10; i++) {
-    assert.equal(res.playerRewards[i].prizeUsd, 5)
-    assert.equal(res.playerRewards[i].rewardLabel, '$5 cash prize')
+    assert.equal(res.playerRewards[i].prizeUsd, 50)
+    assert.equal(res.playerRewards[i].rewardLabel, '$50 cash prize')
   }
   // Players ranked 11+ still receive their monthly result & finish label
   assert.equal(res.playerRewards[10].finalPos ?? res.playerRewards[10].pos, 11)

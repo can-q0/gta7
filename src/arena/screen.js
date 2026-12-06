@@ -1024,7 +1024,7 @@ export function renderRewardsModal(profile, presence = null, now = Date.now()) {
         <div class="ar-sprize-card is-gold"><span>1ST PLACE</span><b>$500</b><small>Cash prize</small></div>
         <div class="ar-sprize-card is-silver"><span>2ND PLACE</span><b>$300</b><small>Cash prize</small></div>
         <div class="ar-sprize-card is-bronze"><span>3RD PLACE</span><b>$200</b><small>Cash prize</small></div>
-        <div class="ar-sprize-card is-cash"><span>4TH – 10TH</span><b>$5</b><small>Cash prize each</small></div>
+        <div class="ar-sprize-card is-cash"><span>4TH – 10TH</span><b>$50</b><small>Cash prize each</small></div>
       </div>`
 
     const myStandingHtml = `

@@ -11,13 +11,13 @@ export const SEASON_PRIZES = Object.freeze([
   Object.freeze({ pos: 1, amount: 500, label: '$500', tier: 'gold', title: '1st Place · $500 Cash Prize' }),
   Object.freeze({ pos: 2, amount: 300, label: '$300', tier: 'silver', title: '2nd Place · $300 Cash Prize' }),
   Object.freeze({ pos: 3, amount: 200, label: '$200', tier: 'bronze', title: '3rd Place · $200 Cash Prize' }),
-  Object.freeze({ pos: 4, amount: 5, label: '$5', tier: 'cash', title: '4th Place · $5 Cash Prize' }),
-  Object.freeze({ pos: 5, amount: 5, label: '$5', tier: 'cash', title: '5th Place · $5 Cash Prize' }),
-  Object.freeze({ pos: 6, amount: 5, label: '$5', tier: 'cash', title: '6th Place · $5 Cash Prize' }),
-  Object.freeze({ pos: 7, amount: 5, label: '$5', tier: 'cash', title: '7th Place · $5 Cash Prize' }),
-  Object.freeze({ pos: 8, amount: 5, label: '$5', tier: 'cash', title: '8th Place · $5 Cash Prize' }),
-  Object.freeze({ pos: 9, amount: 5, label: '$5', tier: 'cash', title: '9th Place · $5 Cash Prize' }),
-  Object.freeze({ pos: 10, amount: 5, label: '$5', tier: 'cash', title: '10th Place · $5 Cash Prize' })
+  Object.freeze({ pos: 4, amount: 50, label: '$50', tier: 'cash', title: '4th Place · $50 Cash Prize' }),
+  Object.freeze({ pos: 5, amount: 50, label: '$50', tier: 'cash', title: '5th Place · $50 Cash Prize' }),
+  Object.freeze({ pos: 6, amount: 50, label: '$50', tier: 'cash', title: '6th Place · $50 Cash Prize' }),
+  Object.freeze({ pos: 7, amount: 50, label: '$50', tier: 'cash', title: '7th Place · $50 Cash Prize' }),
+  Object.freeze({ pos: 8, amount: 50, label: '$50', tier: 'cash', title: '8th Place · $50 Cash Prize' }),
+  Object.freeze({ pos: 9, amount: 50, label: '$50', tier: 'cash', title: '9th Place · $50 Cash Prize' }),
+  Object.freeze({ pos: 10, amount: 50, label: '$50', tier: 'cash', title: '10th Place · $50 Cash Prize' })
 ])
 
 export const SEASON_PRIZE_POOL = SEASON_PRIZES.reduce((sum, p) => sum + p.amount, 0)
@@ -166,7 +166,7 @@ export function buildSeasonSettlement(seasonId, profiles = [], now = Date.now())
     const rewardLabel = prize
       ? pos <= 3
         ? `${prize.label} cash prize`
-        : '$5 cash prize'
+        : '$50 cash prize'
       : `${rank.label} season finish`
     return {
       pos,
