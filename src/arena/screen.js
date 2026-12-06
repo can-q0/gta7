@@ -150,17 +150,24 @@ export function makeScreen() {
       </div>
     </header>
     <section id="ar-home" class="ar-home">
-      <div id="ar-operator" class="ar-operator ar-glass" aria-label="Operator profile">
+      <div id="ar-operator" class="ar-operator ar-glass" aria-label="Operator account and rank">
         <button id="ar-op-crest" type="button" data-arena="rewards" class="ar-op-crest" aria-label="Open rank and rewards"></button>
         <div class="ar-op-body">
           <div class="ar-op-top">
-            <input id="ar-name" class="ar-op-name" maxlength="20" placeholder="Callsign" autocomplete="nickname" aria-label="Player name">
+            <button id="ar-op-identity" type="button" data-arena="account" class="ar-op-identity" title="Manage account">
+              <b id="ar-op-handle">Guest</b>
+              <span id="ar-op-acct-badge" class="ar-acct-badge is-guest">GUEST</span>
+            </button>
             <span id="ar-op-rank" class="ar-op-rank"></span>
           </div>
           <div class="ar-rp-bar"><i id="ar-op-bar"></i></div>
           <div class="ar-op-foot">
             <span id="ar-op-stats"></span>
-            <button type="button" data-arena="rewards" class="ar-op-link">Loadout ›</button>
+            <span class="ar-op-actions">
+              <button id="ar-op-auth-btn" type="button" data-arena="auth-register" class="ar-op-acct-cta">Create Account</button>
+              <button id="ar-op-signin-btn" type="button" data-arena="auth-login" class="ar-op-link">Sign In</button>
+              <button type="button" data-arena="rewards" class="ar-op-link">Loadout ›</button>
+            </span>
           </div>
         </div>
       </div>
@@ -421,6 +428,95 @@ export function makeScreen() {
         <label id="ar-live-bots" class="ar-bot-level" hidden>Difficulty for all bots <select id="ar-live-level"><option value="" disabled>Mixed</option>${levelOptions}</select></label>
         <p id="ar-pause-note"></p>
         <div class="ar-actions">${act('resume', 'Resume', 'ar-primary', 'play')}${act('market', 'Market · B', 'ar-secondary')}${act('leave', 'Leave match', 'ar-secondary')}</div>
+      </section>
+    </div>
+    <div id="ar-auth-modal" class="ar-overlay" hidden>
+      <section class="ar-dialog ar-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="ar-auth-title">
+        <div class="ar-rewards-top">
+          <div>
+            <div class="ar-eyebrow">Port Calder Arena <i></i> Player account</div>
+            <h2 id="ar-auth-title">Create Account</h2>
+          </div>
+          <button type="button" data-arena="close-auth" class="ar-icon-btn" aria-label="Close account modal">${icon('close')}</button>
+        </div>
+        <div id="ar-auth-guest-view">
+          <p id="ar-auth-prompt" class="ar-auth-prompt" hidden></p>
+          <div class="ar-auth-tabs" role="tablist" aria-label="Account mode">
+            <button id="ar-auth-tab-register" type="button" role="tab" aria-selected="true" data-arena="auth-tab-register" class="is-active">Create Account</button>
+            <button id="ar-auth-tab-login" type="button" role="tab" aria-selected="false" data-arena="auth-tab-login">Sign In</button>
+          </div>
+          <form id="ar-register-form" class="ar-auth-form" novalidate>
+            <label class="ar-auth-field">
+              <span>Username</span>
+              <input id="ar-reg-user" type="text" minlength="3" maxlength="16" autocomplete="username" placeholder="e.g. Valkyrie_01" required>
+              <small>3–16 characters · letters, numbers, _ or -</small>
+            </label>
+            <label class="ar-auth-field">
+              <span>Email <em class="ar-auth-opt">(optional)</em></span>
+              <input id="ar-reg-email" type="email" maxlength="120" autocomplete="email" placeholder="For monthly cash prize payout contact">
+            </label>
+            <div class="ar-auth-row2">
+              <label class="ar-auth-field">
+                <span>Password</span>
+                <input id="ar-reg-pass" type="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="Min 6 characters" required>
+              </label>
+              <label class="ar-auth-field">
+                <span>Confirm password</span>
+                <input id="ar-reg-pass2" type="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="Repeat password" required>
+              </label>
+            </div>
+            <p class="ar-auth-hint">Your rank, stats, weapon finishes, and monthly Top 10 cash prizes stay tied to your account across devices.</p>
+            <div id="ar-auth-error" class="ar-auth-msg is-error" role="alert" hidden></div>
+            <button id="ar-reg-submit" type="submit" class="ar-btn ar-primary ar-auth-submit">Create Account</button>
+          </form>
+          <form id="ar-login-form" class="ar-auth-form" hidden novalidate>
+            <label class="ar-auth-field">
+              <span>Username or email</span>
+              <input id="ar-login-user" type="text" maxlength="120" autocomplete="username" placeholder="Enter your username or email" required>
+            </label>
+            <label class="ar-auth-field">
+              <span>Password</span>
+              <input id="ar-login-pass" type="password" maxlength="72" autocomplete="current-password" placeholder="Enter your password" required>
+            </label>
+            <div id="ar-login-error" class="ar-auth-msg is-error" role="alert" hidden></div>
+            <button id="ar-login-submit" type="submit" class="ar-btn ar-primary ar-auth-submit">Sign In</button>
+          </form>
+          <button id="ar-auth-guest-skip" type="button" data-arena="auth-continue-guest" class="ar-auth-skip" hidden>Continue as guest instead</button>
+        </div>
+        <div id="ar-auth-member-view" hidden>
+          <div id="ar-acct-card" class="ar-acct-member-card"></div>
+          <form id="ar-acct-email-form" class="ar-auth-form" novalidate>
+            <label class="ar-auth-field">
+              <span>Payout &amp; contact email</span>
+              <div class="ar-auth-inline">
+                <input id="ar-acct-email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com">
+                <button id="ar-acct-email-btn" type="submit" class="ar-btn ar-secondary">Save</button>
+              </div>
+              <small>Used to reach you when you place in the monthly Top 10 cash prizes.</small>
+            </label>
+          </form>
+          <details id="ar-acct-pass-details" class="ar-auth-details">
+            <summary>Change password</summary>
+            <form id="ar-acct-pass-form" class="ar-auth-form" novalidate>
+              <div class="ar-auth-row2">
+                <label class="ar-auth-field">
+                  <span>Current password</span>
+                  <input id="ar-acct-cur-pass" type="password" maxlength="72" autocomplete="current-password" required>
+                </label>
+                <label class="ar-auth-field">
+                  <span>New password</span>
+                  <input id="ar-acct-new-pass" type="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="Min 6 characters" required>
+                </label>
+              </div>
+              <button id="ar-acct-pass-btn" type="submit" class="ar-btn ar-secondary ar-auth-submit">Update Password</button>
+            </form>
+          </details>
+          <div id="ar-acct-msg" class="ar-auth-msg" role="status" hidden></div>
+          <div class="ar-acct-footer">
+            <button type="button" data-arena="rewards" class="ar-btn ar-secondary">Rank &amp; Loadout</button>
+            <button type="button" data-arena="auth-logout" class="ar-btn ar-btn-danger">Sign Out</button>
+          </div>
+        </div>
       </section>
     </div>
     <div id="ar-rewards-modal" class="ar-overlay" hidden>
@@ -842,7 +938,7 @@ export function renderHomeRules(r) {
   byId('home-rules').innerHTML = rulesControlHtml('home', r)
 }
 
-export function renderProfileCard(profile) {
+export function renderProfileCard(profile, account = null) {
   const r = profile.rank
   const crest = byId('op-crest')
   if (crest) {
@@ -850,6 +946,29 @@ export function renderProfileCard(profile) {
     crest.innerHTML = rankCrestSvg(r.id, 30)
     crest.title = `${r.label} · ${r.rp} RP — Click for Rank & Rewards`
   }
+  const handleEl = byId('op-handle')
+  if (handleEl) handleEl.textContent = account?.username || profile.name || 'Guest'
+  const badgeEl = byId('op-acct-badge')
+  if (badgeEl) {
+    const signedIn = !!account?.username
+    badgeEl.textContent = signedIn ? 'ACCOUNT' : 'GUEST'
+    badgeEl.classList.toggle('is-verified', signedIn)
+    badgeEl.classList.toggle('is-guest', !signedIn)
+  }
+  const authBtn = byId('op-auth-btn')
+  const signinBtn = byId('op-signin-btn')
+  if (authBtn) {
+    if (account?.username) {
+      authBtn.textContent = 'Account'
+      authBtn.dataset.arena = 'account'
+      authBtn.className = 'ar-op-link'
+    } else {
+      authBtn.textContent = 'Create Account'
+      authBtn.dataset.arena = 'auth-register'
+      authBtn.className = 'ar-op-acct-cta'
+    }
+  }
+  if (signinBtn) signinBtn.hidden = !!account?.username
   const rankEl = byId('op-rank')
   if (rankEl) {
     rankEl.innerHTML = `<b style="color:${r.color}">${esc(r.label)}</b> · ${r.rp} RP`
@@ -878,6 +997,82 @@ export function renderProfileCard(profile) {
         <small>${minTxt}</small>
       </button>`
     }).join('')
+  }
+}
+
+export function renderAccountModal(profile, account = null, { tab = 'register', prompt = '', allowGuestSkip = false } = {}) {
+  const titleEl = byId('auth-title')
+  const guestView = byId('auth-guest-view')
+  const memberView = byId('auth-member-view')
+  if (!guestView || !memberView) return
+
+  if (account?.username) {
+    guestView.hidden = true
+    memberView.hidden = false
+    if (titleEl) titleEl.textContent = 'Account'
+    const joined = account.createdAt
+      ? new Date(account.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+      : 'Active'
+    const r = profile.rank
+    const card = byId('acct-card')
+    if (card) {
+      card.innerHTML = `
+        <div class="ar-acct-avatar" style="border-color:${r.color}">${rankCrestSvg(r.id, 30)}</div>
+        <div class="ar-acct-info">
+          <div class="ar-acct-head">
+            <strong>${esc(account.username)}</strong>
+            <span class="ar-acct-badge is-verified">VERIFIED</span>
+          </div>
+          <div class="ar-acct-meta">
+            <b style="color:${r.color}">${esc(r.label)}</b> · ${profile.rp} RP · ${profile.wins}W–${profile.losses}L · Member ${esc(joined)}
+          </div>
+        </div>`
+    }
+    const emailInput = byId('acct-email')
+    if (emailInput) emailInput.value = account.email || ''
+    const msg = byId('acct-msg')
+    if (msg) {
+      msg.hidden = true
+      msg.textContent = ''
+    }
+    return
+  }
+
+  guestView.hidden = false
+  memberView.hidden = true
+  const isLogin = tab === 'login'
+  if (titleEl) titleEl.textContent = isLogin ? 'Sign In' : 'Create Account'
+  const regTab = byId('auth-tab-register')
+  const logTab = byId('auth-tab-login')
+  if (regTab) {
+    regTab.classList.toggle('is-active', !isLogin)
+    regTab.setAttribute('aria-selected', String(!isLogin))
+  }
+  if (logTab) {
+    logTab.classList.toggle('is-active', isLogin)
+    logTab.setAttribute('aria-selected', String(isLogin))
+  }
+  const regForm = byId('register-form')
+  const logForm = byId('login-form')
+  if (regForm) regForm.hidden = isLogin
+  if (logForm) logForm.hidden = !isLogin
+
+  const promptEl = byId('auth-prompt')
+  if (promptEl) {
+    promptEl.hidden = !prompt
+    promptEl.textContent = prompt || ''
+  }
+  const skipBtn = byId('auth-guest-skip')
+  if (skipBtn) skipBtn.hidden = !allowGuestSkip
+  const regErr = byId('auth-error')
+  const logErr = byId('login-error')
+  if (regErr) {
+    regErr.hidden = true
+    regErr.textContent = ''
+  }
+  if (logErr) {
+    logErr.hidden = true
+    logErr.textContent = ''
   }
 }
 

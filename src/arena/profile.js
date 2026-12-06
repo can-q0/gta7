@@ -10,6 +10,39 @@ import {
 import { crewNames } from '../../shared/network.js'
 
 const PROFILE_STORAGE = 'nightshift.arena.profile.v1'
+const AUTH_STORAGE = 'nightshift.arena.auth.v1'
+
+export function loadAuthSession() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(AUTH_STORAGE) || 'null')
+    if (raw && typeof raw.token === 'string' && /^[a-f0-9]{64}$/i.test(raw.token) && raw.account?.username) {
+      return { token: raw.token, account: raw.account }
+    }
+  } catch {}
+  return null
+}
+
+export function saveAuthSession(token, account) {
+  try {
+    if (!token || !account) {
+      localStorage.removeItem(AUTH_STORAGE)
+      return
+    }
+    localStorage.setItem(AUTH_STORAGE, JSON.stringify({ token, account }))
+  } catch {}
+}
+
+export function clearAuthSession() {
+  try {
+    localStorage.removeItem(AUTH_STORAGE)
+  } catch {}
+}
+
+export function resetGuestProfile() {
+  const fresh = hydrateLocalProfile({})
+  saveLocalProfile(fresh)
+  return fresh
+}
 
 function makeKey() {
   try {

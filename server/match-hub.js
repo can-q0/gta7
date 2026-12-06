@@ -12,17 +12,79 @@ import {
   seasonInfo,
   seasonInfoById,
   seasonPrizeForRank,
-  unlockedRewards
+  unlockedRewards,
+  validateEmail,
+  validatePassword,
+  validateUsername
 } from '../shared/ranking.js'
 import { crewNames } from '../shared/network.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => alphabet[n % 32]).join('')
+const randomHex = (bytes) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('')
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const PBKDF2_ITERS = 100000
 
 const normMap = (m) =>
   m === 'breakwater' || m === 'blacktop' || m === 'alpine' || m === 'blackwater' ? m : 'drydock'
 export const validPlayerKey = (key) => typeof key === 'string' && /^[a-f0-9]{16,64}$/i.test(key)
+export const validSessionToken = (token) => typeof token === 'string' && /^[a-f0-9]{64}$/i.test(token)
+
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2)
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
+  return out
+}
+
+function bytesToHex(buf) {
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function timingSafeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+async function hashPassword(password, saltHex = randomHex(16), iterations = PBKDF2_ITERS) {
+  const enc = new TextEncoder()
+  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, [
+    'deriveBits'
+  ])
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: hexToBytes(saltHex), iterations, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  )
+  return `pbkdf2$${iterations}$${saltHex}$${bytesToHex(bits)}`
+}
+
+async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$')
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false
+  const iterations = Number(parts[1])
+  const saltHex = parts[2]
+  if (!Number.isFinite(iterations) || iterations < 10000 || iterations > 200000 || !/^[a-f0-9]{32}$/i.test(saltHex))
+    return false
+  const candidate = await hashPassword(password, saltHex, iterations)
+  return timingSafeEqualHex(candidate, stored)
+}
+
+function publicAccount(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    username: row.username,
+    email: row.email || '',
+    playerKey: row.player_key,
+    createdAt: row.created_at,
+    lastLoginAt: row.last_login_at
+  }
+}
 
 function defaultNameFor(key) {
   let h = 0
@@ -128,6 +190,24 @@ export class MatchHub extends DurableObject {
         reward_label TEXT NOT NULL,
         settled_at INTEGER NOT NULL,
         PRIMARY KEY (season_id, player_key)
+      );
+      CREATE TABLE IF NOT EXISTS accounts (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        username_norm TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL DEFAULT '',
+        email_norm TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL,
+        player_key TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL,
+        last_login_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        player_key TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
       );
     `)
     this.clients = new Map()
@@ -325,10 +405,16 @@ export class MatchHub extends DurableObject {
       .toArray()
   }
 
-  updateProfile(key, patch = {}) {
+  updateProfile(key, patch = {}, token = '') {
+    if (!validPlayerKey(key)) return null
+    const owner = this.sql.exec('SELECT * FROM accounts WHERE player_key = ?', key).toArray()[0]
+    if (owner) {
+      const session = this.resolveSessionRow(token)
+      if (!session || session.player_key !== key) return null
+    }
     const current = this.ensureProfile(key)
     if (!current) return null
-    const name = patch.name ? sanitizeCallsign(patch.name, current.name) : current.name
+    const name = !owner && patch.name ? sanitizeCallsign(patch.name, current.name) : current.name
     const loadout = sanitizeLoadout(
       {
         finish: patch.finish ?? current.loadout.finish,
@@ -356,6 +442,177 @@ export class MatchHub extends DurableObject {
     const updated = this.ensureProfile(key)
     this.broadcastPresence()
     return updated
+  }
+
+  resolveSessionRow(token, now = Date.now()) {
+    if (!validSessionToken(token)) return null
+    const row = this.sql
+      .exec(
+        `SELECT s.token, s.account_id, s.player_key, s.expires_at,
+                a.id, a.username, a.email, a.created_at, a.last_login_at, a.password_hash
+         FROM sessions s
+         JOIN accounts a ON a.id = s.account_id
+         WHERE s.token = ?`,
+        token
+      )
+      .toArray()[0]
+    if (!row) return null
+    if (row.expires_at <= now) {
+      this.sql.exec('DELETE FROM sessions WHERE token = ?', token)
+      return null
+    }
+    return row
+  }
+
+  createSession(accountId, playerKey, now = Date.now()) {
+    this.sql.exec('DELETE FROM sessions WHERE expires_at <= ?', now)
+    const token = randomHex(32)
+    this.sql.exec(
+      'INSERT INTO sessions(token, account_id, player_key, created_at, expires_at) VALUES(?, ?, ?, ?, ?)',
+      token,
+      accountId,
+      playerKey,
+      now,
+      now + SESSION_TTL_MS
+    )
+    return token
+  }
+
+  async registerAccount({ username: rawUser, password: rawPass, email: rawEmail = '', guestKey = '' } = {}) {
+    const uCheck = validateUsername(rawUser)
+    if (!uCheck.ok) return { ok: false, status: 400, error: uCheck.error }
+    const eCheck = validateEmail(rawEmail)
+    if (!eCheck.ok) return { ok: false, status: 400, error: eCheck.error }
+    const pCheck = validatePassword(rawPass)
+    if (!pCheck.ok) return { ok: false, status: 400, error: pCheck.error }
+
+    const takenUser = this.sql
+      .exec('SELECT id FROM accounts WHERE username_norm = ?', uCheck.normalized)
+      .toArray()[0]
+    if (takenUser) return { ok: false, status: 409, error: 'That username is already taken.' }
+
+    if (eCheck.normalized) {
+      const takenEmail = this.sql
+        .exec('SELECT id FROM accounts WHERE email_norm = ?', eCheck.normalized)
+        .toArray()[0]
+      if (takenEmail) return { ok: false, status: 409, error: 'An account with that email already exists.' }
+    }
+
+    const now = Date.now()
+    let playerKey = ''
+    if (validPlayerKey(guestKey)) {
+      const existingProfile = this.sql.exec('SELECT key FROM profiles WHERE key = ?', guestKey).toArray()[0]
+      const alreadyOwned = this.sql.exec('SELECT id FROM accounts WHERE player_key = ?', guestKey).toArray()[0]
+      if (existingProfile && !alreadyOwned) {
+        playerKey = guestKey
+        this.sql.exec('UPDATE profiles SET name = ?, updated_at = ? WHERE key = ?', uCheck.username, now, playerKey)
+      }
+    }
+    if (!playerKey) {
+      playerKey = randomHex(16)
+      this.ensureProfile(playerKey, uCheck.username)
+    }
+
+    const accountId = randomHex(16)
+    const passwordHash = await hashPassword(rawPass)
+    this.sql.exec(
+      `INSERT INTO accounts(id, username, username_norm, email, email_norm, password_hash, player_key, created_at, last_login_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      accountId,
+      uCheck.username,
+      uCheck.normalized,
+      eCheck.email,
+      eCheck.normalized,
+      passwordHash,
+      playerKey,
+      now,
+      now
+    )
+
+    const token = this.createSession(accountId, playerKey, now)
+    const account = publicAccount(this.sql.exec('SELECT * FROM accounts WHERE id = ?', accountId).one())
+    const profile = this.ensureProfile(playerKey, uCheck.username)
+    const history = this.getHistory(playerKey, 8)
+    const seasonResults = this.getPlayerSeasonResults(playerKey, 6)
+    this.broadcastPresence()
+    return { ok: true, status: 201, token, account, profile, history, seasonResults }
+  }
+
+  async loginAccount({ username: rawId, password: rawPass } = {}) {
+    const identifier = String(rawId || '').trim().toLowerCase()
+    if (!identifier || typeof rawPass !== 'string' || !rawPass) {
+      return { ok: false, status: 400, error: 'Enter your username and password.' }
+    }
+    const row = this.sql
+      .exec(
+        'SELECT * FROM accounts WHERE username_norm = ? OR (email_norm != \'\' AND email_norm = ?)',
+        identifier,
+        identifier
+      )
+      .toArray()[0]
+    if (!row || !(await verifyPassword(rawPass, row.password_hash))) {
+      return { ok: false, status: 401, error: 'Invalid username or password.' }
+    }
+    const now = Date.now()
+    this.sql.exec('UPDATE accounts SET last_login_at = ? WHERE id = ?', now, row.id)
+    const token = this.createSession(row.id, row.player_key, now)
+    const account = publicAccount({ ...row, last_login_at: now })
+    const profile = this.ensureProfile(row.player_key, row.username)
+    const history = this.getHistory(row.player_key, 8)
+    const seasonResults = this.getPlayerSeasonResults(row.player_key, 6)
+    return { ok: true, status: 200, token, account, profile, history, seasonResults }
+  }
+
+  getSession(token = '') {
+    const row = this.resolveSessionRow(token)
+    if (!row) return { authenticated: false, account: null }
+    const account = publicAccount(row)
+    const profile = this.ensureProfile(row.player_key, row.username)
+    const history = this.getHistory(row.player_key, 8)
+    const seasonResults = this.getPlayerSeasonResults(row.player_key, 6)
+    return { authenticated: true, account, profile, history, seasonResults }
+  }
+
+  logoutSession(token = '') {
+    if (validSessionToken(token)) {
+      this.sql.exec('DELETE FROM sessions WHERE token = ?', token)
+    }
+    return { ok: true }
+  }
+
+  async updateAccount(token = '', { email: rawEmail, currentPassword, newPassword } = {}) {
+    const row = this.resolveSessionRow(token)
+    if (!row) return { ok: false, status: 401, error: 'Sign in to manage your account.' }
+
+    if (rawEmail !== undefined) {
+      const eCheck = validateEmail(rawEmail)
+      if (!eCheck.ok) return { ok: false, status: 400, error: eCheck.error }
+      if (eCheck.normalized) {
+        const other = this.sql
+          .exec('SELECT id FROM accounts WHERE email_norm = ? AND id != ?', eCheck.normalized, row.id)
+          .toArray()[0]
+        if (other) return { ok: false, status: 409, error: 'That email is already linked to another account.' }
+      }
+      this.sql.exec(
+        'UPDATE accounts SET email = ?, email_norm = ? WHERE id = ?',
+        eCheck.email,
+        eCheck.normalized,
+        row.id
+      )
+    }
+
+    if (newPassword !== undefined && newPassword !== '') {
+      if (!(await verifyPassword(String(currentPassword || ''), row.password_hash))) {
+        return { ok: false, status: 401, error: 'Current password is incorrect.' }
+      }
+      const pCheck = validatePassword(newPassword)
+      if (!pCheck.ok) return { ok: false, status: 400, error: pCheck.error }
+      const nextHash = await hashPassword(newPassword)
+      this.sql.exec('UPDATE accounts SET password_hash = ? WHERE id = ?', nextHash, row.id)
+    }
+
+    const updated = this.sql.exec('SELECT * FROM accounts WHERE id = ?', row.id).one()
+    return { ok: true, status: 200, account: publicAccount(updated) }
   }
 
   leaderboard(limit = 25) {
@@ -851,9 +1108,12 @@ export class MatchHub extends DurableObject {
     const url = new URL(req.url)
     const [client, ws] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(ws)
-    const key = url.searchParams.get('key') || ''
-    const rawName = url.searchParams.get('name') || ''
+    const token = url.searchParams.get('token') || ''
+    const session = this.resolveSessionRow(token)
+    const key = session?.player_key || url.searchParams.get('key') || ''
+    const rawName = session?.username || url.searchParams.get('name') || ''
     const profile = validPlayerKey(key) ? this.ensureProfile(key, rawName) : null
+    const account = session ? publicAccount(session) : null
     const info = {
       key: profile?.key || '',
       name: profile?.name || sanitizeCallsign(rawName, 'Guest'),
@@ -869,6 +1129,7 @@ export class MatchHub extends DurableObject {
     this.send(ws, {
       t: 'presence',
       ...summary,
+      account,
       profile,
       history: profile ? this.getHistory(profile.key, 8) : [],
       seasonResults: profile ? this.getPlayerSeasonResults(profile.key, 6) : []
@@ -886,8 +1147,12 @@ export class MatchHub extends DurableObject {
     } catch {
       return
     }
-    if (m.t === 'hello' && validPlayerKey(m.key)) {
-      const profile = this.ensureProfile(m.key, m.name)
+    if (m.t === 'hello' && (validSessionToken(m.token) || validPlayerKey(m.key))) {
+      const session = validSessionToken(m.token) ? this.resolveSessionRow(m.token) : null
+      const nextKey = session?.player_key || m.key
+      const nextName = session?.username || m.name
+      if (!validPlayerKey(nextKey)) return
+      const profile = this.ensureProfile(nextKey, nextName)
       info.key = profile.key
       info.name = profile.name
       info.rp = profile.rp
@@ -895,6 +1160,7 @@ export class MatchHub extends DurableObject {
       this.send(ws, {
         t: 'presence',
         ...this.presenceSummary(),
+        account: session ? publicAccount(session) : null,
         profile,
         history: this.getHistory(profile.key, 8),
         seasonResults: this.getPlayerSeasonResults(profile.key, 6)

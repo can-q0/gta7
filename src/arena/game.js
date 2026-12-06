@@ -29,7 +29,10 @@ import {
   botLevelForRp,
   rankedRivalsFor,
   sanitizeCallsign,
-  sanitizeRules
+  sanitizeRules,
+  validateEmail,
+  validatePassword,
+  validateUsername
 } from '../../shared/ranking.js'
 import { boatThrottle, isBreakwaterRaider } from '../../shared/breakwater.js'
 import { alpineZoneAt, cableCarState } from '../../shared/alpine.js'
@@ -45,8 +48,12 @@ import { ArenaAudio } from './audio.js'
 import { classifyTension } from './tension-score.js'
 import { SpectatorController } from '../../shared/spectator.js'
 import {
+  clearAuthSession,
+  loadAuthSession,
   loadLocalProfile,
   mergeServerProfile,
+  resetGuestProfile,
+  saveAuthSession,
   saveLocalProfile
 } from './profile.js'
 import {
@@ -54,6 +61,7 @@ import {
   competitiveFillNote,
   hud,
   makeScreen,
+  renderAccountModal,
   renderHomeRules,
   renderHubPresence,
   renderProfileCard,
@@ -107,7 +115,17 @@ function backToCity() {
 class ArenaGame {
   constructor(root) {
     this.root = root
+    this.auth = loadAuthSession()
     this.profile = loadLocalProfile()
+    if (this.auth?.account) {
+      this.profile = mergeServerProfile(this.profile, {
+        key: this.auth.account.playerKey || this.profile.key,
+        name: this.auth.account.username
+      })
+    }
+    this.authTab = 'register'
+    this.authPendingAction = null
+    this.authBusy = false
     this.presence = null
     this.homeMode = 'competitive'
     this.hubTab = 'rooms'
@@ -189,20 +207,36 @@ class ArenaGame {
       location.protocol === 'file:'
         ? 'Online rooms are available on the game server.'
         : 'Finding rooms…'
-    try {
-      const storedName = localStorage.getItem('arena.callsign')
-      byId('name').value = storedName || this.profile.name || ''
-      if (storedName) this.profile = { ...this.profile, name: sanitizeCallsign(storedName, this.profile.name) }
-    } catch {
-      byId('name').value = this.profile.name || ''
-    }
-    byId('name').addEventListener('input', () => {
-      try {
-        localStorage.setItem('arena.callsign', byId('name').value)
-      } catch {}
+    byId('register-form')?.addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.submitRegister()
     })
-    byId('name').addEventListener('change', () => {
-      this.saveCallsign(byId('name').value)
+    byId('login-form')?.addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.submitLogin()
+    })
+    byId('acct-email-form')?.addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.submitAccountEmail()
+    })
+    byId('acct-pass-form')?.addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.submitAccountPassword()
+    })
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        const authModal = byId('auth-modal')
+        if (authModal && !authModal.hidden) {
+          e.preventDefault()
+          this.closeAuthModal()
+          return
+        }
+        const rewardsModal = byId('rewards-modal')
+        if (rewardsModal && !rewardsModal.hidden) {
+          e.preventDefault()
+          rewardsModal.hidden = true
+        }
+      }
     })
     byId('live-level').addEventListener('change', (e) =>
       this.changeSquads({ t: 'botLevel', level: e.target.value })
@@ -345,6 +379,14 @@ class ArenaGame {
         this.setMarket(false, true)
         return
       }
+      if (e.target.id === 'ar-auth-modal') {
+        this.closeAuthModal()
+        return
+      }
+      if (e.target.id === 'ar-rewards-modal') {
+        byId('rewards-modal').hidden = true
+        return
+      }
       const squad = e.target.closest('[data-squad]')
       if (squad) {
         const { squad: t, value } = squad.dataset
@@ -410,21 +452,32 @@ class ArenaGame {
       this.socket?.close(1000, 'Page closed')
       this.hubSocket?.close(1000, 'Page closed')
     })
+    this.verifyAuthSession()
     this.connectHub()
     const code = new URL(location.href).searchParams.get('arena')
     if (code && code !== '1') {
       byId('code').value = code
-      this.notice('Choose your name, then join the room.')
+      this.notice('Sign in or join the room to play.')
     }
     requestAnimationFrame((t) => this.frame(t))
   }
+  get activeCallsign() {
+    return this.auth?.account?.username || this.profile.name
+  }
   refreshProfileUi() {
-    renderProfileCard(this.profile)
+    renderProfileCard(this.profile, this.auth?.account || null)
     const fin = this.profile.loadout.finish
     this.view.setFinish(fin)
     if (this.marketThumbsFinish && this.marketThumbsFinish !== fin) this.marketThumbDirty = true
     if (this.marketOpen) this.refreshMarketInspector()
     if (!byId('rewards-modal').hidden) renderRewardsModal(this.profile, this.presence)
+    if (!byId('auth-modal').hidden) {
+      renderAccountModal(this.profile, this.auth?.account || null, {
+        tab: this.authTab,
+        prompt: this.authPromptText || '',
+        allowGuestSkip: !!this.authPendingAction
+      })
+    }
   }
   refreshHubUi() {
     renderHubPresence(this.presence, this.profile)
@@ -479,8 +532,9 @@ class ArenaGame {
     clearTimeout(this.hubRetry)
     const url = new URL('/api/hub/socket', base)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    if (this.auth?.token) url.searchParams.set('token', this.auth.token)
     url.searchParams.set('key', this.profile.key)
-    url.searchParams.set('name', byId('name').value || this.profile.name)
+    url.searchParams.set('name', this.activeCallsign)
     let ws
     try {
       ws = new WebSocket(url)
@@ -498,6 +552,10 @@ class ArenaGame {
       }
       if (m.t === 'presence') {
         this.presence = m
+        if (m.account && this.auth?.token) {
+          this.auth = { token: this.auth.token, account: m.account }
+          saveAuthSession(this.auth.token, m.account)
+        }
         if (m.profile) {
           this.profile = mergeServerProfile(this.profile, m.profile, m.history, m.seasonResults)
           this.refreshProfileUi()
@@ -562,13 +620,21 @@ class ArenaGame {
       ? `${qCount} in ranked queue · ${activeUsers} active users · ${activePlayers} active players · Rank window ±${band} RP`
       : `${qCount} in friendly queue · ${activeUsers} active users · Looking for open friendly lobby`
   }
-  startQueue(mode) {
+  startQueue(mode, allowGuest = false) {
     if (this.busy) return
     if (location.protocol === 'file:') {
       this.notice(
         mode === 'competitive'
           ? 'Competitive ranked matches require the online game server. Try Rivals · Unranked for offline play.'
           : 'Offline build: online matchmaking requires npm run dev or the hosted game.'
+      )
+      return
+    }
+    if (mode === 'competitive' && !this.auth?.token && !allowGuest) {
+      this.openAuthModal(
+        'register',
+        'Create a free account or sign in to lock in your Ranked RP and monthly Top 10 cash prizes.',
+        () => this.startQueue('competitive', true)
       )
       return
     }
@@ -593,26 +659,254 @@ class ArenaGame {
     this.sendHub({ t: 'cancel' })
     this.updateQueueUi()
   }
-  async saveCallsign(raw) {
-    const name = sanitizeCallsign(raw, this.profile.name)
-    this.profile = { ...this.profile, name }
-    saveLocalProfile(this.profile)
+  openAuthModal(tab = 'register', prompt = '', pendingAction = null) {
+    this.authTab = tab === 'login' ? 'login' : 'register'
+    this.authPromptText = prompt || ''
+    this.authPendingAction = pendingAction
+    byId('rewards-modal').hidden = true
+    renderAccountModal(this.profile, this.auth?.account || null, {
+      tab: this.authTab,
+      prompt: this.authPromptText,
+      allowGuestSkip: !!pendingAction
+    })
+    byId('auth-modal').hidden = false
+    if (!this.auth?.account) {
+      const target = this.authTab === 'login' ? byId('login-user') : byId('reg-user')
+      target?.focus()
+    }
+  }
+  closeAuthModal() {
+    byId('auth-modal').hidden = true
+    this.authPromptText = ''
+    this.authPendingAction = null
+  }
+  setAuthError(elId, message, isOk = false) {
+    const el = byId(elId)
+    if (!el) return
+    el.hidden = !message
+    el.textContent = message || ''
+    el.classList.toggle('is-error', !isOk)
+    el.classList.toggle('is-ok', isOk)
+  }
+  async verifyAuthSession() {
+    if (location.protocol === 'file:' || !this.auth?.token) return
+    try {
+      const res = await fetch(base + '/api/hub/auth/me', {
+        headers: { Authorization: 'Bearer ' + this.auth.token },
+        cache: 'no-store'
+      })
+      if (!res.ok) return
+      const data = await res.json()
+      if (data.authenticated && data.account && data.profile) {
+        this.auth = { token: this.auth.token, account: data.account }
+        saveAuthSession(this.auth.token, data.account)
+        this.profile = mergeServerProfile(this.profile, data.profile, data.history, data.seasonResults)
+        this.refreshProfileUi()
+        this.refreshHubUi()
+      } else {
+        this.auth = null
+        clearAuthSession()
+        this.refreshProfileUi()
+      }
+    } catch {}
+  }
+  async submitRegister() {
+    if (this.authBusy) return
+    if (location.protocol === 'file:') {
+      this.setAuthError('auth-error', 'Accounts require the online game server.')
+      return
+    }
+    const username = byId('reg-user')?.value || ''
+    const email = byId('reg-email')?.value || ''
+    const password = byId('reg-pass')?.value || ''
+    const confirm = byId('reg-pass2')?.value || ''
+    const uCheck = validateUsername(username)
+    if (!uCheck.ok) return this.setAuthError('auth-error', uCheck.error)
+    const eCheck = validateEmail(email)
+    if (!eCheck.ok) return this.setAuthError('auth-error', eCheck.error)
+    const pCheck = validatePassword(password)
+    if (!pCheck.ok) return this.setAuthError('auth-error', pCheck.error)
+    if (password !== confirm) return this.setAuthError('auth-error', 'Passwords do not match.')
+
+    this.authBusy = true
+    const btn = byId('reg-submit')
+    if (btn) btn.disabled = true
+    this.setAuthError('auth-error', '')
+    try {
+      const res = await fetch(base + '/api/hub/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: uCheck.username,
+          email: eCheck.email,
+          password,
+          guestKey: this.profile.key
+        })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('auth-error', data.error || 'Could not create account.')
+        return
+      }
+      this.applyAuthSuccess(data)
+    } catch {
+      this.setAuthError('auth-error', 'Network error while creating account. Try again.')
+    } finally {
+      this.authBusy = false
+      if (btn) btn.disabled = false
+    }
+  }
+  async submitLogin() {
+    if (this.authBusy) return
+    if (location.protocol === 'file:') {
+      this.setAuthError('login-error', 'Signing in requires the online game server.')
+      return
+    }
+    const username = (byId('login-user')?.value || '').trim()
+    const password = byId('login-pass')?.value || ''
+    if (!username || !password) {
+      return this.setAuthError('login-error', 'Enter your username and password.')
+    }
+    this.authBusy = true
+    const btn = byId('login-submit')
+    if (btn) btn.disabled = true
+    this.setAuthError('login-error', '')
+    try {
+      const res = await fetch(base + '/api/hub/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('login-error', data.error || 'Invalid username or password.')
+        return
+      }
+      this.applyAuthSuccess(data)
+    } catch {
+      this.setAuthError('login-error', 'Network error while signing in. Try again.')
+    } finally {
+      this.authBusy = false
+      if (btn) btn.disabled = false
+    }
+  }
+  applyAuthSuccess(data) {
+    const pending = this.authPendingAction
+    this.auth = { token: data.token, account: data.account }
+    saveAuthSession(data.token, data.account)
+    this.profile = mergeServerProfile(this.profile, data.profile, data.history, data.seasonResults)
+    for (const id of ['reg-user', 'reg-email', 'reg-pass', 'reg-pass2', 'login-user', 'login-pass']) {
+      const input = byId(id)
+      if (input) input.value = ''
+    }
+    this.closeAuthModal()
     this.refreshProfileUi()
     this.refreshHubUi()
-    if (location.protocol !== 'file:') {
+    this.notice(`Signed in as ${data.account.username}.`)
+    if (this.hubSocket) {
+      const old = this.hubSocket
+      this.hubSocket = null
       try {
-        const res = await fetch(base + '/api/hub/profile', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: this.profile.key, name })
-        })
-        if (res.ok) {
-          const { profile } = await res.json()
-          this.profile = mergeServerProfile(this.profile, profile)
-          this.refreshProfileUi()
-        }
+        old.close(1000, 'Authenticated')
       } catch {}
     }
+    this.connectHub()
+    if (typeof pending === 'function') pending()
+  }
+  async submitAccountEmail() {
+    if (this.authBusy || !this.auth?.token) return
+    const email = byId('acct-email')?.value || ''
+    const eCheck = validateEmail(email)
+    if (!eCheck.ok) return this.setAuthError('acct-msg', eCheck.error)
+    this.authBusy = true
+    const btn = byId('acct-email-btn')
+    if (btn) btn.disabled = true
+    try {
+      const res = await fetch(base + '/api/hub/auth/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + this.auth.token
+        },
+        body: JSON.stringify({ email: eCheck.email })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('acct-msg', data.error || 'Could not save email.')
+        return
+      }
+      this.auth = { token: this.auth.token, account: data.account }
+      saveAuthSession(this.auth.token, data.account)
+      this.setAuthError('acct-msg', eCheck.email ? 'Payout email saved.' : 'Email cleared.', true)
+    } catch {
+      this.setAuthError('acct-msg', 'Network error saving email.')
+    } finally {
+      this.authBusy = false
+      if (btn) btn.disabled = false
+    }
+  }
+  async submitAccountPassword() {
+    if (this.authBusy || !this.auth?.token) return
+    const currentPassword = byId('acct-cur-pass')?.value || ''
+    const newPassword = byId('acct-new-pass')?.value || ''
+    const pCheck = validatePassword(newPassword)
+    if (!pCheck.ok) return this.setAuthError('acct-msg', pCheck.error)
+    this.authBusy = true
+    const btn = byId('acct-pass-btn')
+    if (btn) btn.disabled = true
+    try {
+      const res = await fetch(base + '/api/hub/auth/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + this.auth.token
+        },
+        body: JSON.stringify({ currentPassword, newPassword })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('acct-msg', data.error || 'Could not update password.')
+        return
+      }
+      if (byId('acct-cur-pass')) byId('acct-cur-pass').value = ''
+      if (byId('acct-new-pass')) byId('acct-new-pass').value = ''
+      const det = byId('acct-pass-details')
+      if (det) det.open = false
+      this.setAuthError('acct-msg', 'Password updated.', true)
+    } catch {
+      this.setAuthError('acct-msg', 'Network error updating password.')
+    } finally {
+      this.authBusy = false
+      if (btn) btn.disabled = false
+    }
+  }
+  async signOutAccount() {
+    const token = this.auth?.token
+    this.auth = null
+    clearAuthSession()
+    this.profile = resetGuestProfile()
+    this.closeAuthModal()
+    this.refreshProfileUi()
+    this.refreshHubUi()
+    this.notice('Signed out.')
+    if (token && location.protocol !== 'file:') {
+      fetch(base + '/api/hub/auth/logout', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + token
+        },
+        body: JSON.stringify({ token })
+      }).catch(() => {})
+    }
+    if (this.hubSocket) {
+      const old = this.hubSocket
+      this.hubSocket = null
+      try {
+        old.close(1000, 'Signed out')
+      } catch {}
+    }
+    this.connectHub()
   }
   async equipReward(kind, id) {
     const patch = { [kind]: id }
@@ -621,9 +915,11 @@ class ArenaGame {
     this.refreshProfileUi()
     if (location.protocol !== 'file:') {
       try {
+        const headers = { 'Content-Type': 'application/json' }
+        if (this.auth?.token) headers.Authorization = 'Bearer ' + this.auth.token
         const res = await fetch(base + '/api/hub/profile', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ key: this.profile.key, ...patch })
         })
         if (res.ok) {
@@ -899,7 +1195,43 @@ class ArenaGame {
     if (key === 'mode-friendly') this.setModeTab('friendly')
     if (key === 'hub-online') this.setHubTab('online')
     if (key === 'hub-ranks') this.setHubTab('ranks')
+    if (key === 'account') {
+      this.openAuthModal(this.auth?.account ? 'account' : 'register')
+      return
+    }
+    if (key === 'auth-register') {
+      this.openAuthModal('register')
+      return
+    }
+    if (key === 'auth-login') {
+      this.openAuthModal('login')
+      return
+    }
+    if (key === 'auth-tab-register' || key === 'auth-tab-login') {
+      this.authTab = key === 'auth-tab-login' ? 'login' : 'register'
+      renderAccountModal(this.profile, this.auth?.account || null, {
+        tab: this.authTab,
+        prompt: this.authPromptText || '',
+        allowGuestSkip: !!this.authPendingAction
+      })
+      return
+    }
+    if (key === 'auth-continue-guest') {
+      const pending = this.authPendingAction
+      this.closeAuthModal()
+      if (typeof pending === 'function') pending()
+      return
+    }
+    if (key === 'auth-logout') {
+      this.signOutAccount()
+      return
+    }
+    if (key === 'close-auth') {
+      this.closeAuthModal()
+      return
+    }
     if (key === 'rewards') {
+      byId('auth-modal').hidden = true
       renderRewardsModal(this.profile, this.presence)
       byId('rewards-modal').hidden = false
       return
@@ -1050,7 +1382,7 @@ class ArenaGame {
     this.localTime = 0
     this.id = 'local'
     this.match = newMatch(this.selectedMap, { mode: 'friendly', rules: this.friendlyRules })
-    addFighter(this.match, this.id, 0, byId('name').value || this.profile.name, undefined, {
+    addFighter(this.match, this.id, 0, this.activeCallsign, undefined, {
       key: this.profile.key,
       rp: this.profile.rp,
       finish: this.profile.loadout.finish,
@@ -1067,7 +1399,7 @@ class ArenaGame {
     const rivals = rankedRivalsFor(
       this.profile.rp,
       teamSize,
-      byId('name').value || this.profile.name
+      this.activeCallsign
     )
     this.home()
     this.practice = true
@@ -1076,7 +1408,7 @@ class ArenaGame {
     // Rivals is strictly unranked against bots (no competitive RP earned or lost).
     this.match = newMatch(this.selectedMap, { mode: 'friendly' })
     this.match.rivals = true
-    addFighter(this.match, this.id, 0, byId('name').value || this.profile.name, 0, {
+    addFighter(this.match, this.id, 0, this.activeCallsign, 0, {
       key: this.profile.key,
       rp: this.profile.rp,
       finish: this.profile.loadout.finish,
@@ -1171,7 +1503,7 @@ class ArenaGame {
     url.searchParams.set('arsenal', '2')
     url.searchParams.set('maps', '4')
     url.searchParams.set('key', this.profile.key)
-    url.searchParams.set('name', byId('name').value || this.profile.name)
+    url.searchParams.set('name', this.activeCallsign)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = (this.socket = new WebSocket(url))
     this.code = code

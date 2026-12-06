@@ -28,8 +28,13 @@ function corsHeaders(req) {
     Vary: 'Origin',
     'Access-Control-Allow-Origin': req.headers.get('Origin') || new URL(req.url).origin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type'
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization'
   }
+}
+function bearerToken(req) {
+  const auth = req.headers.get('Authorization') || ''
+  const m = /^Bearer\s+([a-f0-9]{64})$/i.exec(auth.trim())
+  return m ? m[1] : ''
 }
 function json(req, value, status = 200) {
   return Response.json(value, { status, headers: corsHeaders(req) })
@@ -68,11 +73,39 @@ export default {
       if (path === '/api/hub/seasons' && req.method === 'GET') {
         return json(req, await hub.getSeasonsOverview())
       }
+      if (path === '/api/hub/auth/register' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body) return json(req, { error: 'Invalid registration payload.' }, 400)
+        const res = await hub.registerAccount(body)
+        return json(req, res, res.status || (res.ok ? 201 : 400))
+      }
+      if (path === '/api/hub/auth/login' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body) return json(req, { error: 'Invalid login payload.' }, 400)
+        const res = await hub.loginAccount(body)
+        return json(req, res, res.status || (res.ok ? 200 : 401))
+      }
+      if (path === '/api/hub/auth/me' && req.method === 'GET') {
+        const token = bearerToken(req) || url.searchParams.get('token') || ''
+        return json(req, await hub.getSession(token))
+      }
+      if (path === '/api/hub/auth/logout' && req.method === 'POST') {
+        const body = await readJson(req)
+        const token = bearerToken(req) || body?.token || ''
+        return json(req, await hub.logoutSession(token))
+      }
+      if (path === '/api/hub/auth/update' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body) return json(req, { error: 'Invalid account update.' }, 400)
+        const token = bearerToken(req) || body?.token || ''
+        const res = await hub.updateAccount(token, body)
+        return json(req, res, res.status || (res.ok ? 200 : 400))
+      }
       if (path === '/api/hub/profile' && req.method === 'POST') {
         const body = await readJson(req)
         if (!body?.key) return json(req, { error: 'Invalid profile request.' }, 400)
-        const profile = await hub.updateProfile(body.key, body)
-        if (!profile) return json(req, { error: 'Invalid player key.' }, 400)
+        const profile = await hub.updateProfile(body.key, body, bearerToken(req))
+        if (!profile) return json(req, { error: 'Unauthorized or invalid player key.' }, 401)
         return json(req, { profile })
       }
       return json(req, { error: 'Unknown hub endpoint.' }, 404)

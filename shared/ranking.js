@@ -513,6 +513,45 @@ export function sanitizeCallsign(raw, fallback = 'Juno') {
   return clean || fallback
 }
 
+export function validateUsername(raw) {
+  const username = String(raw || '').trim()
+  if (username.length < 3) {
+    return { ok: false, username, normalized: '', error: 'Username must be at least 3 characters.' }
+  }
+  if (username.length > 16) {
+    return { ok: false, username, normalized: '', error: 'Username must be at most 16 characters.' }
+  }
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,15}$/.test(username)) {
+    return {
+      ok: false,
+      username,
+      normalized: '',
+      error: 'Use letters, numbers, _ or - (starting with a letter or number).'
+    }
+  }
+  return { ok: true, username, normalized: username.toLowerCase(), error: '' }
+}
+
+export function validateEmail(raw) {
+  const email = String(raw || '').trim()
+  if (!email) return { ok: true, email: '', normalized: '', error: '' }
+  if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return { ok: false, email, normalized: '', error: 'Enter a valid email address or leave it blank.' }
+  }
+  return { ok: true, email, normalized: email.toLowerCase(), error: '' }
+}
+
+export function validatePassword(raw) {
+  const password = typeof raw === 'string' ? raw : ''
+  if (password.length < 6) {
+    return { ok: false, error: 'Password must be at least 6 characters.' }
+  }
+  if (password.length > 72) {
+    return { ok: false, error: 'Password must be at most 72 characters.' }
+  }
+  return { ok: true, error: '' }
+}
+
 // Group rules for Friendly mode vs locked official Competitive rules
 export const COMPETITIVE_RULES = Object.freeze({
   winScore: 5,
