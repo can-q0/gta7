@@ -536,6 +536,7 @@ export class MatchHub extends DurableObject {
     const profile = this.ensureProfile(playerKey, uCheck.username)
     const history = this.getHistory(playerKey, 8)
     const seasonResults = this.getPlayerSeasonResults(playerKey, 6)
+    this.analytics.recordServerEvent('registration_completed', { playerKey, playerName: uCheck.username }, now)
     this.broadcastPresence()
     return { ok: true, status: 201, token, account, profile, history, seasonResults }
   }
@@ -562,6 +563,7 @@ export class MatchHub extends DurableObject {
     const profile = this.ensureProfile(row.player_key, row.username)
     const history = this.getHistory(row.player_key, 8)
     const seasonResults = this.getPlayerSeasonResults(row.player_key, 6)
+    this.analytics.recordServerEvent('login', { playerKey: row.player_key, playerName: row.username }, now)
     return { ok: true, status: 200, token, account, profile, history, seasonResults }
   }
 
@@ -577,6 +579,8 @@ export class MatchHub extends DurableObject {
 
   logoutSession(token = '') {
     if (validSessionToken(token)) {
+      const row = this.resolveSessionRow(token)
+      if (row) this.analytics.recordServerEvent('logout', { playerKey: row.player_key, playerName: row.username })
       this.sql.exec('DELETE FROM sessions WHERE token = ?', token)
     }
     return { ok: true }
@@ -741,6 +745,7 @@ export class MatchHub extends DurableObject {
 
   broadcastPresence() {
     const summary = this.presenceSummary()
+    this.analytics.recordConcurrencySnapshot(summary)
     const payload = JSON.stringify({ t: 'presence', ...summary })
     for (const ws of this.clients.keys()) {
       if (ws.readyState === 1) {
@@ -824,6 +829,45 @@ export class MatchHub extends DurableObject {
       }
     }
     const updatedProfile = this.ensureProfile(key)
+    const prevRank = rankForRp(result.beforeRp)
+    const nextRank = rankForRp(result.afterRp)
+    this.analytics.recordServerEvent(
+      'rating_changed',
+      {
+        playerKey: key,
+        playerName: updatedProfile?.name || fallbackName,
+        mode,
+        value: result.delta,
+        meta: { beforeRp: result.beforeRp, afterRp: result.afterRp, oppRp: result.opponentAvgRp }
+      },
+      now
+    )
+    if (nextRank.id !== prevRank.id) {
+      this.analytics.recordServerEvent(
+        result.afterRp > result.beforeRp ? 'rank_promoted' : 'rank_demoted',
+        {
+          playerKey: key,
+          playerName: updatedProfile?.name || fallbackName,
+          mode,
+          value: result.afterRp,
+          meta: { from: prevRank.label, to: nextRank.label }
+        },
+        now
+      )
+    }
+    if (newUnlocks?.length) {
+      for (const u of newUnlocks) {
+        this.analytics.recordServerEvent(
+          'cosmetic_unlocked',
+          {
+            playerKey: key,
+            playerName: updatedProfile?.name || fallbackName,
+            meta: { kind: u.kind || 'reward', id: u.id || u.name || '' }
+          },
+          now
+        )
+      }
+    }
     return {
       ...result,
       peakRp: nextPeak,
@@ -1254,9 +1298,25 @@ export class MatchHub extends DurableObject {
     return this.analytics.getPlayerDetail(key)
   }
 
-  exportAdminCsv(range = '30d') {
+  getAdminMatch(id) {
+    return this.analytics.getMatchDetail(id)
+  }
+
+  exportAdminCsv(range = '30d', dataset = 'players') {
     const overview = this.getAdminOverview(range)
-    return this.analytics.exportCsv(overview)
+    return this.analytics.exportCsv(overview, dataset)
+  }
+
+  recordApiMetric(info) {
+    return this.analytics.recordApiMetric(info)
+  }
+
+  recordBillingEvent(data) {
+    return this.analytics.recordBillingEvent(data)
+  }
+
+  recordModerationAction(data) {
+    return this.analytics.recordModerationAction(data)
   }
 
   webSocketClose(ws, code) {

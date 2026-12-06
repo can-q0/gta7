@@ -117,6 +117,7 @@ export class ArenaRoom extends DurableObject {
     if (!needRanked && !needTelemetry) return false
     this.settling = true
     try {
+      const rpBeforeMap = new Map(this.match.players.map((p) => [p.id, p.rp || 1000]))
       if (needRanked) {
         const settlements = await hub.recordCompetitiveMatch({
           code: this.meta?.code || '',
@@ -148,9 +149,8 @@ export class ArenaRoom extends DurableObject {
       }
       if (needTelemetry) {
         this.match.telemetryLogged = true
-        const durationSec = this.meta?.createdAt
-          ? Math.max(0, Math.round((now - this.meta.createdAt) / 1000))
-          : 0
+        const createdAt = this.meta?.createdAt || this.match.roundStarted || now
+        const durationSec = Math.max(0, Math.round((now - createdAt) / 1000))
         await hub
           .recordMatchTelemetry({
             code: this.meta?.code || '',
@@ -159,15 +159,27 @@ export class ArenaRoom extends DurableObject {
             score: this.match.score,
             winner: this.match.winner,
             rounds: this.match.round || 0,
+            createdAt,
+            startedAt: this.match.matchStartedAt || createdAt,
             durationSec,
-            players: this.match.players.map((p) => ({
-              key: p.key || '',
-              name: p.name || '',
-              team: p.team,
-              frags: p.frags || 0,
-              deaths: p.deaths || 0,
-              isBot: !!p.bot
-            }))
+            terminationReason: 'completed',
+            players: this.match.players.map((p) => {
+              const s = this.match.settlement?.[p.id]
+              const rpBefore = rpBeforeMap.get(p.id) ?? p.rp ?? 1000
+              const rpAfter = s?.afterRp ?? p.rp ?? rpBefore
+              return {
+                key: p.key || '',
+                name: p.name || '',
+                team: p.team,
+                rp: rpAfter,
+                rpBefore,
+                rpAfter,
+                delta: s?.delta ?? rpAfter - rpBefore,
+                frags: p.frags || 0,
+                deaths: p.deaths || 0,
+                isBot: !!p.bot
+              }
+            })
           })
           .catch(() => {})
       }

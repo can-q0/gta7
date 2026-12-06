@@ -58,7 +58,8 @@ async function readJson(req, maxBytes = 4096) {
   }
 }
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
+    const reqStart = Date.now()
     const url = new URL(req.url)
     const path = url.pathname
     if ((path === '/admin' || path === '/admin/') && req.method === 'GET') {
@@ -77,12 +78,13 @@ export default {
     const collection = path.split('/')[2]
     if (collection === 'telemetry' && env.HUB) {
       if (path === '/api/telemetry/ingest' && req.method === 'POST') {
-        const body = await readJson(req, 16384)
+        const body = await readJson(req, 32768)
         if (!body || typeof body.sessionId !== 'string')
           return json(req, { error: 'Invalid telemetry payload.' }, 400)
         const hub = env.HUB.getByName('global')
         const geo = {
-          country: req.cf?.country || req.headers.get('CF-IPCountry') || ''
+          country: req.cf?.country || req.headers.get('CF-IPCountry') || '',
+          region: req.cf?.region || req.cf?.colo || ''
         }
         return json(req, await hub.ingestTelemetry(body, geo), 202)
       }
@@ -102,18 +104,37 @@ export default {
         if (!detail) return json(req, { error: 'Player not found.' }, 404)
         return json(req, detail)
       }
+      if (path === '/api/admin/match' && req.method === 'GET') {
+        const id = url.searchParams.get('id') || ''
+        const detail = await hub.getAdminMatch(id)
+        if (!detail) return json(req, { error: 'Match not found.' }, 404)
+        return json(req, detail)
+      }
+      if (path === '/api/admin/billing' && req.method === 'POST') {
+        const body = await readJson(req, 8192)
+        if (!body) return json(req, { error: 'Invalid billing payload.' }, 400)
+        return json(req, await hub.recordBillingEvent(body), 201)
+      }
+      if (path === '/api/admin/moderation' && req.method === 'POST') {
+        const body = await readJson(req, 8192)
+        if (!body) return json(req, { error: 'Invalid moderation payload.' }, 400)
+        return json(req, await hub.recordModerationAction(body), 200)
+      }
       if (path === '/api/admin/export' && req.method === 'GET') {
         const range = url.searchParams.get('range') || '30d'
         const format = url.searchParams.get('format') === 'csv' ? 'csv' : 'json'
+        const dataset = ['players', 'matches', 'events'].includes(url.searchParams.get('dataset'))
+          ? url.searchParams.get('dataset')
+          : 'players'
         const stamp = new Date().toISOString().slice(0, 10)
         if (format === 'csv') {
-          const csv = await hub.exportAdminCsv(range)
+          const csv = await hub.exportAdminCsv(range, dataset)
           return new Response(csv, {
             status: 200,
             headers: {
               ...corsHeaders(req),
               'Content-Type': 'text/csv; charset=utf-8',
-              'Content-Disposition': `attachment; filename="nightshift-players-${stamp}.csv"`
+              'Content-Disposition': `attachment; filename="nightshift-${dataset}-${stamp}.csv"`
             }
           })
         }
@@ -128,6 +149,12 @@ export default {
         })
       }
       return json(req, { error: 'Unknown admin endpoint.' }, 404)
+    }
+    if (env.HUB && req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+      const hub = env.HUB.getByName('global')
+      ctx?.waitUntil?.(
+        hub.recordApiMetric({ api: true, ms: Math.max(1, Date.now() - reqStart) }).catch(() => {})
+      )
     }
     if (collection === 'hub' && env.HUB) {
       const hub = env.HUB.getByName('global')

@@ -1,905 +1,999 @@
-// Standalone zero-dependency Admin Telemetry & Analytics Command Center served at /admin.
-// Completely separate from the player UI (0 bytes in the game client bundle).
-
 export function renderAdminHtml() {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="robots" content="noindex, nofollow" />
-<title>Nightshift Telemetry · Admin Analytics</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Nightshift Telemetry · 25-Domain Admin Command Center</title>
 <style>
-  :root {
-    --bg: #080d12;
-    --panel: #0f161f;
-    --panel2: #141e29;
-    --border: #203042;
-    --border2: #2b3f56;
-    --text: #e6eef5;
-    --muted: #8a9fb5;
-    --dim: #5c7188;
-    --accent: #38d9c8;
-    --amber: #f5b459;
-    --red: #f26457;
-    --green: #4ade80;
-    --purple: #a78bfa;
-    --blue: #60a5fa;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
-  a { color: var(--accent); text-decoration: none; }
-  button, input, select { font: inherit; color: inherit; }
+:root{
+  --bg:#070c11;--bg2:#0c131b;--panel:#101923;--panel2:#15212f;--border:#213244;--border2:#2e455c;
+  --text:#e6edf5;--muted:#889db4;--dim:#5d748c;
+  --amber:#f5a623;--amber-soft:rgba(245,166,35,.14);
+  --cyan:#38bdf8;--cyan-soft:rgba(56,189,248,.14);
+  --green:#34d399;--green-soft:rgba(52,211,153,.14);
+  --red:#f87171;--red-soft:rgba(248,113,113,.15);
+  --purple:#a78bfa;--purple-soft:rgba(167,139,250,.14);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button,input,select{font-family:inherit;font-size:inherit;color:inherit}
+a{color:var(--cyan);text-decoration:none}
 
-  .topbar {
-    position: sticky; top: 0; z-index: 30;
-    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-    padding: 12px 22px; background: rgba(8, 13, 18, 0.94); border-bottom: 1px solid var(--border);
-  }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand-mark {
-    width: 32px; height: 32px; border-radius: 7px; display: grid; place-items: center;
-    background: linear-gradient(135deg, #1b3446, #0d1c29); border: 1px solid #38d9c855;
-    font: 800 13px var(--mono); color: var(--accent); letter-spacing: 0.04em;
-  }
-  .brand h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.02em; }
-  .brand small { display: block; font-size: 11px; color: var(--muted); }
-  .live-pill {
-    display: inline-flex; align-items: center; gap: 7px;
-    padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
-    background: #0d2224; border: 1px solid #266066; color: #9ff7ec;
-  }
-  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1.8s infinite; }
-  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.app{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+.side{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:14px 10px 18px}
+.brand{display:flex;align-items:center;gap:10px;padding:6px 10px 14px;border-bottom:1px solid var(--border);margin-bottom:10px}
+.brand-mark{width:30px;height:30px;border-radius:7px;background:linear-gradient(135deg,#f59e0b,#ef4444);display:grid;place-items:center;font-weight:900;color:#0b1016;font-size:14px;flex:none}
+.brand h1{margin:0;font-size:14px;font-weight:800;letter-spacing:.02em;line-height:1.15}
+.brand small{display:block;font-size:10px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-top:2px}
+.nav-sec{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:10px 10px 5px}
+.nav-btn{width:100%;text-align:left;border:1px solid transparent;background:transparent;color:var(--muted);padding:7px 10px;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:600;margin-bottom:2px;transition:.12s}
+.nav-btn:hover{background:rgba(255,255,255,.04);color:var(--text)}
+.nav-btn.on{background:var(--amber-soft);border-color:rgba(245,166,35,.35);color:#ffd280}
+.nav-btn .tag{font-size:10px;font-family:var(--mono);padding:1px 5px;border-radius:99px;background:rgba(255,255,255,.06);color:var(--muted)}
+.nav-btn.on .tag{background:rgba(245,166,35,.22);color:#ffd280}
+.nav-btn .tag.alert{background:var(--red-soft);color:var(--red)}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--border);font-size:11px;color:var(--dim)}
 
-  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 2px; }
-  .seg button {
-    border: 0; background: transparent; color: var(--muted); padding: 5px 10px; border-radius: 4px;
-    font-size: 12px; font-weight: 600; cursor: pointer;
-  }
-  .seg button.active { background: #1c2d3e; color: #fff; }
-  .btn {
-    padding: 6px 11px; border-radius: 6px; border: 1px solid var(--border2); background: var(--panel);
-    color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-  }
-  .btn:hover { background: var(--panel2); border-color: var(--accent); }
-  .btn.primary { background: #14363b; border-color: #38d9c877; color: #b5fff6; }
+.main{min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 20px;background:rgba(7,12,17,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+.pulse-pill{display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border-radius:99px;background:var(--panel);border:1px solid var(--border);font-size:12px;font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--panel);border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--muted);padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer}
+.seg button.on{background:var(--amber);color:#0b1016}
+.btn{border:1px solid var(--border2);background:var(--panel);color:var(--text);padding:5px 10px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;transition:.12s}
+.btn:hover{border-color:var(--amber);color:var(--amber)}
+.btn.primary{background:var(--amber);border-color:var(--amber);color:#0b1016;font-weight:700}
+.btn.danger{border-color:rgba(248,113,113,.45);color:var(--red);background:var(--red-soft)}
+.btn.sm{padding:3px 7px;font-size:11px}
 
-  .tabs {
-    display: flex; gap: 4px; padding: 10px 22px 0; border-bottom: 1px solid var(--border);
-    background: #0b1118; overflow-x: auto;
-  }
-  .tab {
-    border: 0; background: transparent; color: var(--muted); padding: 9px 14px; font-size: 13px; font-weight: 600;
-    cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap;
-  }
-  .tab:hover { color: var(--text); }
-  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.content{padding:18px 20px 44px;max-width:1540px;width:100%}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.page-head h2{margin:0;font-size:19px;font-weight:800;letter-spacing:-.01em}
+.page-head p{margin:3px 0 0;color:var(--muted);font-size:12px}
 
-  main { max-width: 1460px; margin: 0 auto; padding: 18px 22px 48px; }
-  .view { display: none; }
-  .view.active { display: block; }
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:11px 13px;position:relative;overflow:hidden}
+.kpi label{display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.kpi .val{font-size:22px;font-weight:800;font-family:var(--mono);margin:4px 0 2px;letter-spacing:-.02em}
+.kpi .sub{font-size:11px;color:var(--dim)}
+.kpi.ok .val{color:var(--green)}
+.kpi.warn .val{color:var(--amber)}
+.kpi.crit .val{color:var(--red)}
+.kpi.cyan .val{color:var(--cyan)}
 
-  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px; }
-  .kpi {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 13px 15px;
-    display: flex; flex-direction: column; gap: 4px;
-  }
-  .kpi small { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
-  .kpi strong { font: 700 24px/1.1 var(--mono); color: #fff; }
-  .kpi span { font-size: 11.5px; color: var(--dim); }
-  .kpi.accent strong { color: var(--accent); }
-  .kpi.amber strong { color: var(--amber); }
-  .kpi.green strong { color: var(--green); }
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:14px 16px;margin-bottom:14px}
+.grid2>.card,.grid3>.card{margin-bottom:0}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px;flex-wrap:wrap}
+.card-h h3{margin:0;font-size:13.5px;font-weight:800;letter-spacing:.01em}
+.card-h small{font-size:11px;color:var(--muted)}
 
-  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
-  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
-  @media (max-width: 1060px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;padding:7px 9px;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:7px 9px;border-bottom:1px solid rgba(33,50,68,.55);vertical-align:middle}
+tr.click{cursor:pointer;transition:background .1s}
+tr.click:hover{background:rgba(56,189,248,.07)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
 
-  .card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 16px;
-    margin-bottom: 16px;
-  }
-  .grid-2 .card, .grid-3 .card { margin-bottom: 0; }
-  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 13px; }
-  .card-head h2 { margin: 0; font-size: 13.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #d4e3f2; }
-  .card-head span { font-size: 11.5px; color: var(--muted); }
+.badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:99px;font-size:10.5px;font-weight:700;white-space:nowrap}
+.badge.ok{background:var(--green-soft);color:var(--green)}
+.badge.warn{background:var(--amber-soft);color:var(--amber)}
+.badge.crit{background:var(--red-soft);color:var(--red)}
+.badge.info{background:var(--cyan-soft);color:var(--cyan)}
+.badge.purple{background:var(--purple-soft);color:var(--purple)}
+.badge.muted{background:rgba(255,255,255,.06);color:var(--muted)}
 
-  .funnel-row { display: grid; grid-template-columns: 175px 1fr 112px; align-items: center; gap: 12px; margin-bottom: 9px; }
-  .funnel-row:last-child { margin-bottom: 0; }
-  .funnel-lbl { font-size: 12.5px; font-weight: 600; color: #dce7f2; }
-  .funnel-track { height: 24px; background: #0a1017; border: 1px solid #1a2736; border-radius: 5px; overflow: hidden; position: relative; }
-  .funnel-bar { height: 100%; background: linear-gradient(90deg, #1b6b76, #38d9c8); transition: width 0.3s ease; display: flex; align-items: center; padding-left: 8px; font: 700 11px var(--mono); color: #041317; white-space: nowrap; }
-  .funnel-meta { text-align: right; font: 600 12px var(--mono); color: var(--text); }
-  .funnel-meta small { display: block; font-size: 10.5px; color: var(--muted); font-weight: 500; }
+.bar-row{display:grid;grid-template-columns:130px 1fr 56px;align-items:center;gap:10px;margin-bottom:7px;font-size:12px}
+.bar-track{height:8px;background:rgba(255,255,255,.07);border-radius:99px;overflow:hidden}
+.bar-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,var(--cyan),var(--amber))}
 
-  .bar-list { display: flex; flex-direction: column; gap: 8px; }
-  .bar-item { display: grid; grid-template-columns: 124px 1fr 64px; align-items: center; gap: 10px; font-size: 12.5px; }
-  .bar-bg { height: 10px; background: #0a1017; border-radius: 99px; overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 99px; background: var(--accent); }
-  .bar-val { text-align: right; font: 600 12px var(--mono); color: var(--muted); }
+.funnel-step{display:grid;grid-template-columns:180px 1fr 110px 84px;align-items:center;gap:10px;margin-bottom:8px}
+.funnel-track{height:22px;background:rgba(255,255,255,.05);border-radius:5px;overflow:hidden;position:relative}
+.funnel-fill{height:100%;background:linear-gradient(90deg,rgba(56,189,248,.75),rgba(245,166,35,.85));display:flex;align-items:center;padding-left:8px;font-size:11px;font-weight:800;color:#071018;min-width:2px}
 
-  .split-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: #0a1017; min-width: 78px; }
-  .split-atk { background: var(--amber); }
-  .split-def { background: var(--accent); }
+.alert-item{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:7px;border:1px solid var(--border);background:var(--bg2);margin-bottom:8px}
+.alert-item.crit{border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.07)}
+.alert-item.warn{border-color:rgba(245,166,35,.4);background:rgba(245,166,35,.06)}
+.alert-item.ok{border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.05)}
 
-  .table-wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  th {
-    text-align: left; padding: 8px 10px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em;
-    color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap;
-  }
-  th.sortable { cursor: pointer; user-select: none; }
-  th.sortable:hover { color: var(--accent); }
-  td { padding: 8px 10px; border-bottom: 1px solid #16212e; vertical-align: middle; white-space: nowrap; }
-  tr.clickable { cursor: pointer; }
-  tr.clickable:hover td { background: #14202d; }
-  .num { font-family: var(--mono); text-align: right; }
-  .mono { font-family: var(--mono); }
+.kv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:8px}
+.kv{background:var(--bg2);border:1px solid rgba(33,50,68,.75);border-radius:6px;padding:8px 10px}
+.kv span{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.kv b{display:block;font-size:13.5px;margin-top:2px;font-family:var(--mono);word-break:break-word}
 
-  .pill {
-    display: inline-block; padding: 2px 7px; border-radius: 4px; font: 700 10.5px var(--mono);
-    background: #172330; color: #c7d8e8; text-transform: uppercase; letter-spacing: 0.04em;
-  }
-  .pill.online { background: #103224; color: #6ee7b7; border: 1px solid #22664a; }
-  .pill.comp { background: #2c1e10; color: var(--amber); border: 1px solid #6b491c; }
-  .pill.friendly { background: #102a30; color: var(--accent); border: 1px solid #1f5c66; }
-  .pill.server { background: #1f1938; color: var(--purple); }
-  .pill.client { background: #112636; color: var(--blue); }
-  .pill.good { background: #103224; color: var(--green); }
-  .pill.warn { background: #332510; color: var(--amber); }
-  .pill.bad { background: #351516; color: var(--red); }
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.input{background:var(--bg2);border:1px solid var(--border2);border-radius:6px;padding:6px 10px;color:var(--text);min-width:190px}
+.input:focus{outline:none;border-color:var(--cyan)}
 
-  .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-  .input, .select {
-    background: #0a1017; border: 1px solid var(--border2); border-radius: 6px; padding: 6px 10px;
-    font-size: 12.5px; color: var(--text); outline: none;
-  }
-  .input:focus, .select:focus { border-color: var(--accent); }
-  .input { min-width: 230px; }
+.heat-cell{display:inline-block;min-width:44px;text-align:center;padding:3px 6px;border-radius:4px;font-family:var(--mono);font-size:11px;font-weight:700}
 
-  .chart-box { width: 100%; height: 205px; }
-  .chart-legend { display: flex; gap: 14px; font-size: 11.5px; color: var(--muted); }
-  .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.drawer-bg{position:fixed;inset:0;background:rgba(3,7,11,.74);backdrop-filter:blur(4px);z-index:60;display:none;justify-content:flex-end}
+.drawer-bg.open{display:flex}
+.drawer{width:min(760px,96vw);height:100vh;background:var(--bg2);border-left:1px solid var(--border2);display:flex;flex-direction:column;box-shadow:-20px 0 60px rgba(0,0,0,.6)}
+.drawer-head{padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px}
+.drawer-tabs{display:flex;gap:6px;padding:10px 20px;border-bottom:1px solid var(--border);flex-wrap:wrap;background:rgba(0,0,0,.18)}
+.drawer-tabs button{border:1px solid var(--border);background:var(--panel);color:var(--muted);padding:5px 10px;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer}
+.drawer-tabs button.on{background:var(--cyan-soft);border-color:var(--cyan);color:var(--cyan)}
+.drawer-body{flex:1;overflow-y:auto;padding:16px 20px 28px}
 
-  .empty { text-align: center; padding: 28px 16px; color: var(--dim); font-size: 13px; }
+.token-gate{max-width:420px;margin:14vh auto;background:var(--panel);border:1px solid var(--border2);border-radius:10px;padding:24px;text-align:center}
+.empty{padding:20px;text-align:center;color:var(--dim);font-size:12px}
+.chart-box svg{width:100%;height:auto;display:block}
 
-  /* Slide-over Player Inspector Drawer */
-  .drawer-backdrop {
-    position: fixed; inset: 0; z-index: 50; background: rgba(3, 7, 11, 0.72);
-    display: none; justify-content: flex-end;
-  }
-  .drawer-backdrop.open { display: flex; }
-  .drawer {
-    width: min(680px, 100vw); height: 100%; overflow-y: auto; background: #0c131c;
-    border-left: 1px solid var(--border2); padding: 20px 22px 40px;
-    box-shadow: -18px 0 48px rgba(0, 0, 0, 0.65);
-  }
-  .drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
-  .drawer-head h2 { margin: 0; font-size: 20px; }
-  .drawer-head small { display: block; font: 11.5px var(--mono); color: var(--muted); margin-top: 3px; }
-  .drawer-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
-  @media (max-width: 600px) { .drawer-kpis { grid-template-columns: repeat(2, 1fr); } }
-  .drawer-kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 9px 10px; }
-  .drawer-kpi small { display: block; font-size: 10px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.07em; }
-  .drawer-kpi b { font: 700 16px var(--mono); }
-
-  .auth-wall {
-    max-width: 380px; margin: 14vh auto; background: var(--panel); border: 1px solid var(--border2);
-    border-radius: 10px; padding: 24px; text-align: center;
-  }
-  .auth-wall h2 { margin: 0 0 8px; font-size: 17px; }
-  .auth-wall p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
-  .auth-wall input { width: 100%; margin-bottom: 10px; }
-  .meta-pre { max-width: 340px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 11px var(--mono); }
+@media(max-width:980px){
+  .app{grid-template-columns:1fr}
+  .side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--border)}
+  .grid2,.grid3{grid-template-columns:1fr}
+  .funnel-step{grid-template-columns:130px 1fr 78px}
+  .funnel-step>:last-child{display:none}
+}
 </style>
 </head>
 <body>
-  <header class="topbar">
+<div id="gate" class="token-gate" style="display:none">
+  <h2 style="margin:0 0 8px">Admin Telemetry Access</h2>
+  <p style="color:var(--muted);margin:0 0 14px">Enter your Cloudflare <code>ADMIN_TOKEN</code> to unlock the telemetry dashboard.</p>
+  <input id="tok-in" class="input" type="password" placeholder="Admin token" style="width:100%;margin-bottom:10px">
+  <button id="tok-go" class="btn primary" style="width:100%">Unlock Dashboard</button>
+  <div id="tok-err" style="color:var(--red);margin-top:8px;font-size:12px"></div>
+</div>
+
+<div id="app" class="app">
+  <aside class="side">
     <div class="brand">
       <div class="brand-mark">NS</div>
-      <div>
-        <h1>Nightshift Telemetry</h1>
-        <small id="gen-at">Admin Analytics · Connecting…</small>
-      </div>
-      <div class="live-pill" id="live-pill"><i class="live-dot"></i><span>0 online · 0 in match</span></div>
+      <div><h1>Nightshift Telemetry</h1><small>25-Domain Admin Suite</small></div>
     </div>
-    <div class="controls">
-      <div class="seg" id="range-seg">
-        <button type="button" data-range="24h">24H</button>
-        <button type="button" data-range="7d" class="active">7D</button>
-        <button type="button" data-range="30d">30D</button>
-        <button type="button" data-range="all">ALL</button>
-      </div>
-      <button type="button" class="btn" id="auto-btn">Auto: 10s</button>
-      <button type="button" class="btn primary" id="refresh-btn">Refresh</button>
-      <button type="button" class="btn" id="csv-btn">Export CSV</button>
-      <button type="button" class="btn" id="json-btn">Export JSON</button>
+    <div class="nav-sec">Command</div>
+    <button class="nav-btn on" data-v="overview"><span>Overview &amp; Alerts</span><span id="nav-alerts" class="tag">0</span></button>
+    <button class="nav-btn" data-v="onboarding"><span>Onboarding Funnel</span><span class="tag">D7</span></button>
+    <button class="nav-btn" data-v="retention"><span>Retention &amp; Cohorts</span><span class="tag">D5</span></button>
+    <button class="nav-btn" data-v="churn"><span>Churn &amp; Risk Intel</span><span id="nav-risk" class="tag">D6</span></button>
+    <div class="nav-sec">Players &amp; Gameplay</div>
+    <button class="nav-btn" data-v="engagement"><span>Playtime &amp; Segments</span><span class="tag">D4·8</span></button>
+    <button class="nav-btn" data-v="players"><span>Players Directory</span><span id="nav-players" class="tag">0</span></button>
+    <button class="nav-btn" data-v="competitive"><span>Matches, Ranked &amp; MM</span><span class="tag">D10-12</span></button>
+    <button class="nav-btn" data-v="maps"><span>Maps &amp; Balance</span><span class="tag">D13-14</span></button>
+    <div class="nav-sec">Business &amp; Platform</div>
+    <button class="nav-btn" data-v="monetization"><span>Monetization &amp; Economy</span><span class="tag">D15·18</span></button>
+    <button class="nav-btn" data-v="social"><span>Features, Social &amp; Events</span><span class="tag">D17·19·20</span></button>
+    <button class="nav-btn" data-v="technical"><span>Tech, Security &amp; Versions</span><span class="tag">D21-23</span></button>
+    <button class="nav-btn" data-v="explorer"><span>All 25 Domains &amp; Stream</span><span class="tag">25/25</span></button>
+    <div class="side-foot">
+      <div id="ver-foot">Build v1.5.0 · SQLite Edge</div>
+      <div id="upd-foot" style="margin-top:3px">Syncing…</div>
     </div>
-  </header>
+  </aside>
 
-  <nav class="tabs" id="tabs">
-    <button type="button" class="tab active" data-tab="overview">Overview &amp; Funnels</button>
-    <button type="button" class="tab" data-tab="players">Players</button>
-    <button type="button" class="tab" data-tab="matches">Matches &amp; Live Rooms</button>
-    <button type="button" class="tab" data-tab="perf">Performance &amp; Platform</button>
-    <button type="button" class="tab" data-tab="events">Live Event Stream</button>
-  </nav>
-
-  <main id="app-main">
-    <section id="view-overview" class="view active">
-      <div class="kpi-grid" id="kpi-grid"></div>
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2>Core Player Conversion Funnel</h2>
-            <span id="funnel-sub">Session → Completed Match</span>
-          </div>
-          <div id="core-funnel"></div>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <h2>Activity &amp; FPS Trend</h2>
-            <div class="chart-legend">
-              <span><i style="background:#38d9c8"></i>Sessions</span>
-              <span><i style="background:#f5b459"></i>Matches</span>
-              <span><i style="background:#a78bfa"></i>Avg FPS</span>
-            </div>
-          </div>
-          <div class="chart-box" id="trend-chart"></div>
-        </div>
+  <main class="main">
+    <header class="topbar">
+      <div class="pulse-pill">
+        <span class="dot"></span>
+        <span id="pulse-txt">Loading live pulse…</span>
       </div>
-
-      <div class="grid-3">
-        <div class="card">
-          <div class="card-head"><h2>Matchmaking Funnel</h2><span>Queue Efficiency</span></div>
-          <div id="mm-funnel"></div>
+      <div class="controls">
+        <div class="seg" id="range-seg">
+          <button data-r="24h">24H</button>
+          <button data-r="7d" class="on">7D</button>
+          <button data-r="30d">30D</button>
+          <button data-r="all">ALL</button>
         </div>
-        <div class="card">
-          <div class="card-head"><h2>Bomb Objective Telemetry</h2><span>Plant / Defuse / Blast</span></div>
-          <div id="obj-funnel"></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>Rank Distribution</h2><span id="season-sub">Active Season</span></div>
-          <div id="rank-bars" class="bar-list"></div>
-        </div>
+        <button id="auto-btn" class="btn">Auto 10s: ON</button>
+        <button id="ref-btn" class="btn">Refresh</button>
+        <select id="exp-ds" class="btn" title="CSV Export Dataset">
+          <option value="players">CSV: Players</option>
+          <option value="matches">CSV: Matches</option>
+          <option value="events">CSV: Events</option>
+        </select>
+        <button id="csv-btn" class="btn">Export CSV</button>
+        <button id="json-btn" class="btn">JSON</button>
       </div>
-
-      <div class="card">
-        <div class="card-head"><h2>Map Balance, Objectives &amp; Performance Matrix</h2><span>All 5 Arena Maps</span></div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Map</th>
-                <th class="num">Matches</th>
-                <th>Share</th>
-                <th class="num">Rounds</th>
-                <th>ATK / DEF Win %</th>
-                <th class="num">Avg Round</th>
-                <th class="num">Plants</th>
-                <th class="num">Defuses</th>
-                <th class="num">Blasts</th>
-                <th class="num">Avg FPS</th>
-              </tr>
-            </thead>
-            <tbody id="map-table"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head"><h2>Market Weapon Meta</h2><span id="market-sub">Primary Purchases</span></div>
-          <div id="weapon-bars" class="bar-list"></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>Modes &amp; Tactical Utility</h2><span>Play Modes &amp; Grenades</span></div>
-          <div id="mode-bars" class="bar-list" style="margin-bottom:14px"></div>
-          <div id="nade-bars" class="bar-list"></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="view-players" class="view">
-      <div class="card">
-        <div class="card-head">
-          <h2>Player Directory &amp; Full Telemetry</h2>
-          <span id="players-count">Click any player for deep inspector</span>
-        </div>
-        <div class="toolbar">
-          <input id="player-search" class="input" type="search" placeholder="Search callsign, key, country, OS…" />
-          <select id="player-rank" class="select">
-            <option value="">All Ranks</option>
-            <option value="apex">Apex</option>
-            <option value="diamond">Diamond</option>
-            <option value="platinum">Platinum</option>
-            <option value="gold">Gold</option>
-            <option value="silver">Silver</option>
-            <option value="bronze">Bronze</option>
-          </select>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer;">
-            <input id="player-online-only" type="checkbox" /> Online only
-          </label>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Status</th>
-                <th class="sortable" data-sort="name">Callsign</th>
-                <th class="sortable num" data-sort="rp">Rank / RP</th>
-                <th class="sortable num" data-sort="peakRp">Peak RP</th>
-                <th class="sortable num" data-sort="matches">Matches</th>
-                <th class="sortable num" data-sort="winRate">Win %</th>
-                <th class="sortable num" data-sort="kd">K/D</th>
-                <th class="sortable num" data-sort="frags">Frags</th>
-                <th class="sortable num" data-sort="playtimeSec">Playtime</th>
-                <th class="sortable num" data-sort="avgFps">Avg FPS</th>
-                <th>Device / Geo</th>
-                <th class="sortable num" data-sort="lastSeen">Last Seen</th>
-              </tr>
-            </thead>
-            <tbody id="players-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <section id="view-matches" class="view">
-      <div class="card">
-        <div class="card-head"><h2>Live Active Rooms &amp; Matches</h2><span id="live-rooms-sub">Real-time MatchHub state</span></div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Code</th><th>Map</th><th>Mode</th><th>State</th><th class="num">Humans</th><th class="num">Total</th></tr>
-            </thead>
-            <tbody id="live-rooms-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h2>Recent Completed Matches</h2><span id="matches-sub">Server &amp; Practice log</span></div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th><th>Map</th><th>Mode</th><th>Source</th><th>Score</th>
-                <th class="num">Rounds</th><th class="num">Duration</th><th class="num">Humans / Bots</th>
-                <th class="num">Frags</th><th class="num">P / D</th><th>Room</th>
-              </tr>
-            </thead>
-            <tbody id="matches-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <section id="view-perf" class="view">
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head"><h2>Client FPS Distribution</h2><span>Session Average Buckets</span></div>
-          <div id="fps-bars" class="bar-list"></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>Graphics Quality &amp; Device Type</h2><span>Client Hardware</span></div>
-          <div id="quality-bars" class="bar-list" style="margin-bottom:14px"></div>
-          <div id="device-bars" class="bar-list"></div>
-        </div>
-      </div>
-      <div class="grid-3">
-        <div class="card">
-          <div class="card-head"><h2>Operating Systems</h2><span>Detected OS</span></div>
-          <div id="os-bars" class="bar-list"></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>Browsers</h2><span>Engine Mix</span></div>
-          <div id="browser-bars" class="bar-list"></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>Countries &amp; Referrers</h2><span>Cloudflare Edge Geo</span></div>
-          <div id="country-bars" class="bar-list" style="margin-bottom:14px"></div>
-          <div id="ref-bars" class="bar-list"></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="view-events" class="view">
-      <div class="card">
-        <div class="card-head"><h2>Live Telemetry Event Stream</h2><span id="events-sub">Latest 120 raw events</span></div>
-        <div class="toolbar">
-          <input id="event-search" class="input" type="search" placeholder="Filter by player, map, metadata…" />
-          <select id="event-type" class="select"><option value="">All Event Types</option></select>
-          <select id="event-source" class="select">
-            <option value="">All Sources</option>
-            <option value="client">Client</option>
-            <option value="server">Server</option>
-          </select>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Time</th><th>Source</th><th>Event</th><th>Player</th><th>Map</th><th>Mode</th><th class="num">Value</th><th>Metadata</th></tr>
-            </thead>
-            <tbody id="events-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
+    </header>
+    <div id="view" class="content"><div class="empty">Loading telemetry…</div></div>
   </main>
+</div>
 
-  <div class="drawer-backdrop" id="drawer-bg">
-    <aside class="drawer" id="drawer">
-      <div class="drawer-head">
-        <div>
-          <h2 id="d-name">Player</h2>
-          <small id="d-key">—</small>
-        </div>
-        <button type="button" class="btn" id="drawer-close">Close ✕</button>
+<div id="drawer-bg" class="drawer-bg">
+  <div class="drawer">
+    <div class="drawer-head">
+      <div>
+        <h3 id="dr-title" style="margin:0;font-size:16px">Inspector</h3>
+        <div id="dr-sub" style="font-size:11.5px;color:var(--muted);margin-top:2px"></div>
       </div>
-      <div id="drawer-body"></div>
-    </aside>
+      <button id="dr-close" class="btn">Close ✕</button>
+    </div>
+    <div id="dr-tabs" class="drawer-tabs"></div>
+    <div id="dr-body" class="drawer-body"></div>
   </div>
+</div>
 
 <script>
-(() => {
-  const qs = new URLSearchParams(location.search)
-  let adminToken = qs.get('token') || sessionStorage.getItem('ns_admin_token') || ''
-  if (qs.get('token')) sessionStorage.setItem('ns_admin_token', qs.get('token'))
+const S = {
+  view: 'overview',
+  range: '7d',
+  auto: true,
+  token: sessionStorage.getItem('ns.admin.token') || new URLSearchParams(location.search).get('token') || '',
+  data: null,
+  playerFilter: { q: '', seg: '', rank: '', sort: 'rp' },
+  eventFilter: { q: '', ev: '', src: '' },
+  domainSearch: '',
+  drawer: { type: null, data: null, tab: 'info' }
+};
 
-  let state = { range: '7d', tab: 'overview', auto: true, sortKey: 'rp', sortDir: -1, data: null }
-  let timer = null
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtNum = (n) => Number.isFinite(Number(n)) ? Number(n).toLocaleString('en-US') : '0';
+const fmtUsd = (n) => '$' + (Number(n) || 0).toFixed(2);
+const fmtDur = (sec) => {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+  return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+};
+const fmtTime = (ts) => ts ? new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+const fmtAgo = (ts) => {
+  if (!ts) return '—';
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (s < 60) return s + 's ago';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+  return Math.floor(s / 86400) + 'd ago';
+};
+const kpi = (label, val, sub = '', cls = '') =>
+  '<div class="kpi ' + cls + '"><label>' + esc(label) + '</label><div class="val">' + esc(val) + '</div>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
+const kv = (label, val) => '<div class="kv"><span>' + esc(label) + '</span><b>' + esc(val) + '</b></div>';
+const barList = (items, unit = '') => {
+  if (!items || !items.length) return '<div class="empty">No data yet in selected range.</div>';
+  const max = Math.max(1, ...items.map((i) => Number(i.count ?? i.value ?? 0)));
+  return items.map((i) => {
+    const v = Number(i.count ?? i.value ?? 0);
+    const w = Math.max(2, Math.round((v / max) * 100));
+    return '<div class="bar-row"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(i.label || i.name) + '</span><div class="bar-track"><div class="bar-fill" style="width:' + w + '%"></div></div><span class="num">' + esc(fmtNum(v)) + unit + '</span></div>';
+  }).join('');
+};
 
-  const $ = (id) => document.getElementById(id)
-  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-  const fmtInt = (n) => Number(n || 0).toLocaleString()
-  const fmtDur = (sec) => {
-    const s = Math.max(0, Math.round(sec || 0))
-    if (s < 60) return s + 's'
-    const m = Math.floor(s / 60), r = s % 60
-    if (m < 60) return m + 'm ' + (r ? r + 's' : '')
-    return Math.floor(m / 60) + 'h ' + (m % 60) + 'm'
+function svgLineChart(points, xKey, yKey, color = '#38bdf8', h = 150) {
+  if (!points || !points.length) return '<div class="empty">Waiting for time-series points.</div>';
+  const w = 640, pad = 26;
+  const vals = points.map((p) => Number(p[yKey]) || 0);
+  const max = Math.max(1, ...vals);
+  const step = points.length > 1 ? (w - pad * 2) / (points.length - 1) : 0;
+  const coords = points.map((p, i) => [pad + i * step, h - pad - ((Number(p[yKey]) || 0) / max) * (h - pad * 2)]);
+  const line = coords.map((c) => c[0].toFixed(1) + ',' + c[1].toFixed(1)).join(' ');
+  const area = pad + ',' + (h - pad) + ' ' + line + ' ' + (pad + (points.length - 1) * step).toFixed(1) + ',' + (h - pad);
+  const labels = points.filter((_, i) => i === 0 || i === points.length - 1 || i % Math.max(1, Math.floor(points.length / 6)) === 0)
+    .map((p) => {
+      const idx = points.indexOf(p);
+      return '<text x="' + (pad + idx * step).toFixed(1) + '" y="' + (h - 6) + '" fill="#6b829b" font-size="10" text-anchor="middle">' + esc(p[xKey]) + '</text>';
+    }).join('');
+  return '<div class="chart-box"><svg viewBox="0 0 ' + w + ' ' + h + '"><line x1="' + pad + '" y1="' + (h - pad) + '" x2="' + (w - pad) + '" y2="' + (h - pad) + '" stroke="#213244"/><polygon points="' + area + '" fill="' + color + '" opacity="0.16"/><polyline points="' + line + '" fill="none" stroke="' + color + '" stroke-width="2.2"/>' +
+    coords.map((c) => '<circle cx="' + c[0].toFixed(1) + '" cy="' + c[1].toFixed(1) + '" r="2.8" fill="' + color + '"/>').join('') +
+    '<text x="' + pad + '" y="14" fill="#889db4" font-size="10">Peak: ' + max + '</text>' + labels + '</svg></div>';
+}
+
+function svgBars(items, xKey, yKey, color = '#f5a623', h = 135) {
+  if (!items || !items.length) return '<div class="empty">No samples yet.</div>';
+  const w = 640, pad = 22;
+  const max = Math.max(1, ...items.map((p) => Number(p[yKey]) || 0));
+  const bw = Math.max(4, (w - pad * 2) / items.length - 3);
+  const bars = items.map((p, i) => {
+    const v = Number(p[yKey]) || 0;
+    const bh = Math.max(2, (v / max) * (h - pad * 2));
+    const x = pad + i * ((w - pad * 2) / items.length);
+    const y = h - pad - bh;
+    return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2" fill="' + color + '" opacity="0.85"><title>' + esc(p[xKey] + ': ' + v) + '</title></rect>' +
+      (i % Math.max(1, Math.ceil(items.length / 8)) === 0 ? '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (h - 5) + '" fill="#6b829b" font-size="9" text-anchor="middle">' + esc(p[xKey]) + '</text>' : '');
+  }).join('');
+  return '<div class="chart-box"><svg viewBox="0 0 ' + w + ' ' + h + '"><line x1="' + pad + '" y1="' + (h - pad) + '" x2="' + (w - pad) + '" y2="' + (h - pad) + '" stroke="#213244"/>' + bars + '</svg></div>';
+}
+
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (S.token) headers['X-Admin-Token'] = S.token;
+  const res = await fetch(path, { ...opts, headers, cache: 'no-store' });
+  if (res.status === 401) {
+    document.getElementById('app').style.display = 'none';
+    document.getElementById('gate').style.display = 'block';
+    throw new Error('Unauthorized');
   }
-  const fmtAgo = (ts) => {
-    if (!ts) return '—'
-    const d = Math.max(0, Math.floor((Date.now() - ts) / 1000))
-    if (d < 60) return d + 's ago'
-    if (d < 3600) return Math.floor(d / 60) + 'm ago'
-    if (d < 86400) return Math.floor(d / 3600) + 'h ago'
-    return Math.floor(d / 86400) + 'd ago'
-  }
-  const fmtTime = (ts) => ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
-  const mapLabel = (m) => ({ drydock: 'Drydock', breakwater: 'Breakwater', blacktop: 'Blacktop', alpine: 'Alpine Outpost', blackwater: 'Blackwater Dam' }[m] || m || '—')
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
 
-  function apiHeaders() {
-    return adminToken ? { 'X-Admin-Token': adminToken } : {}
-  }
-
-  async function apiGet(path) {
-    const res = await fetch(path, { headers: apiHeaders(), cache: 'no-store' })
-    if (res.status === 401) {
-      showAuthWall()
-      throw new Error('Unauthorized')
-    }
-    if (!res.ok) throw new Error('HTTP ' + res.status)
-    return res.json()
-  }
-
-  function showAuthWall() {
-    if (timer) clearInterval(timer)
-    $('app-main').innerHTML = \`
-      <div class="auth-wall">
-        <h2>Admin Token Required</h2>
-        <p>Enter your Cloudflare ADMIN_TOKEN secret to access Nightshift Telemetry.</p>
-        <input id="tok-in" class="input" type="password" placeholder="Admin token" />
-        <button id="tok-go" class="btn primary" style="width:100%;justify-content:center">Unlock Dashboard</button>
-      </div>\`
-    $('tok-go').onclick = () => {
-      adminToken = $('tok-in').value.trim()
-      sessionStorage.setItem('ns_admin_token', adminToken)
-      location.reload()
-    }
-  }
-
-  function renderBars(el, items, color = '#38d9c8', emptyText = 'No data in window') {
-    if (!items || !items.length) { el.innerHTML = '<div class="empty">' + esc(emptyText) + '</div>'; return }
-    const max = Math.max(1, ...items.map((x) => x.count || 0))
-    el.innerHTML = items.map((x) => {
-      const pct = Math.max(2, Math.round(((x.count || 0) / max) * 100))
-      const col = x.color || color
-      return \`<div class="bar-item">
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="\${esc(x.label || x.name)}">\${esc(x.label || x.name)}</span>
-        <div class="bar-bg"><div class="bar-fill" style="width:\${pct}%;background:\${col}"></div></div>
-        <span class="bar-val">\${fmtInt(x.count)}</span>
-      </div>\`
-    }).join('')
-  }
-
-  function renderTrendChart(series) {
-    const box = $('trend-chart')
-    if (!series || !series.length) { box.innerHTML = '<div class="empty">No activity yet</div>'; return }
-    const w = 620, h = 195, padL = 32, padR = 32, padT = 16, padB = 26
-    const innerW = w - padL - padR, innerH = h - padT - padB
-    const maxCount = Math.max(4, ...series.map((d) => Math.max(d.sessions, d.matches)))
-    const maxFps = Math.max(120, ...series.map((d) => d.avgFps || 0))
-    const step = innerW / Math.max(1, series.length)
-    const barW = Math.max(4, Math.min(18, step * 0.36))
-    let bars = '', labels = '', fpsPts = []
-    series.forEach((d, i) => {
-      const cx = padL + i * step + step / 2
-      const sh = (d.sessions / maxCount) * innerH
-      const mh = (d.matches / maxCount) * innerH
-      bars += \`<rect x="\${(cx - barW - 1).toFixed(1)}" y="\${(padT + innerH - sh).toFixed(1)}" width="\${barW.toFixed(1)}" height="\${Math.max(1, sh).toFixed(1)}" rx="2" fill="#38d9c8" opacity="0.82"><title>\${esc(d.label)}: \${d.sessions} sessions</title></rect>\`
-      bars += \`<rect x="\${(cx + 1).toFixed(1)}" y="\${(padT + innerH - mh).toFixed(1)}" width="\${barW.toFixed(1)}" height="\${Math.max(1, mh).toFixed(1)}" rx="2" fill="#f5b459" opacity="0.9"><title>\${esc(d.label)}: \${d.matches} matches</title></rect>\`
-      if (d.avgFps > 0) {
-        const fy = padT + innerH - (d.avgFps / maxFps) * innerH
-        fpsPts.push(\`\${cx.toFixed(1)},\${fy.toFixed(1)}\`)
-      }
-      const stride = series.length > 16 ? 4 : series.length > 8 ? 2 : 1
-      if (i % stride === 0 || i === series.length - 1) {
-        labels += \`<text x="\${cx.toFixed(1)}" y="\${h - 7}" text-anchor="middle" fill="#6f859c" font-size="10" font-family="monospace">\${esc(d.label)}</text>\`
-      }
-    })
-    const grid = [0, 0.5, 1].map((f) => {
-      const y = padT + innerH * (1 - f)
-      return \`<line x1="\${padL}" y1="\${y.toFixed(1)}" x2="\${w - padR}" y2="\${y.toFixed(1)}" stroke="#1b2938" stroke-dasharray="3,3" /><text x="\${padL - 5}" y="\${(y + 3).toFixed(1)}" text-anchor="end" fill="#5c7188" font-size="9.5" font-family="monospace">\${Math.round(maxCount * f)}</text>\`
-    }).join('')
-    const fpsLine = fpsPts.length > 1
-      ? \`<polyline fill="none" stroke="#a78bfa" stroke-width="2" points="\${fpsPts.join(' ')}" />\`
-      : ''
-    box.innerHTML = \`<svg viewBox="0 0 \${w} \${h}" width="100%" height="100%">\${grid}\${bars}\${fpsLine}\${labels}</svg>\`
-  }
-
-  function renderOverview(d) {
-    const k = d.kpis, p = d.presence
-    $('gen-at').textContent = \`Admin Analytics · Updated \${fmtTime(d.generatedAt)} · Range \${d.range.toUpperCase()}\`
-    $('live-pill').innerHTML = \`<i class="live-dot"></i><span>\${fmtInt(p.activeUsers)} online · \${fmtInt(p.activePlayers)} active · \${fmtInt(p.activeMatches)} live matches</span>\`
-
-    const kpis = [
-      { l: 'Live Users Now', v: fmtInt(p.activeUsers), s: \`\${p.inQueue?.competitive || 0} comp · \${p.inQueue?.friendly || 0} friendly queue\`, cls: 'green' },
-      { l: 'DAU / WAU / MAU', v: \`\${fmtInt(k.dau)} / \${fmtInt(k.wau)} / \${fmtInt(k.mau)}\`, s: \`\${fmtInt(k.newPlayers)} new · \${fmtInt(k.returningPlayers)} returning\`, cls: 'accent' },
-      { l: 'Registered Players', v: fmtInt(k.totalProfiles), s: \`\${fmtInt(k.activeSessions)} sessions in window\` },
-      { l: 'Matches & Rounds', v: fmtInt(k.matchesPlayed), s: \`\${fmtInt(k.roundsPlayed)} rounds · \${fmtInt(k.totalFrags)} frags\`, cls: 'amber' },
-      { l: 'Avg Session Time', v: fmtDur(k.avgSessionSec), s: \`\${fmtInt(k.eventsInRange)} events captured\` },
-      { l: 'Avg Client FPS', v: k.avgFps ? k.avgFps + ' FPS' : '—', s: \`\${k.lowFpsShare}% sessions under 30 FPS\`, cls: k.avgFps >= 55 ? 'green' : k.avgFps > 0 ? 'amber' : '' },
-      { l: 'Queue Match Rate', v: d.funnels.matchmaking.matchRate + '%', s: \`Avg wait \${d.funnels.matchmaking.avgWaitSec}s\` },
-      { l: 'Bomb Defuse Rate', v: d.funnels.objectives.defuseRate + '%', s: \`\${k.totalPlants} plants · \${k.totalDefuses} defuses\` }
-    ]
-    $('kpi-grid').innerHTML = kpis.map((x) => \`<div class="kpi \${x.cls || ''}"><small>\${x.l}</small><strong>\${x.v}</strong><span>\${x.s}</span></div>\`).join('')
-
-    // Core Funnel
-    const core = d.funnels.core || []
-    $('core-funnel').innerHTML = core.map((st, idx) => \`
-      <div class="funnel-row">
-        <div class="funnel-lbl">\${idx + 1}. \${esc(st.label)}</div>
-        <div class="funnel-track">
-          <div class="funnel-bar" style="width:\${Math.max(st.count ? 6 : 0, st.overallRate)}%">\${st.overallRate}%</div>
-        </div>
-        <div class="funnel-meta">\${fmtInt(st.count)}<small>\${idx === 0 ? '100% entry' : st.stepRate + '% step (-' + st.dropoff + ')'}</small></div>
-      </div>\`).join('')
-
-    renderTrendChart(d.timeseries)
-
-    // Matchmaking Funnel
-    const mm = d.funnels.matchmaking
-    renderBars($('mm-funnel'), [
-      { label: 'Queue Started', count: mm.started, color: '#60a5fa' },
-      { label: 'Match Found', count: mm.matched, color: '#4ade80' },
-      { label: 'Cancelled', count: mm.cancelled, color: '#f26457' }
-    ], '#38d9c8', 'No queue activity yet')
-
-    // Objective Funnel
-    const ob = d.funnels.objectives
-    renderBars($('obj-funnel'), [
-      { label: 'Bombs Planted', count: ob.plants, color: '#f5b459' },
-      { label: 'Defused', count: ob.defuses, color: '#38d9c8' },
-      { label: 'Detonated', count: ob.detonations, color: '#f26457' }
-    ], '#f5b459', 'No bomb events yet')
-
-    // Ranks
-    $('season-sub').textContent = p.season?.label ? \`\${p.season.label} · \${p.season.daysLeft ?? 0}d left\` : 'All Profiles'
-    renderBars($('rank-bars'), (d.ranks || []).map((r) => ({ label: r.name, count: r.count, color: r.color })), '#f5b459')
-
-    // Maps Table
-    $('map-table').innerHTML = (d.maps || []).map((m) => \`
-      <tr>
-        <td><b>\${esc(mapLabel(m.map))}</b></td>
-        <td class="num">\${fmtInt(m.matches)}</td>
-        <td><div class="bar-bg" style="width:70px"><div class="bar-fill" style="width:\${m.sharePct}%"></div></div></td>
-        <td class="num">\${fmtInt(m.rounds)}</td>
-        <td>
-          <div style="display:flex;align-items:center;gap:6px">
-            <span class="mono" style="font-size:11px;color:#f5b459">\${m.atkWinPct}%</span>
-            <div class="split-bar"><div class="split-atk" style="width:\${m.atkWinPct}%"></div><div class="split-def" style="width:\${m.defWinPct}%"></div></div>
-            <span class="mono" style="font-size:11px;color:#38d9c8">\${m.defWinPct}%</span>
-          </div>
-        </td>
-        <td class="num">\${m.avgRoundSec ? m.avgRoundSec + 's' : '—'}</td>
-        <td class="num">\${fmtInt(m.plants)}</td>
-        <td class="num">\${fmtInt(m.defuses)}</td>
-        <td class="num">\${fmtInt(m.detonations)}</td>
-        <td class="num">\${m.avgFps ? \`<span class="pill \${m.avgFps >= 55 ? 'good' : m.avgFps >= 30 ? 'warn' : 'bad'}">\${m.avgFps}</span>\` : '—'}</td>
-      </tr>\`).join('')
-
-    $('market-sub').textContent = \`\${fmtInt(k.marketOpens)} market opens\`
-    renderBars($('weapon-bars'), d.weapons, '#f5b459', 'No weapon buys tracked yet')
-    renderBars($('mode-bars'), d.modes, '#38d9c8', 'No mode data yet')
-    renderBars($('nade-bars'), [
-      { label: 'Frag Bomb', count: d.grenades?.frag || 0, color: '#f26457' },
-      { label: 'Smoke Grenade', count: d.grenades?.smoke || 0, color: '#94a3b8' },
-      { label: 'Flashbang', count: d.grenades?.flash || 0, color: '#60a5fa' }
-    ], '#60a5fa')
-  }
-
-  function renderPlayers() {
-    const d = state.data
-    if (!d) return
-    const q = $('player-search').value.trim().toLowerCase()
-    const rankFilter = $('player-rank').value
-    const onlineOnly = $('player-online-only').checked
-    const list = (d.players || []).filter((p) => {
-      if (onlineOnly && !p.online) return false
-      if (rankFilter && p.rankId !== rankFilter) return false
-      if (q && !(p.name.toLowerCase().includes(q) || p.key.toLowerCase().includes(q) || (p.country || '').toLowerCase().includes(q) || (p.os || '').toLowerCase().includes(q))) return false
-      return true
-    }).sort((a, b) => {
-      const k = state.sortKey
-      const av = a[k] ?? '', bv = b[k] ?? ''
-      if (typeof av === 'string') return av.localeCompare(bv) * state.sortDir
-      return (av - bv) * state.sortDir
-    })
-    $('players-count').textContent = \`Showing \${list.length} of \${d.players.length} profiles · Click row to inspect\`
-    if (!list.length) {
-      $('players-tbody').innerHTML = '<tr><td colspan="12" class="empty">No matching players</td></tr>'
-      return
-    }
-    $('players-tbody').innerHTML = list.map((p) => \`
-      <tr class="clickable" data-key="\${esc(p.key)}">
-        <td>\${p.online ? '<span class="pill online">LIVE</span>' : '<span class="pill">OFF</span>'}</td>
-        <td><b>\${esc(p.name)}</b> <span class="mono" style="color:var(--dim);font-size:11px">\${esc(p.shortKey)}</span></td>
-        <td class="num"><span style="color:\${esc(p.rankColor)};font-weight:700">\${esc(p.rankLabel)}</span> · \${fmtInt(p.rp)}</td>
-        <td class="num">\${fmtInt(p.peakRp)}</td>
-        <td class="num">\${fmtInt(p.matches)}</td>
-        <td class="num">\${p.winRate}%</td>
-        <td class="num">\${p.kd}</td>
-        <td class="num">\${fmtInt(p.frags)}</td>
-        <td class="num">\${fmtDur(p.playtimeSec)}</td>
-        <td class="num">\${p.avgFps ? \`<span class="pill \${p.avgFps >= 55 ? 'good' : p.avgFps >= 30 ? 'warn' : 'bad'}">\${p.avgFps}</span>\` : '—'}</td>
-        <td style="color:var(--muted)">\${esc(p.device)} · \${esc(p.country)}</td>
-        <td class="num" style="color:var(--muted)">\${fmtAgo(p.lastSeen)}</td>
-      </tr>\`).join('')
-  }
-
-  function renderMatches(d) {
-    const live = d.presence?.liveMatches || []
-    $('live-rooms-sub').textContent = \`\${live.length} active room(s)\`
-    $('live-rooms-tbody').innerHTML = live.length
-      ? live.map((r) => \`<tr>
-          <td class="mono">\${esc(r.code)}</td>
-          <td><b>\${esc(mapLabel(r.map))}</b></td>
-          <td><span class="pill \${r.mode === 'competitive' ? 'comp' : 'friendly'}">\${esc(r.mode)}</span></td>
-          <td>\${esc(r.state)}</td>
-          <td class="num">\${fmtInt(r.humans)}</td>
-          <td class="num">\${fmtInt(r.players)} / \${fmtInt(r.capacity)}</td>
-        </tr>\`).join('')
-      : '<tr><td colspan="6" class="empty">No active online rooms right now</td></tr>'
-
-    const recent = d.recentMatches || []
-    $('matches-sub').textContent = \`\${recent.length} completed matches in window\`
-    $('matches-tbody').innerHTML = recent.length
-      ? recent.map((m) => \`<tr>
-          <td style="color:var(--muted)">\${fmtAgo(m.at)}</td>
-          <td><b>\${esc(mapLabel(m.map))}</b></td>
-          <td><span class="pill \${m.mode === 'competitive' ? 'comp' : 'friendly'}">\${esc(m.mode)}</span></td>
-          <td><span class="pill \${m.source === 'server' ? 'server' : 'client'}">\${esc(m.source)}</span></td>
-          <td class="mono"><b>\${esc(m.score)}</b></td>
-          <td class="num">\${fmtInt(m.rounds)}</td>
-          <td class="num">\${fmtDur(m.durationSec)}</td>
-          <td class="num">\${m.humans} / \${m.bots}</td>
-          <td class="num">\${fmtInt(m.totalFrags)}</td>
-          <td class="num">\${m.plants} / \${m.defuses}</td>
-          <td class="mono" style="color:var(--dim)">\${esc(m.roomCode || 'local')}</td>
-        </tr>\`).join('')
-      : '<tr><td colspan="11" class="empty">No completed matches recorded in this range</td></tr>'
-  }
-
-  function renderPerf(d) {
-    const pf = d.performance || {}
-    const b = pf.fpsBuckets || {}
-    renderBars($('fps-bars'), [
-      { label: '110+ FPS (High Refresh)', count: b.ultra || 0, color: '#4ade80' },
-      { label: '60 – 109 FPS (Smooth)', count: b.high || 0, color: '#38d9c8' },
-      { label: '30 – 59 FPS (Playable)', count: b.mid || 0, color: '#f5b459' },
-      { label: '< 30 FPS (Struggling)', count: b.low || 0, color: '#f26457' }
-    ])
-    renderBars($('quality-bars'), pf.quality, '#a78bfa', 'No quality telemetry yet')
-    renderBars($('device-bars'), pf.devices, '#60a5fa', 'No device telemetry yet')
-    renderBars($('os-bars'), pf.os, '#38d9c8', 'No OS data yet')
-    renderBars($('browser-bars'), pf.browsers, '#f5b459', 'No browser data yet')
-    renderBars($('country-bars'), pf.countries, '#4ade80', 'No geo data yet')
-    renderBars($('ref-bars'), pf.referrers, '#60a5fa', 'No referrer data yet')
-  }
-
-  function renderEvents() {
-    const d = state.data
-    if (!d) return
-    const all = d.recentEvents || []
-    const sel = $('event-type')
-    const curType = sel.value
-    const types = [...new Set(all.map((e) => e.event))].sort()
-    sel.innerHTML = '<option value="">All Event Types</option>' + types.map((t) => \`<option value="\${esc(t)}"\${t === curType ? ' selected' : ''}>\${esc(t)}</option>\`).join('')
-    const q = $('event-search').value.trim().toLowerCase()
-    const src = $('event-source').value
-    const list = all.filter((e) => {
-      if (curType && e.event !== curType) return false
-      if (src && e.source !== src) return false
-      if (q && !(e.playerName.toLowerCase().includes(q) || e.event.toLowerCase().includes(q) || (e.map || '').toLowerCase().includes(q) || JSON.stringify(e.meta).toLowerCase().includes(q))) return false
-      return true
-    })
-    $('events-sub').textContent = \`Showing \${list.length} of \${all.length} latest events\`
-    $('events-tbody').innerHTML = list.length
-      ? list.map((e) => \`<tr>
-          <td class="mono" style="color:var(--muted)">\${fmtTime(e.at)}</td>
-          <td><span class="pill \${e.source === 'server' ? 'server' : 'client'}">\${esc(e.source)}</span></td>
-          <td class="mono"><b>\${esc(e.event)}</b></td>
-          <td>\${esc(e.playerName)}</td>
-          <td>\${esc(mapLabel(e.map))}</td>
-          <td>\${esc(e.mode || '—')}</td>
-          <td class="num">\${e.value ? e.value : '—'}</td>
-          <td class="meta-pre" title="\${esc(JSON.stringify(e.meta))}">\${esc(JSON.stringify(e.meta))}</td>
-        </tr>\`).join('')
-      : '<tr><td colspan="8" class="empty">No matching events</td></tr>'
-  }
-
-  async function openPlayerDrawer(key) {
-    $('drawer-bg').classList.add('open')
-    $('d-name').textContent = 'Loading player…'
-    $('d-key').textContent = key
-    $('drawer-body').innerHTML = '<div class="empty">Fetching full profile &amp; session history…</div>'
-    try {
-      const detail = await apiGet('/api/admin/player?key=' + encodeURIComponent(key))
-      const p = detail.profile, s = detail.summary
-      $('d-name').textContent = p.name
-      $('d-key').textContent = \`\${p.key} · \${p.rank.label} (\${p.rp} RP) · Loadout: \${p.loadout.finish} / \${p.loadout.reticle} / \${p.loadout.title}\`
-
-      // RP sparkline
-      const rpPts = [...(detail.history || [])].reverse().map((h) => h.rpAfter)
-      let spark = ''
-      if (rpPts.length > 1) {
-        const minR = Math.min(...rpPts) - 20, maxR = Math.max(...rpPts) + 20
-        const pts = rpPts.map((v, i) => \`\${((i / (rpPts.length - 1)) * 600).toFixed(1)},\${(68 - ((v - minR) / Math.max(1, maxR - minR)) * 60).toFixed(1)}\`).join(' ')
-        spark = \`<div class="card"><div class="card-head"><h2>RP Trajectory</h2><span>Last \${rpPts.length} matches</span></div><svg viewBox="0 0 600 74" width="100%" height="74"><polyline fill="none" stroke="#38d9c8" stroke-width="2.2" points="\${pts}" /></svg></div>\`
-      }
-
-      $('drawer-body').innerHTML = \`
-        <div class="drawer-kpis">
-          <div class="drawer-kpi"><small>RP / Peak</small><b style="color:\${esc(p.rank.color)}">\${p.rp} / \${p.peakRp}</b></div>
-          <div class="drawer-kpi"><small>W / L / D</small><b>\${p.wins}-\${p.losses}-\${p.draws} (\${p.winRate}%)</b></div>
-          <div class="drawer-kpi"><small>K/D · Frags</small><b>\${p.kd} (\${p.frags}K/\${p.deaths}D)</b></div>
-          <div class="drawer-kpi"><small>Playtime</small><b>\${fmtDur(s.playtimeSec)} (\${s.sessions}s)</b></div>
-          <div class="drawer-kpi"><small>Avg / Min FPS</small><b>\${s.avgFps || '—'} / \${s.minFps || '—'}</b></div>
-          <div class="drawer-kpi"><small>Favorite Map</small><b>\${esc(mapLabel(s.favoriteMap))}</b></div>
-          <div class="drawer-kpi"><small>Favorite Gun</small><b>\${esc(s.favoriteWeapon)}</b></div>
-          <div class="drawer-kpi"><small>Client</small><b>\${esc(s.lastDevice)} · \${esc(s.lastCountry)}</b></div>
-        </div>
-        \${spark}
-        <div class="card">
-          <div class="card-head"><h2>Match History</h2><span>\${detail.history.length} matches</span></div>
-          <div class="table-wrap"><table><thead><tr><th>When</th><th>Mode</th><th>Result</th><th>Score</th><th class="num">K/D</th><th class="num">RP Delta</th></tr></thead><tbody>
-            \${detail.history.length ? detail.history.slice(0, 20).map((h) => \`<tr>
-              <td style="color:var(--muted)">\${fmtAgo(h.at)}</td>
-              <td>\${esc(h.mode)}</td>
-              <td><span class="pill \${h.won === 1 ? 'good' : h.won === 2 ? 'warn' : 'bad'}">\${h.won === 1 ? 'WIN' : h.won === 2 ? 'DRAW' : 'LOSS'}</span></td>
-              <td class="mono">\${esc(h.score)}</td>
-              <td class="num">\${h.frags}/\${h.deaths}</td>
-              <td class="num" style="color:\${h.delta >= 0 ? '#4ade80' : '#f26457'}">\${h.delta >= 0 ? '+' : ''}\${h.delta}</td>
-            </tr>\`).join('') : '<tr><td colspan="6" class="empty">No settled matches yet</td></tr>'}
-          </tbody></table></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>Recent Sessions</h2><span>\${detail.sessions.length} sessions</span></div>
-          <div class="table-wrap"><table><thead><tr><th>Started</th><th class="num">Dur</th><th>Device / OS</th><th>Screen</th><th class="num">FPS</th><th>Funnel</th></tr></thead><tbody>
-            \${detail.sessions.length ? detail.sessions.slice(0, 15).map((se) => {
-              const stage = se.reached_match_done ? 'Match Done' : se.reached_round_done ? 'Round Done' : se.reached_match_start ? 'In Match' : se.reached_queue_or_room ? 'Queue/Room' : se.reached_home ? 'Home' : 'Landed'
-              return \`<tr>
-                <td style="color:var(--muted)">\${fmtAgo(se.started_at)}</td>
-                <td class="num">\${fmtDur(se.duration_sec)}</td>
-                <td>\${esc(se.device)} · \${esc(se.os || '—')} · \${esc(se.country || '—')}</td>
-                <td class="mono" style="color:var(--muted)">\${esc(se.screen || '—')}</td>
-                <td class="num">\${se.avg_fps ? Math.round(se.avg_fps) : '—'}</td>
-                <td><span class="pill">\${stage}</span></td>
-              </tr>\`
-            }).join('') : '<tr><td colspan="6" class="empty">No telemetry sessions yet</td></tr>'}
-          </tbody></table></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>Recent Events</h2><span>Last \${detail.events.length} events</span></div>
-          <div class="table-wrap"><table><thead><tr><th>Time</th><th>Event</th><th>Map</th><th class="num">Val</th><th>Meta</th></tr></thead><tbody>
-            \${detail.events.length ? detail.events.slice(0, 30).map((e) => \`<tr>
-              <td class="mono" style="color:var(--muted)">\${fmtTime(e.at)}</td>
-              <td class="mono"><b>\${esc(e.event)}</b></td>
-              <td>\${esc(mapLabel(e.map))}</td>
-              <td class="num">\${e.value || '—'}</td>
-              <td class="meta-pre">\${esc(JSON.stringify(e.meta))}</td>
-            </tr>\`).join('') : '<tr><td colspan="5" class="empty">No events yet</td></tr>'}
-          </tbody></table></div>
-        </div>\`
-    } catch (err) {
-      $('drawer-body').innerHTML = '<div class="empty">Failed to load player: ' + esc(err.message) + '</div>'
+async function loadOverview() {
+  try {
+    const data = await api('/api/admin/overview?range=' + encodeURIComponent(S.range));
+    document.getElementById('gate').style.display = 'none';
+    document.getElementById('app').style.display = 'grid';
+    S.data = data;
+    updateChrome(data);
+    renderView();
+  } catch (e) {
+    if (e.message !== 'Unauthorized') {
+      document.getElementById('pulse-txt').textContent = 'Sync error: ' + e.message;
     }
   }
+}
 
-  async function refresh() {
-    try {
-      const data = await apiGet('/api/admin/overview?range=' + encodeURIComponent(state.range))
-      state.data = data
-      renderOverview(data)
-      renderPlayers()
-      renderMatches(data)
-      renderPerf(data)
-      renderEvents()
-    } catch (err) {
-      if (err.message !== 'Unauthorized') $('gen-at').textContent = 'Error loading telemetry: ' + err.message
-    }
+function updateChrome(d) {
+  const rt = d.realtime || {};
+  document.getElementById('pulse-txt').innerHTML =
+    '<b>' + fmtNum(rt.currentlyOnline) + '</b> online · <b>' + fmtNum(rt.currentlyPlaying) + '</b> playing · <b>' +
+    fmtNum(rt.currentlyMatchmaking) + '</b> queued · <b>' + fmtNum(rt.activeMatches) + '</b> matches · Health <b>' + (d.alerts?.healthScore ?? 100) + '/100</b>';
+  const alertEl = document.getElementById('nav-alerts');
+  const ac = (d.alerts?.criticalCount || 0) + (d.alerts?.warningCount || 0);
+  alertEl.textContent = String(ac);
+  alertEl.className = 'tag' + (ac > 0 ? ' alert' : '');
+  document.getElementById('nav-risk').textContent = String(d.churn?.atRiskCount || 0);
+  document.getElementById('nav-players').textContent = fmtNum(d.globalMetrics?.totalProfiles || d.players?.length || 0);
+  document.getElementById('ver-foot').textContent = 'Build v' + (d.gameVersion || '1.5.0') + ' · 25 Domains Active';
+  document.getElementById('upd-foot').textContent = 'Updated ' + new Date(d.generatedAt).toLocaleTimeString();
+}
+
+function renderOverview(d) {
+  const g = d.globalMetrics, rt = d.realtime, al = d.alerts;
+  const hCls = al.healthScore >= 85 ? 'ok' : al.healthScore >= 65 ? 'warn' : 'crit';
+  return '<div class="page-head"><div><h2>Executive Command Overview &amp; Live Activity</h2><p>Domains 2 (Global Metrics), 3 (Real-Time Activity), and 25 (Automated Intelligence &amp; 36 Alert Rules)</p></div>' +
+    '<span class="badge ' + hCls + '">Daily Health: ' + al.healthScore + '/100 · ' + esc(al.dailySummary.status) + '</span></div>' +
+
+    '<div class="card" style="border-color:rgba(56,189,248,.35);background:linear-gradient(135deg,rgba(16,25,35,.98),rgba(13,26,38,.95))">' +
+      '<div class="card-h"><h3>Automated Daily &amp; Weekly Health Digest</h3><small>' + esc(al.dailySummary.date) + ' · Week ' + esc(al.weeklySummary.week) + '</small></div>' +
+      '<div style="font-size:13.5px;font-weight:600;margin-bottom:8px">' + esc(al.dailySummary.headline) + '</div>' +
+      '<div class="kv-grid">' +
+        kv('Weekly Active (WAU)', fmtNum(al.weeklySummary.wau) + ' (' + (al.weeklySummary.weeklyGrowthRate >= 0 ? '+' : '') + al.weeklySummary.weeklyGrowthRate + '%)') +
+        kv('Day-7 Retention', al.weeklySummary.d7Retention + '%') +
+        kv('Weekly Churn', al.weeklySummary.weeklyChurnRate + '%') +
+        kv('Top Map / Weapon', al.weeklySummary.topMap + ' · ' + al.weeklySummary.topWeapon) +
+        kv('Weekly Revenue', fmtUsd(al.weeklySummary.weeklyRevenueUsd)) +
+      '</div></div>' +
+
+    '<div class="kpi-grid">' +
+      kpi('Registered Users', fmtNum(g.totalRegisteredUsers), 'All profiles: ' + fmtNum(g.totalProfiles)) +
+      kpi('Activated Players', fmtNum(g.totalActivatedPlayers), g.registeredToActivatedRate + '% reg→active', 'cyan') +
+      kpi('Free / Premium', fmtNum(g.totalFreePlayers) + ' / ' + fmtNum(g.totalPremiumPlayers), 'Paid share ' + d.monetization.conversion.lifetime + '%') +
+      kpi('DAU / WAU / MAU', fmtNum(g.dau) + ' / ' + fmtNum(g.wau) + ' / ' + fmtNum(g.mau), 'Stickiness ' + g.dauMauRatio + '%', 'ok') +
+      kpi('DAU/WAU · WAU/MAU', g.dauWauRatio + '% · ' + g.wauMauRatio + '%', 'Avg age ' + g.avgAccountAgeDays + 'd') +
+      kpi('Growth D / W / M', (g.dailyGrowthRate >= 0 ? '+' : '') + g.dailyGrowthRate + '% / ' + g.weeklyGrowthRate + '% / ' + g.monthlyGrowthRate + '%', 'New 24h: ' + g.dailyNewRegistrations) +
+      kpi('Returning / Reactiv.', fmtNum(g.dailyReturning) + ' / ' + fmtNum(g.dailyReactivated), 'Lost today: ' + g.dailyLost) +
+      kpi('Live CCU / Peak', fmtNum(rt.currentlyOnline) + ' / ' + fmtNum(rt.peakConcurrent), 'Avg ' + rt.avgConcurrent + ' · Min ' + rt.minConcurrent, 'warn') +
+    '</div>' +
+
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Real-Time Activity Breakdown (Domain 3)</h3><small>Live MatchHub Presence</small></div>' +
+        '<div class="kv-grid">' +
+          kv('Online Now', fmtNum(rt.currentlyOnline)) +
+          kv('In-Match Playing', fmtNum(rt.currentlyPlaying)) +
+          kv('Matchmaking Queue', fmtNum(rt.currentlyMatchmaking)) +
+          kv('Spectating', fmtNum(rt.currentlySpectating)) +
+          kv('Browsing Menus', fmtNum(rt.currentlyMenus)) +
+          kv('Private Lobbies', fmtNum(rt.currentlyPrivateLobbies)) +
+          kv('Tutorials Active', fmtNum(rt.currentlyTutorials)) +
+          kv('Inactive / AFK', fmtNum(rt.currentlyAfk)) +
+          kv('Active Matches', fmtNum(rt.activeMatches)) +
+          kv('Available MM Pool', fmtNum(rt.availableMatchmakingPop)) +
+          kv('Most Active Hours', (rt.mostActiveHours || []).map((h) => h.label).join(', ') || '—') +
+          kv('Least Active Hours', (rt.leastActiveHours || []).map((h) => h.label).join(', ') || '—') +
+        '</div></div>' +
+      '<div class="card"><div class="card-h"><h3>Automated Intelligence &amp; Alerts (36 Rules)</h3><small>' + al.criticalCount + ' critical · ' + al.warningCount + ' warning</small></div>' +
+        (al.items.length ? al.items.map((a) =>
+          '<div class="alert-item ' + a.severity + '"><div><span class="badge ' + a.severity + '">' + esc(a.category) + '</span> <b style="margin-left:5px">' + esc(a.title) + '</b><div style="color:var(--muted);font-size:11.5px;margin-top:3px">' + esc(a.detail) + '</div></div><span class="mono" style="font-weight:800">' + esc(a.metric) + '</span></div>'
+        ).join('') : '<div class="empty">All 36 automated health rules nominal — zero active alerts.</div>') +
+      '</div></div>' +
+
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Sessions &amp; Activity Trend</h3><small>Range: ' + esc(d.range.toUpperCase()) + '</small></div>' + svgLineChart(d.timeseries, 'label', 'sessions', '#38bdf8') + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Concurrent Users by Hour (UTC)</h3><small>Peak CCU per hour</small></div>' + svgBars(rt.byHour, 'label', 'peak', '#f5a623') + '</div>' +
+    '</div>' +
+
+    '<div class="grid3">' +
+      '<div class="card"><div class="card-h"><h3>Active Players by Country</h3></div>' + barList(g.activeByCountry) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Active Players by Device</h3></div>' + barList(g.activeByDevice) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Active Players by Version</h3></div>' + barList(g.activeByVersion) + '</div>' +
+    '</div>';
+}
+
+function renderOnboarding(d) {
+  const ob = d.onboarding, m = ob.metrics;
+  const drawFunnel = (steps) => steps.map((s) =>
+    '<div class="funnel-step"><span style="font-weight:600">' + esc(s.label) + '</span><div class="funnel-track"><div class="funnel-fill" style="width:' + Math.max(2, s.overallRate) + '%">' + s.overallRate + '%</div></div><span class="num">' + fmtNum(s.count) + ' (' + s.stepRate + '%)</span><span class="num" style="color:' + (s.dropoff > 0 ? 'var(--red)' : 'var(--dim)') + '">-' + fmtNum(s.dropoff) + '</span></div>'
+  ).join('');
+  return '<div class="page-head"><div><h2>Onboarding &amp; Activation Funnel</h2><p>Domain 7 · All 36 acquisition, registration, tutorial, and early match activation metrics</p></div></div>' +
+    '<div class="kpi-grid">' +
+      kpi('Game Opened', fmtNum(m.gameOpened), 'Landing: ' + fmtNum(m.landingViewed)) +
+      kpi('Reg Started / Done', fmtNum(m.regStarted) + ' / ' + fmtNum(m.regCompleted), 'Abandoned: ' + fmtNum(m.regAbandoned), 'cyan') +
+      kpi('Email Verified', fmtNum(m.emailVerified), 'First login: ' + fmtNum(m.firstLogin)) +
+      kpi('1+ Match Completed', m.pctCompleted1Match + '%', fmtNum(m.firstMatchCompleted) + ' players', 'ok') +
+      kpi('5+ / 10+ Matches', m.pctCompleted5Matches + '% / ' + m.pctCompleted10Matches + '%', '5th: ' + m.fifthMatchCompleted + ' · 10th: ' + m.tenthMatchCompleted) +
+      kpi('1st Match Won / Lost', fmtNum(m.firstMatchWon) + ' / ' + fmtNum(m.firstMatchLost), 'Abandoned: ' + m.firstMatchAbandoned) +
+      kpi('Time Reg → 1st Match', fmtDur(m.avgTimeRegToFirstMatchSec), 'To activation: ' + fmtDur(m.avgTimeRegToActivationSec)) +
+      kpi('1st Session Avg', fmtDur(m.avgFirstSessionDurationSec), m.avgFirstSessionMatchCount + ' matches/1st sess') +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Full 9-Stage Onboarding &amp; Milestone Funnel</h3><small>Step Rate &amp; Drop-off</small></div>' + drawFunnel(ob.stages) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Session Core Conversion Funnel</h3><small>Single-session progression</small></div>' + drawFunnel(ob.core6) + '</div>' +
+    '</div>' +
+    '<div class="card"><div class="card-h"><h3>Tutorial &amp; Early Matchmaking Telemetry</h3></div>' +
+      '<div class="kv-grid">' +
+        kv('Tutorial Started', fmtNum(m.tutStarted)) + kv('Tutorial Completed', fmtNum(m.tutCompleted)) +
+        kv('Tutorial Skipped', fmtNum(m.tutSkipped)) + kv('Tutorial Abandoned', fmtNum(m.tutAbandoned)) +
+        kv('Tutorial Completion Rate', m.tutCompletionRate + '%') + kv('Avg Tutorial Time', fmtDur(m.tutCompletionTimeSec)) +
+        kv('1st Queue Started', fmtNum(m.firstQueueStarted)) + kv('1st Queue Cancelled', fmtNum(m.firstQueueCancelled)) +
+        kv('1st Match Found', fmtNum(m.firstMatchFound)) + kv('2nd / 3rd Match Done', m.secondMatchCompleted + ' / ' + m.thirdMatchCompleted) +
+        kv('1st Ranked Match', fmtNum(m.firstRanked)) + kv('Time Between 1st & 2nd', fmtDur(m.avgTimeBetween1stAnd2ndSec)) +
+      '</div></div>';
+}
+
+function renderRetention(d) {
+  const r = d.retention;
+  const heat = (v) => {
+    const bg = v >= 50 ? 'rgba(52,211,153,.32)' : v >= 25 ? 'rgba(56,189,248,.26)' : v > 0 ? 'rgba(245,166,35,.22)' : 'rgba(255,255,255,.04)';
+    return '<span class="heat-cell" style="background:' + bg + '">' + v + '%</span>';
+  };
+  const sliceTable = (title, rows) =>
+    '<div class="card"><div class="card-h"><h3>' + esc(title) + '</h3></div><div class="tbl-wrap"><table><thead><tr><th>Segment</th><th class="num">Players</th><th class="num">D1</th><th class="num">D7</th><th class="num">D30</th></tr></thead><tbody>' +
+    (rows && rows.length ? rows.map((x) => '<tr><td><b>' + esc(x.label) + '</b></td><td class="num">' + fmtNum(x.players) + '</td><td class="num">' + heat(x.d1) + '</td><td class="num">' + heat(x.d7) + '</td><td class="num">' + heat(x.d30) + '</td></tr>').join('') : '<tr><td colspan="5" class="empty">Accumulating cohort age…</td></tr>') +
+    '</tbody></table></div></div>';
+
+  return '<div class="page-head"><div><h2>Retention &amp; Cohort Analytics</h2><p>Domain 5 · All 33 D1–D180, rolling, cohort, behavioral, and post-event retention metrics</p></div></div>' +
+    '<div class="kpi-grid">' +
+      kpi('D1 / D2 / D3', (r.days.d1?.rate ?? 0) + '% / ' + (r.days.d2?.rate ?? 0) + '% / ' + (r.days.d3?.rate ?? 0) + '%', 'Exact day returns', 'cyan') +
+      kpi('D7 / D14 / D21', (r.days.d7?.rate ?? 0) + '% / ' + (r.days.d14?.rate ?? 0) + '% / ' + (r.days.d21?.rate ?? 0) + '%', 'Weekly rolling: ' + r.weeklyRetention + '%', 'ok') +
+      kpi('D30 / D60 / D90 / D180', (r.days.d30?.rate ?? 0) + '% / ' + (r.days.d60?.rate ?? 0) + '% / ' + (r.days.d90?.rate ?? 0) + '% / ' + (r.days.d180?.rate ?? 0) + '%', 'Monthly rolling: ' + r.monthlyRetention + '%') +
+      kpi('Free vs Premium D7', r.freeRetention + '% vs ' + r.premiumRetention + '%', '7-day rolling') +
+      kpi('After 1st Win / Loss', r.afterFirstWin + '% / ' + r.afterFirstLoss + '%', '7-day post-match') +
+      kpi('After Promo / Demotion', r.afterPromotion + '% / ' + r.afterDemotion + '%', 'Rank impact') +
+      kpi('After 1st Purchase', r.afterFirstPurchase + '%', 'Reactivated: ' + r.reactivatedRetention + '%') +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Rolling Retention Curve (D1 → D180)</h3></div>' + svgLineChart(r.rolling.map((x) => ({ label: 'D' + x.day, rate: x.rate })), 'label', 'rate', '#34d399') + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Registration Cohort Matrix</h3><small>Weekly cohorts</small></div><div class="tbl-wrap"><table><thead><tr><th>Cohort Week</th><th class="num">Size</th><th class="num">D1</th><th class="num">D7</th><th class="num">D14</th><th class="num">D30</th></tr></thead><tbody>' +
+        (r.registrationCohorts.length ? r.registrationCohorts.map((c) => '<tr><td class="mono">' + esc(c.cohort) + '</td><td class="num">' + c.size + '</td><td class="num">' + heat(c.d1) + '</td><td class="num">' + heat(c.d7) + '</td><td class="num">' + heat(c.d14) + '</td><td class="num">' + heat(c.d30) + '</td></tr>').join('') : '<tr><td colspan="6" class="empty">No cohorts yet.</td></tr>') +
+      '</tbody></table></div></div>' +
+    '</div>' +
+    '<div class="grid3">' +
+      sliceTable('Retention by Country', r.byCountry) +
+      sliceTable('Retention by Device', r.byDevice) +
+      sliceTable('Retention by Rank', r.byRank) +
+    '</div>' +
+    '<div class="grid3">' +
+      sliceTable('Retention by Matches Played', r.byMatchesPlayed) +
+      sliceTable('Retention by Cumulative Playtime', r.byCumulativePlaytime) +
+      sliceTable('Retention by Game Version', r.byVersion) +
+    '</div>';
+}
+
+function renderChurn(d) {
+  const c = d.churn;
+  return '<div class="page-head"><div><h2>Churn &amp; Player Risk Intelligence</h2><p>Domain 6 · All 19 Churn KPIs + All 33 Automated Early Churn Signals</p></div></div>' +
+    '<div class="kpi-grid">' +
+      kpi('Daily / Weekly / Monthly Churn', c.dailyChurnRate + '% / ' + c.weeklyChurnRate + '% / ' + c.monthlyChurnRate + '%', c.churnedCount + ' churned (14d+)', c.monthlyChurnRate >= 30 ? 'crit' : '') +
+      kpi('At-Risk / Dormant', fmtNum(c.atRiskCount) + ' / ' + fmtNum(c.dormantCount), 'Dormant = 7–13d inactive', c.atRiskCount > 0 ? 'warn' : 'ok') +
+      kpi('Free / Premium Churn', c.freeChurnRate + '% / ' + c.premiumChurnRate + '%', 'Core: ' + c.coreChurnRate + '% · New: ' + c.newPlayerChurnRate + '%') +
+      kpi('Avg Player Lifespan', c.avgPlayerLifespanDays + 'd', 'Avg days inactive: ' + c.avgDaysSinceLastActivity + 'd') +
+      kpi('Before Churn Avg', c.avgMatchesBeforeChurn + ' matches', fmtDur(c.avgPlaytimeBeforeChurnSec) + ' playtime') +
+      kpi('Reactivation Rate', c.reactivationRate + '%', 'Avg time back: ' + c.avgTimeUntilReactivationDays + 'd', 'ok') +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>High-Risk Player Watchlist</h3><small>Click player to open Inspector</small></div><div class="tbl-wrap"><table><thead><tr><th>Player</th><th>Rank</th><th>Segment</th><th class="num">Inactive</th><th class="num">Risk</th><th>Triggered Signals</th></tr></thead><tbody>' +
+        (c.watchlist.length ? c.watchlist.map((w) =>
+          '<tr class="click" data-open-player="' + esc(w.key) + '"><td><b>' + esc(w.name) + '</b></td><td style="color:' + esc(w.rankColor) + '">' + esc(w.rankLabel) + '</td><td><span class="badge muted">' + esc(w.segment) + '</span></td><td class="num">' + w.daysSinceLast + 'd</td><td class="num"><span class="badge ' + (w.riskScore >= 50 ? 'crit' : 'warn') + '">' + w.riskScore + '</span></td><td style="font-size:11px;color:var(--muted)">' + esc(w.signalLabels.slice(0, 3).join(', ')) + '</td></tr>'
+        ).join('') : '<tr><td colspan="6" class="empty">No at-risk players flagged.</td></tr>') +
+      '</tbody></table></div></div>' +
+      '<div class="card"><div class="card-h"><h3>All 33 Churn Signal Detectors</h3><small>Live affected player counts</small></div><div class="tbl-wrap" style="max-height:420px;overflow-y:auto"><table><thead><tr><th>#</th><th>Churn Signal</th><th>Severity</th><th class="num">Affected</th></tr></thead><tbody>' +
+        c.signals.map((s, i) => '<tr><td class="mono" style="color:var(--dim)">' + (i + 1) + '</td><td>' + esc(s.label) + '</td><td><span class="badge ' + s.severity + '">' + s.severity.toUpperCase() + '</span></td><td class="num"><b>' + fmtNum(s.affectedPlayers) + '</b></td></tr>').join('') +
+      '</tbody></table></div></div>' +
+    '</div>' +
+    '<div class="grid3">' +
+      '<div class="card"><div class="card-h"><h3>Last Action Before Churn</h3></div>' + barList(c.lastActionBeforeChurn) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Last Match Result Before Churn</h3></div>' + barList(c.lastMatchResultBeforeChurn) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Churn by Rank</h3></div>' + barList(c.byRank.map((x) => ({ label: x.label, count: x.churnRate })), '%') + '</div>' +
+    '</div>';
+}
+
+function renderEngagement(d) {
+  const pt = d.playtime, seg = d.segments;
+  return '<div class="page-head"><div><h2>Playtime, Sessions &amp; Player Segmentation</h2><p>Domains 4 (All 33 Playtime &amp; Session Metrics) and 8 (All 27 Engagement Segments)</p></div></div>' +
+    '<div class="kpi-grid">' +
+      kpi('Lifetime Playtime', fmtDur(pt.lifetimePlaytimeSec), 'Gameplay: ' + fmtDur(pt.lifetimeGameplaySec), 'cyan') +
+      kpi('Queue / Menu / AFK', fmtDur(pt.lifetimeQueueSec) + ' / ' + fmtDur(pt.lifetimeMenuSec) + ' / ' + fmtDur(pt.lifetimeInactiveSec), 'Time allocation') +
+      kpi('Avg / Median Session', fmtDur(pt.avgSessionDurationSec) + ' / ' + fmtDur(pt.medianSessionDurationSec), 'Min ' + fmtDur(pt.shortestSessionSec) + ' · Max ' + fmtDur(pt.longestSessionSec)) +
+      kpi('Sessions D / W / M', pt.sessionsPerDay + ' / ' + pt.sessionsPerWeek + ' / ' + pt.sessionsPerMonth, 'Total in range: ' + fmtNum(pt.totalSessions)) +
+      kpi('Matches / Session', pt.matchesPerSession, 'No-match sess: ' + pt.sessionsWithoutMatchPct + '%') +
+      kpi('Streak Avg / Longest', pt.avgCurrentStreakDays + 'd / ' + pt.longestStreakDays + 'd', '% active days: ' + pt.avgPctDaysActiveSinceReg + '%', 'ok') +
+      kpi('Playtime Trend', (pt.playtimeTrendPct >= 0 ? '+' : '') + pt.playtimeTrendPct + '%', 'Weekday ' + pt.weekdayVsWeekend.weekdayPct + '% · Wknd ' + pt.weekdayVsWeekend.weekendPct + '%') +
+      kpi('Avg Days to Core', seg.avgDaysToCore + 'd', 'Avg gap between sess: ' + fmtDur(pt.avgTimeBetweenSessionsSec)) +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Preferred Playing Hours (UTC)</h3></div>' + svgBars(pt.hourlyDistribution, 'label', 'sessions', '#38bdf8') + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Activity by Day of Week</h3></div>' + svgBars(pt.dailyDistribution, 'label', 'sessions', '#a78bfa') + '</div>' +
+    '</div>' +
+    '<div class="card"><div class="card-h"><h3>All 21 Engagement Segments Matrix (Domain 8)</h3><small>Playtime, retention, conversion &amp; revenue per segment</small></div><div class="tbl-wrap"><table><thead><tr><th>Segment</th><th class="num">Players</th><th class="num">Share</th><th class="num">Avg Playtime</th><th class="num">7d Active</th><th class="num">Prem Conv</th><th class="num">Revenue</th></tr></thead><tbody>' +
+      seg.rows.map((s) => '<tr><td><b>' + esc(s.label) + '</b></td><td class="num">' + fmtNum(s.count) + '</td><td class="num">' + s.sharePct + '%</td><td class="num">' + fmtDur(s.avgPlaytimeSec) + '</td><td class="num">' + s.retentionPct + '%</td><td class="num">' + s.premiumConversionPct + '%</td><td class="num">' + fmtUsd(s.revenueUsd) + '</td></tr>').join('') +
+    '</tbody></table></div></div>' +
+    '<div class="grid3">' +
+      '<div class="card"><div class="card-h"><h3>Segment Progression Transitions</h3></div>' + barList(seg.transitions.map((t) => ({ label: t.from + ' → ' + t.to, count: t.ratePct })), '%') + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Time Spent per Page (sec)</h3></div>' + barList(pt.timePerPage, 's') + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Session Ending Reasons</h3></div>' + barList(pt.sessionEndReasons) + '</div>' +
+    '</div>';
+}
+
+function renderPlayers(d) {
+  const f = S.playerFilter;
+  const rows = (d.players || []).filter((p) => {
+    if (f.q && !(p.name + ' ' + p.key + ' ' + p.country + ' ' + p.rankLabel).toLowerCase().includes(f.q.toLowerCase())) return false;
+    if (f.seg && p.segment !== f.seg) return false;
+    if (f.rank && p.rankId !== f.rank) return false;
+    return true;
+  }).sort((a, b) => (b[f.sort] || 0) - (a[f.sort] || 0));
+
+  return '<div class="page-head"><div><h2>Players Directory &amp; Deep Inspector</h2><p>Domains 1 (20 Player Info), 9 (45 Gameplay Stats), 16 (21 Financial), and 24 (47 Timeline Events) — Click any row to inspect</p></div></div>' +
+    '<div class="filters">' +
+      '<input id="pl-q" class="input" placeholder="Search callsign, key, country…" value="' + esc(f.q) + '">' +
+      '<select id="pl-seg" class="btn"><option value="">All Segments</option>' +
+        ['registered_never_played', 'trial', 'casual', 'engaged', 'core', 'power'].map((s) => '<option value="' + s + '"' + (f.seg === s ? ' selected' : '') + '>' + s + '</option>').join('') +
+      '</select>' +
+      '<select id="pl-rank" class="btn"><option value="">All Ranks</option>' +
+        ['bronze', 'silver', 'gold', 'platinum', 'diamond', 'apex'].map((r) => '<option value="' + r + '"' + (f.rank === r ? ' selected' : '') + '>' + r.toUpperCase() + '</option>').join('') +
+      '</select>' +
+      '<select id="pl-sort" class="btn">' +
+        [['rp', 'Sort: RP'], ['matches', 'Sort: Matches'], ['kd', 'Sort: K/D'], ['playtimeSec', 'Sort: Playtime'], ['riskScore', 'Sort: Churn Risk'], ['lastSeen', 'Sort: Last Seen']].map(([k, l]) => '<option value="' + k + '"' + (f.sort === k ? ' selected' : '') + '>' + l + '</option>').join('') +
+      '</select>' +
+    '</div>' +
+    '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Player</th><th>Status</th><th>Rank / RP</th><th>Segment</th><th class="num">Matches</th><th class="num">W-L (WR)</th><th class="num">K/D</th><th class="num">Playtime</th><th class="num">FPS / RTT</th><th class="num">Risk</th><th>Geo / Device</th><th>Last Seen</th></tr></thead><tbody>' +
+      (rows.length ? rows.map((p) =>
+        '<tr class="click" data-open-player="' + esc(p.key) + '">' +
+          '<td><b>' + esc(p.name) + '</b><div class="mono" style="font-size:10.5px;color:var(--dim)">' + esc(p.shortKey) + ' · ' + (p.hasAccount ? 'ACCT' : 'GUEST') + '</div></td>' +
+          '<td>' + (p.online ? '<span class="badge ok">ONLINE</span>' : '<span class="badge muted">' + esc(p.accountStatus) + '</span>') + '</td>' +
+          '<td><b style="color:' + esc(p.rankColor) + '">' + esc(p.rankLabel) + '</b><div class="mono" style="font-size:11px">' + p.rp + ' RP</div></td>' +
+          '<td><span class="badge info">' + esc(p.segment) + '</span></td>' +
+          '<td class="num">' + p.matches + '</td>' +
+          '<td class="num">' + p.wins + '-' + p.losses + ' (' + p.winRate + '%)</td>' +
+          '<td class="num">' + p.kd + '</td>' +
+          '<td class="num">' + fmtDur(p.playtimeSec) + '</td>' +
+          '<td class="num">' + (p.avgFps || '—') + ' / ' + (p.avgLatencyMs ? p.avgLatencyMs + 'ms' : '—') + '</td>' +
+          '<td class="num"><span class="badge ' + (p.riskScore >= 50 ? 'crit' : p.riskScore >= 25 ? 'warn' : 'ok') + '">' + p.riskScore + '</span></td>' +
+          '<td>' + esc(p.country) + ' · ' + esc(p.device) + '</td>' +
+          '<td style="color:var(--muted)">' + fmtAgo(p.lastSeen) + '</td>' +
+        '</tr>'
+      ).join('') : '<tr><td colspan="12" class="empty">No matching players.</td></tr>') +
+    '</tbody></table></div></div>';
+}
+
+function renderCompetitive(d) {
+  const rk = d.ranked, mm = d.matchmaking;
+  return '<div class="page-head"><div><h2>Matches, Ranked &amp; Matchmaking</h2><p>Domains 10 (45-Field Match Telemetry), 11 (40 Ranked Metrics), and 12 (31 Matchmaking Metrics)</p></div></div>' +
+    '<div class="kpi-grid">' +
+      kpi('Avg / Peak / Low RP', rk.avgRating + ' / ' + rk.peakRatingGlobal + ' / ' + rk.lowestRatingGlobal, 'Inflation +' + rk.ratingInflation + ' / Defl -' + rk.ratingDeflation) +
+      kpi('Avg Gain / Loss RP', '+' + rk.avgRatingGainedPerWin + ' / -' + rk.avgRatingLostPerLoss, 'Promos ' + rk.totalPromotions + ' · Demos ' + rk.totalDemotions, 'cyan') +
+      kpi('Ranked Participation', rk.rankedParticipationRate + '%', 'Season eligible: ' + rk.rewardEligibleCount + ' · Placements: ' + rk.placementCompletedCount) +
+      kpi('MM Requests / Rate', fmtNum(mm.totalRequests) + ' (' + mm.matchRate + '%)', 'Cancel ' + mm.cancellationRate + '% · Fail ' + mm.failedRequests, 'ok') +
+      kpi('Wait Avg / Med / P95', mm.avgWaitSec + 's / ' + mm.medianWaitSec + 's / ' + mm.p95WaitSec + 's', 'P90 ' + mm.p90WaitSec + 's · P99 ' + mm.p99WaitSec + 's · Max ' + mm.maxWaitSec + 's') +
+      kpi('Fairness / Rating Diff', mm.fairnessScore + '/100', 'Avg diff ' + mm.avgOpponentRatingDiff + ' RP · Exp win ' + mm.expectedVsActualWinPct + '%') +
+      kpi('Human vs Bot Ratio', mm.humanToHumanRatio + '% / ' + mm.humanToBotRatio + '%', 'Bot fallback ' + mm.botFallbackFrequency + '% · Repeat opp ' + mm.repeatedOpponentPct + '%') +
+      kpi('Smurf / Manip Flags', rk.suspectedSmurfs + ' / ' + rk.suspectedRankManipulation, 'Improvement rate ' + rk.competitiveImprovementRate + '%', rk.suspectedSmurfs ? 'warn' : '') +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Global Rank Distribution &amp; Performance (Domain 11)</h3></div><div class="tbl-wrap"><table><thead><tr><th>Tier</th><th class="num">Total</th><th class="num">Active 7d</th><th class="num">Win Rate</th><th class="num">Avg Matches</th><th class="num">Avg Playtime</th></tr></thead><tbody>' +
+        rk.rankDistribution.map((t) => '<tr><td><b style="color:' + esc(t.color) + '">' + esc(t.name) + '</b></td><td class="num">' + t.count + '</td><td class="num">' + t.activePlayers + '</td><td class="num">' + t.winRate + '%</td><td class="num">' + t.avgMatches + '</td><td class="num">' + fmtDur(t.avgPlaytimeSec) + '</td></tr>').join('') +
+      '</tbody></table></div></div>' +
+      '<div class="card"><div class="card-h"><h3>Matchmaking Wait &amp; Rating Diff Distribution (Domain 12)</h3></div>' +
+        '<div style="margin-bottom:10px;font-weight:700;font-size:11.5px;color:var(--muted)">OPPONENT RATING DIFFERENCE</div>' + barList(mm.ratingDiffDistribution) +
+        '<div style="margin:12px 0 8px;font-weight:700;font-size:11.5px;color:var(--muted)">AVG WAIT BY MODE (SEC)</div>' + barList(mm.waitByMode.map((w) => ({ label: w.label, count: w.avgSec })), 's') +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><div class="card-h"><h3>Recent Matches Log (Domain 10 · Click any row for 45-Field Match Inspector)</h3><small>Live Rooms: ' + (d.realtime.liveMatches?.length || 0) + ' · Logged: ' + (d.recentMatches?.length || 0) + '</small></div><div class="tbl-wrap"><table><thead><tr><th>Match ID</th><th>Map</th><th>Mode</th><th>Score</th><th class="num">Rounds</th><th class="num">Duration</th><th class="num">Humans/Bots</th><th class="num">Frags</th><th class="num">RP Diff</th><th>Status</th><th>When</th></tr></thead><tbody>' +
+      (d.recentMatches.length ? d.recentMatches.map((m) =>
+        '<tr class="click" data-open-match="' + esc(m.id) + '"><td class="mono">' + esc(m.matchId) + '</td><td><b>' + esc(m.map) + '</b></td><td><span class="badge info">' + esc(m.mode) + '</span></td><td class="mono"><b>' + esc(m.score || '—') + '</b></td><td class="num">' + m.rounds + '</td><td class="num">' + fmtDur(m.durationSec) + '</td><td class="num">' + m.humans + ' / ' + m.bots + '</td><td class="num">' + m.totalFrags + '</td><td class="num">' + m.ratingDiff + '</td><td><span class="badge ' + (m.terminationReason === 'completed' ? 'ok' : 'warn') + '">' + esc(m.terminationReason) + '</span></td><td style="color:var(--muted)">' + fmtAgo(m.at) + '</td></tr>'
+      ).join('') : '<tr><td colspan="11" class="empty">No completed matches logged yet in range.</td></tr>') +
+    '</tbody></table></div></div>';
+}
+
+function renderMaps(d) {
+  const b = d.balance;
+  return '<div class="page-head"><div><h2>Map Analytics &amp; Gameplay Balancing</h2><p>Domains 13 (All 26 Map Metrics) and 14 (All 35 Mechanics, Weapons &amp; Balancing Metrics)</p></div></div>' +
+    '<div class="kpi-grid">' +
+      kpi('Strategy Diversity', b.strategyDiversityScore + '/100', 'Higher = healthier weapon spread', 'cyan') +
+      kpi('Advantage → Win', b.advantageToVictoryPct + '%', 'Comeback prob: ' + b.comebackProbabilityPct + '%') +
+      kpi('Avg APM / Decision', b.avgApm + ' APM', 'Decision: ' + b.avgDecisionTimeMs + 'ms') +
+      kpi('C4 Plants / Defuses', b.objectives.plants + ' / ' + b.objectives.defuses, 'Defuse rate ' + b.objectives.defuseRate + '% · Deton: ' + b.objectives.detonations, 'warn') +
+      kpi('Grenades (S/F/Frag)', b.grenades.smoke + ' / ' + b.grenades.flash + ' / ' + b.grenades.frag, 'Vehicles entered: ' + b.vehicles.enters) +
+      kpi('Unbalanced Maps', String(b.unbalancedMaps.length), b.dominantMechanics.length ? 'Dominant: ' + b.dominantMechanics.join(', ') : 'No dominant weapons', b.unbalancedMaps.length ? 'warn' : 'ok') +
+    '</div>' +
+    '<div class="card"><div class="card-h"><h3>5-Map Complete Balance &amp; Stability Matrix (Domain 13)</h3></div><div class="tbl-wrap"><table><thead><tr><th>Map</th><th class="num">Matches (Share)</th><th class="num">Select / Reject</th><th class="num">Complete / Aband</th><th class="num">ATK / DEF Win</th><th class="num">Avg Match / Rd</th><th class="num">Plants / Def / Det</th><th class="num">Avg FPS</th><th class="num">Load ms</th><th class="num">Post-Map Ret</th></tr></thead><tbody>' +
+      d.maps.map((m) =>
+        '<tr><td><b>' + esc(m.map.toUpperCase()) + '</b></td><td class="num">' + m.matches + ' (' + m.sharePct + '%)</td><td class="num">' + m.selectionRate + '% / ' + m.rejectionRate + '%</td><td class="num">' + m.completionRate + '% / ' + m.abandonmentRate + '%</td><td class="num"><span class="badge ' + (Math.abs(m.atkWinPct - 50) >= 12 && m.rounds >= 5 ? 'warn' : 'ok') + '">' + m.atkWinPct + '% / ' + m.defWinPct + '%</span></td><td class="num">' + fmtDur(m.avgMatchDurationSec) + ' / ' + m.avgRoundSec + 's</td><td class="num">' + m.plants + ' / ' + m.defuses + ' / ' + m.detonations + '</td><td class="num">' + (m.avgFps || '—') + '</td><td class="num">' + (m.avgLoadTimeMs || '—') + '</td><td class="num">' + m.retentionAfterMapPct + '%</td></tr>'
+      ).join('') +
+    '</tbody></table></div></div>' +
+    '<div class="card"><div class="card-h"><h3>Arsenal &amp; Mechanics Meta Balance (Domain 14)</h3></div><div class="tbl-wrap"><table><thead><tr><th>Weapon</th><th>Family</th><th class="num">Buys</th><th class="num">Pick Share</th><th class="num">Kills</th><th class="num">Kills / Buy</th><th>Balance Flag</th></tr></thead><tbody>' +
+      b.weapons.map((w) => '<tr><td><b>' + esc(w.name) + '</b></td><td style="color:var(--muted)">' + esc(w.family) + '</td><td class="num">' + fmtNum(w.buys) + '</td><td class="num">' + w.selectionRate + '%</td><td class="num">' + fmtNum(w.kills) + '</td><td class="num">' + w.killPerBuy + '</td><td><span class="badge ' + (w.status === 'dominant' ? 'warn' : w.status === 'underutilized' ? 'info' : 'ok') + '">' + w.status.toUpperCase() + '</span></td></tr>').join('') +
+    '</tbody></table></div></div>';
+}
+
+function renderMonetization(d) {
+  const m = d.monetization, pr = d.progression;
+  return '<div class="page-head"><div><h2>Monetization, Subscriptions &amp; Economy</h2><p>Domains 15 (All 86 Financial, Conversion, Funnel &amp; Subscription Metrics) and 18 (All 31 Progression, Cosmetics &amp; Economy Metrics)</p></div></div>' +
+    '<div class="kpi-grid">' +
+      kpi('Lifetime Net / Gross', fmtUsd(m.revenue.lifetimeNet) + ' / ' + fmtUsd(m.revenue.lifetimeGross), 'Daily ' + fmtUsd(m.revenue.dailyRevenue) + ' · Monthly ' + fmtUsd(m.revenue.monthlyRevenue), 'ok') +
+      kpi('MRR / ARR', fmtUsd(m.revenue.mrr) + ' / ' + fmtUsd(m.revenue.arr), 'Growth ' + m.revenue.growthRatePct + '%', 'cyan') +
+      kpi('ARPU / ARPDAU / ARPPU', fmtUsd(m.revenue.arpu) + ' / ' + fmtUsd(m.revenue.arpdau) + ' / ' + fmtUsd(m.revenue.arppu), 'LTV ' + fmtUsd(m.revenue.ltv)) +
+      kpi('Reg→Prem / Act→Prem', m.conversion.regToPremiumPct + '% / ' + m.conversion.activatedToPremiumPct + '%', 'D7: ' + m.conversion.d7 + '% · D30: ' + m.conversion.d30 + '%') +
+      kpi('Active Subs / Renew', fmtNum(m.subscriptions.active) + ' (' + m.subscriptions.renewalRatePct + '%)', 'Cancelled ' + m.subscriptions.cancelled + ' · Churn ' + m.subscriptions.churnRatePct + '%') +
+      kpi('Checkout Conv / Pay OK', m.funnel.checkoutConversionPct + '% / ' + m.funnel.paymentSuccessPct + '%', 'Refund ' + m.funnel.refundRatePct + '% · Chargeback ' + m.funnel.chargebackRatePct + '%') +
+      kpi('Profile Customization', pr.profileCustomizationPct + '%', 'Cosmetic equips: ' + pr.cosmeticEquipsInRange, 'warn') +
+      kpi('In-Game Currency Flow', '+' + fmtNum(pr.currencyEarned) + ' / -' + fmtNum(pr.currencySpent), 'Net ' + fmtNum(pr.currencyNetFlow) + ' · Infl ' + pr.economyInflationPct + '%') +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Purchase Funnel &amp; Subscriptions (Domain 15)</h3></div><div class="kv-grid">' +
+        kv('Offer Impressions', fmtNum(m.funnel.offerImpressions)) + kv('Premium Page Views', fmtNum(m.funnel.premiumViews)) +
+        kv('Unique Prem Visitors', fmtNum(m.funnel.uniquePremiumVisitors)) + kv('Pricing Page Views', fmtNum(m.funnel.pricingViews)) +
+        kv('Checkout Started / Done', m.funnel.checkoutStarted + ' / ' + m.funnel.checkoutCompleted) + kv('Checkout Abandoned', fmtNum(m.funnel.checkoutAbandoned)) +
+        kv('Avg Transaction', fmtUsd(m.funnel.avgTransactionUsd)) + kv('Repeat Purchase Rate', m.funnel.repeatPurchasePct + '%') +
+        kv('Top-10% Spender Share', m.revenue.topSpenderConcentrationPct + '%') + kv('Avg Sub Duration', m.subscriptions.avgDurationDays + 'd') +
+        kv('M1 / M3 / M6 / M12 Renew', m.subscriptions.m1RenewalPct + '% / ' + m.subscriptions.m3RenewalPct + '% / ' + m.subscriptions.m6RenewalPct + '% / ' + m.subscriptions.annualRenewalPct + '%') +
+        kv('Unused Memberships', fmtNum(m.subscriptions.unusedMemberships)) +
+      '</div></div>' +
+      '<div class="card"><div class="card-h"><h3>Progression, Rewards &amp; Cosmetics (Domain 18)</h3></div><div class="kv-grid">' +
+        kv('Achievements Unlocked', fmtNum(pr.achievementsUnlocked)) + kv('Achievement Comp Rate', pr.achievementCompletionPct + '%') +
+        kv('Rewards Earned / Claimed', pr.rewardsEarned + ' / ' + pr.rewardsClaimed) + kv('Unclaimed Rewards', fmtNum(pr.unclaimedRewards)) +
+        kv('Challenge Participation', fmtNum(pr.challengeParticipation)) + kv('Challenge Comp Rate', pr.challengeCompletionPct + '%') +
+        kv('Season Reward Winners', fmtNum(pr.seasonalRewardRecipients)) + kv('Discount Usage Rate', m.funnel.discountUsagePct + '%') +
+      '</div><div style="margin-top:12px;font-weight:700;font-size:11px;color:var(--muted)">EQUIPPED WEAPON FINISHES</div>' + barList(pr.finishesEquipped) + '</div>' +
+    '</div>' +
+    '<div class="grid3">' +
+      '<div class="card"><div class="card-h"><h3>Equipped Reticles</h3></div>' + barList(pr.reticlesEquipped) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Equipped Titles</h3></div>' + barList(pr.titlesEquipped) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Revenue by Product</h3></div>' + barList(m.revenue.byProduct, ' USD') + '</div>' +
+    '</div>';
+}
+
+function renderSocial(d) {
+  const fa = d.featureAnalytics, so = d.social, tr = d.tournaments;
+  return '<div class="page-head"><div><h2>Features, UI, Social &amp; Tournaments</h2><p>Domains 17 (33 Feature/UI Metrics), 19 (29 Social &amp; Organic Growth Metrics), and 20 (22 Tournament &amp; Event Metrics)</p></div></div>' +
+    '<div class="kpi-grid">' +
+      kpi('Modal Opens / Dismiss', fmtNum(fa.modalImpressions), 'Dismiss rate ' + fa.modalDismissalRatePct + '%') +
+      kpi('Searches / Failed', fa.searchQueries + ' / ' + fa.failedSearches, 'Fail rate ' + fa.searchFailureRatePct + '%') +
+      kpi('Rage Clicks / UI Errors', fa.rageClicks + ' / ' + fa.uiErrors, 'UX friction indicator', fa.rageClicks >= 5 ? 'warn' : 'ok') +
+      kpi('Invites Sent / Accepted', so.invitationsSent + ' / ' + so.invitationsAccepted, 'K-Factor: ' + so.referralCoefficientK, 'cyan') +
+      kpi('Private Lobbies', so.privateLobbiesCreated + ' created / ' + so.privateLobbiesJoined + ' joined', 'Spectator sessions: ' + so.spectatorSessions) +
+      kpi('Season / Tourney Players', fmtNum(tr.seasonParticipants) + ' / ' + fmtNum(tr.uniqueParticipants), 'Rewards: ' + fmtUsd(tr.rewardsDistributedUsd), 'ok') +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Feature Adoption &amp; Active Users (Domain 17)</h3></div><div class="tbl-wrap"><table><thead><tr><th>Feature</th><th class="num">Uses</th><th class="num">Users</th><th class="num">Adoption</th><th class="num">DAU / WAU / MAU</th></tr></thead><tbody>' +
+        (fa.features.length ? fa.features.map((f) => '<tr><td><b>' + esc(f.name) + '</b></td><td class="num">' + fmtNum(f.uses) + '</td><td class="num">' + f.uniqueUsers + '</td><td class="num">' + f.adoptionPct + '%</td><td class="num">' + f.dau + ' / ' + f.wau + ' / ' + f.mau + '</td></tr>').join('') : '<tr><td colspan="5" class="empty">No feature events yet.</td></tr>') +
+      '</tbody></table></div></div>' +
+      '<div class="card"><div class="card-h"><h3>Pages Performance (Views, Visitors, Dwell, Exit)</h3></div><div class="tbl-wrap"><table><thead><tr><th>Page</th><th class="num">Views</th><th class="num">Unique</th><th class="num">Avg Time</th><th class="num">Exit Rate</th></tr></thead><tbody>' +
+        (fa.pages.length ? fa.pages.map((p) => '<tr><td><b>' + esc(p.page) + '</b></td><td class="num">' + fmtNum(p.views) + '</td><td class="num">' + p.uniqueVisitors + '</td><td class="num">' + fmtDur(p.avgTimeSec) + '</td><td class="num">' + p.exitRatePct + '%</td></tr>').join('') : '<tr><td colspan="5" class="empty">No page views logged yet.</td></tr>') +
+      '</tbody></table></div></div>' +
+    '</div>' +
+    '<div class="grid3">' +
+      '<div class="card"><div class="card-h"><h3>Settings Changes</h3></div>' + barList(fa.settingsChanges) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Social &amp; Organic Growth (Domain 19)</h3></div><div class="kv-grid">' +
+        kv('Friend Reqs Sent / Acc', so.friendRequestsSent + ' / ' + so.friendRequestsAccepted) +
+        kv('Friend Accept Rate', so.friendAcceptancePct + '%') +
+        kv('Players Inviting', so.pctPlayersInviting + '%') +
+        kv('Shares (Prof/Match/Ach/LB)', so.sharesProfile + '/' + so.sharesMatch + '/' + so.sharesAchievement + '/' + so.sharesLeaderboard) +
+      '</div></div>' +
+      '<div class="card"><div class="card-h"><h3>Tournaments &amp; Events (Domain 20)</h3></div><div class="kv-grid">' +
+        kv('Registrations', fmtNum(tr.registrations)) +
+        kv('Reg → Participation', tr.regToParticipationPct + '%') +
+        kv('Completion / Abandon', tr.completionRatePct + '% / ' + tr.abandonmentRatePct + '%') +
+        kv('Tourney Matches Done', fmtNum(tr.matchesCompleted)) +
+      '</div></div>' +
+    '</div>';
+}
+
+function renderTechnical(d) {
+  const tc = d.technical.client, tn = d.technical.network, tb = d.technical.backend, sec = d.security;
+  return '<div class="page-head"><div><h2>Technical Performance, Security &amp; Versions</h2><p>Domains 21 (61 Client/Network/Backend Metrics), 22 (27 Integrity &amp; Security Metrics), and 23 (23 Version Analytics)</p></div></div>' +
+    '<div class="kpi-grid">' +
+      kpi('Avg / Min FPS', (tc.avgFps || '—') + ' / ' + (tc.minFps || '—'), 'FPS drops: ' + tc.fpsDrops + ' · Freezes: ' + tc.uiFreezes, tc.avgFps > 0 && tc.avgFps < 45 ? 'warn' : 'ok') +
+      kpi('Load / TTI / Mem', tc.avgGameLoadMs + 'ms / ' + tc.avgTtiMs + 'ms', 'Avg JS Heap: ' + (tc.avgMemoryMb ? tc.avgMemoryMb + ' MB' : '—')) +
+      kpi('Errors / Crashes', tc.clientErrors + ' / ' + tc.crashes, 'Crash rate: ' + tc.crashRatePct + '% · Render: ' + tc.renderErrors, tc.crashes ? 'crit' : 'ok') +
+      kpi('Latency Avg / P95', tn.avgLatencyMs + 'ms / ' + tn.p95LatencyMs + 'ms', 'Med ' + tn.medianLatencyMs + 'ms · Jitter ' + tn.avgJitterMs + 'ms', tn.p95LatencyMs >= 160 ? 'warn' : 'cyan') +
+      kpi('WS Disc / Reconnect', tn.wsDisconnects + ' / ' + tn.wsReconnects, 'Reconnect OK: ' + tn.reconnectSuccessPct + '% · Sync err: ' + tn.syncErrors) +
+      kpi('API Vol / Latency', fmtNum(tb.apiRequestVolume) + ' (' + tb.avgApiResponseMs + 'ms)', 'Err ' + tb.apiErrorRatePct + '% · Est infra ' + fmtUsd(tb.estMonthlyInfraUsd) + '/mo') +
+      kpi('Open Reports / Susp.', sec.reportsOpen + ' / ' + sec.suspiciousAccounts, 'Warns ' + sec.warnings + ' · Susp ' + sec.suspensions + ' · Bans ' + sec.permanentBans, sec.reportsOpen ? 'warn' : 'ok') +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Game Version Adoption &amp; Stability (Domain 23)</h3></div><div class="tbl-wrap"><table><thead><tr><th>Version</th><th class="num">Adoption</th><th class="num">Active</th><th class="num">Avg FPS</th><th class="num">Load ms</th><th class="num">Err %</th><th class="num">Crash %</th><th class="num">Ret %</th></tr></thead><tbody>' +
+        (d.versions.length ? d.versions.map((v) => '<tr><td class="mono"><b>v' + esc(v.version) + '</b></td><td class="num">' + v.adoptionPct + '%</td><td class="num">' + v.activePlayers + '</td><td class="num">' + (v.avgFps || '—') + '</td><td class="num">' + (v.avgLoadMs || '—') + '</td><td class="num">' + v.errorRatePct + '%</td><td class="num">' + v.crashRatePct + '%</td><td class="num">' + v.retentionPct + '%</td></tr>').join('') : '<tr><td colspan="8" class="empty">No version sessions yet.</td></tr>') +
+      '</tbody></table></div></div>' +
+      '<div class="card"><div class="card-h"><h3>Performance by Device &amp; Browser (Domain 21)</h3></div><div class="tbl-wrap"><table><thead><tr><th>Browser</th><th class="num">Sessions</th><th class="num">Avg FPS</th><th class="num">Avg RTT</th><th class="num">Errors</th></tr></thead><tbody>' +
+        (tc.byBrowser.length ? tc.byBrowser.map((b) => '<tr><td><b>' + esc(b.label) + '</b></td><td class="num">' + b.sessions + '</td><td class="num">' + (b.avgFps || '—') + '</td><td class="num">' + (b.avgLatencyMs ? b.avgLatencyMs + 'ms' : '—') + '</td><td class="num">' + b.errors + '</td></tr>').join('') : '<tr><td colspan="5" class="empty">No browser samples yet.</td></tr>') +
+      '</tbody></table></div></div>' +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="card"><div class="card-h"><h3>Competitive Integrity &amp; Security Metrics (Domain 22)</h3></div><div class="kv-grid">' +
+        kv('Suspicious Accounts', fmtNum(sec.suspiciousAccounts)) + kv('Suspected / Confirmed Cheat', sec.suspectedCheating + ' / ' + sec.confirmedCheating) +
+        kv('Suspected Smurfs', fmtNum(sec.suspectedSmurfs)) + kv('Suspected Automation', fmtNum(sec.suspectedAutomation)) +
+        kv('Impossible Actions', fmtNum(sec.impossibleActions)) + kv('Invalid State Transitions', fmtNum(sec.invalidStateTransitions)) +
+        kv('Unauthorized Requests', fmtNum(sec.unauthorizedRequests)) + kv('Duplicate Claims', fmtNum(sec.duplicateClaims)) +
+        kv('Reports Open / Resolved', sec.reportsOpen + ' / ' + sec.reportsResolved) + kv('False-Positive Rate', sec.falsePositiveRatePct + '%') +
+      '</div></div>' +
+      '<div class="card"><div class="card-h"><h3>Moderation &amp; Reports Queue</h3><small>Live admin actions</small></div><div class="tbl-wrap"><table><thead><tr><th>Category</th><th>Target</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
+        (sec.recentReports.length ? sec.recentReports.map((r) =>
+          '<tr><td><span class="badge warn">' + esc(r.category) + '</span></td><td class="mono">' + esc((r.target_key || '').slice(0, 10)) + '</td><td><span class="badge ' + (r.status === 'open' ? 'crit' : 'ok') + '">' + esc(r.status) + '</span></td><td>' +
+            (r.status === 'open' ? '<button class="btn sm" data-mod="resolve:' + r.id + ':' + esc(r.target_key) + '">Resolve</button> <button class="btn sm danger" data-mod="warn:' + r.id + ':' + esc(r.target_key) + '">Warn</button>' : esc(r.action_taken || 'done')) +
+          '</td></tr>'
+        ).join('') : '<tr><td colspan="4" class="empty">Zero player reports submitted.</td></tr>') +
+      '</tbody></table></div></div>' +
+    '</div>';
+}
+
+function renderExplorer(d) {
+  const q = S.domainSearch.toLowerCase();
+  const ef = S.eventFilter;
+  const doms = (d.domainsCatalog || []).filter((x) => !q || (x.id + ' ' + x.name).toLowerCase().includes(q));
+  const evs = (d.recentEvents || []).filter((e) => {
+    if (ef.ev && e.event !== ef.ev) return false;
+    if (ef.src && e.source !== ef.src) return false;
+    if (ef.q && !(e.event + ' ' + e.playerName + ' ' + e.map + ' ' + JSON.stringify(e.meta)).toLowerCase().includes(ef.q.toLowerCase())) return false;
+    return true;
+  });
+  const evNames = [...new Set((d.recentEvents || []).map((e) => e.event))].sort();
+
+  return '<div class="page-head"><div><h2>All 25 Telemetry Domains &amp; Live Event Stream</h2><p>Complete checklist coverage map + real-time filterable telemetry event firehose</p></div></div>' +
+    '<div class="card"><div class="card-h"><h3>25-Domain Coverage Matrix</h3><input id="dom-q" class="input" placeholder="Filter 25 domains…" value="' + esc(S.domainSearch) + '"></div>' +
+      '<div class="kpi-grid">' +
+        doms.map((dm) =>
+          '<div class="kpi" style="cursor:pointer" data-jump="' + esc(dm.view) + '"><label>Domain ' + dm.id + ' · ' + dm.count + ' Metrics</label><div style="font-size:13.5px;font-weight:800;margin:5px 0 4px">' + esc(dm.name) + '</div><div class="sub"><span class="badge ok">ACTIVE</span> · Open workspace →</div></div>'
+        ).join('') +
+      '</div></div>' +
+    '<div class="card"><div class="card-h"><h3>Live Event Stream</h3><div class="filters" style="margin:0">' +
+      '<input id="ev-q" class="input" placeholder="Search player, map, meta…" value="' + esc(ef.q) + '">' +
+      '<select id="ev-type" class="btn"><option value="">All Events</option>' + evNames.map((n) => '<option value="' + esc(n) + '"' + (ef.ev === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>' +
+      '<select id="ev-src" class="btn"><option value="">All Sources</option><option value="client"' + (ef.src === 'client' ? ' selected' : '') + '>Client</option><option value="server"' + (ef.src === 'server' ? ' selected' : '') + '>Server</option></select>' +
+    '</div></div><div class="tbl-wrap"><table><thead><tr><th>Time</th><th>Event</th><th>Src</th><th>Player</th><th>Map / Mode</th><th class="num">Value</th><th>Meta</th></tr></thead><tbody>' +
+      (evs.length ? evs.slice(0, 120).map((e) =>
+        '<tr><td class="mono" style="color:var(--muted);white-space:nowrap">' + fmtTime(e.at) + '</td><td><span class="badge info">' + esc(e.event) + '</span></td><td>' + esc(e.source) + '</td><td><b>' + esc(e.playerName) + '</b></td><td>' + esc(e.map || '—') + (e.mode ? ' · ' + esc(e.mode) : '') + '</td><td class="num">' + (e.value || '—') + '</td><td class="mono" style="font-size:11px;color:var(--muted);max-width:320px;overflow:hidden;text-overflow:ellipsis">' + esc(JSON.stringify(e.meta || {})) + '</td></tr>'
+      ).join('') : '<tr><td colspan="7" class="empty">No events matching filter.</td></tr>') +
+    '</tbody></table></div></div>';
+}
+
+function renderView() {
+  if (!S.data) return;
+  const el = document.getElementById('view');
+  const map = {
+    overview: renderOverview,
+    onboarding: renderOnboarding,
+    retention: renderRetention,
+    churn: renderChurn,
+    engagement: renderEngagement,
+    players: renderPlayers,
+    competitive: renderCompetitive,
+    maps: renderMaps,
+    monetization: renderMonetization,
+    social: renderSocial,
+    technical: renderTechnical,
+    explorer: renderExplorer
+  };
+  el.innerHTML = (map[S.view] || renderOverview)(S.data);
+  bindViewEvents();
+}
+
+function bindViewEvents() {
+  document.querySelectorAll('[data-open-player]').forEach((el) => el.onclick = () => openPlayerDrawer(el.dataset.openPlayer));
+  document.querySelectorAll('[data-open-match]').forEach((el) => el.onclick = () => openMatchDrawer(el.dataset.openMatch));
+  document.querySelectorAll('[data-jump]').forEach((el) => el.onclick = () => switchView(el.dataset.jump));
+  document.querySelectorAll('[data-mod]').forEach((el) => el.onclick = async () => {
+    const [action, reportId, targetKey] = el.dataset.mod.split(':');
+    await api('/api/admin/moderation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, reportId: Number(reportId), targetKey })
+    });
+    loadOverview();
+  });
+  const bindIn = (id, fn) => { const n = document.getElementById(id); if (n) n.oninput = (e) => { fn(e.target.value); renderView(); }; };
+  const bindCh = (id, fn) => { const n = document.getElementById(id); if (n) n.onchange = (e) => { fn(e.target.value); renderView(); }; };
+  bindIn('pl-q', (v) => S.playerFilter.q = v);
+  bindCh('pl-seg', (v) => S.playerFilter.seg = v);
+  bindCh('pl-rank', (v) => S.playerFilter.rank = v);
+  bindCh('pl-sort', (v) => S.playerFilter.sort = v);
+  bindIn('ev-q', (v) => S.eventFilter.q = v);
+  bindCh('ev-type', (v) => S.eventFilter.ev = v);
+  bindCh('ev-src', (v) => S.eventFilter.src = v);
+  bindIn('dom-q', (v) => S.domainSearch = v);
+}
+
+async function openPlayerDrawer(key) {
+  document.getElementById('drawer-bg').classList.add('open');
+  document.getElementById('dr-title').textContent = 'Loading player…';
+  document.getElementById('dr-sub').textContent = key;
+  document.getElementById('dr-tabs').innerHTML = '';
+  document.getElementById('dr-body').innerHTML = '<div class="empty">Fetching complete player telemetry…</div>';
+  try {
+    const p = await api('/api/admin/player?key=' + encodeURIComponent(key));
+    S.drawer = { type: 'player', data: p, tab: 'info' };
+    renderDrawer();
+  } catch (e) {
+    document.getElementById('dr-body').innerHTML = '<div class="empty">Failed to load player: ' + esc(e.message) + '</div>';
+  }
+}
+
+async function openMatchDrawer(id) {
+  document.getElementById('drawer-bg').classList.add('open');
+  document.getElementById('dr-title').textContent = 'Loading match…';
+  document.getElementById('dr-sub').textContent = 'Match #' + id;
+  document.getElementById('dr-tabs').innerHTML = '';
+  document.getElementById('dr-body').innerHTML = '<div class="empty">Fetching 45-field match telemetry…</div>';
+  try {
+    const m = await api('/api/admin/match?id=' + encodeURIComponent(id));
+    S.drawer = { type: 'match', data: m, tab: 'overview' };
+    renderDrawer();
+  } catch (e) {
+    document.getElementById('dr-body').innerHTML = '<div class="empty">Failed to load match: ' + esc(e.message) + '</div>';
+  }
+}
+
+function renderDrawer() {
+  const { type, data, tab } = S.drawer;
+  if (!data) return;
+  const tabsEl = document.getElementById('dr-tabs');
+  const bodyEl = document.getElementById('dr-body');
+
+  if (type === 'match') {
+    const m = data;
+    document.getElementById('dr-title').textContent = 'Match ' + m.matchId + ' · ' + m.map.toUpperCase();
+    document.getElementById('dr-sub').textContent = m.mode.toUpperCase() + ' · Score ' + m.score + ' · ' + fmtTime(m.endedAt);
+    tabsEl.innerHTML = '';
+    bodyEl.innerHTML =
+      '<div class="kv-grid" style="margin-bottom:14px">' +
+        kv('Match ID', m.matchId) + kv('Room Code', m.roomCode || 'Local') + kv('Map / Mode', m.map + ' / ' + m.mode) +
+        kv('Game Version', 'v' + m.gameVersion) + kv('Server Region', m.serverRegion) + kv('Termination', m.terminationReason) +
+        kv('Created', fmtTime(m.createdAt)) + kv('Started', fmtTime(m.startedAt)) + kv('Ended', fmtTime(m.endedAt)) +
+        kv('Duration / Queue Wait', fmtDur(m.durationSec) + ' / ' + m.queueWaitSec + 's') + kv('Score / Rounds', m.score + ' (' + m.rounds + ' rds)') +
+        kv('Humans / Bots', m.humans + ' / ' + m.bots) + kv('Total Frags / Actions', m.totalFrags + ' / ' + m.totalActions) +
+        kv('Plants / Def / Deton', m.plants + ' / ' + m.defuses + ' / ' + m.detonations) + kv('Rating Diff / Exp Win', m.ratingDiff + ' RP / ' + Math.round(m.expectedWinProb * 100) + '%') +
+        kv('Comeback / Lead Chg', (m.comeback ? 'Yes' : 'No') + ' / ' + m.leadChanges) + kv('Disconnects / Reconn', m.disconnects + ' / ' + m.reconnects) +
+        kv('Surrenders / Abandons', m.surrenders + ' / ' + m.abandons) + kv('Spectators Peak', m.spectatorsPeak) +
+        kv('Suspicious / Errors', m.suspiciousFlags + ' / ' + m.techErrors) + kv('Replay Events', m.replayAvailable ? m.events.length + ' logged' : 'None') +
+      '</div>' +
+      '<h4 style="margin:0 0 8px">Participating Players</h4>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">RP Before → After</th><th class="num">Delta</th><th class="num">K / D</th><th>Type</th></tr></thead><tbody>' +
+        m.players.map((p) => '<tr><td><b>' + esc(p.name) + '</b></td><td>Team ' + (p.team + 1) + '</td><td class="num">' + (p.rpBefore ?? p.rp ?? '—') + ' → ' + (p.rpAfter ?? p.rp ?? '—') + '</td><td class="num">' + ((p.delta || 0) >= 0 ? '+' : '') + (p.delta || 0) + '</td><td class="num">' + p.frags + ' / ' + p.deaths + '</td><td>' + (p.isBot ? 'Bot' : 'Human') + '</td></tr>').join('') +
+      '</tbody></table></div>';
+    return;
   }
 
-  // Event wiring
-  $('range-seg').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-range]')
-    if (!b) return
-    state.range = b.dataset.range
-    for (const btn of $('range-seg').children) btn.classList.toggle('active', btn === b)
-    refresh()
-  })
-  $('tabs').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-tab]')
-    if (!b) return
-    state.tab = b.dataset.tab
-    for (const btn of $('tabs').children) btn.classList.toggle('active', btn === b)
-    for (const sec of document.querySelectorAll('.view')) sec.classList.toggle('active', sec.id === 'view-' + state.tab)
-  })
-  $('refresh-btn').onclick = refresh
-  $('auto-btn').onclick = () => {
-    state.auto = !state.auto
-    $('auto-btn').textContent = state.auto ? 'Auto: 10s' : 'Auto: Off'
-    if (timer) clearInterval(timer)
-    if (state.auto) timer = setInterval(refresh, 10000)
-  }
-  $('csv-btn').onclick = () => {
-    const u = '/api/admin/export?format=csv&range=' + encodeURIComponent(state.range) + (adminToken ? '&token=' + encodeURIComponent(adminToken) : '')
-    location.href = u
-  }
-  $('json-btn').onclick = () => {
-    const u = '/api/admin/export?format=json&range=' + encodeURIComponent(state.range) + (adminToken ? '&token=' + encodeURIComponent(adminToken) : '')
-    location.href = u
-  }
-  $('player-search').oninput = renderPlayers
-  $('player-rank').onchange = renderPlayers
-  $('player-online-only').onchange = renderPlayers
-  document.querySelectorAll('th.sortable').forEach((th) => {
-    th.onclick = () => {
-      const k = th.dataset.sort
-      if (state.sortKey === k) state.sortDir *= -1
-      else { state.sortKey = k; state.sortDir = k === 'name' ? 1 : -1 }
-      renderPlayers()
-    }
-  })
-  $('players-tbody').addEventListener('click', (e) => {
-    const tr = e.target.closest('tr[data-key]')
-    if (tr) openPlayerDrawer(tr.dataset.key)
-  })
-  $('event-search').oninput = renderEvents
-  $('event-type').onchange = renderEvents
-  $('event-source').onchange = renderEvents
-  $('drawer-close').onclick = () => $('drawer-bg').classList.remove('open')
-  $('drawer-bg').addEventListener('click', (e) => { if (e.target === $('drawer-bg')) $('drawer-bg').classList.remove('open') })
+  // Player Inspector Drawer (5 Tabs covering Domains 1, 9, 6, 16, 24)
+  const p = data, pi = p.playerInfo, pr = p.profile, gs = p.gameplayStats, fin = p.financial;
+  document.getElementById('dr-title').textContent = pi.username + ' · ' + pr.rank.label + ' (' + pr.rp + ' RP)';
+  document.getElementById('dr-sub').textContent = 'ID ' + pi.playerId + ' · Rank #' + pr.globalPos + ' (Top ' + (100 - pr.percentile).toFixed(1) + '%) · Risk ' + p.risk.score + '/100';
 
-  refresh()
-  timer = setInterval(refresh, 10000)
-})()
+  const tabs = [['info', 'Identity (D1)'], ['gameplay', 'Gameplay (D9)'], ['risk', 'Risk & Sessions (D4·6)'], ['finance', 'Financial (D16)'], ['timeline', 'Timeline (D24)']];
+  tabsEl.innerHTML = tabs.map(([id, lbl]) => '<button data-dr-tab="' + id + '" class="' + (tab === id ? 'on' : '') + '">' + lbl + '</button>').join('');
+  tabsEl.querySelectorAll('[data-dr-tab]').forEach((b) => b.onclick = () => { S.drawer.tab = b.dataset.drTab; renderDrawer(); });
+
+  if (tab === 'info') {
+    bodyEl.innerHTML =
+      '<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">' +
+        '<button class="btn sm" data-p-mod="warn">Warn Player</button>' +
+        '<button class="btn sm danger" data-p-mod="suspend">Suspend</button>' +
+        '<button class="btn sm danger" data-p-mod="ban">Ban</button>' +
+        '<button class="btn sm" data-p-mod="reactivate">Reactivate</button>' +
+      '</div>' +
+      '<div class="kv-grid">' +
+        kv('Player ID', pi.playerId) + kv('Username', pi.username) + kv('Account Type', pi.hasAccount ? 'Registered' : 'Guest') +
+        kv('Account Status', pi.accountStatus) + kv('Tier Status', pi.tierStatus) + kv('Account Created', fmtTime(pi.accountCreatedAt)) +
+        kv('Account Age', pi.accountAgeDays + ' days') + kv('First Login', fmtTime(pi.firstLoginAt)) + kv('First Played', fmtTime(pi.firstPlayedAt)) +
+        kv('First Completed Match', fmtTime(pi.firstCompletedMatchAt)) + kv('Last Login', fmtTime(pi.lastLoginAt)) + kv('Last Played', fmtTime(pi.lastPlayedAt)) +
+        kv('Country / Region', pi.country + ' / ' + pi.region) + kv('Timezone', pi.timezone) + kv('Language', pi.language) +
+        kv('Device / OS', pi.device + ' / ' + pi.os) + kv('Browser', pi.browser) + kv('Game Version', 'v' + pi.gameVersion) +
+        kv('Screen', p.summary.lastScreen) + kv('Loadout', pr.loadout.finish + ' · ' + pr.loadout.reticle + ' · ' + pr.loadout.title) +
+      '</div>';
+    bodyEl.querySelectorAll('[data-p-mod]').forEach((b) => b.onclick = async () => {
+      await api('/api/admin/moderation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: b.dataset.pMod, targetKey: pi.playerId, details: 'Admin Inspector action' })
+      });
+      openPlayerDrawer(pi.playerId);
+      loadOverview();
+    });
+  } else if (tab === 'gameplay') {
+    bodyEl.innerHTML =
+      '<div class="kv-grid" style="margin-bottom:14px">' +
+        kv('Lifetime / Ranked / Casual', gs.lifetimeMatches + ' / ' + gs.rankedMatches + ' / ' + gs.casualMatches) +
+        kv('Private / Bot / Human', gs.privateMatches + ' / ' + gs.botMatches + ' / ' + gs.humanMatches) +
+        kv('W / L / D (WR)', gs.wins + ' / ' + gs.losses + ' / ' + gs.draws + ' (' + gs.overallWinRate + '%)') +
+        kv('Ranked / Casual WR', gs.rankedWinRate + '% / ' + gs.casualWinRate + '%') +
+        kv('Last 10 / 20 / 50 WR', gs.last10WinRate + '% / ' + gs.last20WinRate + '% / ' + gs.last50WinRate + '%') +
+        kv('Win Streak Cur / Best', gs.currentWinStreak + ' / ' + gs.longestWinStreak) +
+        kv('Loss Streak Cur / Worst', gs.currentLossStreak + ' / ' + gs.longestLossStreak) +
+        kv('Avg / Min / Max Match', fmtDur(gs.avgMatchDurationSec) + ' / ' + fmtDur(gs.shortestMatchSec) + ' / ' + fmtDur(gs.longestMatchSec)) +
+        kv('Completion / Abandon / Surr', gs.completionRatePct + '% / ' + gs.abandonmentRatePct + '% / ' + gs.surrenderRatePct + '%') +
+        kv('Disconnects / Rate', gs.disconnectedMatches + ' (' + gs.disconnectRatePct + '%)') +
+        kv('Comebacks / Lead Lost', gs.comebackVictories + ' (' + gs.comebackRatePct + '%) / ' + gs.lossesAfterLead) +
+        kv('Opp Avg / Best Beat / Low Lost', gs.avgOpponentRp + ' / ' + gs.highestDefeatedRp + ' / ' + gs.lowestLostToRp) +
+        kv('Favorite Map / Best / Worst', gs.favoriteMap + ' / ' + gs.mostSuccessfulMap + ' / ' + gs.leastSuccessfulMap) +
+        kv('Favorite Mode / Weapon', gs.favoriteMode + ' / ' + gs.favoriteWeapon) +
+        kv('Avg APM / Decision', gs.avgApm + ' / ' + gs.avgDecisionTimeMs + 'ms') +
+        kv('Promotions / Demotions', gs.promotions + ' / ' + gs.demotions) +
+      '</div>' +
+      '<h4 style="margin:0 0 8px">Recent Ranked Match History</h4>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Result</th><th>Score</th><th class="num">K/D</th><th class="num">Opp RP</th><th class="num">RP Delta</th><th>When</th></tr></thead><tbody>' +
+        (p.history.length ? p.history.slice(0, 20).map((h) => '<tr><td><span class="badge ' + (h.won === 1 ? 'ok' : h.won === 2 ? 'muted' : 'crit') + '">' + (h.won === 1 ? 'WIN' : h.won === 2 ? 'DRAW' : 'LOSS') + '</span></td><td class="mono">' + esc(h.score) + '</td><td class="num">' + h.frags + '/' + h.deaths + '</td><td class="num">' + h.oppRp + '</td><td class="num">' + (h.delta >= 0 ? '+' : '') + h.delta + '</td><td style="color:var(--muted)">' + fmtAgo(h.at) + '</td></tr>').join('') : '<tr><td colspan="6" class="empty">No ranked history yet.</td></tr>') +
+      '</tbody></table></div>';
+  } else if (tab === 'risk') {
+    bodyEl.innerHTML =
+      '<div class="kv-grid" style="margin-bottom:14px">' +
+        kv('Churn Risk Score', p.risk.score + ' / 100') + kv('Segment', p.risk.segment) + kv('Days Inactive', p.risk.daysSinceLast + 'd') +
+        kv('Total Playtime', fmtDur(p.summary.playtimeSec)) + kv('Gameplay / Queue / Menu', fmtDur(p.summary.gameplaySec) + ' / ' + fmtDur(p.summary.queueSec) + ' / ' + fmtDur(p.summary.menuSec)) +
+        kv('Active Days / Streaks', p.summary.activeDays + 'd (' + p.summary.currentStreakDays + ' cur / ' + p.summary.longestStreakDays + ' max)') +
+        kv('Avg / Min FPS', (p.summary.avgFps || '—') + ' / ' + (p.summary.minFps || '—')) + kv('Avg Latency', p.summary.avgLatencyMs ? p.summary.avgLatencyMs + 'ms' : '—') +
+      '</div>' +
+      '<h4 style="margin:0 0 8px">Triggered Churn Signals (' + p.risk.signals.length + ')</h4>' +
+      (p.risk.signals.length ? p.risk.signals.map((s) => '<div class="alert-item ' + s.severity + '"><b>' + esc(s.label) + '</b><span class="badge ' + s.severity + '">' + s.severity.toUpperCase() + '</span></div>').join('') : '<div class="empty">No churn risk signals triggered for this player.</div>') +
+      '<h4 style="margin:14px 0 8px">Recent Sessions</h4><div class="tbl-wrap"><table><thead><tr><th>Started</th><th class="num">Duration</th><th class="num">Matches</th><th class="num">Avg FPS</th><th class="num">RTT</th><th>End Reason</th></tr></thead><tbody>' +
+        (p.sessions.length ? p.sessions.slice(0, 20).map((s) => '<tr><td>' + fmtTime(s.started_at) + '</td><td class="num">' + fmtDur(s.duration_sec) + '</td><td class="num">' + (s.matches_played || 0) + '</td><td class="num">' + (s.avg_fps || '—') + '</td><td class="num">' + (s.avg_latency_ms ? Math.round(s.avg_latency_ms) + 'ms' : '—') + '</td><td>' + esc(s.end_reason || 'active') + '</td></tr>').join('') : '<tr><td colspan="6" class="empty">No sessions recorded.</td></tr>') +
+      '</tbody></table></div>';
+  } else if (tab === 'finance') {
+    bodyEl.innerHTML =
+      '<div class="kv-grid" style="margin-bottom:14px">' +
+        kv('Lifetime Spending', fmtUsd(fin.lifetimeSpendingUsd)) + kv('Lifetime Net Revenue', fmtUsd(fin.lifetimeNetRevenueUsd)) +
+        kv('Total Purchases', fmtNum(fin.totalPurchases)) + kv('Avg / Highest Purchase', fmtUsd(fin.avgPurchaseUsd) + ' / ' + fmtUsd(fin.highestPurchaseUsd)) +
+        kv('First Purchase', fmtTime(fin.firstPurchaseAt)) + kv('Last Purchase', fmtTime(fin.lastPurchaseAt)) +
+        kv('Payment Status', fin.paymentStatus) + kv('Total Refunds', fmtNum(fin.totalRefunds)) +
+        kv('Current Subscription', fin.currentSubscription ? fin.currentSubscription.plan_name + ' (' + fin.currentSubscription.status + ')' : 'None') +
+        kv('Products Owned', fin.purchasedProducts.join(', ') || 'None') +
+      '</div>' +
+      '<h4 style="margin:0 0 8px">Transaction History</h4><div class="tbl-wrap"><table><thead><tr><th>When</th><th>Type</th><th>Product</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>' +
+        (fin.transactions.length ? fin.transactions.map((t) => '<tr><td>' + fmtTime(t.at) + '</td><td>' + esc(t.tx_type) + '</td><td>' + esc(t.product_name || t.product_id) + '</td><td class="num">' + fmtUsd((t.net_cents ?? t.gross_cents) / 100) + '</td><td><span class="badge ' + (t.status === 'succeeded' ? 'ok' : 'crit') + '">' + esc(t.status) + '</span></td></tr>').join('') : '<tr><td colspan="5" class="empty">No purchases or billing transactions for this player.</td></tr>') +
+      '</tbody></table></div>';
+  } else {
+    bodyEl.innerHTML =
+      '<h4 style="margin:0 0 8px">Complete Player Activity Timeline (Domain 24 · Latest 200 Events)</h4>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Time</th><th>Event</th><th>Map / Mode</th><th class="num">Val</th><th>Details</th></tr></thead><tbody>' +
+        (p.events.length ? p.events.map((e) => '<tr><td class="mono" style="white-space:nowrap;color:var(--muted)">' + fmtTime(e.at) + '</td><td><span class="badge info">' + esc(e.event) + '</span></td><td>' + esc(e.map || '—') + (e.mode ? ' · ' + esc(e.mode) : '') + '</td><td class="num">' + (e.value || '—') + '</td><td class="mono" style="font-size:11px;color:var(--muted)">' + esc(JSON.stringify(e.meta || {})) + '</td></tr>').join('') : '<tr><td colspan="5" class="empty">No timeline events yet.</td></tr>') +
+      '</tbody></table></div>';
+  }
+}
+
+function switchView(v) {
+  S.view = v;
+  document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  renderView();
+}
+
+document.querySelectorAll('.nav-btn').forEach((b) => b.onclick = () => switchView(b.dataset.v));
+document.querySelectorAll('#range-seg button').forEach((b) => b.onclick = () => {
+  S.range = b.dataset.r;
+  document.querySelectorAll('#range-seg button').forEach((x) => x.classList.toggle('on', x === b));
+  loadOverview();
+});
+document.getElementById('ref-btn').onclick = () => loadOverview();
+document.getElementById('auto-btn').onclick = (e) => {
+  S.auto = !S.auto;
+  e.target.textContent = 'Auto 10s: ' + (S.auto ? 'ON' : 'OFF');
+};
+document.getElementById('csv-btn').onclick = () => {
+  const ds = document.getElementById('exp-ds').value;
+  const tok = S.token ? '&token=' + encodeURIComponent(S.token) : '';
+  location.href = '/api/admin/export?format=csv&range=' + S.range + '&dataset=' + ds + tok;
+};
+document.getElementById('json-btn').onclick = () => {
+  const tok = S.token ? '&token=' + encodeURIComponent(S.token) : '';
+  location.href = '/api/admin/export?format=json&range=' + S.range + tok;
+};
+document.getElementById('dr-close').onclick = () => document.getElementById('drawer-bg').classList.remove('open');
+document.getElementById('drawer-bg').onclick = (e) => { if (e.target.id === 'drawer-bg') e.target.classList.remove('open'); };
+document.getElementById('tok-go').onclick = () => {
+  S.token = document.getElementById('tok-in').value.trim();
+  sessionStorage.setItem('ns.admin.token', S.token);
+  loadOverview();
+};
+
+loadOverview();
+setInterval(() => { if (S.auto && !document.hidden) loadOverview(); }, 10000);
 </script>
 </body>
 </html>`

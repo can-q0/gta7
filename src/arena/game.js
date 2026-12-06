@@ -39,7 +39,13 @@ import { alpineZoneAt, cableCarState } from '../../shared/alpine.js'
 import { apcConvoyState, blackwaterZoneAt } from '../../shared/blackwater.js'
 import { MapTelemetry, renderMapThumbnail } from './alpine-stats.js'
 import { cloudOrigin, siteOrigin, validCode } from '../../shared/network.js'
-import { initTelemetry, setTelemetryIdentity, trackEvent } from '../analytics-client.js'
+import {
+  initTelemetry,
+  setTelemetryActivity,
+  setTelemetryIdentity,
+  setTelemetryPage,
+  trackEvent
+} from '../analytics-client.js'
 import { loadSurfaceTextures } from '../surface-materials.js'
 import { icon } from '../icons.js'
 import { ArenaView, colors, drawPlan } from './view.js'
@@ -249,6 +255,7 @@ class ArenaGame {
       if (qTop) qTop.value = this.view.quality
       if (qPause) qPause.value = this.view.quality
       setTelemetryIdentity({ quality: this.view.quality })
+      trackEvent('settings_change', { meta: { setting: 'quality', value: this.view.quality } })
     }
     for (const qId of ['quality', 'pause-quality']) {
       const sel = byId(qId)
@@ -583,6 +590,16 @@ class ArenaGame {
         this.queueMode = null
         this.queuedAt = 0
         this.updateQueueUi()
+      } else if (m.t === 'pong' && this.pingSentAt) {
+        const rtt = Math.max(1, Math.round(performance.now() - this.pingSentAt))
+        const jitter = this.lastRttMs ? Math.abs(rtt - this.lastRttMs) : 0
+        this.lastRttMs = rtt
+        this.pingSentAt = 0
+        trackEvent('net_latency', {
+          map: this.match?.map || this.selectedMap,
+          value: rtt,
+          meta: { jitter }
+        })
       } else if (m.t === 'matched' && validCode(m.code)) {
         const waitSec = this.queuedAt ? Math.max(0, Math.round((performance.now() - this.queuedAt) / 1000)) : 0
         trackEvent('match_found', {
@@ -605,11 +622,22 @@ class ArenaGame {
     ws.onclose = () => {
       if (ws !== this.hubSocket) return
       this.hubSocket = null
+      if (this.hubConnectedOnce) trackEvent('ws_disconnect', { meta: { target: 'hub' } })
       if (this.queueMode) {
         this.queueMode = null
         this.updateQueueUi()
+        setTelemetryActivity('menu')
       }
-      this.hubRetry = setTimeout(() => this.connectHub(), 4000)
+      this.hubRetry = setTimeout(() => {
+        if (this.hubConnectedOnce) trackEvent('ws_reconnect', { meta: { target: 'hub' } })
+        this.connectHub()
+      }, 4000)
+    }
+    ws.onopen = () => {
+      if (ws !== this.hubSocket) return
+      this.hubConnectedOnce = true
+      this.pingSentAt = performance.now()
+      this.sendHub({ t: 'ping' })
     }
   }
   sendHub(msg) {
@@ -670,6 +698,7 @@ class ArenaGame {
     }
     this.queueMode = mode
     this.queuedAt = performance.now()
+    setTelemetryActivity('queue')
     trackEvent('queue_start', { map: this.selectedMap, mode })
     if (mode === 'competitive') this.setModeTab('competitive')
     this.notice('')
@@ -679,6 +708,7 @@ class ArenaGame {
     if (this.queueMode) {
       const waitSec = this.queuedAt ? Math.max(0, Math.round((performance.now() - this.queuedAt) / 1000)) : 0
       trackEvent('queue_cancel', { map: this.selectedMap, mode: this.queueMode, value: waitSec })
+      setTelemetryActivity('menu')
     }
     this.queueMode = null
     this.queuedAt = 0
@@ -686,6 +716,8 @@ class ArenaGame {
     this.updateQueueUi()
   }
   openAuthModal(tab = 'register', prompt = '', pendingAction = null) {
+    trackEvent('modal_open', { meta: { modal: 'auth', tab } })
+    if (tab === 'register' && !this.auth?.account) trackEvent('registration_started')
     this.authTab = tab === 'login' ? 'login' : 'register'
     this.authPromptText = prompt || ''
     this.authPendingAction = pendingAction
@@ -702,6 +734,10 @@ class ArenaGame {
     }
   }
   closeAuthModal() {
+    if (!byId('auth-modal')?.hidden) {
+      trackEvent('modal_dismiss', { meta: { modal: 'auth' } })
+      if (this.authTab === 'register' && !this.auth?.account) trackEvent('registration_abandoned')
+    }
     byId('auth-modal').hidden = true
     this.authPromptText = ''
     this.authPendingAction = null
@@ -935,6 +971,7 @@ class ArenaGame {
     this.connectHub()
   }
   async equipReward(kind, id) {
+    trackEvent('cosmetic_equipped', { meta: { kind, id } })
     const patch = { [kind]: id }
     this.profile = { ...this.profile, loadout: { ...this.profile.loadout, ...patch } }
     saveLocalProfile(this.profile)
@@ -1619,6 +1656,7 @@ class ArenaGame {
     }
     ws.onclose = (e) => {
       if (ws !== this.socket) return
+      trackEvent('ws_disconnect', { map: this.match?.map || this.selectedMap, meta: { target: 'room', code: e.code } })
       const message = [4003, 4004].includes(e.code)
         ? e.reason
         : 'Connection lost. Rejoin the room to continue.'
@@ -1647,6 +1685,7 @@ class ArenaGame {
       } catch {}
     }
     input.hidden = copied
+    if (copied) trackEvent('invite_copied', { map: this.match?.map || this.selectedMap, meta: { code: this.code || '' } })
     byId('room-note').textContent = copied
       ? 'Invite link copied.'
       : 'Select and copy this invite link.'
@@ -1745,11 +1784,15 @@ class ArenaGame {
         showMapLoading(s.map)
       }
       if (!this.playing) {
+        setTelemetryActivity(this.queueMode ? 'queue' : 'menu')
+        setTelemetryPage(this.match ? 'match_lobby' : 'arena_home')
         this.overlay = ''
         this.controls.clear()
         byId('overlay').hidden = true
         if (document.pointerLockElement) document.exitPointerLock()
       } else if (!oldPhase || ['lobby', 'finished'].includes(oldPhase)) {
+        setTelemetryActivity('gameplay')
+        setTelemetryPage('in_match')
         this.telemetryMatchStart = performance.now()
         this.telemetryRoundStart = performance.now()
         this.telemetryMatchPlants = 0
@@ -1988,6 +2031,15 @@ class ArenaGame {
       }
       if (e.hit && local) {
         const head = e.impact?.zone === 'head'
+        if (e.out) {
+          const wName = guns[e.weapon ?? e.gun]?.name || ''
+          trackEvent('weapon_kill', {
+            map: this.match?.map || this.selectedMap,
+            mode: this.matchModeLabel(),
+            value: e.weapon ?? e.gun ?? 0,
+            meta: { weapon: wName, head }
+          })
+        }
         this.hitUntil = performance.now() + (e.out ? 620 : 390)
         const feedback = head ? 'Headshot' : 'Body hit'
         byId('hit-feedback').textContent = [feedback, e.impact?.damage, e.out ? 'Elimination' : '']
@@ -2167,12 +2219,26 @@ class ArenaGame {
   }
   frame(t) {
     requestAnimationFrame((next) => this.frame(next))
-    const dt = Math.min(0.14, Math.max(0, (t - this.last) / 1000))
+    const rawDt = Math.max(0, (t - this.last) / 1000)
+    const dt = Math.min(0.14, rawDt)
     this.last = t
     if (document.hidden) {
       this.fpsFrames = 0
       this.fpsWindowStart = 0
       return
+    }
+    if (this.playing && rawDt >= 0.45 && t - (this.lastFreezeAt || 0) > 8000) {
+      this.lastFreezeAt = t
+      trackEvent('ui_freeze', {
+        map: this.match?.map || this.selectedMap,
+        mode: this.matchModeLabel(),
+        value: Math.round(rawDt * 1000)
+      })
+    }
+    if (t - (this.lastHubPingAt || 0) >= 25000 && this.hubSocket?.readyState === WebSocket.OPEN) {
+      this.lastHubPingAt = t
+      this.pingSentAt = performance.now()
+      this.sendHub({ t: 'ping' })
     }
     if (this.playing) {
       if (!this.fpsWindowStart) {
@@ -2201,6 +2267,15 @@ class ArenaGame {
           this.fpsFrames = 0
           this.fpsWindowStart = t
           if (fps > 0 && fps <= 360) {
+            if (fps < 28 && t - (this.lastFpsDropAt || 0) > 10000) {
+              this.lastFpsDropAt = t
+              trackEvent('fps_drop', {
+                map: this.match?.map || this.selectedMap,
+                mode: this.matchModeLabel(),
+                value: fps,
+                meta: { quality: this.view.quality }
+              })
+            }
             this.fpsTelSum = (this.fpsTelSum || 0) + fps
             this.fpsTelCount = (this.fpsTelCount || 0) + 1
             this.fpsTelMin = this.fpsTelMin ? Math.min(this.fpsTelMin, fps) : fps

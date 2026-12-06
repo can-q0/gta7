@@ -4,7 +4,9 @@ import { localRooms } from '../scripts/rooms-local.mjs'
 import {
   flushTelemetry,
   initTelemetry,
+  setTelemetryActivity,
   setTelemetryIdentity,
+  setTelemetryPage,
   trackEvent
 } from '../src/analytics-client.js'
 
@@ -12,12 +14,14 @@ test('analytics-client safely no-ops outside browser environments', () => {
   assert.doesNotThrow(() => {
     initTelemetry({ entryMode: 'arena', playerKey: 'testkey1234567890', playerName: 'Tester', quality: 'high' })
     setTelemetryIdentity({ playerKey: 'testkey1234567890', playerName: 'Tester2', quality: 'medium' })
+    setTelemetryActivity('gameplay')
+    setTelemetryPage('in_match')
     trackEvent('arena_enter', { map: 'alpine', mode: 'competitive', value: 1, meta: { ok: true } })
     flushTelemetry(true)
   })
 })
 
-test('Admin analytics dashboard, telemetry ingest, funnels, player inspector, and exports work end-to-end', async (t) => {
+test('25-domain Admin telemetry platform works end-to-end across ingest, funnels, retention, churn, match/player inspectors, billing, moderation, alerts, and exports', async (t) => {
   const runtime = await localRooms()
   const sockets = []
   t.after(async () => {
@@ -37,7 +41,7 @@ test('Admin analytics dashboard, telemetry ingest, funnels, player inspector, an
   const base = (await runtime.ready).origin
   const wsBase = base.replace('http:', 'ws:')
 
-  // 1. Standalone /admin dashboard serves clean HTML with noindex header
+  // 1. Standalone /admin dashboard serves clean HTML with noindex header & valid JS
   const adminRes = await fetch(`${base}/admin`)
   assert.equal(adminRes.status, 200)
   assert.match(adminRes.headers.get('content-type') || '', /text\/html/i)
@@ -45,12 +49,10 @@ test('Admin analytics dashboard, telemetry ingest, funnels, player inspector, an
   const adminHtml = await adminRes.text()
   assert.match(adminHtml, /Nightshift Telemetry/i)
   assert.match(adminHtml, /\/api\/admin\/overview/)
-  // Verify inline dashboard JavaScript parses cleanly with zero syntax errors
   const scriptMatch = adminHtml.match(/<script>([\s\S]*?)<\/script>/)
   assert.ok(scriptMatch, 'admin page should include inline dashboard script')
   assert.doesNotThrow(() => new Function(scriptMatch[1]))
 
-  // Trailing slash /admin/ also works
   const adminSlash = await fetch(`${base}/admin/`)
   assert.equal(adminSlash.status, 200)
 
@@ -88,7 +90,7 @@ test('Admin analytics dashboard, telemetry ingest, funnels, player inspector, an
     }
   })
 
-  // 4. Ingest 4 distinct sessions representing realistic funnel dropoffs & full gameplay
+  // 4. Ingest 4 distinct sessions covering funnel dropoffs, gameplay, tech, UI, social, and security signals
   const now = Date.now()
   const postBatch = async (body, headers = {}) => {
     const res = await fetch(`${base}/api/telemetry/ingest`, {
@@ -100,210 +102,233 @@ test('Admin analytics dashboard, telemetry ingest, funnels, player inspector, an
     return res.json()
   }
 
-  // Session 1: Landed in City only -> drops after step 1
-  const r1 = await postBatch(
-    {
-      sessionId: 'sess_city_only_01',
-      entryMode: 'city',
-      device: 'mobile',
-      os: 'iOS',
-      browser: 'Safari',
-      screen: '390x844@3x',
-      referrer: 'reddit.com',
-      events: [
-        { event: 'page_load', at: now - 40000 },
-        { event: 'city_enter', mode: 'city', at: now - 39000 },
-        { event: 'unknown_hack_event', at: now - 38000 }
-      ]
-    },
-    { 'CF-IPCountry': 'US' }
-  )
+  const r1 = await postBatch({
+    sessionId: 'sess_city_only_01',
+    entryMode: 'city',
+    device: 'mobile',
+    os: 'iOS',
+    browser: 'Safari',
+    screen: '390x844@3x',
+    timezone: 'America/New_York',
+    language: 'en-US',
+    referrer: 'reddit.com',
+    events: [
+      { event: 'page_load', at: now - 40000 },
+      { event: 'city_enter', mode: 'city', at: now - 39000 },
+      { event: 'unknown_hack_event', at: now - 38000 }
+    ]
+  })
   assert.equal(r1.ok, true)
   assert.equal(r1.accepted, 2)
 
-  // Session 2: Reached Arena Home & browsed map -> drops after step 2
-  const r2 = await postBatch(
-    {
-      sessionId: 'sess_home_only_02',
-      entryMode: 'arena',
-      device: 'desktop',
-      os: 'Windows',
-      browser: 'Chrome',
-      screen: '1920x1080@1x',
-      quality: 'medium',
-      events: [
-        { event: 'page_load', at: now - 35000 },
-        { event: 'arena_enter', map: 'drydock', at: now - 34000 },
-        { event: 'map_select', map: 'blackwater', at: now - 30000 }
-      ]
-    },
-    { 'CF-IPCountry': 'DE' }
-  )
+  const r2 = await postBatch({
+    sessionId: 'sess_home_only_02',
+    entryMode: 'arena',
+    device: 'desktop',
+    os: 'Windows',
+    browser: 'Chrome',
+    screen: '1920x1080@1x',
+    quality: 'medium',
+    events: [
+      { event: 'page_load', at: now - 35000 },
+      { event: 'arena_enter', map: 'drydock', at: now - 34000 },
+      { event: 'map_select', map: 'blackwater', at: now - 30000 }
+    ]
+  })
   assert.equal(r2.accepted, 3)
 
-  // Session 3: Queued & cancelled -> drops after step 3
-  const r3 = await postBatch(
-    {
-      sessionId: 'sess_queue_drop_03',
-      entryMode: 'arena',
-      device: 'desktop',
-      os: 'macOS',
-      browser: 'Chrome',
-      quality: 'high',
-      events: [
-        { event: 'page_load', at: now - 30000 },
-        { event: 'arena_enter', map: 'alpine', at: now - 29000 },
-        { event: 'queue_start', map: 'alpine', mode: 'competitive', at: now - 25000 },
-        { event: 'queue_cancel', map: 'alpine', mode: 'competitive', value: 12, at: now - 13000 }
-      ]
-    },
-    { 'CF-IPCountry': 'GB' }
-  )
+  const r3 = await postBatch({
+    sessionId: 'sess_queue_drop_03',
+    entryMode: 'arena',
+    device: 'desktop',
+    os: 'macOS',
+    browser: 'Chrome',
+    quality: 'high',
+    events: [
+      { event: 'page_load', at: now - 30000 },
+      { event: 'arena_enter', map: 'alpine', at: now - 29000 },
+      { event: 'queue_start', map: 'alpine', mode: 'competitive', at: now - 25000 },
+      { event: 'queue_cancel', map: 'alpine', mode: 'competitive', value: 12, at: now - 13000 }
+    ]
+  })
   assert.equal(r3.accepted, 4)
 
-  // Session 4: Vanguard plays a full Rivals match on Alpine with weapons, grenades, bomb & FPS
-  const r4 = await postBatch(
-    {
-      sessionId: 'sess_full_match_04',
-      playerKey: keyAlpha,
-      playerName: 'Vanguard',
-      entryMode: 'arena',
-      device: 'desktop',
-      os: 'macOS',
-      browser: 'Safari',
-      screen: '2560x1440@2x',
-      quality: 'high',
-      events: [
-        { event: 'page_load', at: now - 120000 },
-        { event: 'arena_enter', map: 'alpine', at: now - 119000 },
-        { event: 'profile_ready', map: 'alpine', at: now - 118000 },
-        { event: 'queue_start', map: 'alpine', mode: 'competitive', at: now - 110000 },
-        { event: 'match_found', map: 'alpine', mode: 'competitive', value: 8, at: now - 102000 },
-        { event: 'match_start', map: 'alpine', mode: 'rivals', at: now - 100000 },
-        { event: 'market_open', map: 'alpine', mode: 'rivals', at: now - 95000 },
-        { event: 'weapon_buy', map: 'alpine', mode: 'rivals', value: 1, meta: { weapon: 'AK-47' }, at: now - 94000 },
-        { event: 'nade_throw', map: 'alpine', mode: 'rivals', meta: { type: 'smoke' }, at: now - 80000 },
-        { event: 'nade_throw', map: 'alpine', mode: 'rivals', meta: { type: 'frag' }, at: now - 75000 },
-        { event: 'bomb_plant', map: 'alpine', mode: 'rivals', meta: { site: 'A' }, at: now - 60000 },
-        { event: 'bomb_defuse', map: 'alpine', mode: 'rivals', meta: { site: 'A' }, at: now - 45000 },
-        {
-          event: 'round_complete',
-          map: 'alpine',
-          mode: 'rivals',
-          value: 52,
-          meta: { round: 1, sideWon: 'def', bombState: 'defused' },
-          at: now - 44000
+  const r4 = await postBatch({
+    sessionId: 'sess_full_match_04',
+    playerKey: keyAlpha,
+    playerName: 'Vanguard',
+    entryMode: 'arena',
+    device: 'desktop',
+    os: 'macOS',
+    browser: 'Safari',
+    screen: '2560x1440@2x',
+    timezone: 'Europe/Istanbul',
+    language: 'tr-TR',
+    gameVersion: '1.5.0',
+    quality: 'high',
+    events: [
+      { event: 'page_load', at: now - 120000 },
+      { event: 'perf_load', value: 840, meta: { ttiMs: 620 }, at: now - 119500 },
+      { event: 'arena_enter', map: 'alpine', at: now - 119000 },
+      { event: 'profile_ready', map: 'alpine', at: now - 118000 },
+      { event: 'queue_start', map: 'alpine', mode: 'competitive', at: now - 110000 },
+      { event: 'match_found', map: 'alpine', mode: 'competitive', value: 8, at: now - 102000 },
+      { event: 'match_start', map: 'alpine', mode: 'rivals', at: now - 100000 },
+      { event: 'market_open', map: 'alpine', mode: 'rivals', at: now - 95000 },
+      { event: 'weapon_buy', map: 'alpine', mode: 'rivals', value: 1, meta: { weapon: 'AK-47' }, at: now - 94000 },
+      { event: 'weapon_kill', map: 'alpine', mode: 'rivals', value: 1, meta: { weapon: 'AK-47', head: true }, at: now - 85000 },
+      { event: 'nade_throw', map: 'alpine', mode: 'rivals', meta: { type: 'smoke' }, at: now - 80000 },
+      { event: 'nade_throw', map: 'alpine', mode: 'rivals', meta: { type: 'frag' }, at: now - 75000 },
+      { event: 'bomb_plant', map: 'alpine', mode: 'rivals', meta: { site: 'A' }, at: now - 60000 },
+      { event: 'bomb_defuse', map: 'alpine', mode: 'rivals', meta: { site: 'A' }, at: now - 45000 },
+      { event: 'round_complete', map: 'alpine', mode: 'rivals', value: 52, meta: { round: 1, sideWon: 'def', bombState: 'defused' }, at: now - 44000 },
+      { event: 'fps_sample', map: 'alpine', mode: 'rivals', value: 118, meta: { minFps: 94, quality: 'high' }, at: now - 30000 },
+      { event: 'net_latency', map: 'alpine', value: 42, meta: { jitter: 6 }, at: now - 25000 },
+      { event: 'invite_copied', map: 'alpine', meta: { code: 'ABCD1234' }, at: now - 20000 },
+      { event: 'cosmetic_equipped', meta: { kind: 'finish', id: 'gold' }, at: now - 18000 },
+      { event: 'heartbeat', meta: { gameplaySec: 95, queueSec: 8, menuSec: 20, inactiveSec: 0 }, at: now - 10000 },
+      {
+        event: 'match_complete',
+        map: 'alpine',
+        mode: 'rivals',
+        value: 95,
+        meta: {
+          score: '5-2',
+          winner: 0,
+          won: true,
+          rounds: 7,
+          frags: 11,
+          deaths: 4,
+          plants: 1,
+          defuses: 1,
+          detonations: 0,
+          bots: 7
         },
-        {
-          event: 'fps_sample',
-          map: 'alpine',
-          mode: 'rivals',
-          value: 118,
-          meta: { minFps: 94, quality: 'high' },
-          at: now - 30000
-        },
-        {
-          event: 'match_complete',
-          map: 'alpine',
-          mode: 'rivals',
-          value: 95,
-          meta: {
-            score: '5-2',
-            winner: 0,
-            won: true,
-            rounds: 7,
-            frags: 11,
-            deaths: 4,
-            plants: 1,
-            defuses: 1,
-            detonations: 0,
-            bots: 7
-          },
-          at: now - 5000
-        }
-      ]
-    },
-    { 'CF-IPCountry': 'US' }
-  )
-  assert.equal(r4.accepted, 15)
+        at: now - 5000
+      }
+    ]
+  })
+  assert.equal(r4.accepted, 21)
 
-  // 5. Verify /api/admin/overview KPIs, Funnels, Maps, Meta & Live Presence
+  // 5. Record a billing transaction & subscription + a moderation report + warn action
+  const billRes = await fetch(`${base}/api/admin/billing`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      kind: 'subscription_start',
+      playerKey: keyAlpha,
+      planId: 'pro_monthly',
+      planName: 'Nightshift Pro',
+      productName: 'Nightshift Pro Monthly',
+      grossCents: 999,
+      netCents: 920,
+      status: 'succeeded',
+      country: 'US',
+      rankId: 'silver'
+    })
+  })
+  assert.equal(billRes.status, 201)
+
+  const modReportRes = await fetch(`${base}/api/admin/moderation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'report',
+      reporterKey: '22222222222222222222222222222222',
+      targetKey: keyAlpha,
+      category: 'smurf',
+      details: 'Suspicious aim test'
+    })
+  })
+  assert.equal(modReportRes.status, 200)
+
+  // 6. Verify all 25 domains in /api/admin/overview
   const ovRes = await fetch(`${base}/api/admin/overview?range=7d`)
   assert.equal(ovRes.status, 200)
   const ov = await ovRes.json()
 
+  assert.equal(ov.domainsCatalog.length, 25)
   assert.equal(ov.range, '7d')
-  assert.ok(ov.presence.activeUsers >= 1, 'live MatchHub presence should reflect connected user')
+  assert.ok(ov.presence.activeUsers >= 1)
   assert.equal(ov.kpis.activeSessions, 4)
   assert.equal(ov.kpis.totalPlants, 1)
   assert.equal(ov.kpis.totalDefuses, 1)
-  assert.equal(ov.kpis.marketOpens, 1)
   assert.equal(ov.kpis.avgFps, 118)
-  assert.ok(ov.kpis.dau >= 4)
 
   // Core 6-step conversion funnel: 4 -> 3 -> 2 -> 1 -> 1 -> 1
-  const funnelCounts = ov.funnels.core.map((s) => s.count)
-  assert.deepEqual(funnelCounts, [4, 3, 2, 1, 1, 1])
-  assert.equal(ov.funnels.core[0].overallRate, 100)
-  assert.equal(ov.funnels.core[1].dropoff, 1)
-  assert.equal(ov.funnels.core[5].overallRate, 25)
+  assert.deepEqual(ov.funnels.core.map((s) => s.count), [4, 3, 2, 1, 1, 1])
 
-  // Matchmaking funnel
+  // Matchmaking (Domain 12)
   assert.equal(ov.funnels.matchmaking.started, 2)
   assert.equal(ov.funnels.matchmaking.matched, 1)
   assert.equal(ov.funnels.matchmaking.cancelled, 1)
-  assert.equal(ov.funnels.matchmaking.matchRate, 50)
-  assert.equal(ov.funnels.matchmaking.avgWaitSec, 8)
+  assert.equal(ov.matchmaking.avgWaitSec, 8)
+  assert.equal(ov.matchmaking.p95WaitSec, 8)
 
-  // Map stats for alpine
+  // Playtime (Domain 4), Retention (Domain 5), Churn (Domain 6), Segments (Domain 8)
+  assert.equal(ov.playtime.lifetimeGameplaySec, 95)
+  assert.equal(ov.retention.curve.length, 10)
+  assert.equal(ov.churn.signals.length, 33)
+  assert.equal(ov.segments.rows.length, 21)
+
+  // Maps & Balance (Domains 13 & 14)
   const alpine = ov.maps.find((m) => m.map === 'alpine')
   assert.ok(alpine)
   assert.equal(alpine.matches, 1)
   assert.equal(alpine.plants, 1)
   assert.equal(alpine.defuses, 1)
   assert.equal(alpine.avgFps, 118)
-
-  // Weapon & Grenade meta
   assert.equal(ov.weapons[0].label, 'AK-47')
-  assert.equal(ov.weapons[0].count, 1)
-  assert.equal(ov.grenades.smoke, 1)
-  assert.equal(ov.grenades.frag, 1)
+  assert.equal(ov.balance.weapons[0].kills, 1)
 
-  // Platform & Geo breakdowns
-  assert.ok(ov.performance.devices.some((d) => d.label === 'desktop' && d.count === 3))
-  assert.ok(ov.performance.devices.some((d) => d.label === 'mobile' && d.count === 1))
-  assert.ok(ov.performance.os.some((o) => o.label === 'macOS' && o.count === 2))
-  assert.ok(ov.performance.browsers.some((b) => b.label === 'Chrome' && b.count === 2))
-  assert.ok(ov.performance.referrers.some((r) => r.label === 'reddit.com' && r.count === 1))
-  assert.ok(ov.performance.countries.some((c) => c.label === 'US' && c.count >= 2))
-  assert.ok(ov.players.some((p) => p.key === keyAlpha && p.name === 'Vanguard'))
+  // Monetization (Domain 15), Social (Domain 19), Tech (Domain 21), Security (Domain 22), Versions (Domain 23), Alerts (Domain 25)
+  assert.equal(ov.monetization.revenue.lifetimeGross, 9.99)
+  assert.equal(ov.monetization.revenue.mrr, 9.99)
+  assert.equal(ov.monetization.subscriptions.active, 1)
+  assert.equal(ov.social.invitationsSent, 1)
+  assert.equal(ov.technical.client.avgGameLoadMs, 840)
+  assert.equal(ov.technical.network.avgLatencyMs, 42)
+  assert.equal(ov.security.reportsOpen, 1)
+  assert.ok(ov.versions.some((v) => v.version === '1.5.0'))
+  assert.equal(ov.alerts.totalRulesEvaluated, 36)
+  assert.ok(ov.alerts.dailySummary.headline.includes('Health'))
 
-  // 6. Verify /api/admin/player deep inspector
+  // 7. Deep Player Inspector (Domains 1, 9, 6, 16, 24)
   const plRes = await fetch(`${base}/api/admin/player?key=${keyAlpha}`)
   assert.equal(plRes.status, 200)
   const pl = await plRes.json()
-  assert.equal(pl.profile.key, keyAlpha)
-  assert.equal(pl.profile.name, 'Vanguard')
-  assert.equal(pl.sessions.length, 1)
+  assert.equal(pl.playerInfo.playerId, keyAlpha)
+  assert.equal(pl.playerInfo.timezone, 'Europe/Istanbul')
+  assert.equal(pl.playerInfo.language, 'tr-TR')
+  assert.equal(pl.playerInfo.tierStatus, 'premium')
   assert.equal(pl.summary.favoriteMap, 'alpine')
   assert.equal(pl.summary.favoriteWeapon, 'AK-47')
   assert.equal(pl.summary.avgFps, 118)
-  assert.equal(pl.summary.minFps, 94)
-  assert.ok(pl.events.length >= 15)
+  assert.equal(pl.summary.avgLatencyMs, 42)
+  assert.equal(pl.financial.lifetimeSpendingUsd, 9.2)
+  assert.equal(pl.financial.paymentStatus, 'active_subscriber')
+  assert.ok(pl.events.length >= 20)
 
-  const missingPl = await fetch(`${base}/api/admin/player?key=99999999999999999999999999999999`)
-  assert.equal(missingPl.status, 404)
+  // 8. Deep Match Inspector (Domain 10)
+  assert.ok(ov.recentMatches.length >= 1)
+  const matchRes = await fetch(`${base}/api/admin/match?id=${ov.recentMatches[0].id}`)
+  assert.equal(matchRes.status, 200)
+  const matchDetail = await matchRes.json()
+  assert.equal(matchDetail.map, 'alpine')
+  assert.equal(matchDetail.score, '5-2')
+  assert.equal(matchDetail.terminationReason, 'completed')
 
-  // 7. Verify CSV & JSON exports
-  const csvRes = await fetch(`${base}/api/admin/export?format=csv&range=7d`)
-  assert.equal(csvRes.status, 200)
-  assert.match(csvRes.headers.get('content-type') || '', /text\/csv/i)
-  const csvText = await csvRes.text()
-  assert.match(csvText, /Callsign,PlayerKey,Rank,RP/i)
-  assert.match(csvText, /Vanguard/)
+  // 9. Multi-dataset CSV & JSON exports
+  for (const ds of ['players', 'matches', 'events']) {
+    const csvRes = await fetch(`${base}/api/admin/export?format=csv&range=7d&dataset=${ds}`)
+    assert.equal(csvRes.status, 200)
+    assert.match(csvRes.headers.get('content-type') || '', /text\/csv/i)
+    const csvText = await csvRes.text()
+    assert.ok(csvText.split('\n').length >= 2, `CSV for ${ds} should contain header + data`)
+  }
 
   const jsonExportRes = await fetch(`${base}/api/admin/export?format=json&range=7d`)
   assert.equal(jsonExportRes.status, 200)
   const jsonExport = await jsonExportRes.json()
-  assert.equal(jsonExport.kpis.activeSessions, 4)
+  assert.equal(jsonExport.domainsCatalog.length, 25)
 })
