@@ -22,6 +22,6 @@ export default defineConfig({
       ArenaDirectory: exports.durableObject({ storage: 'sqlite' }),
       MatchHub: exports.durableObject({ storage: 'sqlite' })
     },
-    assets: { runWorkerFirst: ['/api/*'] }
+    assets: { runWorkerFirst: ['/api/*', '/admin', '/admin/*'] }
   }
 })

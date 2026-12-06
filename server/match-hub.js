@@ -18,6 +18,7 @@ import {
   validateUsername
 } from '../shared/ranking.js'
 import { crewNames } from '../shared/network.js'
+import { AnalyticsStore } from './analytics-store.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
@@ -210,6 +211,7 @@ export class MatchHub extends DurableObject {
         expires_at INTEGER NOT NULL
       );
     `)
+    this.analytics = new AnalyticsStore(this.sql)
     this.clients = new Map()
     this.rooms = new Map()
     for (const ws of ctx.getWebSockets()) {
@@ -1052,6 +1054,18 @@ export class MatchHub extends DurableObject {
             mode: 'competitive',
             players: rosterPreview
           })
+          this.analytics.recordServerEvent(
+            'queue_matched',
+            {
+              playerKey: entry.c.key,
+              playerName: entry.c.name,
+              map: anchorMap,
+              mode: 'competitive',
+              value: entry.c.queuedAt ? Math.max(0, Math.round((now - entry.c.queuedAt) / 1000)) : 0,
+              meta: { code }
+            },
+            now
+          )
         }
       }
     }
@@ -1134,6 +1148,10 @@ export class MatchHub extends DurableObject {
       history: profile ? this.getHistory(profile.key, 8) : [],
       seasonResults: profile ? this.getPlayerSeasonResults(profile.key, 6) : []
     })
+    this.analytics.recordServerEvent('hub_connect', {
+      playerKey: info.key,
+      playerName: info.name
+    })
     this.broadcastPresence()
     return new Response(null, { status: 101, webSocket: client })
   }
@@ -1179,6 +1197,12 @@ export class MatchHub extends DurableObject {
       info.map = normMap(m.map)
       info.queuedAt = Date.now()
       ws.serializeAttachment(info)
+      this.analytics.recordServerEvent('queue_join', {
+        playerKey: info.key,
+        playerName: info.name,
+        map: info.map,
+        mode: info.mode
+      })
       this.send(ws, { t: 'queued', mode: m.mode, queuedAt: info.queuedAt })
       await this.tryMatchmake()
     } else if (m.t === 'cancel') {
@@ -1197,6 +1221,42 @@ export class MatchHub extends DurableObject {
     } else if (m.t === 'ping') {
       this.send(ws, { t: 'pong', now: Date.now() })
     }
+  }
+
+  ingestTelemetry(payload, geo = {}) {
+    return this.analytics.ingestBatch(payload, geo)
+  }
+
+  recordMatchTelemetry(info) {
+    return this.analytics.recordServerMatch(info)
+  }
+
+  getAdminOverview(range = '7d') {
+    this.pruneRooms()
+    const presence = this.presenceSummary()
+    if (!presence.liveMatches) {
+      presence.liveMatches = [...this.rooms.values()]
+        .filter((r) => r.players > 0 && r.phase !== 'finished')
+        .map((r) => ({
+          code: r.code,
+          map: r.map || 'drydock',
+          mode: r.mode || 'friendly',
+          state: r.phase === 'lobby' ? 'Lobby' : 'Running',
+          players: r.players,
+          humans: r.humans ?? r.players,
+          capacity: 8
+        }))
+    }
+    return this.analytics.getOverview({ range, presence })
+  }
+
+  getAdminPlayer(key) {
+    return this.analytics.getPlayerDetail(key)
+  }
+
+  exportAdminCsv(range = '30d') {
+    const overview = this.getAdminOverview(range)
+    return this.analytics.exportCsv(overview)
   }
 
   webSocketClose(ws, code) {

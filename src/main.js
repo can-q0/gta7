@@ -1,5 +1,6 @@
 import './style.css'
 import { startArena } from './arena/game.js'
+import { initTelemetry, trackEvent } from './analytics-client.js'
 import { Multiplayer } from './multiplayer.js'
 import { Display } from './display.js'
 import { loadSurfaceTextures } from './surface-materials.js'
@@ -1273,6 +1274,9 @@ async function start() {
       document.fonts.load('600 15px Barlow')
     ])
     const game = new Game()
+    initTelemetry({ entryMode: 'city' })
+    trackEvent('page_load', { mode: 'city' })
+    trackEvent('city_enter', { mode: 'city' })
     game.net.start()
     if (!game.net.code && location.hash === '#coastal-drive') game.goTo('street', 'beach', true)
     if (!game.net.code && location.hash === '#freeway-drive') game.goTo('street', 'highway', true)

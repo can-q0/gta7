@@ -39,6 +39,7 @@ import { alpineZoneAt, cableCarState } from '../../shared/alpine.js'
 import { apcConvoyState, blackwaterZoneAt } from '../../shared/blackwater.js'
 import { MapTelemetry, renderMapThumbnail } from './alpine-stats.js'
 import { cloudOrigin, siteOrigin, validCode } from '../../shared/network.js'
+import { initTelemetry, setTelemetryIdentity, trackEvent } from '../analytics-client.js'
 import { loadSurfaceTextures } from '../surface-materials.js'
 import { icon } from '../icons.js'
 import { ArenaView, colors, drawPlan } from './view.js'
@@ -247,6 +248,7 @@ class ArenaGame {
       const qPause = byId('pause-quality')
       if (qTop) qTop.value = this.view.quality
       if (qPause) qPause.value = this.view.quality
+      setTelemetryIdentity({ quality: this.view.quality })
     }
     for (const qId of ['quality', 'pause-quality']) {
       const sel = byId(qId)
@@ -340,6 +342,7 @@ class ArenaGame {
       if (map && !this.match && !this.busy) {
         this.selectedMap = arenaMap(map).id
         this.showMap(this.selectedMap)
+        trackEvent('map_select', { map: this.selectedMap })
         const url = arenaUrl('1', this.selectedMap)
         history.replaceState(null, '', url)
         return
@@ -454,6 +457,15 @@ class ArenaGame {
     })
     this.verifyAuthSession()
     this.connectHub()
+    initTelemetry({
+      entryMode: 'arena',
+      playerKey: this.profile.key,
+      playerName: this.activeCallsign,
+      quality: this.view.quality
+    })
+    trackEvent('page_load', { map: this.selectedMap })
+    trackEvent('arena_enter', { map: this.selectedMap })
+    trackEvent('profile_ready', { map: this.selectedMap })
     const code = new URL(location.href).searchParams.get('arena')
     if (code && code !== '1') {
       byId('code').value = code
@@ -465,6 +477,7 @@ class ArenaGame {
     return this.auth?.account?.username || this.profile.name
   }
   refreshProfileUi() {
+    setTelemetryIdentity({ playerKey: this.profile.key, playerName: this.activeCallsign })
     renderProfileCard(this.profile, this.auth?.account || null)
     const fin = this.profile.loadout.finish
     this.view.setFinish(fin)
@@ -484,6 +497,7 @@ class ArenaGame {
     this.updateQueueUi()
   }
   setModeTab(mode) {
+    if (this.homeMode !== mode) trackEvent('mode_select', { map: this.selectedMap, mode })
     this.homeMode = mode
     const tabs = [
       ['competitive', 'tab-comp', 'panel-comp'],
@@ -570,6 +584,13 @@ class ArenaGame {
         this.queuedAt = 0
         this.updateQueueUi()
       } else if (m.t === 'matched' && validCode(m.code)) {
+        const waitSec = this.queuedAt ? Math.max(0, Math.round((performance.now() - this.queuedAt) / 1000)) : 0
+        trackEvent('match_found', {
+          map: this.selectedMap,
+          mode: m.mode || this.queueMode || 'competitive',
+          value: waitSec,
+          meta: { code: m.code }
+        })
         this.queueMode = null
         this.queuedAt = 0
         this.updateQueueUi()
@@ -649,11 +670,16 @@ class ArenaGame {
     }
     this.queueMode = mode
     this.queuedAt = performance.now()
+    trackEvent('queue_start', { map: this.selectedMap, mode })
     if (mode === 'competitive') this.setModeTab('competitive')
     this.notice('')
     this.updateQueueUi()
   }
   cancelQueue() {
+    if (this.queueMode) {
+      const waitSec = this.queuedAt ? Math.max(0, Math.round((performance.now() - this.queuedAt) / 1000)) : 0
+      trackEvent('queue_cancel', { map: this.selectedMap, mode: this.queueMode, value: waitSec })
+    }
     this.queueMode = null
     this.queuedAt = 0
     this.sendHub({ t: 'cancel' })
@@ -1040,12 +1066,21 @@ class ArenaGame {
     }
     if (this.playing && !this.overlay) byId('world')?.focus({ preventScroll: true })
   }
+  matchModeLabel() {
+    return this.practice ? (this.match?.rivals ? 'rivals' : 'practice') : this.match?.mode || 'friendly'
+  }
   selectMarketPrimary(primary) {
     if (!this.match || !this.player || !this.marketOpen || !Number.isFinite(primary)) return false
     const card = this.root.querySelector('.ar-gun-card[data-primary="' + primary + '"]')
     if (card?.disabled) return false
     this.audio.unlock()
     this.audio.play('market-equip')
+    trackEvent('weapon_buy', {
+      map: this.match.map,
+      mode: this.matchModeLabel(),
+      value: primary,
+      meta: { weapon: guns[primary]?.name || '' }
+    })
     if (this.practice) {
       selectPrimary(this.match, this.player, primary)
     } else if (this.socket?.readyState === WebSocket.OPEN)
@@ -1063,6 +1098,10 @@ class ArenaGame {
       this.lastMarketHoverBtn = null
       this.marketThumbDirty = true
       this.view?.marketStudio?.resetDrag?.()
+      trackEvent('market_open', {
+        map: this.match?.map || this.selectedMap,
+        mode: this.matchModeLabel()
+      })
     } else {
       this.releaseMarketFocus()
     }
@@ -1389,11 +1428,13 @@ class ArenaGame {
       title: this.profile.loadout.title
     })
     this.bots = new ArenaBots()
+    trackEvent('room_create', { map: this.selectedMap, mode: 'practice' })
     this.sync(undefined, 0)
   }
   startRivals() {
     if (this.busy) return
     this.cancelQueue()
+    trackEvent('room_create', { map: this.selectedMap, mode: 'rivals' })
     const picked = Number(byId('rival-size')?.value)
     const teamSize = [1, 2, 4].includes(picked) ? picked : 4
     const rivals = rankedRivalsFor(
@@ -1477,6 +1518,7 @@ class ArenaGame {
       if (!res.ok) throw new Error()
       const { code } = await res.json()
       if (!validCode(code)) throw new Error()
+      trackEvent('room_create', { map: this.selectedMap, mode: 'friendly', meta: { code } })
       if (this.epoch === epoch) this.connect(code)
     } catch {
       if (this.epoch === epoch) {
@@ -1496,6 +1538,7 @@ class ArenaGame {
       return
     }
     this.cancelQueue()
+    trackEvent('room_join', { map: this.selectedMap, mode: 'friendly', meta: { code } })
     this.connect(code)
   }
   connect(code) {
@@ -1632,6 +1675,7 @@ class ArenaGame {
     const wasMarketOpen = this.marketOpen
     this.showMap(s.map)
     if (s.round !== oldRound || (!oldPhase && this.playing)) {
+      this.telemetryRoundStart = performance.now()
       this.controls.clear()
       this.controls.nade = null
       this.marketOpen = false
@@ -1662,6 +1706,40 @@ class ArenaGame {
         this.audio.roundSting(s.winner != null && s.winner === me?.team)
         this.telemetry.recordRoundEnd(s, this.now)
         this.refreshMapTelemetry(s.map)
+        const modeLabel = this.matchModeLabel()
+        const roundSec = this.telemetryRoundStart
+          ? Math.max(1, Math.round((performance.now() - this.telemetryRoundStart) / 1000))
+          : 0
+        const atkTeam = s.bomb?.attackerTeam ?? s.raiderTeam ?? 0
+        const sideWon = s.winner == null ? 'draw' : s.winner === atkTeam ? 'atk' : 'def'
+        trackEvent('round_complete', {
+          map: s.map,
+          mode: modeLabel,
+          value: roundSec,
+          meta: { round: s.round || 0, sideWon, bombState: s.bomb?.state || '' }
+        })
+        if (s.phase === 'finished') {
+          const matchSec = this.telemetryMatchStart
+            ? Math.max(1, Math.round((performance.now() - this.telemetryMatchStart) / 1000))
+            : 0
+          trackEvent('match_complete', {
+            map: s.map,
+            mode: modeLabel,
+            value: matchSec,
+            meta: {
+              score: (s.score || [0, 0]).join('-'),
+              winner: s.winner ?? -1,
+              won: me ? s.winner === me.team : false,
+              rounds: s.round || 0,
+              frags: me?.frags || 0,
+              deaths: me?.deaths || 0,
+              plants: this.telemetryMatchPlants || 0,
+              defuses: this.telemetryMatchDefuses || 0,
+              detonations: this.telemetryMatchDetonations || 0,
+              bots: (s.players || []).filter((p) => p.bot).length
+            }
+          })
+        }
       }
       if (s.phase === 'countdown' && s.round === 1 && (!oldPhase || ['lobby', 'finished'].includes(oldPhase))) {
         showMapLoading(s.map)
@@ -1672,6 +1750,20 @@ class ArenaGame {
         byId('overlay').hidden = true
         if (document.pointerLockElement) document.exitPointerLock()
       } else if (!oldPhase || ['lobby', 'finished'].includes(oldPhase)) {
+        this.telemetryMatchStart = performance.now()
+        this.telemetryRoundStart = performance.now()
+        this.telemetryMatchPlants = 0
+        this.telemetryMatchDefuses = 0
+        this.telemetryMatchDetonations = 0
+        trackEvent('match_start', {
+          map: s.map,
+          mode: this.matchModeLabel(),
+          meta: {
+            code: this.code || '',
+            players: s.players?.length || 0,
+            bots: (s.players || []).filter((p) => p.bot).length
+          }
+        })
         byId('world').focus({ preventScroll: true })
       }
     }
@@ -1756,6 +1848,13 @@ class ArenaGame {
     for (const e of events || []) {
       const local = e.id === this.id
       if (e.kind === 'nade-throw') {
+        if (local) {
+          trackEvent('nade_throw', {
+            map: this.match?.map || this.selectedMap,
+            mode: this.matchModeLabel(),
+            meta: { type: e.type || 'frag' }
+          })
+        }
         let predictedThrow = false
         if (local && !this.practice && this.localThrowCredits > 0) {
           this.localThrowCredits--
@@ -2101,11 +2200,33 @@ class ArenaGame {
           }
           this.fpsFrames = 0
           this.fpsWindowStart = t
+          if (fps > 0 && fps <= 360) {
+            this.fpsTelSum = (this.fpsTelSum || 0) + fps
+            this.fpsTelCount = (this.fpsTelCount || 0) + 1
+            this.fpsTelMin = this.fpsTelMin ? Math.min(this.fpsTelMin, fps) : fps
+            if (!this.fpsTelAt) this.fpsTelAt = t
+            if (t - this.fpsTelAt >= 20000 && this.fpsTelCount >= 4) {
+              trackEvent('fps_sample', {
+                map: this.match?.map || this.selectedMap,
+                mode: this.matchModeLabel(),
+                value: Math.round(this.fpsTelSum / this.fpsTelCount),
+                meta: { minFps: this.fpsTelMin, quality: this.view.quality }
+              })
+              this.fpsTelSum = 0
+              this.fpsTelCount = 0
+              this.fpsTelMin = 0
+              this.fpsTelAt = t
+            }
+          }
         }
       }
     } else if (this.fpsWindowStart) {
       this.fpsFrames = 0
       this.fpsWindowStart = 0
+      this.fpsTelSum = 0
+      this.fpsTelCount = 0
+      this.fpsTelMin = 0
+      this.fpsTelAt = 0
     }
     if (this.queueMode && t - this.lastQueueTick > 500) {
       this.lastQueueTick = t
@@ -2348,11 +2469,29 @@ class ArenaGame {
         if (b.state === 'planted' && this.lastBombState !== 'planted') {
           this.audio.play('bomb-armed', false)
           this.lastBombBeepAt = t
+          this.telemetryMatchPlants = (this.telemetryMatchPlants || 0) + 1
+          trackEvent('bomb_plant', {
+            map: displayMatch.map,
+            mode: this.matchModeLabel(),
+            meta: { site: b.site || '' }
+          })
         } else if (b.state === 'defused' && this.lastBombState !== 'defused') {
           this.audio.play('bomb-defused', false)
+          this.telemetryMatchDefuses = (this.telemetryMatchDefuses || 0) + 1
+          trackEvent('bomb_defuse', {
+            map: displayMatch.map,
+            mode: this.matchModeLabel(),
+            meta: { site: b.site || '' }
+          })
         } else if (b.state === 'detonated' && this.lastDetonatedRound !== displayMatch.round) {
           this.lastDetonatedRound = displayMatch.round
           this.audio.play('bomb-blast')
+          this.telemetryMatchDetonations = (this.telemetryMatchDetonations || 0) + 1
+          trackEvent('bomb_detonate', {
+            map: displayMatch.map,
+            mode: this.matchModeLabel(),
+            meta: { site: b.site || '' }
+          })
         }
         this.lastBombState = b.state
 

@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { act, disconnect, join, move, newWorld, privatePlayer, roomView, snapshot, tick } from './world.js'
 import { RoomUpdates } from './room-updates.js'
 import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
+import { renderAdminHtml } from './admin-page.js'
 export { ArenaDirectory } from './arena-directory.js'
 export { ArenaRoom } from './arena-room.js'
 export { MatchHub } from './match-hub.js'
@@ -28,8 +29,14 @@ function corsHeaders(req) {
     Vary: 'Origin',
     'Access-Control-Allow-Origin': req.headers.get('Origin') || new URL(req.url).origin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Token'
   }
+}
+function adminAuthorized(req, env, url) {
+  const required = env?.ADMIN_TOKEN
+  if (!required) return true
+  const provided = req.headers.get('X-Admin-Token') || url.searchParams.get('token') || ''
+  return provided === required
 }
 function bearerToken(req) {
   const auth = req.headers.get('Authorization') || ''
@@ -39,11 +46,11 @@ function bearerToken(req) {
 function json(req, value, status = 200) {
   return Response.json(value, { status, headers: corsHeaders(req) })
 }
-async function readJson(req) {
+async function readJson(req, maxBytes = 4096) {
   try {
     const text = await req.text()
     if (!text) return {}
-    if (text.length > 4096) return null
+    if (text.length > maxBytes) return null
     const data = JSON.parse(text)
     return data && typeof data === 'object' && !Array.isArray(data) ? data : null
   } catch {
@@ -54,10 +61,74 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url)
     const path = url.pathname
+    if ((path === '/admin' || path === '/admin/') && req.method === 'GET') {
+      return new Response(renderAdminHtml(), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Robots-Tag': 'noindex, nofollow'
+        }
+      })
+    }
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req)
     if (!allowedOrigin(req)) return new Response('Origin unavailable', { status: 403 })
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(req) })
     const collection = path.split('/')[2]
+    if (collection === 'telemetry' && env.HUB) {
+      if (path === '/api/telemetry/ingest' && req.method === 'POST') {
+        const body = await readJson(req, 16384)
+        if (!body || typeof body.sessionId !== 'string')
+          return json(req, { error: 'Invalid telemetry payload.' }, 400)
+        const hub = env.HUB.getByName('global')
+        const geo = {
+          country: req.cf?.country || req.headers.get('CF-IPCountry') || ''
+        }
+        return json(req, await hub.ingestTelemetry(body, geo), 202)
+      }
+      return json(req, { error: 'Unknown telemetry endpoint.' }, 404)
+    }
+    if (collection === 'admin' && env.HUB) {
+      if (!adminAuthorized(req, env, url))
+        return json(req, { error: 'Admin token required.' }, 401)
+      const hub = env.HUB.getByName('global')
+      if (path === '/api/admin/overview' && req.method === 'GET') {
+        const range = url.searchParams.get('range') || '7d'
+        return json(req, await hub.getAdminOverview(range))
+      }
+      if (path === '/api/admin/player' && req.method === 'GET') {
+        const key = url.searchParams.get('key') || ''
+        const detail = await hub.getAdminPlayer(key)
+        if (!detail) return json(req, { error: 'Player not found.' }, 404)
+        return json(req, detail)
+      }
+      if (path === '/api/admin/export' && req.method === 'GET') {
+        const range = url.searchParams.get('range') || '30d'
+        const format = url.searchParams.get('format') === 'csv' ? 'csv' : 'json'
+        const stamp = new Date().toISOString().slice(0, 10)
+        if (format === 'csv') {
+          const csv = await hub.exportAdminCsv(range)
+          return new Response(csv, {
+            status: 200,
+            headers: {
+              ...corsHeaders(req),
+              'Content-Type': 'text/csv; charset=utf-8',
+              'Content-Disposition': `attachment; filename="nightshift-players-${stamp}.csv"`
+            }
+          })
+        }
+        const data = await hub.getAdminOverview(range)
+        return new Response(JSON.stringify(data, null, 2), {
+          status: 200,
+          headers: {
+            ...corsHeaders(req),
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': `attachment; filename="nightshift-telemetry-${range}-${stamp}.json"`
+          }
+        })
+      }
+      return json(req, { error: 'Unknown admin endpoint.' }, 404)
+    }
     if (collection === 'hub' && env.HUB) {
       const hub = env.HUB.getByName('global')
       if (

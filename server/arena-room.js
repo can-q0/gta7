@@ -109,44 +109,67 @@ export class ArenaRoom extends DurableObject {
     )
   }
   async settleIfNeeded(now) {
-    if (
-      !this.match ||
-      this.match.mode !== 'competitive' ||
-      this.match.phase !== 'finished' ||
-      this.match.settlement ||
-      this.settling
-    )
-      return false
+    if (!this.match || this.match.phase !== 'finished' || this.settling) return false
     const hub = this.hub()
     if (!hub) return false
+    const needRanked = this.match.mode === 'competitive' && !this.match.settlement
+    const needTelemetry = !this.match.telemetryLogged
+    if (!needRanked && !needTelemetry) return false
     this.settling = true
     try {
-      const settlements = await hub.recordCompetitiveMatch({
-        code: this.meta?.code || '',
-        score: this.match.score,
-        winner: this.match.winner,
-        players: this.match.players.map((p) => ({
-          id: p.id,
-          key: p.key,
-          name: p.name,
-          team: p.team,
-          rp: p.rp,
-          frags: p.frags,
-          deaths: p.deaths,
-          elimRpSum: p.elimRpSum || 0,
-          elimCount: p.elimCount || 0,
-          isBot: !!p.bot
-        }))
-      })
-      this.match.settlement = settlements
-      for (const p of this.match.players) {
-        const s = settlements?.[p.id]
-        if (s && Number.isFinite(s.afterRp)) {
-          p.rp = s.afterRp
-          const r = rankForRp(p.rp)
-          p.rank = r.label
-          p.tier = r.id
+      if (needRanked) {
+        const settlements = await hub.recordCompetitiveMatch({
+          code: this.meta?.code || '',
+          score: this.match.score,
+          winner: this.match.winner,
+          players: this.match.players.map((p) => ({
+            id: p.id,
+            key: p.key,
+            name: p.name,
+            team: p.team,
+            rp: p.rp,
+            frags: p.frags,
+            deaths: p.deaths,
+            elimRpSum: p.elimRpSum || 0,
+            elimCount: p.elimCount || 0,
+            isBot: !!p.bot
+          }))
+        })
+        this.match.settlement = settlements
+        for (const p of this.match.players) {
+          const s = settlements?.[p.id]
+          if (s && Number.isFinite(s.afterRp)) {
+            p.rp = s.afterRp
+            const r = rankForRp(p.rp)
+            p.rank = r.label
+            p.tier = r.id
+          }
         }
+      }
+      if (needTelemetry) {
+        this.match.telemetryLogged = true
+        const durationSec = this.meta?.createdAt
+          ? Math.max(0, Math.round((now - this.meta.createdAt) / 1000))
+          : 0
+        await hub
+          .recordMatchTelemetry({
+            code: this.meta?.code || '',
+            map: this.match.map || 'drydock',
+            mode: this.match.mode || 'friendly',
+            score: this.match.score,
+            winner: this.match.winner,
+            rounds: this.match.round || 0,
+            durationSec,
+            players: this.match.players.map((p) => ({
+              key: p.key || '',
+              name: p.name || '',
+              team: p.team,
+              frags: p.frags || 0,
+              deaths: p.deaths || 0,
+              isBot: !!p.bot
+            }))
+          })
+          .catch(() => {})
       }
       this.save(now)
       return true
@@ -175,7 +198,8 @@ export class ArenaRoom extends DurableObject {
       autoStart: !!options?.autoStart,
       expectedCount: Number(options?.expectedCount) || 0,
       teamMap: options?.teamMap || {},
-      publicMatch: !!(options?.publicMatch || publicCode)
+      publicMatch: !!(options?.publicMatch || publicCode),
+      createdAt: Date.now()
     }
     this.sql.exec('INSERT OR REPLACE INTO meta(id,data) VALUES(1,?)', JSON.stringify(this.meta))
     this.save(Date.now())
