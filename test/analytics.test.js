@@ -258,6 +258,14 @@ test('25-domain Admin telemetry platform works end-to-end across ingest, funnels
   // Core 6-step conversion funnel: 4 -> 3 -> 2 -> 1 -> 1 -> 1
   assert.deepEqual(ov.funnels.core.map((s) => s.count), [4, 3, 2, 1, 1, 1])
 
+  // Account Types & States Funnel
+  assert.ok(ov.accountFunnel, 'accountFunnel present in overview')
+  assert.equal(ov.accountFunnel.steps.length, 7)
+  assert.equal(ov.accountFunnel.byType.length, 3)
+  assert.equal(ov.accountFunnel.byState.length, 9)
+  assert.ok(ov.accountFunnel.summary.totalProfiles >= 1)
+  assert.ok(ov.players.every((p) => ['clerk', 'local', 'guest'].includes(p.accountType) && typeof p.accountState === 'string'))
+
   // Matchmaking (Domain 12)
   assert.equal(ov.funnels.matchmaking.started, 2)
   assert.equal(ov.funnels.matchmaking.matched, 1)

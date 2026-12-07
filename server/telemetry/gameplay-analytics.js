@@ -147,7 +147,10 @@ export function computeOnboardingFunnel({ sessRows, evRows, rollups, allHistory 
     countSessEvent(['registration_abandoned']),
     Math.max(0, regStarted - regCompleted)
   )
-  const emailVerified = countSessEvent(['email_verified'])
+  const emailVerified = Math.max(
+    countSessEvent(['email_verified']),
+    rollups.filter((r) => r.hasAccount && r.emailVerified).length
+  )
   const firstLogin = Math.max(countSessEvent(['login', 'profile_ready']), rollups.length)
 
   const tutStarted = countSessEvent(['tutorial_started'])
@@ -237,9 +240,93 @@ export function computeOnboardingFunnel({ sessRows, evRows, rollups, allHistory 
     { id: 'match_done', label: 'Completed Full Match', count: sessRows.filter((s) => s.reached_match_done).length }
   ])
 
+  // Account Types & States Funnel
+  const totalProfiles = rollups.length
+  const guests = rollups.filter((r) => r.accountType === 'guest')
+  const clerkAccts = rollups.filter((r) => r.accountType === 'clerk')
+  const localAccts = rollups.filter((r) => r.accountType === 'local')
+  const allAccounts = rollups.filter((r) => r.hasAccount)
+  const verifiedAccts = allAccounts.filter((r) => r.emailVerified)
+  const unverifiedAccts = allAccounts.filter((r) => !r.emailVerified)
+  const activatedAccts = allAccounts.filter((r) => r.matches >= 1)
+  const rankedAccts = allAccounts.filter((r) => (r.compMatches || 0) >= 1)
+  const retainedAccts = allAccounts.filter((r) => r.matches >= 5)
+
+  const signupAttempts = Math.max(regStarted, allAccounts.length)
+  const accountFunnelSteps = buildFunnelSteps([
+    { id: 'visitors', label: 'All Players & Guests', count: Math.max(totalProfiles, gameOpened) },
+    { id: 'signup_started', label: 'Started Sign-Up', count: signupAttempts },
+    { id: 'account_created', label: 'Account Created (Clerk + Legacy)', count: allAccounts.length },
+    { id: 'email_verified', label: 'Email Verified', count: verifiedAccts.length },
+    { id: 'account_activated', label: 'Activated Account (1+ Match)', count: activatedAccts.length },
+    { id: 'ranked_competitor', label: 'Competitive Ranked Played', count: rankedAccts.length },
+    { id: 'account_retained', label: 'Retained Account (5+ Matches)', count: retainedAccts.length }
+  ])
+
+  const summarizeType = (id, label, list) => ({
+    id,
+    label,
+    count: list.length,
+    sharePct: pct(list.length, totalProfiles),
+    verified: list.filter((r) => r.emailVerified).length,
+    activated: list.filter((r) => r.matches >= 1).length,
+    ranked: list.filter((r) => (r.compMatches || 0) >= 1).length,
+    avgRp: list.length ? Math.round(average(list.map((r) => r.rp || 1000))) : 0,
+    avgMatches: list.length ? round1(average(list.map((r) => r.matches || 0))) : 0
+  })
+
+  const byType = [
+    summarizeType('clerk', 'Clerk Account', clerkAccts),
+    summarizeType('local', 'Legacy Local Account', localAccts),
+    summarizeType('guest', 'Guest (No Account)', guests)
+  ]
+
+  const stateDefs = [
+    { id: 'guest_browsing', label: 'Guest · Browsing (0 Matches)', group: 'guest' },
+    { id: 'guest_playing', label: 'Guest · Playing (1+ Match)', group: 'guest' },
+    { id: 'registered_unverified', label: 'Registered · Email Unverified', group: 'account' },
+    { id: 'verified_idle', label: 'Verified · Idle (0 Matches)', group: 'account' },
+    { id: 'verified_active', label: 'Verified · Active (Unranked)', group: 'account' },
+    { id: 'ranked_competitor', label: 'Verified · Ranked Competitor', group: 'account' },
+    { id: 'dormant', label: 'Account · Dormant (7–13d)', group: 'risk' },
+    { id: 'churned', label: 'Account · Churned (14d+)', group: 'risk' },
+    { id: 'moderated', label: 'Account · Moderated / Restricted', group: 'risk' }
+  ]
+  const byState = stateDefs.map((s) => {
+    const count = rollups.filter((r) => r.accountState === s.id).length
+    return {
+      ...s,
+      count,
+      sharePct: pct(count, totalProfiles)
+    }
+  })
+
+  const accountFunnel = {
+    steps: accountFunnelSteps,
+    byType,
+    byState,
+    summary: {
+      totalProfiles,
+      guestCount: guests.length,
+      accountCount: allAccounts.length,
+      clerkCount: clerkAccts.length,
+      localCount: localAccts.length,
+      verifiedCount: verifiedAccts.length,
+      unverifiedCount: unverifiedAccts.length,
+      activatedAccountCount: activatedAccts.length,
+      rankedAccountCount: rankedAccts.length,
+      guestToAccountPct: pct(allAccounts.length, totalProfiles),
+      signupStartToCompletePct: pct(allAccounts.length, signupAttempts),
+      accountToVerifiedPct: pct(verifiedAccts.length, allAccounts.length),
+      verifiedToRankedPct: pct(rankedAccts.length, verifiedAccts.length),
+      clerkShareOfAccountsPct: pct(clerkAccts.length, allAccounts.length)
+    }
+  }
+
   return {
     stages,
     core6,
+    accountFunnel,
     metrics: {
       gameOpened,
       landingViewed,

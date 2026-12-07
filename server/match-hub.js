@@ -736,6 +736,11 @@ export class MatchHub extends DurableObject {
     }
     this.sql.exec('UPDATE accounts SET email_verified = 1, verified_at = ? WHERE id = ?', now, row.id)
     this.sql.exec('DELETE FROM email_tokens WHERE account_id = ? AND purpose = ?', row.id, 'verify')
+    this.analytics.recordServerEvent(
+      'email_verified',
+      { playerKey: row.player_key, playerName: row.username, meta: { method: 'code' } },
+      now
+    )
     const updated = this.sql.exec('SELECT * FROM accounts WHERE id = ?', row.id).one()
     return {
       ok: true,
@@ -769,6 +774,11 @@ export class MatchHub extends DurableObject {
       accountRow.id
     )
     this.sql.exec('DELETE FROM email_tokens WHERE account_id = ? AND purpose = ?', accountRow.id, 'verify')
+    this.analytics.recordServerEvent(
+      'email_verified',
+      { playerKey: accountRow.player_key, playerName: accountRow.username, meta: { method: 'link' } },
+      now
+    )
     const updated = this.sql.exec('SELECT * FROM accounts WHERE id = ?', accountRow.id).one()
     const sessionToken = this.createSession(updated.id, updated.player_key, now)
     return {
@@ -1062,6 +1072,13 @@ export class MatchHub extends DurableObject {
         { playerKey, playerName: username, meta: { provider: 'clerk' } },
         now
       )
+      if (emailVerified) {
+        this.analytics.recordServerEvent(
+          'email_verified',
+          { playerKey, playerName: username, meta: { provider: 'clerk' } },
+          now
+        )
+      }
     }
 
     const token = this.createSession(row.id, row.player_key, now)

@@ -223,7 +223,7 @@ const S = {
   auto: true,
   token: sessionStorage.getItem('ns.admin.token') || new URLSearchParams(location.search).get('token') || '',
   data: null,
-  playerFilter: { q: '', seg: '', rank: '', sort: 'rp' },
+  playerFilter: { q: '', seg: '', rank: '', acctType: '', acctState: '', sort: 'rp' },
   eventFilter: { q: '', ev: '', src: '' },
   domainSearch: '',
   drawer: { type: null, data: null, tab: 'info' }
@@ -338,6 +338,59 @@ function updateChrome(d) {
   document.getElementById('upd-foot').textContent = 'Updated ' + new Date(d.generatedAt).toLocaleTimeString();
 }
 
+function drawFunnelSteps(steps) {
+  return (steps || []).map((s) =>
+    '<div class="funnel-step"><span style="font-weight:600">' + esc(s.label) + '</span><div class="funnel-track"><div class="funnel-fill" style="width:' + Math.max(2, s.overallRate) + '%">' + s.overallRate + '%</div></div><span class="num">' + fmtNum(s.count) + ' (' + s.stepRate + '%)</span><span class="num" style="color:' + (s.dropoff > 0 ? 'var(--red)' : 'var(--dim)') + '">-' + fmtNum(s.dropoff) + '</span></div>'
+  ).join('');
+}
+
+function acctTypeBadge(t) {
+  if (t === 'clerk') return '<span class="badge ok">CLERK</span>';
+  if (t === 'local') return '<span class="badge info">LOCAL</span>';
+  return '<span class="badge muted">GUEST</span>';
+}
+
+function acctStateLabel(s) {
+  const map = {
+    guest_browsing: 'Guest · Browsing',
+    guest_playing: 'Guest · Playing',
+    registered_unverified: 'Unverified',
+    verified_idle: 'Verified · Idle',
+    verified_active: 'Verified · Active',
+    ranked_competitor: 'Ranked Competitor',
+    dormant: 'Dormant (7–13d)',
+    churned: 'Churned (14d+)',
+    moderated: 'Moderated'
+  };
+  return map[s] || s || '—';
+}
+
+function renderAccountFunnelBlock(af) {
+  if (!af) return '';
+  const sm = af.summary || {};
+  const stateItems = (af.byState || []).map((s) => ({ label: s.label, count: s.count }));
+  return '<div class="card" style="border-color:rgba(245,166,35,.32);margin-bottom:14px">' +
+      '<div class="card-h"><h3>Account Types &amp; States Funnel</h3><small>Guest → Account → Verified → Ranked · ' + sm.guestToAccountPct + '% conversion · ' + sm.clerkShareOfAccountsPct + '% Clerk</small></div>' +
+      '<div class="kv-grid" style="margin-bottom:14px">' +
+        kv('Guests (No Account)', fmtNum(sm.guestCount) + ' (' + (100 - (sm.guestToAccountPct || 0)).toFixed(1) + '%)') +
+        kv('Clerk Accounts', fmtNum(sm.clerkCount) + ' (' + sm.clerkShareOfAccountsPct + '% of accts)') +
+        kv('Legacy Local Accounts', fmtNum(sm.localCount)) +
+        kv('Verified / Unverified', fmtNum(sm.verifiedCount) + ' / ' + fmtNum(sm.unverifiedCount) + ' (' + sm.accountToVerifiedPct + '%)') +
+        kv('Sign-Up Start → Done', sm.signupStartToCompletePct + '%') +
+        kv('Verified → Ranked', fmtNum(sm.rankedAccountCount) + ' (' + sm.verifiedToRankedPct + '%)') +
+      '</div>' +
+      '<div class="grid2">' +
+        '<div><h4 style="margin:0 0 8px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em">Account Conversion Funnel</h4>' + drawFunnelSteps(af.steps) + '</div>' +
+        '<div><h4 style="margin:0 0 8px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em">Account States Breakdown</h4>' + barList(stateItems, 'var(--cyan)') + '</div>' +
+      '</div>' +
+      '<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Account Type</th><th class="num">Players</th><th class="num">Share</th><th class="num">Verified</th><th class="num">1+ Match</th><th class="num">Ranked</th><th class="num">Avg Matches</th><th class="num">Avg RP</th></tr></thead><tbody>' +
+        (af.byType || []).map((t) =>
+          '<tr><td>' + acctTypeBadge(t.id) + ' <b style="margin-left:6px">' + esc(t.label) + '</b></td><td class="num">' + fmtNum(t.count) + '</td><td class="num">' + t.sharePct + '%</td><td class="num">' + fmtNum(t.verified) + '</td><td class="num">' + fmtNum(t.activated) + '</td><td class="num">' + fmtNum(t.ranked) + '</td><td class="num">' + t.avgMatches + '</td><td class="num">' + (t.avgRp || '—') + '</td></tr>'
+        ).join('') +
+      '</tbody></table></div>' +
+    '</div>';
+}
+
 function renderOverview(d) {
   const g = d.globalMetrics, rt = d.realtime, al = d.alerts;
   const hCls = al.healthScore >= 85 ? 'ok' : al.healthScore >= 65 ? 'warn' : 'crit';
@@ -365,6 +418,8 @@ function renderOverview(d) {
       kpi('Returning / Reactiv.', fmtNum(g.dailyReturning) + ' / ' + fmtNum(g.dailyReactivated), 'Lost today: ' + g.dailyLost) +
       kpi('Live CCU / Peak', fmtNum(rt.currentlyOnline) + ' / ' + fmtNum(rt.peakConcurrent), 'Avg ' + rt.avgConcurrent + ' · Min ' + rt.minConcurrent, 'warn') +
     '</div>' +
+
+    renderAccountFunnelBlock(d.accountFunnel || d.onboarding?.accountFunnel) +
 
     '<div class="grid2">' +
       '<div class="card"><div class="card-h"><h3>Real-Time Activity Breakdown (Domain 3)</h3><small>Live MatchHub Presence</small></div>' +
@@ -402,10 +457,7 @@ function renderOverview(d) {
 
 function renderOnboarding(d) {
   const ob = d.onboarding, m = ob.metrics;
-  const drawFunnel = (steps) => steps.map((s) =>
-    '<div class="funnel-step"><span style="font-weight:600">' + esc(s.label) + '</span><div class="funnel-track"><div class="funnel-fill" style="width:' + Math.max(2, s.overallRate) + '%">' + s.overallRate + '%</div></div><span class="num">' + fmtNum(s.count) + ' (' + s.stepRate + '%)</span><span class="num" style="color:' + (s.dropoff > 0 ? 'var(--red)' : 'var(--dim)') + '">-' + fmtNum(s.dropoff) + '</span></div>'
-  ).join('');
-  return '<div class="page-head"><div><h2>Onboarding &amp; Activation Funnel</h2><p>Domain 7 · All 36 acquisition, registration, tutorial, and early match activation metrics</p></div></div>' +
+  return '<div class="page-head"><div><h2>Onboarding &amp; Activation Funnel</h2><p>Domain 7 · Acquisition, account types &amp; states, registration, verification, and early match activation metrics</p></div></div>' +
     '<div class="kpi-grid">' +
       kpi('Game Opened', fmtNum(m.gameOpened), 'Landing: ' + fmtNum(m.landingViewed)) +
       kpi('Reg Started / Done', fmtNum(m.regStarted) + ' / ' + fmtNum(m.regCompleted), 'Abandoned: ' + fmtNum(m.regAbandoned), 'cyan') +
@@ -416,9 +468,10 @@ function renderOnboarding(d) {
       kpi('Time Reg → 1st Match', fmtDur(m.avgTimeRegToFirstMatchSec), 'To activation: ' + fmtDur(m.avgTimeRegToActivationSec)) +
       kpi('1st Session Avg', fmtDur(m.avgFirstSessionDurationSec), m.avgFirstSessionMatchCount + ' matches/1st sess') +
     '</div>' +
+    renderAccountFunnelBlock(d.accountFunnel || ob.accountFunnel) +
     '<div class="grid2">' +
-      '<div class="card"><div class="card-h"><h3>Full 9-Stage Onboarding &amp; Milestone Funnel</h3><small>Step Rate &amp; Drop-off</small></div>' + drawFunnel(ob.stages) + '</div>' +
-      '<div class="card"><div class="card-h"><h3>Session Core Conversion Funnel</h3><small>Single-session progression</small></div>' + drawFunnel(ob.core6) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Full 9-Stage Onboarding &amp; Milestone Funnel</h3><small>Step Rate &amp; Drop-off</small></div>' + drawFunnelSteps(ob.stages) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>Session Core Conversion Funnel</h3><small>Single-session progression</small></div>' + drawFunnelSteps(ob.core6) + '</div>' +
     '</div>' +
     '<div class="card"><div class="card-h"><h3>Tutorial &amp; Early Matchmaking Telemetry</h3></div>' +
       '<div class="kv-grid">' +
@@ -531,12 +584,20 @@ function renderPlayers(d) {
     if (f.q && !(p.name + ' ' + p.key + ' ' + p.country + ' ' + p.rankLabel).toLowerCase().includes(f.q.toLowerCase())) return false;
     if (f.seg && p.segment !== f.seg) return false;
     if (f.rank && p.rankId !== f.rank) return false;
+    if (f.acctType && (p.accountType || (p.hasAccount ? 'local' : 'guest')) !== f.acctType) return false;
+    if (f.acctState && p.accountState !== f.acctState) return false;
     return true;
   }).sort((a, b) => (b[f.sort] || 0) - (a[f.sort] || 0));
 
   return '<div class="page-head"><div><h2>Players Directory &amp; Deep Inspector</h2><p>Domains 1 (20 Player Info), 9 (45 Gameplay Stats), 16 (21 Financial), and 24 (47 Timeline Events) — Click any row to inspect</p></div></div>' +
     '<div class="filters">' +
       '<input id="pl-q" class="input" placeholder="Search callsign, key, country…" value="' + esc(f.q) + '">' +
+      '<select id="pl-acct-type" class="btn"><option value="">All Account Types</option>' +
+        [['clerk', 'Clerk Account'], ['local', 'Legacy Local'], ['guest', 'Guest']].map(([k, l]) => '<option value="' + k + '"' + (f.acctType === k ? ' selected' : '') + '>' + l + '</option>').join('') +
+      '</select>' +
+      '<select id="pl-acct-state" class="btn"><option value="">All Account States</option>' +
+        ['guest_browsing', 'guest_playing', 'registered_unverified', 'verified_idle', 'verified_active', 'ranked_competitor', 'dormant', 'churned', 'moderated'].map((s) => '<option value="' + s + '"' + (f.acctState === s ? ' selected' : '') + '>' + acctStateLabel(s) + '</option>').join('') +
+      '</select>' +
       '<select id="pl-seg" class="btn"><option value="">All Segments</option>' +
         ['registered_never_played', 'trial', 'casual', 'engaged', 'core', 'power'].map((s) => '<option value="' + s + '"' + (f.seg === s ? ' selected' : '') + '>' + s + '</option>').join('') +
       '</select>' +
@@ -547,11 +608,12 @@ function renderPlayers(d) {
         [['rp', 'Sort: RP'], ['matches', 'Sort: Matches'], ['kd', 'Sort: K/D'], ['playtimeSec', 'Sort: Playtime'], ['riskScore', 'Sort: Churn Risk'], ['lastSeen', 'Sort: Last Seen']].map(([k, l]) => '<option value="' + k + '"' + (f.sort === k ? ' selected' : '') + '>' + l + '</option>').join('') +
       '</select>' +
     '</div>' +
-    '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Player</th><th>Status</th><th>Rank / RP</th><th>Segment</th><th class="num">Matches</th><th class="num">W-L (WR)</th><th class="num">K/D</th><th class="num">Playtime</th><th class="num">FPS / RTT</th><th class="num">Risk</th><th>Geo / Device</th><th>Last Seen</th></tr></thead><tbody>' +
-      (rows.length ? rows.map((p) =>
-        '<tr class="click" data-open-player="' + esc(p.key) + '">' +
-          '<td><b>' + esc(p.name) + '</b><div class="mono" style="font-size:10.5px;color:var(--dim)">' + esc(p.shortKey) + ' · ' + (p.hasAccount ? 'ACCT' : 'GUEST') + '</div></td>' +
-          '<td>' + (p.online ? '<span class="badge ok">ONLINE</span>' : '<span class="badge muted">' + esc(p.accountStatus) + '</span>') + '</td>' +
+    '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Player</th><th>Account &amp; State</th><th>Rank / RP</th><th>Segment</th><th class="num">Matches</th><th class="num">W-L (WR)</th><th class="num">K/D</th><th class="num">Playtime</th><th class="num">FPS / RTT</th><th class="num">Risk</th><th>Geo / Device</th><th>Last Seen</th></tr></thead><tbody>' +
+      (rows.length ? rows.map((p) => {
+        const aType = p.accountType || (p.hasAccount ? 'local' : 'guest');
+        return '<tr class="click" data-open-player="' + esc(p.key) + '">' +
+          '<td><b>' + esc(p.name) + '</b><div class="mono" style="font-size:10.5px;color:var(--dim)">' + esc(p.shortKey) + (p.online ? ' · <span style="color:var(--ok)">ONLINE</span>' : '') + '</div></td>' +
+          '<td>' + acctTypeBadge(aType) + '<div style="font-size:10.5px;color:var(--muted);margin-top:3px">' + esc(acctStateLabel(p.accountState)) + '</div></td>' +
           '<td><b style="color:' + esc(p.rankColor) + '">' + esc(p.rankLabel) + '</b><div class="mono" style="font-size:11px">' + p.rp + ' RP</div></td>' +
           '<td><span class="badge info">' + esc(p.segment) + '</span></td>' +
           '<td class="num">' + p.matches + '</td>' +
@@ -562,8 +624,8 @@ function renderPlayers(d) {
           '<td class="num"><span class="badge ' + (p.riskScore >= 50 ? 'crit' : p.riskScore >= 25 ? 'warn' : 'ok') + '">' + p.riskScore + '</span></td>' +
           '<td>' + esc(p.country) + ' · ' + esc(p.device) + '</td>' +
           '<td style="color:var(--muted)">' + fmtAgo(p.lastSeen) + '</td>' +
-        '</tr>'
-      ).join('') : '<tr><td colspan="12" class="empty">No matching players.</td></tr>') +
+        '</tr>';
+      }).join('') : '<tr><td colspan="12" class="empty">No matching players.</td></tr>') +
     '</tbody></table></div></div>';
 }
 
@@ -795,6 +857,8 @@ function bindViewEvents() {
   const bindIn = (id, fn) => { const n = document.getElementById(id); if (n) n.oninput = (e) => { fn(e.target.value); renderView(); }; };
   const bindCh = (id, fn) => { const n = document.getElementById(id); if (n) n.onchange = (e) => { fn(e.target.value); renderView(); }; };
   bindIn('pl-q', (v) => S.playerFilter.q = v);
+  bindCh('pl-acct-type', (v) => S.playerFilter.acctType = v);
+  bindCh('pl-acct-state', (v) => S.playerFilter.acctState = v);
   bindCh('pl-seg', (v) => S.playerFilter.seg = v);
   bindCh('pl-rank', (v) => S.playerFilter.rank = v);
   bindCh('pl-sort', (v) => S.playerFilter.sort = v);
@@ -882,7 +946,8 @@ function renderDrawer() {
         '<button class="btn sm" data-p-mod="reactivate">Reactivate</button>' +
       '</div>' +
       '<div class="kv-grid">' +
-        kv('Player ID', pi.playerId) + kv('Username', pi.username) + kv('Account Type', pi.hasAccount ? 'Registered' : 'Guest') +
+        kv('Player ID', pi.playerId) + kv('Username', pi.username) + kv('Account Type', (pi.accountType || (pi.hasAccount ? 'local' : 'guest')).toUpperCase()) +
+        kv('Account State', acctStateLabel(pi.accountState)) + kv('Email Verification', pi.hasAccount ? (pi.emailVerified ? 'Verified' : 'Unverified') : 'N/A (Guest)') +
         kv('Account Status', pi.accountStatus) + kv('Tier Status', pi.tierStatus) + kv('Account Created', fmtTime(pi.accountCreatedAt)) +
         kv('Account Age', pi.accountAgeDays + ' days') + kv('First Login', fmtTime(pi.firstLoginAt)) + kv('First Played', fmtTime(pi.firstPlayedAt)) +
         kv('First Completed Match', fmtTime(pi.firstCompletedMatchAt)) + kv('Last Login', fmtTime(pi.lastLoginAt)) + kv('Last Played', fmtTime(pi.lastPlayedAt)) +

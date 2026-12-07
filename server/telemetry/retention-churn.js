@@ -372,11 +372,29 @@ export function buildPlayerRollups({
     const rp = profile?.rp ?? 1000
     const rank = rankForRp(rp)
     const peakRp = profile?.peak_rp ?? rp
+    const accountType = !account ? 'guest' : account.clerk_user_id ? 'clerk' : 'local'
+    const emailVerified = Boolean(account?.email_verified)
+    const acctStatus = meta?.account_status || 'active'
+    let accountState = 'guest_browsing'
+    if (acctStatus !== 'active') accountState = 'moderated'
+    else if (!account) accountState = totalMatches >= 1 ? 'guest_playing' : 'guest_browsing'
+    else if (!emailVerified) accountState = 'registered_unverified'
+    else if (isChurned) accountState = 'churned'
+    else if (isDormant) accountState = 'dormant'
+    else if (compMatches >= 1) accountState = 'ranked_competitor'
+    else if (totalMatches >= 1) accountState = 'verified_active'
+    else accountState = 'verified_idle'
 
     rollups.push({
       key,
       name: account?.username || profile?.name || latestSess?.player_name || 'Guest',
       hasAccount: !!account,
+      accountType,
+      authProvider: accountType,
+      emailVerified,
+      verifiedAt: account?.verified_at || 0,
+      accountState,
+      compMatches,
       accountCreatedAt: account?.created_at || createdAt,
       createdAt,
       accountAgeDays,

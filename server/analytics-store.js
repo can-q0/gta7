@@ -1349,7 +1349,12 @@ export class AnalyticsStore {
       since
     )
     const profiles = this.safeQuery('SELECT * FROM profiles ORDER BY rp DESC, matches DESC, updated_at DESC LIMIT 500')
-    const accounts = this.safeQuery('SELECT id, username, email, player_key, created_at, last_login_at FROM accounts LIMIT 500')
+    let accounts = this.safeQuery(
+      'SELECT id, username, email, player_key, email_verified, verified_at, clerk_user_id, created_at, last_login_at FROM accounts LIMIT 500'
+    )
+    if (!accounts.length) {
+      accounts = this.safeQuery('SELECT id, username, email, player_key, created_at, last_login_at FROM accounts LIMIT 500')
+    }
     const playerMeta = this.safeQuery('SELECT * FROM analytics_player_meta LIMIT 1000')
     const allHistory = this.safeQuery('SELECT * FROM history ORDER BY id DESC LIMIT 5000')
     const seasonRewards = this.safeQuery('SELECT * FROM season_rewards ORDER BY settled_at DESC LIMIT 500')
@@ -1547,6 +1552,9 @@ export class AnalyticsStore {
           shortKey: r.key.slice(0, 8),
           name: r.name,
           hasAccount: r.hasAccount,
+          accountType: r.accountType,
+          emailVerified: r.emailVerified,
+          accountState: r.accountState,
           accountCreatedAt: r.accountCreatedAt,
           accountAgeDays: r.accountAgeDays,
           rp: r.rp,
@@ -1639,6 +1647,7 @@ export class AnalyticsStore {
       },
       funnels: {
         core: onboarding.core6,
+        accounts: onboarding.accountFunnel,
         matchmaking: {
           started: matchmaking.totalRequests,
           matched: matchmaking.successfulRequests,
@@ -1655,6 +1664,7 @@ export class AnalyticsStore {
       retention,
       churn,
       onboarding,
+      accountFunnel: onboarding.accountFunnel,
       segments,
       ranked,
       matchmaking,
@@ -1734,10 +1744,15 @@ export class AnalyticsStore {
     const cleanKey = str(key, 64)
     if (!cleanKey) return null
     const row = this.safeQuery('SELECT * FROM profiles WHERE key = ?', cleanKey)[0]
-    const account = this.safeQuery(
-      'SELECT id, username, email, player_key, created_at, last_login_at FROM accounts WHERE player_key = ?',
-      cleanKey
-    )[0]
+    const account =
+      this.safeQuery(
+        'SELECT id, username, email, player_key, email_verified, verified_at, clerk_user_id, created_at, last_login_at FROM accounts WHERE player_key = ?',
+        cleanKey
+      )[0] ||
+      this.safeQuery(
+        'SELECT id, username, email, player_key, created_at, last_login_at FROM accounts WHERE player_key = ?',
+        cleanKey
+      )[0]
     const meta = this.safeQuery('SELECT * FROM analytics_player_meta WHERE player_key = ?', cleanKey)[0]
     if (!row && !account && !meta) return null
 
@@ -1890,6 +1905,9 @@ export class AnalyticsStore {
         username: account?.username || row?.name || 'Guest',
         email: account?.email || '',
         hasAccount: !!account,
+        accountType: rollup?.accountType || (!account ? 'guest' : account.clerk_user_id ? 'clerk' : 'local'),
+        emailVerified: rollup?.emailVerified ?? Boolean(account?.email_verified),
+        accountState: rollup?.accountState || (account ? 'verified_idle' : 'guest_browsing'),
         accountCreatedAt: rollup?.accountCreatedAt || now,
         accountAgeDays: rollup?.accountAgeDays || 0,
         firstLoginAt: rollup?.firstLoginAt || 0,
