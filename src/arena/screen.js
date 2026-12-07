@@ -54,6 +54,8 @@ import {
   primaries,
   teams,
   arenaMap,
+  displaySides,
+  teamDisplayName,
   canWalk,
   deployed,
   weaponMetrics,
@@ -349,9 +351,9 @@ export function makeScreen() {
     <section id="ar-hud" hidden aria-label="Match HUD">
       <div class="ar-game-shade"></div><div id="ar-smoke-veil" aria-hidden="true"></div><div id="ar-flash" aria-hidden="true"></div><div id="ar-cinematic-fade" aria-hidden="true"></div><div id="ar-scope" hidden aria-hidden="true"><i></i></div>
       <div class="ar-radar"><div><span class="ar-led"></span><span id="ar-zone-label" data-map-name>Drydock</span></div><canvas id="ar-radar" width="175" height="160" aria-label="Teammate radar"></canvas></div>
-      <div class="ar-match-clock"><div class="ar-team ar-ember"><small id="ar-ember-name">EMBER</small><b id="ar-ember-score">0</b></div>
+      <div class="ar-match-clock"><div id="ar-side-left" class="ar-team ar-ember"><small id="ar-ember-name">EMBER</small><b id="ar-ember-score">0</b></div>
         <div class="ar-time"><small id="ar-round">ROUND 01</small><b id="ar-time">01:15</b><em id="ar-mode-tag">FRIENDLY</em></div>
-        <div class="ar-team ar-tide"><b id="ar-tide-score">0</b><small id="ar-tide-name">TIDE</small></div></div>
+        <div id="ar-side-right" class="ar-team ar-tide"><b id="ar-tide-score">0</b><small id="ar-tide-name">TIDE</small></div></div>
       <div class="ar-game-tools"><div id="ar-fps" class="ar-fps" title="Live frame rate" aria-label="Live frames per second"><i aria-hidden="true"></i><b id="ar-fps-val">--</b><small>FPS</small></div>${act('market', 'Market · B')}${act('board', 'Score', '', 'levels')}${act('menu', 'Menu', '', 'pause')}</div>
       <div id="ar-feed" class="ar-feed" aria-live="polite"></div>
       <div id="ar-reticle" class="ar-ret-cross"><i></i><b></b></div><div id="ar-hitmark" hidden>×</div>
@@ -1744,11 +1746,11 @@ function renderSettlementCard(settlement) {
 export function renderRoster(el, s, id, stats = false, setup = false) {
   const allowSetup = setup && s.mode !== 'competitive'
   el.replaceChildren(
-    ...arenaMap(s.map).teams.map((name, team) => {
+    ...displaySides(s).map(({ team, label, score }) => {
       const col = document.createElement('div'),
         h = document.createElement('h3')
       h.style.color = colors[team]
-      h.textContent = name + (stats ? '  ·  ' + s.score[team] : '')
+      h.textContent = label + (stats ? '  ·  ' + score : '')
       col.append(h)
       const fighters = s.players.filter((p) => p.team === team)
       if (!fighters.length) {
@@ -1782,9 +1784,9 @@ export function renderRoster(el, s, id, stats = false, setup = false) {
       if (allowSetup && fighters.length < capacity / 2) {
         const controls = document.createElement('footer')
         if (s.hostId === id)
-          controls.append(squadButton('+ Bot', 'addBot', team, 'Add bot to ' + name))
+          controls.append(squadButton('+ Bot', 'addBot', team, 'Add bot to ' + label))
         if (!fighters.some((p) => p.id === id))
-          controls.append(squadButton('Join side', 'team', team, 'Join ' + name))
+          controls.append(squadButton('Join side', 'team', team, 'Join ' + label))
         col.append(controls)
       }
       return col
@@ -2138,8 +2140,21 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
     }
   }
   const seconds = Math.max(0, Math.ceil((s.until - now) / 1000))
-  byId('ember-score').textContent = s.score[0]
-  byId('tide-score').textContent = s.score[1]
+  const [leftSide, rightSide] = displaySides(s)
+  const leftBox = byId('side-left')
+  const rightBox = byId('side-right')
+  if (leftBox) {
+    leftBox.classList.toggle('ar-ember', leftSide.team === 0)
+    leftBox.classList.toggle('ar-tide', leftSide.team === 1)
+  }
+  if (rightBox) {
+    rightBox.classList.toggle('ar-ember', rightSide.team === 0)
+    rightBox.classList.toggle('ar-tide', rightSide.team === 1)
+  }
+  byId('ember-name').textContent = leftSide.label.toUpperCase()
+  byId('tide-name').textContent = rightSide.label.toUpperCase()
+  byId('ember-score').textContent = leftSide.score
+  byId('tide-score').textContent = rightSide.score
   byId('round').textContent =
     (landing && s.phase === 'countdown'
       ? 'DOCKING · '
@@ -2533,8 +2548,8 @@ export function roomHud(s, me, practice, code, localSettlement = null, now = Dat
   const winScore = s.rules?.winScore || WIN_SCORE
   byId('room-title').textContent = finished
     ? s.winner >= 0
-      ? teams[s.winner] +
-        (s.map === 'breakwater' ? ' win ' : ' wins ') +
+      ? teamDisplayName(s, s.winner) +
+        (s.map === 'drydock' ? ' wins ' : ' win ') +
         s.score[s.winner] +
         '–' +
         s.score[1 - s.winner]

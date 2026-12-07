@@ -1078,7 +1078,7 @@
 #arena .ar-time small { font-size: 9px; color: #e0decf; }
 .ar-time > * { display: block; }
 .ar-time b { font: 800 24px/1 Condensed,sans-serif; }
-.ar-team { justify-content: center; gap: 10px; min-width: 76px; padding: 0 10px; border-top: 2px solid currentColor; }
+.ar-team { justify-content: center; gap: 10px; min-width: 76px; padding: 0 10px; border-top: 2px solid currentColor; transition: color 200ms ease; }
 #arena .ar-team small { font-size: 9px; letter-spacing: .09em; }
 .ar-team b { font: 800 27px/1 Condensed,sans-serif; }
 .ar-ember { color: #ffab68; } .ar-tide { color: #75d9cd; }

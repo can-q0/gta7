@@ -1741,6 +1741,16 @@ class ArenaGame {
     for (const button of this.root.querySelectorAll('[data-map]'))
       button.setAttribute('aria-pressed', String(button.dataset.map === map.id))
     for (const el of this.root.querySelectorAll('[data-map-name]')) el.textContent = map.name
+    const leftBox = byId('side-left')
+    const rightBox = byId('side-right')
+    if (leftBox) {
+      leftBox.classList.add('ar-ember')
+      leftBox.classList.remove('ar-tide')
+    }
+    if (rightBox) {
+      rightBox.classList.add('ar-tide')
+      rightBox.classList.remove('ar-ember')
+    }
     byId('ember-name').textContent = map.teams[0].toUpperCase()
     byId('tide-name').textContent = map.teams[1].toUpperCase()
     const plan = byId('plan')

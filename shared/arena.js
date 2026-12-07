@@ -542,6 +542,22 @@ export const arenaMap = (id) =>
         : id === blackwater.id
           ? blackwater
           : drydock
+export function teamDisplayName(s, team) {
+  const map = arenaMap(s?.map)
+  const idx = team ? 1 : 0
+  if (map.id === 'drydock') return map.teams[idx]
+  return s?.sidesSwapped ? map.teams[1 - idx] : map.teams[idx]
+}
+export function displaySides(s) {
+  const swapped = !!s?.sidesSwapped
+  const leftTeam = swapped ? 1 : 0
+  const rightTeam = swapped ? 0 : 1
+  const score = s?.score || [0, 0]
+  return [
+    { team: leftTeam, label: teamDisplayName(s, leftTeam), score: score[leftTeam] ?? 0 },
+    { team: rightTeam, label: teamDisplayName(s, rightTeam), score: score[rightTeam] ?? 0 }
+  ]
+}
 export const canWalk = (s) =>
   s.phase === 'live' || (s.map === landing.id && s.phase === 'countdown')
 export function openFloor(x, z, id, y = 0) {

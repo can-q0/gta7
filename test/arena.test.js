@@ -1,10 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import {
   STEP,
   WIN_SCORE,
   arenaMap,
+  displaySides,
+  teamDisplayName,
   addFighter,
   configureSquads,
   removeFighter,
@@ -869,4 +872,73 @@ test('tactical market weapon metrics cover all 9 weapons with accurate relative 
     audio.play('market-hover')
     audio.play('market-equip')
   })
+})
+
+test('displaySides and teamDisplayName swap round scores, sides, and labels when teams switch places', () => {
+  // 1. Role-based maps (Breakwater, Blacktop, Alpine, Blackwater): Raiders (left) & Defenders (right) swap scores with teams
+  for (const id of ['breakwater', 'blacktop', 'alpine', 'blackwater']) {
+    const before = { map: id, sidesSwapped: false, score: [3, 1] }
+    assert.deepEqual(displaySides(before), [
+      { team: 0, label: 'Raiders', score: 3 },
+      { team: 1, label: 'Defenders', score: 1 }
+    ])
+    assert.equal(teamDisplayName(before, 0), 'Raiders')
+    assert.equal(teamDisplayName(before, 1), 'Defenders')
+
+    const after = { map: id, sidesSwapped: true, score: [3, 1] }
+    assert.deepEqual(displaySides(after), [
+      { team: 1, label: 'Raiders', score: 1 },
+      { team: 0, label: 'Defenders', score: 3 }
+    ])
+    assert.equal(teamDisplayName(after, 0), 'Defenders')
+    assert.equal(teamDisplayName(after, 1), 'Raiders')
+  }
+
+  // 2. Drydock: Ember & Tide switch sides together with their scores
+  assert.deepEqual(displaySides({ map: 'drydock', sidesSwapped: false, score: [3, 1] }), [
+    { team: 0, label: 'Ember', score: 3 },
+    { team: 1, label: 'Tide', score: 1 }
+  ])
+  assert.deepEqual(displaySides({ map: 'drydock', sidesSwapped: true, score: [3, 1] }), [
+    { team: 1, label: 'Tide', score: 1 },
+    { team: 0, label: 'Ember', score: 3 }
+  ])
+  assert.equal(teamDisplayName({ map: 'drydock', sidesSwapped: true }, 0), 'Ember')
+  assert.equal(teamDisplayName({ map: 'drydock', sidesSwapped: true }, 1), 'Tide')
+
+  // 3. Full match progression on Alpine: Round 4 -> Round 5 swaps scores across HUD slots
+  const s = newMatch('alpine')
+  const a = addFighter(s, 'a')
+  const b = addFighter(s, 'b')
+  startMatch(s, a, 0)
+  let now = s.until
+  advanceMatch(s, now) // Round 1 live
+  const winRound = (winnerTeam) => {
+    const shooter = winnerTeam === 0 ? a : b
+    const target = winnerTeam === 0 ? b : a
+    Object.assign(shooter, { x: 0, z: 4, y: 0, yaw: 0, pitch: 0, inCableCar: false })
+    Object.assign(target, { x: 0, z: -2, y: 0, yaw: Math.PI, pitch: 0, inCableCar: false })
+    for (let n = 0; n < 4 && target.hp > 0; n++) {
+      applyInput(s, shooter, { ...idle, round: s.round, fire: true }, (now += 650), [])
+    }
+    assert.equal(target.hp, 0)
+  }
+  for (const w of [0, 0, 0, 1]) {
+    winRound(w)
+    advanceMatch(s, (now = s.until)) // next round countdown
+    advanceMatch(s, (now = s.until)) // next round live
+  }
+  assert.equal(s.round, 5)
+  assert.equal(s.sidesSwapped, true)
+  assert.deepEqual(s.score, [3, 1])
+  assert.deepEqual(displaySides(s), [
+    { team: 1, label: 'Raiders', score: 1 },
+    { team: 0, label: 'Defenders', score: 3 }
+  ])
+
+  // 4. Verify screen.js wires top HUD, roster scoreboard, and post-match title to displaySides / teamDisplayName
+  const screenSrc = readFileSync(new URL('../src/arena/screen.js', import.meta.url), 'utf8')
+  assert.ok(screenSrc.includes('const [leftSide, rightSide] = displaySides(s)'), 'HUD match clock uses displaySides(s)')
+  assert.ok(screenSrc.includes('displaySides(s).map(({ team, label, score })'), 'Scoreboard roster swaps columns via displaySides(s)')
+  assert.ok(screenSrc.includes('teamDisplayName(s, s.winner)'), 'Post-match winner banner uses teamDisplayName(s, s.winner)')
 })
