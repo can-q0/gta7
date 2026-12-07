@@ -973,7 +973,7 @@ function renderDrawer() {
             (isAdm ? 'Revoke Admin (Vector Carbine)' : '★ Grant Admin (Vector Carbine)') +
           '</button>' +
           '<button class="btn sm ' + (isPrem ? 'danger' : '') + '" data-p-ent="' + (isPrem ? 'revoke_premium' : 'grant_premium') + '" style="' + (!isPrem ? 'border-color:var(--purple);color:var(--purple)' : '') + '">' +
-            (isPrem ? 'Revoke Premium' : '◆ Grant Premium (Breakwater Rifle + Karambit)') +
+            (isPrem ? 'Revoke Premium' : '◆ Grant Premium (Karambit + Sovereign Void)') +
           '</button>' +
           '<button class="btn sm ' + (hasSpecial ? 'danger' : '') + '" data-p-ent="' + (hasSpecial ? 'revoke_special' : 'grant_special') + '" style="' + (!hasSpecial ? 'border-color:var(--amber);color:var(--amber)' : '') + '">' +
             (hasSpecial ? 'Revoke Sovereign · Void Relic' : '★ Grant Sovereign · Void Relic') +

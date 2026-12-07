@@ -185,12 +185,12 @@ export const KNIVES = Object.freeze([
     shortName: 'Void Sovereign',
     design: 'Ceremonial Relic Blade',
     skin: 'Astral Obsidian & Gold',
-    rarity: 'special',
+    rarity: 'premium',
     isDefault: false,
-    unlock: Object.freeze({ type: 'special' }),
+    unlock: Object.freeze({ type: 'premium' }),
     gripStyle: 'standard',
     inspectStyle: 'sovereign',
-    tagline: 'Admin-bestowed ceremonial relic blade with crescent crossguard, gilded astral runes, and floating void core.',
+    tagline: 'Premium exclusive ceremonial relic blade with crescent crossguard, gilded astral runes, and floating void core.',
     swatch: ['#120b24', '#8e44ff', '#ffd85e'],
     accent: '#ffe066'
   })

@@ -131,46 +131,44 @@ test('Vector Carbine 3D model defines animated Slide bolt carrier, windowed Mag 
   )
 })
 
-test('Vector carbine is Admin Only, Breakwater rifle is Premium, and free players start with Switchback SMG', () => {
+test('Vector carbine is Admin Only, Breakwater rifle is public, and free players start with Switchback SMG', () => {
+  const BREAKWATER_RIFLE = 5
   assert.equal(ADMIN_ONLY_PRIMARY, 0)
-  assert.equal(PREMIUM_PRIMARY, 5)
+  assert.equal(PREMIUM_PRIMARY, null)
   assert.equal(DEFAULT_PRIMARY, 2)
   assert.equal(guns[ADMIN_ONLY_PRIMARY].access, 'admin')
-  assert.equal(guns[PREMIUM_PRIMARY].access, 'premium')
+  assert.equal(guns[BREAKWATER_RIFLE].access, undefined)
 
   const freeCtx = { isAdmin: false, isPremium: false }
   const premCtx = { isAdmin: false, isPremium: true }
   const adminCtx = { isAdmin: true, isPremium: false }
-  const bothCtx = { isAdmin: true, isPremium: true }
 
-  // Free player: 6 free primaries unlocked; Carbine & Breakwater locked
+  // Free player: 7 public primaries unlocked (including Breakwater rifle); only Vector carbine is Admin Only
   assert.equal(isPrimaryUnlocked(ADMIN_ONLY_PRIMARY, freeCtx), false)
-  assert.equal(isPrimaryUnlocked(PREMIUM_PRIMARY, freeCtx), false)
+  assert.equal(isPrimaryUnlocked(BREAKWATER_RIFLE, freeCtx), true)
   assert.equal(isPrimaryUnlocked(DEFAULT_PRIMARY, freeCtx), true)
   assert.equal(primaryUnlockState(ADMIN_ONLY_PRIMARY, freeCtx).badge, 'ADMIN ONLY')
-  assert.equal(primaryUnlockState(PREMIUM_PRIMARY, freeCtx).badge, 'PREMIUM')
-  assert.equal(unlockedPrimaries(freeCtx).length, primaries.length - 2)
+  assert.equal(primaryUnlockState(BREAKWATER_RIFLE, freeCtx).access, 'free')
+  assert.equal(unlockedPrimaries(freeCtx).length, primaries.length - 1)
   assert.equal(sanitizeUnlockedPrimary(ADMIN_ONLY_PRIMARY, freeCtx), DEFAULT_PRIMARY)
-  assert.equal(sanitizeUnlockedPrimary(PREMIUM_PRIMARY, freeCtx), DEFAULT_PRIMARY)
+  assert.equal(sanitizeUnlockedPrimary(BREAKWATER_RIFLE, freeCtx), BREAKWATER_RIFLE)
 
-  // Premium player: unlocks Breakwater rifle, still cannot equip Admin-Only Vector carbine
-  assert.equal(isPrimaryUnlocked(PREMIUM_PRIMARY, premCtx), true)
+  // Premium player: still cannot equip Admin-Only Vector carbine
+  assert.equal(isPrimaryUnlocked(BREAKWATER_RIFLE, premCtx), true)
   assert.equal(isPrimaryUnlocked(ADMIN_ONLY_PRIMARY, premCtx), false)
 
-  // Admin player: unlocks Vector carbine, Breakwater still requires Premium unless also Premium
+  // Admin player: unlocks Vector carbine (all 8 primaries unlocked)
   assert.equal(isPrimaryUnlocked(ADMIN_ONLY_PRIMARY, adminCtx), true)
-  assert.equal(isPrimaryUnlocked(PREMIUM_PRIMARY, adminCtx), false)
-  assert.equal(unlockedPrimaries(bothCtx).length, primaries.length)
+  assert.equal(unlockedPrimaries(adminCtx).length, primaries.length)
 
-  // Fresh fighter spawns with Switchback SMG (DEFAULT_PRIMARY) and selectPrimary respects unlockCtx
+  // Fresh fighter spawns with Switchback SMG (DEFAULT_PRIMARY); Breakwater rifle is public, Vector carbine requires Admin
   const s = newMatch()
   const p = addFighter(s, 'p1')
   assert.equal(p.primary, DEFAULT_PRIMARY)
   assert.equal(selectPrimary(s, p, ADMIN_ONLY_PRIMARY, freeCtx), false)
-  assert.equal(selectPrimary(s, p, PREMIUM_PRIMARY, freeCtx), false)
   assert.equal(p.primary, DEFAULT_PRIMARY)
-  assert.equal(selectPrimary(s, p, PREMIUM_PRIMARY, premCtx), true)
-  assert.equal(p.primary, PREMIUM_PRIMARY)
+  assert.equal(selectPrimary(s, p, BREAKWATER_RIFLE, freeCtx), true)
+  assert.equal(p.primary, BREAKWATER_RIFLE)
   assert.equal(selectPrimary(s, p, ADMIN_ONLY_PRIMARY, adminCtx), true)
   assert.equal(p.primary, ADMIN_ONLY_PRIMARY)
 })
@@ -197,11 +195,12 @@ test('MatchHub persists Admin & Premium rifle entitlements and ArenaRoom enforce
     body: JSON.stringify({ key: playerKey, name: 'RifleTester' })
   })
   assert.equal(profRes.status, 200)
+  const BREAKWATER_RIFLE = 5
   const prof0 = (await profRes.json()).profile
   assert.equal(prof0.isAdmin, false)
   assert.equal(prof0.isPremium, false)
   assert.ok(!prof0.unlockedPrimaries.includes(ADMIN_ONLY_PRIMARY))
-  assert.ok(!prof0.unlockedPrimaries.includes(PREMIUM_PRIMARY))
+  assert.ok(prof0.unlockedPrimaries.includes(BREAKWATER_RIFLE))
 
   // Create arena room and connect player
   const createRes = await fetch(base + '/api/arenas?map=drydock', { method: 'POST' })
@@ -244,15 +243,13 @@ test('MatchHub persists Admin & Premium rifle entitlements and ArenaRoom enforce
   const me = () => client.match.players.find((p) => p.id === client.id)
   assert.equal(me().primary, DEFAULT_PRIMARY, 'free player spawns with Switchback SMG, not Vector carbine')
 
-  // Unauthorized attempts to equip Vector carbine (0) or Breakwater rifle (5) are ignored by ArenaRoom
+  // Unauthorized attempt to equip Admin-Only Vector carbine (0) is ignored; public Breakwater rifle (5) works immediately!
   client.ws.send(JSON.stringify({ t: 'loadout', primary: ADMIN_ONLY_PRIMARY, round: client.match.round }))
-  client.ws.send(JSON.stringify({ t: 'loadout', primary: PREMIUM_PRIMARY, round: client.match.round }))
-  // Send a valid free swap to Drift SMG (4) to flush message order and confirm locked guns stayed rejected
-  client.ws.send(JSON.stringify({ t: 'loadout', primary: 4, round: client.match.round }))
-  await waitMatch((m) => m.players.find((p) => p.id === client.id)?.primary === 4)
-  assert.equal(me().primary, 4)
+  client.ws.send(JSON.stringify({ t: 'loadout', primary: BREAKWATER_RIFLE, round: client.match.round }))
+  await waitMatch((m) => m.players.find((p) => p.id === client.id)?.primary === BREAKWATER_RIFLE)
+  assert.equal(me().primary, BREAKWATER_RIFLE)
 
-  // Grant Premium from /admin -> Breakwater rifle (5) works live mid-room while Vector carbine (0) stays blocked!
+  // Grant Premium from /admin -> Vector carbine (0) STILL stays blocked until Admin is granted!
   const premGrant = await fetch(base + '/api/admin/player/entitlements', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
@@ -262,13 +259,12 @@ test('MatchHub persists Admin & Premium rifle entitlements and ArenaRoom enforce
   const premJson = await premGrant.json()
   assert.equal(premJson.profile.isPremium, true)
   assert.equal(premJson.profile.isAdmin, false)
-  assert.ok(premJson.profile.unlockedPrimaries.includes(PREMIUM_PRIMARY))
   assert.ok(!premJson.profile.unlockedPrimaries.includes(ADMIN_ONLY_PRIMARY))
 
   client.ws.send(JSON.stringify({ t: 'loadout', primary: ADMIN_ONLY_PRIMARY, round: client.match.round }))
-  client.ws.send(JSON.stringify({ t: 'loadout', primary: PREMIUM_PRIMARY, round: client.match.round }))
-  await waitMatch((m) => m.players.find((p) => p.id === client.id)?.primary === PREMIUM_PRIMARY)
-  assert.equal(me().primary, PREMIUM_PRIMARY)
+  client.ws.send(JSON.stringify({ t: 'loadout', primary: 4, round: client.match.round }))
+  await waitMatch((m) => m.players.find((p) => p.id === client.id)?.primary === 4)
+  assert.equal(me().primary, 4)
 
   // Grant Admin from /admin -> Vector carbine (0) unlocks and equips live mid-room!
   const adminGrant = await fetch(base + '/api/admin/player/entitlements', {

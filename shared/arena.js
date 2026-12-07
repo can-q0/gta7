@@ -249,7 +249,6 @@ export const guns = [
     name: 'Breakwater rifle',
     family: 'Main rifle',
     trait: 'Heavy automatic fire',
-    access: 'premium',
     icon: 'ion',
     mag: 20,
     reserve: 80,
@@ -357,7 +356,7 @@ export const guns = [
 export const primaries = [2, 4, 3, 6, 0, 5, 7, 8]
 export const DEFAULT_PRIMARY = 2
 export const ADMIN_ONLY_PRIMARY = 0
-export const PREMIUM_PRIMARY = 5
+export const PREMIUM_PRIMARY = null
 
 export function primaryUnlockState(index, ctx = {}) {
   const gun = guns[index]

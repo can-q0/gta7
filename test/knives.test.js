@@ -121,20 +121,19 @@ test('Knife catalog includes 1 default knife + 9 locked custom blades covering a
   assert.equal(isKnifeUnlocked('kukri_magma', { peakRp: 2999 }), false)
   assert.equal(isKnifeUnlocked('kukri_magma', { peakRp: 3000 }), true)
 
-  // Premium exclusive (Karambit · Solar Fade)
+  // Premium exclusives: Karambit · Solar Fade and Sovereign · Void Relic
   assert.equal(isKnifeUnlocked(PREMIUM_KNIFE_ID, { matches: 999, peakRp: 5000, isPremium: false }), false)
   assert.equal(isKnifeUnlocked(PREMIUM_KNIFE_ID, { isPremium: true }), true)
-
-  // Admin Special exclusive (Sovereign · Void Relic) — even Apex + 999 games + Premium CANNOT unlock it without Admin grant!
   assert.equal(
-    isKnifeUnlocked(ADMIN_SPECIAL_KNIFE_ID, { matches: 999, peakRp: 5000, isPremium: true, grantedKnives: [] }),
+    isKnifeUnlocked(ADMIN_SPECIAL_KNIFE_ID, { matches: 999, peakRp: 5000, isPremium: false, grantedKnives: [] }),
     false
   )
+  assert.equal(isKnifeUnlocked(ADMIN_SPECIAL_KNIFE_ID, { isPremium: true }), true)
   assert.equal(
     isKnifeUnlocked(ADMIN_SPECIAL_KNIFE_ID, { grantedKnives: [ADMIN_SPECIAL_KNIFE_ID] }),
     true
   )
-  assert.equal(knifeUnlockState(ADMIN_SPECIAL_KNIFE_ID, fresh).badge, 'ADMIN SPECIAL')
+  assert.equal(knifeUnlockState(ADMIN_SPECIAL_KNIFE_ID, fresh).badge, 'PREMIUM')
 
   // newlyUnlockedKnives detects milestone crossing cleanly
   const gained = newlyUnlockedKnives({ matches: 4, peakRp: 1150 }, { matches: 5, peakRp: 1210 })
@@ -436,7 +435,7 @@ test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, an
   })
   assert.equal(unauthRes.status, 401)
 
-  // 3. Admin grants Premium -> Karambit · Solar Fade unlocks and equips cleanly!
+  // 3. Admin grants Premium -> BOTH Karambit · Solar Fade and Sovereign · Void Relic unlock cleanly!
   const premRes = await fetch(base + '/api/admin/player/entitlements', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
@@ -446,6 +445,7 @@ test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, an
   const premData = await premRes.json()
   assert.equal(premData.profile.isPremium, true)
   assert.ok(premData.profile.unlockedKnives.includes(PREMIUM_KNIFE_ID))
+  assert.ok(premData.profile.unlockedKnives.includes(ADMIN_SPECIAL_KNIFE_ID))
 
   const saveRes = await fetch(base + '/api/hub/profile', {
     method: 'POST',
@@ -486,27 +486,28 @@ test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, an
   const hostInitial = host.state.players.find((p) => p.id === host.id)
   assert.equal(hostInitial.knife, PREMIUM_KNIFE_ID, 'ArenaRoom loads unlocked Premium knife')
 
-  // 5. Attempting to spoof locked Admin Special mid-match over WebSocket is REJECTED!
-  host.ws.send(JSON.stringify({ t: 'loadout', knife: ADMIN_SPECIAL_KNIFE_ID, round: host.state.round }))
+  // 5. Attempting to spoof a locked Apex rank knife (kukri_magma) mid-match over WebSocket is REJECTED!
+  const LOCKED_RANK_KNIFE = 'kukri_magma'
+  host.ws.send(JSON.stringify({ t: 'loadout', knife: LOCKED_RANK_KNIFE, round: host.state.round }))
   await new Promise((r) => setTimeout(r, 250))
   assert.equal(
     guest.state.players.find((p) => p.id === host.id)?.knife,
     PREMIUM_KNIFE_ID,
-    'ArenaRoom rejects spoofed locked Admin Special knife'
+    'ArenaRoom rejects spoofed locked knife'
   )
 
-  // 6. Admin grants Sovereign · Void Relic from Telemetry Player Inspector -> unlocks live even mid-match!
+  // 6. Admin grants a locked knife via Telemetry Player Inspector -> unlocks live even mid-match; Premium also equips Sovereign · Void Relic!
   const grantRes = await fetch(base + '/api/admin/player/entitlements', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
-    body: JSON.stringify({ playerKey, action: 'grant_knife', knifeId: ADMIN_SPECIAL_KNIFE_ID })
+    body: JSON.stringify({ playerKey, action: 'grant_knife', knifeId: LOCKED_RANK_KNIFE })
   })
   assert.equal(grantRes.status, 200)
   const grantData = await grantRes.json()
-  assert.ok(grantData.profile.grantedKnives.includes(ADMIN_SPECIAL_KNIFE_ID))
-  assert.ok(grantData.detail.profile.grantedKnives.includes(ADMIN_SPECIAL_KNIFE_ID))
+  assert.ok(grantData.profile.grantedKnives.includes(LOCKED_RANK_KNIFE))
+  assert.ok(grantData.detail.profile.grantedKnives.includes(LOCKED_RANK_KNIFE))
 
-  // Now mid-match WebSocket swap to Sovereign · Void Relic SUCCEEDS!
+  // Mid-match WebSocket swap to Premium Sovereign · Void Relic SUCCEEDS!
   host.ws.send(JSON.stringify({ t: 'loadout', knife: ADMIN_SPECIAL_KNIFE_ID, round: host.state.round }))
   const swapDeadline = Date.now() + 2500
   while (
@@ -518,7 +519,7 @@ test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, an
   assert.equal(
     guest.state.players.find((p) => p.id === host.id)?.knife,
     ADMIN_SPECIAL_KNIFE_ID,
-    'Admin-granted Special knife equips live mid-match'
+    'Premium Sovereign · Void Relic equips live mid-match'
   )
 
   // 7. Start match, equip knife (gun: 2), execute Heavy Stab with Sovereign · Void Relic!
@@ -584,21 +585,26 @@ test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, an
   assert.equal(meleeEvt.heavy, true)
   assert.equal(meleeEvt.knife, ADMIN_SPECIAL_KNIFE_ID)
 
-  // 8. Admin revokes Special knife & Premium -> profile safely resets to default K-09 Field Knife!
+  // 8. Admin revokes granted knife & Premium -> profile safely resets to default K-09 Field Knife!
+  await fetch(base + '/api/hub/profile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: playerKey, knife: LOCKED_RANK_KNIFE })
+  })
+  const revSpecial = await fetch(base + '/api/admin/player/entitlements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
+    body: JSON.stringify({ playerKey, action: 'revoke_knife', knifeId: LOCKED_RANK_KNIFE })
+  })
+  assert.equal(revSpecial.status, 200)
+  const revSpecialData = await revSpecial.json()
+  assert.equal(revSpecialData.profile.loadout.knife, DEFAULT_KNIFE_ID, 'revoking equipped granted knife resets to default')
+
   await fetch(base + '/api/hub/profile', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ key: playerKey, knife: ADMIN_SPECIAL_KNIFE_ID })
   })
-  const revSpecial = await fetch(base + '/api/admin/player/entitlements', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
-    body: JSON.stringify({ playerKey, action: 'revoke_knife', knifeId: ADMIN_SPECIAL_KNIFE_ID })
-  })
-  assert.equal(revSpecial.status, 200)
-  const revSpecialData = await revSpecial.json()
-  assert.equal(revSpecialData.profile.loadout.knife, DEFAULT_KNIFE_ID, 'revoking equipped special knife resets to default')
-
   const revPrem = await fetch(base + '/api/admin/player/entitlements', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
@@ -607,6 +613,7 @@ test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, an
   assert.equal(revPrem.status, 200)
   const revPremData = await revPrem.json()
   assert.equal(revPremData.profile.isPremium, false)
+  assert.equal(revPremData.profile.loadout.knife, DEFAULT_KNIFE_ID, 'revoking Premium resets equipped Sovereign · Void Relic to default')
   assert.deepEqual(revPremData.profile.unlockedKnives, [DEFAULT_KNIFE_ID])
 
   // 6. Admin RP adjustment updates rp, peakRp, and rank-unlocked rewards cleanly
