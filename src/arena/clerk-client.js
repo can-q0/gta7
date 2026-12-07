@@ -43,27 +43,42 @@ function parseBrowserPublishableKey(rawKey) {
   }
 }
 
-function loadClerkScript(frontendApi, publishableKey) {
+function loadScript(src, attrs = {}) {
   return new Promise((resolve, reject) => {
-    if (window.Clerk) {
-      resolve(window.Clerk)
-      return
-    }
-    const existing = document.querySelector('script[data-clerk-publishable-key]')
+    const existing = document.querySelector(`script[src="${src}"]`)
     if (existing) {
-      existing.addEventListener('load', () => resolve(window.Clerk), { once: true })
-      existing.addEventListener('error', () => reject(new Error('Clerk script failed to load')), { once: true })
+      if (existing.dataset.loaded === '1') {
+        resolve()
+        return
+      }
+      existing.addEventListener('load', () => resolve(), { once: true })
+      existing.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)), { once: true })
       return
     }
     const script = document.createElement('script')
     script.async = true
     script.crossOrigin = 'anonymous'
-    script.dataset.clerkPublishableKey = publishableKey
-    script.src = `https://${frontendApi}/npm/@clerk/clerk-js@5/dist/clerk.browser.js`
-    script.onload = () => resolve(window.Clerk)
-    script.onerror = () => reject(new Error('Clerk script failed to load'))
+    for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v)
+    script.src = src
+    script.onload = () => {
+      script.dataset.loaded = '1'
+      resolve()
+    }
+    script.onerror = () => reject(new Error(`Failed to load ${src}`))
     document.head.appendChild(script)
   })
+}
+
+async function loadClerkScript(frontendApi, publishableKey) {
+  const uiUrl = `https://${frontendApi}/npm/@clerk/ui@1/dist/ui.browser.js`
+  const jsUrl = `https://${frontendApi}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`
+  await Promise.all([
+    loadScript(uiUrl).catch(() => {}),
+    window.Clerk
+      ? Promise.resolve()
+      : loadScript(jsUrl, { 'data-clerk-publishable-key': publishableKey })
+  ])
+  return window.Clerk
 }
 
 export class ClerkBridge {
@@ -127,7 +142,10 @@ export class ClerkBridge {
         this.lastError = 'Clerk script loaded without initializing.'
         return false
       }
-      await clerk.load({ appearance: CLERK_APPEARANCE })
+      await clerk.load({
+        appearance: CLERK_APPEARANCE,
+        ...(window.__internal_ClerkUICtor ? { ui: { ClerkUI: window.__internal_ClerkUICtor } } : {})
+      })
       this.clerk = clerk
       this.ready = true
       this.lastError = ''
