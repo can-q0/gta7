@@ -25,6 +25,8 @@ export class ArenaControls {
     this.marketClosedByUnlockAt = 0
     this.menuStageDrag = false
     this.menuStageDragged = false
+    this.hovered = null
+    this.suppressMenuHover = false
     this.sensitivity = loadSavedSensitivity()
     this.lookFilter = new PointerLookFilter()
     this.keys = new Set()
@@ -206,6 +208,7 @@ export class ArenaControls {
           game.view?.studio?.().nudgeDrag(mdx, mdy)
           return
         }
+        if (Math.hypot(mdx, mdy) > 0) this.suppressMenuHover = false
         this.cursorX = clamp(this.cursorX + mdx, 0, innerWidth - 1)
         this.cursorY = clamp(this.cursorY + mdy, 0, innerHeight - 1)
         this.syncCursor()
@@ -343,9 +346,10 @@ export class ArenaControls {
       !matchMedia('(pointer:coarse)').matches
     )
   }
-  clearMenuHover() {
+  clearMenuHover(suppressUntilMove = true) {
     this.hovered?.classList.remove('ar-hover')
     this.hovered = null
+    if (suppressUntilMove) this.suppressMenuHover = true
   }
   endMenuStageDrag() {
     if (!this.menuStageDrag) return
@@ -353,7 +357,7 @@ export class ArenaControls {
     byId('inspect-stage')?.classList.remove('is-dragging')
     this.game.view?.marketStudio?.setDragging?.(false)
   }
-  syncCursor() {
+  syncCursor({ suppressHover = false } = {}) {
     const menu = this.menuPointer
     if (this.wasMenuPointer && !menu) this.lookFilter.resetMotion()
     this.wasMenuPointer = !!menu
@@ -361,9 +365,16 @@ export class ArenaControls {
     if (menu) this.cursor.style.transform = `translate(${this.cursorX}px,${this.cursorY}px)`
     else this.endMenuStageDrag()
     document.documentElement?.classList.toggle('ar-cursor-hidden', this.hideOsCursor)
-    const button = menu
-      ? document.elementFromPoint(this.cursorX, this.cursorY)?.closest('button')
-      : null
+    if (suppressHover) this.suppressMenuHover = true
+    if (!menu || this.suppressMenuHover) {
+      if (this.hovered) {
+        this.hovered.classList.remove('ar-hover')
+        this.hovered = null
+        this.game.onMenuHover?.(null)
+      }
+      return
+    }
+    const button = document.elementFromPoint(this.cursorX, this.cursorY)?.closest('button') || null
     if (button !== this.hovered) {
       this.hovered?.classList.remove('ar-hover')
       button?.classList.add('ar-hover')

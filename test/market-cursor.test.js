@@ -443,7 +443,7 @@ test('Pressing Q inside open market toggles cleanly between Weapons and Knives t
   }
 })
 
-test('clearMenuHover strips stale .ar-hover when switching Weapons/Knives tabs and gap crossing stays clean', async () => {
+test('clearMenuHover suppresses auto-hover until real mouse movement and Market CSS prevents flex collapse', async () => {
   const env = setupControlsEnv()
   try {
     const { ArenaControls } = await import('../src/arena/controls.js')
@@ -478,27 +478,33 @@ test('clearMenuHover strips stale .ar-hover when switching Weapons/Knives tabs a
     assert.equal(knifeBtn.classList.contains('ar-hover'), true)
     assert.equal(controls.hovered, knifeBtn)
 
-    // Switching back to Weapons tab calls clearMenuHover() -> no ghost .ar-hover stays stuck
-    controls.clearMenuHover()
+    // Entering Market or switching tabs suppresses auto-hover even when syncCursor() runs before mouse moves
+    controls.clearMenuHover(true)
     assert.equal(knifeBtn.classList.contains('ar-hover'), false)
     assert.equal(controls.hovered, null)
-
-    // Next cursor sync over a gun card cleanly hovers the gun card
     env.setHit(gunBtn)
     controls.syncCursor()
+    assert.equal(gunBtn.classList.contains('ar-hover'), false, 'must not auto-hover under cursor before pointer moves')
+
+    // Once the player actually moves the mouse, hover activates cleanly on the target button
+    env.win.dispatch('pointermove', { pointerType: 'mouse', movementX: 4, movementY: 0 })
     assert.equal(gunBtn.classList.contains('ar-hover'), true)
 
-    // Crossing an empty gap removes .ar-hover and sends null without crashing
+    // Crossing an empty gap removes .ar-hover cleanly
     env.setHit({ id: 'gap', closest: () => null })
     controls.syncCursor()
     assert.equal(gunBtn.classList.contains('ar-hover'), false)
     assert.deepEqual(hoverLog, ['knife-btn', 'gun-btn', null])
 
-    // Verify fixed-height meta slot + hidden display guards in CSS/DOM prevent vertical jumps
+    // Verify non-collapsing Market layout + specificity guards in CSS/DOM
     const cssSrc = readFileSync(new URL('../src/arena/arena.css', import.meta.url), 'utf8')
     const screenSrc = readFileSync(new URL('../src/arena/screen.js', import.meta.url), 'utf8')
     assert.ok(screenSrc.includes('class="ar-mkt-meta-slot"'), 'inspector uses fixed-height meta slot')
-    assert.ok(screenSrc.includes('class="ar-qk-pill'), 'Weapons dock uses slim melee pill strip')
+    assert.ok(!screenSrc.includes('ar-mkt-knife-rail'), 'Weapons tab stays uncluttered without 10 knife pills')
+    assert.ok(cssSrc.includes('height: min(670px, calc(100dvh - 24px));'), 'desktop Market keeps fixed non-collapsing height')
+    assert.ok(cssSrc.includes('grid-template-rows: repeat(2, minmax(172px, 1fr));'), 'gun cards use explicit non-collapsing grid rows')
+    assert.ok(cssSrc.includes('#ar-loadout button:hover:not(:disabled)'), 'global brightness hover washout is neutralized in Market')
+    assert.ok(cssSrc.includes('#ar-loadout .ar-comp-detail'), 'component detail overrides #arena small specificity')
     assert.ok(cssSrc.includes('.ar-mkt-finishes[hidden] { display: none; }'))
     assert.ok(cssSrc.includes('.ar-mkt-knife-meta[hidden] { display: none; }'))
   } finally {

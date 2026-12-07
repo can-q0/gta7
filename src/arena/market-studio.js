@@ -287,7 +287,7 @@ export class MarketStudio {
       const c = document.createElement('canvas')
       c.width = this.thumbW
       c.height = this.thumbH
-      this.blitToCanvas(this.thumbTarget, c, '#0b1015')
+      this.blitToCanvas(this.thumbTarget, c, '#0a0f14')
       thumbs.set(i, c)
     }
 
@@ -318,7 +318,7 @@ export class MarketStudio {
       const c = document.createElement('canvas')
       c.width = this.thumbW
       c.height = this.thumbH
-      this.blitToCanvas(this.thumbTarget, c, '#0b1015')
+      this.blitToCanvas(this.thumbTarget, c, '#0a0f14')
       thumbs.set(k.id, c)
     }
     this.knifeThumbCache = thumbs

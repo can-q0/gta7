@@ -326,10 +326,13 @@ class ArenaGame {
     if (mktOverlay) {
       mktOverlay.addEventListener('pointerover', (e) => {
         if (!this.marketOpen) return
-        const btn = e.target.closest('button')
+        const btn = e.target.closest('button[data-market-finish]')
         if (btn && btn !== this.lastMarketHoverBtn) {
           this.lastMarketHoverBtn = btn
           this.onMenuHover(btn)
+        } else if (!btn && this.marketHoverFinish) {
+          this.lastMarketHoverBtn = null
+          this.onMenuHover(null)
         }
       })
       mktOverlay.addEventListener('pointerleave', () => {
@@ -337,14 +340,6 @@ class ArenaGame {
         if (this.marketHoverFinish) {
           this.marketHoverFinish = null
           this.refreshMarketInspector()
-        }
-      })
-      mktOverlay.addEventListener('focusin', (e) => {
-        if (!this.marketOpen) return
-        const btn = e.target.closest('button')
-        if (btn && btn !== this.lastMarketHoverBtn) {
-          this.lastMarketHoverBtn = btn
-          this.onMenuHover(btn)
         }
       })
     }
@@ -1989,12 +1984,14 @@ class ArenaGame {
       this.marketHoverFinish = null
       this.lastMarketHoverBtn = null
       this.marketThumbDirty = true
+      this.controls.clearMenuHover?.(true)
       this.view?.marketStudio?.resetDrag?.()
       trackEvent('market_open', {
         map: this.match?.map || this.selectedMap,
         mode: this.matchModeLabel()
       })
     } else {
+      this.controls.clearMenuHover?.(false)
       this.releaseMarketFocus()
     }
     this.refreshMarket()
@@ -2002,40 +1999,11 @@ class ArenaGame {
   }
   onMenuHover(button) {
     if (!this.marketOpen || !this.match || !this.player) return
-    if (!button) {
-      // Crossing gaps between cards or moving to the 3D stage/Equip CTA must NEVER yank the inspected weapon/knife away!
-      if (this.marketHoverFinish) {
-        this.marketHoverFinish = null
-        this.refreshMarketInspector()
-      }
-      return
-    }
-    if (button.dataset.marketKnife) {
-      const kid = sanitizeKnife(button.dataset.marketKnife)
-      const inKnivesTab = this.marketTab === 'knives'
-      if (inKnivesTab) {
-        if (kid !== this.marketInspectKnife) {
-          this.marketInspectKnife = kid
-          this.marketHoverKnife = null
-          this.audio.play('market-hover')
-          this.refreshMarketInspector()
-        }
-      } else if (button.dataset.quickKnife) {
-        if (kid !== this.marketInspectKnife || !this.marketInspectKitKnife) {
-          this.marketInspectKnife = kid
-          this.marketHoverKnife = null
-          this.marketInspectKitKnife = true
-          this.audio.play('market-hover')
-          this.refreshMarketInspector()
-        }
-      }
-      return
-    }
-    if (button.dataset.marketFinish) {
+    // Only finish swatches live-preview on hover; weapon/knife cards are strictly click-selected
+    // so entering the Market or moving between Weapons and Knives never hijacks the inspector.
+    if (button?.dataset?.marketFinish && this.marketTab !== 'knives') {
       const fin = button.dataset.marketFinish
       if (fin !== this.marketHoverFinish) {
-        this.marketInspectKitKnife = false
-        this.marketHoverKnife = null
         this.marketHoverFinish = fin
         this.audio.play('market-hover')
         this.refreshMarketInspector()
@@ -2045,21 +2013,6 @@ class ArenaGame {
     if (this.marketHoverFinish) {
       this.marketHoverFinish = null
       this.refreshMarketInspector()
-    }
-    if (this.marketTab === 'knives') return
-    const rawGun =
-      button.id !== 'ar-inspect-equip'
-        ? (button.dataset.primary ?? button.dataset.inspectGun)
-        : null
-    if (rawGun != null) {
-      const idx = Number(rawGun)
-      if (Number.isFinite(idx) && (idx !== this.marketInspectGun || this.marketInspectKitKnife)) {
-        this.marketInspectKitKnife = false
-        this.marketHoverKnife = null
-        this.marketInspectGun = idx
-        this.audio.play('market-hover')
-        this.refreshMarketInspector()
-      }
     }
   }
   activeMarketKnifePreview() {

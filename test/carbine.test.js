@@ -325,8 +325,8 @@ test('Every firearm and knife exposes distinct Market hardware components and qu
 
   const screenSrc = readFileSync(new URL('../src/arena/screen.js', import.meta.url), 'utf8')
   assert.ok(screenSrc.includes('id="ar-inspect-components"'), 'Market Inspector renders dynamic components grid')
-  assert.ok(screenSrc.includes('id="ar-mkt-knife-rail"'), 'Market main Weapons view includes quick-pick Knife rail')
-  assert.ok(screenSrc.includes('data-knife-cycle="-1"'), 'Quick Knife dock includes prev/next cycle controls')
+  assert.ok(screenSrc.includes('id="ar-kit-knife-btn"'), 'Weapons dock includes quick-switch Knife slot')
+  assert.ok(screenSrc.includes('data-knife-cycle="-1"'), 'Loadout dock includes prev/next knife cycle controls')
   assert.ok(screenSrc.includes('data-knife-filter="unlocked"'), 'Knives gallery includes Unlocked/Locked filter pills')
-  assert.ok(screenSrc.includes('id="ar-kit-primary-btn"'), 'Loadout dock includes live active Primary indicator')
+  assert.ok(screenSrc.includes('class="ar-mkt-meta-slot"'), 'Inspector reserves fixed-height meta slot')
 })
