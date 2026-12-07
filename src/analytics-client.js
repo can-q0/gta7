@@ -2,6 +2,8 @@ import { cloudOrigin, siteOrigin } from '../shared/network.js'
 import { GAME_VERSION } from '../shared/telemetry-schema.js'
 
 const STORAGE_SID = 'ns.telemetry.sid'
+const STORAGE_DID = 'ns.telemetry.did'
+const COOKIE_DID = 'ns_did'
 const FLUSH_INTERVAL_MS = 12000
 const HEARTBEAT_INTERVAL_MS = 30000
 const QUICK_FLUSH_MS = 1800
@@ -30,6 +32,7 @@ let rageWindowStart = 0
 
 const state = {
   sessionId: '',
+  deviceId: '',
   playerKey: '',
   playerName: '',
   entryMode: 'arena',
@@ -39,6 +42,7 @@ const state = {
   browser: '',
   os: '',
   screen: '',
+  hwScreen: '',
   timezone: '',
   language: '',
   gameVersion: GAME_VERSION,
@@ -72,6 +76,50 @@ function randomId() {
     Math.random().toString(36).slice(2, 10) +
     Math.random().toString(36).slice(2, 10)
   ).slice(0, 24)
+}
+
+function readDeviceCookie() {
+  try {
+    if (typeof document === 'undefined' || typeof document.cookie !== 'string') return ''
+    const parts = document.cookie.split(';')
+    for (const part of parts) {
+      const [k, ...rest] = part.trim().split('=')
+      if (k === COOKIE_DID) {
+        const val = decodeURIComponent(rest.join('='))
+        if (/^[a-zA-Z0-9_-]{8,48}$/.test(val)) return val
+      }
+    }
+  } catch {}
+  return ''
+}
+
+function writeDeviceCookie(id) {
+  try {
+    if (typeof document === 'undefined') return
+    const secure = typeof location !== 'undefined' && location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = `${COOKIE_DID}=${encodeURIComponent(id)}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`
+  } catch {}
+}
+
+export function getTelemetryDeviceId() {
+  if (!isBrowser()) return ''
+  try {
+    let existing = ''
+    try {
+      const fromLs = localStorage.getItem(STORAGE_DID)
+      if (fromLs && /^[a-zA-Z0-9_-]{8,48}$/.test(fromLs)) existing = fromLs
+    } catch {}
+    if (!existing) existing = readDeviceCookie()
+    const id = existing || randomId()
+    try {
+      localStorage.setItem(STORAGE_DID, id)
+    } catch {}
+    writeDeviceCookie(id)
+    state.deviceId = id
+    return id
+  } catch {
+    return state.deviceId || ''
+  }
 }
 
 function getOrCreateSessionId() {
@@ -137,6 +185,9 @@ function detectPlatform() {
     const h = Math.round(window.innerHeight || 0)
     const dpr = Math.round((window.devicePixelRatio || 1) * 10) / 10
     if (w && h) state.screen = `${w}x${h}@${dpr}x`
+    const sw = Math.round(window.screen?.width || 0)
+    const sh = Math.round(window.screen?.height || 0)
+    if (sw && sh) state.hwScreen = `${sw}x${sh}@${dpr}x`
 
     try {
       state.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
@@ -284,6 +335,7 @@ export function initTelemetry({ entryMode, playerKey, playerName, quality } = {}
     if (!initialized) {
       initialized = true
       state.sessionId = getOrCreateSessionId()
+      state.deviceId = getTelemetryDeviceId()
       activityAt = Date.now()
       lastUserInputAt = Date.now()
       detectPlatform()
@@ -368,6 +420,7 @@ export function flushTelemetry(useBeacon = false) {
     const events = queue.splice(0, 48)
     const body = JSON.stringify({
       sessionId: state.sessionId || getOrCreateSessionId(),
+      deviceId: state.deviceId || getTelemetryDeviceId(),
       playerKey: state.playerKey,
       playerName: state.playerName,
       entryMode: state.entryMode,
@@ -377,6 +430,7 @@ export function flushTelemetry(useBeacon = false) {
       browser: state.browser,
       os: state.os,
       screen: state.screen,
+      hwScreen: state.hwScreen,
       timezone: state.timezone,
       language: state.language,
       gameVersion: state.gameVersion,

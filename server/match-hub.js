@@ -1384,7 +1384,11 @@ export class MatchHub extends DurableObject {
         if (c.mode === 'competitive') compQueue++
         else if (c.mode === 'friendly') friendlyQueue++
       }
-      const id = c.key || 'anon-' + seen.size
+      const id = c.isAccount
+        ? c.key || 'anon-' + seen.size
+        : c.deviceId
+          ? 'dev:' + c.deviceId
+          : c.key || 'anon-' + seen.size
       const prev = seen.get(id)
       // Prefer in-match > queue > online if the same player has multiple tabs
       const weight = (s) => (s === 'in-match' ? 3 : s === 'queue' ? 2 : 1)
@@ -1915,10 +1919,14 @@ export class MatchHub extends DurableObject {
     const session = this.resolveSessionRow(token)
     const key = session?.player_key || url.searchParams.get('key') || ''
     const rawName = session?.username || url.searchParams.get('name') || ''
+    const rawDid = (url.searchParams.get('did') || '').trim()
+    const deviceId = /^[a-zA-Z0-9_-]{8,48}$/.test(rawDid) ? rawDid : ''
     const profile = validPlayerKey(key) ? this.ensureProfile(key, rawName) : null
     const account = session ? publicAccount(session) : null
     const info = {
       key: profile?.key || '',
+      deviceId,
+      isAccount: !!account,
       name: profile?.name || sanitizeCallsign(rawName, 'Guest'),
       rp: profile?.rp ?? DEFAULT_RP,
       status: 'online',
@@ -1939,7 +1947,8 @@ export class MatchHub extends DurableObject {
     })
     this.analytics.recordServerEvent('hub_connect', {
       playerKey: info.key,
-      playerName: info.name
+      playerName: info.name,
+      deviceId: info.deviceId
     })
     this.broadcastPresence()
     return new Response(null, { status: 101, webSocket: client })
@@ -1961,6 +1970,7 @@ export class MatchHub extends DurableObject {
       if (!validPlayerKey(nextKey)) return
       const profile = this.ensureProfile(nextKey, nextName)
       info.key = profile.key
+      info.isAccount = !!session
       info.name = profile.name
       info.rp = profile.rp
       ws.serializeAttachment(info)

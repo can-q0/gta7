@@ -49,6 +49,7 @@ import { apcConvoyState, blackwaterZoneAt } from '../../shared/blackwater.js'
 import { MapTelemetry, renderMapThumbnail } from './alpine-stats.js'
 import { cloudOrigin, siteOrigin, validCode } from '../../shared/network.js'
 import {
+  getTelemetryDeviceId,
   initTelemetry,
   setTelemetryActivity,
   setTelemetryIdentity,
@@ -781,6 +782,8 @@ class ArenaGame {
     if (this.auth?.token) url.searchParams.set('token', this.auth.token)
     url.searchParams.set('key', this.profile.key)
     url.searchParams.set('name', this.activeCallsign)
+    const did = getTelemetryDeviceId()
+    if (did) url.searchParams.set('did', did)
     let ws
     try {
       ws = new WebSocket(url)

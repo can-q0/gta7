@@ -43,6 +43,176 @@ function computeStreaks(daySet, nowDay) {
   return { current, longest }
 }
 
+export function buildGuestIdentityResolver({
+  profiles = [],
+  accounts = [],
+  playerMeta = [],
+  allSessions = [],
+  allEvents = []
+} = {}) {
+  const accountKeys = new Set()
+  for (const a of accounts) {
+    if (a?.player_key) accountKeys.add(a.player_key)
+  }
+
+  const parent = new Map()
+  const find = (x) => {
+    if (!parent.has(x)) parent.set(x, x)
+    let r = x
+    while (parent.get(r) !== r) r = parent.get(r)
+    let cur = x
+    while (cur !== r) {
+      const next = parent.get(cur)
+      parent.set(cur, r)
+      cur = next
+    }
+    return r
+  }
+  const union = (a, b) => {
+    if (!a || !b) return
+    const ra = find(a)
+    const rb = find(b)
+    if (ra !== rb) parent.set(rb, ra)
+  }
+
+  const profileStats = new Map()
+  for (const p of profiles) {
+    if (!p?.key || accountKeys.has(p.key)) continue
+    find('k:' + p.key)
+    profileStats.set(p.key, {
+      matches: p.matches || 0,
+      lastSeen: p.updated_at || 0,
+      firstSeen: p.updated_at || 0
+    })
+  }
+  const touchKeyStat = (key, ts) => {
+    if (!key || accountKeys.has(key)) return
+    const cur = profileStats.get(key) || { matches: 0, lastSeen: 0, firstSeen: 0 }
+    if (ts > 0) {
+      cur.lastSeen = Math.max(cur.lastSeen, ts)
+      cur.firstSeen = cur.firstSeen ? Math.min(cur.firstSeen, ts) : ts
+    }
+    profileStats.set(key, cur)
+  }
+
+  const linkRow = (key, deviceId, deviceFp, ts = 0) => {
+    const cleanKey = key || ''
+    if (cleanKey && accountKeys.has(cleanKey)) return
+    const kNode = cleanKey ? 'k:' + cleanKey : ''
+    const dNode = deviceId ? 'd:' + deviceId : ''
+    const fNode = deviceFp ? 'f:' + deviceFp : ''
+    if (kNode) {
+      find(kNode)
+      touchKeyStat(cleanKey, ts)
+    }
+    if (dNode) find(dNode)
+    if (fNode) find(fNode)
+    if (kNode && dNode) union(kNode, dNode)
+    if (kNode && fNode) union(kNode, fNode)
+    if (dNode && fNode) union(dNode, fNode)
+  }
+
+  for (const m of playerMeta) {
+    linkRow(m.player_key, m.device_id, m.device_fp, Math.max(m.last_played_at || 0, m.first_seen_at || 0))
+  }
+  for (const s of allSessions) {
+    linkRow(s.player_key, s.device_id, s.device_fp, Math.max(s.last_seen_at || 0, s.started_at || 0))
+  }
+  for (const e of allEvents) {
+    linkRow(e.player_key, e.device_id, e.device_fp, e.at || 0)
+  }
+
+  const components = new Map()
+  for (const node of parent.keys()) {
+    const root = find(node)
+    let comp = components.get(root)
+    if (!comp) {
+      comp = { keys: [], deviceIds: [], deviceFps: [] }
+      components.set(root, comp)
+    }
+    if (node.startsWith('k:')) comp.keys.push(node.slice(2))
+    else if (node.startsWith('d:')) comp.deviceIds.push(node.slice(2))
+    else if (node.startsWith('f:')) comp.deviceFps.push(node.slice(2))
+  }
+
+  const guestKeyToCanonical = new Map()
+  const tokenToCanonical = new Map()
+  const canonicalAliases = new Map()
+
+  for (const comp of components.values()) {
+    let canonical = ''
+    if (comp.keys.length) {
+      comp.keys.sort((a, b) => {
+        const sa = profileStats.get(a) || { matches: 0, lastSeen: 0, firstSeen: 0 }
+        const sb = profileStats.get(b) || { matches: 0, lastSeen: 0, firstSeen: 0 }
+        return (
+          sb.matches - sa.matches ||
+          sb.lastSeen - sa.lastSeen ||
+          (sa.firstSeen || Number.MAX_SAFE_INTEGER) - (sb.firstSeen || Number.MAX_SAFE_INTEGER) ||
+          a.localeCompare(b)
+        )
+      })
+      canonical = comp.keys[0]
+    } else if (comp.deviceIds.length) {
+      comp.deviceIds.sort()
+      canonical = 'dev:' + comp.deviceIds[0]
+    } else if (comp.deviceFps.length) {
+      comp.deviceFps.sort()
+      canonical = 'fp:' + comp.deviceFps[0]
+    }
+    if (!canonical) continue
+    for (const k of comp.keys) guestKeyToCanonical.set(k, canonical)
+    for (const d of comp.deviceIds) tokenToCanonical.set('d:' + d, canonical)
+    for (const f of comp.deviceFps) tokenToCanonical.set('f:' + f, canonical)
+    canonicalAliases.set(canonical, {
+      canonical,
+      keys: comp.keys,
+      deviceIds: comp.deviceIds,
+      deviceFps: comp.deviceFps
+    })
+  }
+
+  const canonicalForKey = (playerKey) => {
+    if (!playerKey) return ''
+    if (accountKeys.has(playerKey)) return playerKey
+    return guestKeyToCanonical.get(playerKey) || playerKey
+  }
+
+  const canonicalForRow = (row) => {
+    if (!row) return ''
+    if (row.player_key) {
+      if (accountKeys.has(row.player_key)) return row.player_key
+      return guestKeyToCanonical.get(row.player_key) || row.player_key
+    }
+    if (row.device_id) {
+      const hit = tokenToCanonical.get('d:' + row.device_id)
+      if (hit) return hit
+      return 'dev:' + row.device_id
+    }
+    if (row.device_fp) {
+      const hit = tokenToCanonical.get('f:' + row.device_fp)
+      if (hit) return hit
+      return 'fp:' + row.device_fp
+    }
+    return row.session_id ? `anon:${row.session_id}` : ''
+  }
+
+  const aliasesFor = (key) => {
+    if (!key) return { canonical: '', keys: [], deviceIds: [], deviceFps: [] }
+    const canonical = canonicalForKey(key)
+    const found = canonicalAliases.get(canonical)
+    if (found) return found
+    return { canonical, keys: [canonical], deviceIds: [], deviceFps: [] }
+  }
+
+  return {
+    accountKeys,
+    canonicalForKey,
+    canonicalForRow,
+    aliasesFor
+  }
+}
+
 export function buildPlayerRollups({
   profiles,
   accounts,
@@ -52,30 +222,48 @@ export function buildPlayerRollups({
   allEvents,
   transactions,
   subscriptions,
+  resolver: suppliedResolver,
   now
 }) {
+  const resolver =
+    suppliedResolver ||
+    buildGuestIdentityResolver({ profiles, accounts, playerMeta, allSessions, allEvents })
+
   const acctByKey = new Map()
   for (const a of accounts) acctByKey.set(a.player_key, a)
 
-  const metaByKey = new Map()
-  for (const m of playerMeta) metaByKey.set(m.player_key, m)
+  const profilesByKey = new Map()
+  for (const p of profiles) {
+    const ck = resolver.canonicalForKey(p.key)
+    if (!profilesByKey.has(ck)) profilesByKey.set(ck, [])
+    profilesByKey.get(ck).push(p)
+  }
+
+  const metasByKey = new Map()
+  for (const m of playerMeta) {
+    const ck = resolver.canonicalForKey(m.player_key)
+    if (!metasByKey.has(ck)) metasByKey.set(ck, [])
+    metasByKey.get(ck).push(m)
+  }
 
   const sessByKey = new Map()
   for (const s of allSessions) {
-    const k = s.player_key || `anon:${s.session_id}`
+    const k = resolver.canonicalForRow(s)
+    if (!k) continue
     if (!sessByKey.has(k)) sessByKey.set(k, [])
     sessByKey.get(k).push(s)
   }
 
   const histByKey = new Map()
   for (const h of allHistory) {
-    if (!histByKey.has(h.player_key)) histByKey.set(h.player_key, [])
-    histByKey.get(h.player_key).push(h)
+    const ck = resolver.canonicalForKey(h.player_key)
+    if (!histByKey.has(ck)) histByKey.set(ck, [])
+    histByKey.get(ck).push(h)
   }
 
   const evByKey = new Map()
   for (const e of allEvents) {
-    const k = e.player_key || (e.session_id ? `anon:${e.session_id}` : '')
+    const k = resolver.canonicalForRow(e)
     if (!k) continue
     if (!evByKey.has(k)) evByKey.set(k, [])
     evByKey.get(k).push(e)
@@ -84,29 +272,41 @@ export function buildPlayerRollups({
   const txByKey = new Map()
   for (const tx of transactions) {
     if (!tx.player_key) continue
-    if (!txByKey.has(tx.player_key)) txByKey.set(tx.player_key, [])
-    txByKey.get(tx.player_key).push(tx)
+    const ck = resolver.canonicalForKey(tx.player_key)
+    if (!txByKey.has(ck)) txByKey.set(ck, [])
+    txByKey.get(ck).push(tx)
   }
 
   const subByKey = new Map()
   for (const sub of subscriptions) {
     if (!sub.player_key) continue
-    if (!subByKey.has(sub.player_key)) subByKey.set(sub.player_key, [])
-    subByKey.get(sub.player_key).push(sub)
+    const ck = resolver.canonicalForKey(sub.player_key)
+    if (!subByKey.has(ck)) subByKey.set(ck, [])
+    subByKey.get(ck).push(sub)
   }
 
   const allKeys = new Set()
-  for (const p of profiles) allKeys.add(p.key)
+  for (const p of profiles) allKeys.add(resolver.canonicalForKey(p.key))
   for (const a of accounts) allKeys.add(a.player_key)
-  for (const m of playerMeta) allKeys.add(m.player_key)
+  for (const m of playerMeta) allKeys.add(resolver.canonicalForKey(m.player_key))
 
   const nowDay = dayKey(now)
   const rollups = []
 
   for (const key of allKeys) {
-    const profile = profiles.find((p) => p.key === key) || null
+    const groupProfiles = profilesByKey.get(key) || []
+    const profile =
+      groupProfiles.find((p) => p.key === key) ||
+      [...groupProfiles].sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))[0] ||
+      null
     const account = acctByKey.get(key) || null
-    const meta = metaByKey.get(key) || null
+    const groupMetas = metasByKey.get(key) || []
+    const meta =
+      [...groupMetas].sort(
+        (a, b) =>
+          Math.max(b.last_played_at || 0, b.first_seen_at || 0) -
+          Math.max(a.last_played_at || 0, a.first_seen_at || 0)
+      )[0] || null
     const sessions = (sessByKey.get(key) || []).sort((a, b) => a.started_at - b.started_at)
     const history = (histByKey.get(key) || []).sort((a, b) => a.at - b.at)
     const events = (evByKey.get(key) || []).sort((a, b) => a.at - b.at)
@@ -172,42 +372,59 @@ export function buildPlayerRollups({
 
     for (const h of history) activeDays.add(dayKey(h.at))
 
+    const earliestMetaSeen = Math.min(...groupMetas.map((m) => m.first_seen_at).filter((t) => t > 0))
+    const earliestMetaPlayed = Math.min(...groupMetas.map((m) => m.first_played_at).filter((t) => t > 0))
+    const earliestMetaCompleted = Math.min(
+      ...groupMetas.map((m) => m.first_completed_match_at).filter((t) => t > 0)
+    )
+    const latestMetaPlayed = Math.max(0, ...groupMetas.map((m) => m.last_played_at || 0))
+    const latestMetaLogin = Math.max(0, ...groupMetas.map((m) => m.last_login_at || 0))
+    const earliestProfileUpdated = Math.min(...groupProfiles.map((p) => p.updated_at).filter((t) => t > 0))
+    const latestProfileUpdated = Math.max(0, ...groupProfiles.map((p) => p.updated_at || 0))
+
     const createdAt =
       Math.min(
         ...[
           account?.created_at,
-          meta?.first_seen_at,
+          Number.isFinite(earliestMetaSeen) ? earliestMetaSeen : 0,
           sessions[0]?.started_at,
           history[0]?.at,
-          profile?.updated_at
+          Number.isFinite(earliestProfileUpdated) ? earliestProfileUpdated : 0
         ].filter((t) => Number.isFinite(t) && t > 0)
       ) || now
 
     const firstPlayedAt =
-      meta?.first_played_at ||
+      (Number.isFinite(earliestMetaPlayed) ? earliestMetaPlayed : 0) ||
       history[0]?.at ||
       events.find((e) => e.event === 'match_start')?.at ||
       0
 
     const firstCompletedAt =
-      meta?.first_completed_match_at ||
+      (Number.isFinite(earliestMetaCompleted) ? earliestMetaCompleted : 0) ||
       history[0]?.at ||
       events.find((e) => e.event === 'match_complete')?.at ||
       0
 
     const lastSeenAt = Math.max(
       account?.last_login_at || 0,
-      meta?.last_played_at || 0,
+      latestMetaPlayed,
+      latestMetaLogin,
       sessions.at(-1)?.last_seen_at || 0,
       history.at(-1)?.at || 0,
-      profile?.updated_at || 0
+      latestProfileUpdated
     )
 
     const daysSinceLast = lastSeenAt ? Math.max(0, Math.floor((now - lastSeenAt) / DAY_MS)) : 999
     const accountAgeDays = Math.max(0, Math.floor((now - createdAt) / DAY_MS))
 
+    const mergedMatches = groupProfiles.reduce((s, p) => s + (p.matches || 0), 0)
+    const mergedWins = groupProfiles.reduce((s, p) => s + (p.wins || 0), 0)
+    const mergedLosses = groupProfiles.reduce((s, p) => s + (p.losses || 0), 0)
+    const mergedDraws = groupProfiles.reduce((s, p) => s + (p.draws || 0), 0)
+    const mergedFrags = groupProfiles.reduce((s, p) => s + (p.frags || 0), 0)
+    const mergedDeaths = groupProfiles.reduce((s, p) => s + (p.deaths || 0), 0)
     const totalMatches = Math.max(
-      profile?.matches || 0,
+      mergedMatches,
       history.length,
       sessions.reduce((s, r) => s + (r.matches_played || 0), 0)
     )
@@ -371,7 +588,7 @@ export function buildPlayerRollups({
     const latestSess = sessions.at(-1)
     const rp = profile?.rp ?? 1000
     const rank = rankForRp(rp)
-    const peakRp = profile?.peak_rp ?? rp
+    const peakRp = Math.max(rp, ...groupProfiles.map((p) => p.peak_rp ?? p.rp ?? rp))
     const accountType = !account ? 'guest' : account.clerk_user_id ? 'clerk' : 'local'
     const emailVerified = Boolean(account?.email_verified)
     const acctStatus = meta?.account_status || 'active'
@@ -423,11 +640,11 @@ export function buildPlayerRollups({
       rankLabel: rank.label,
       rankColor: rank.color,
       matches: totalMatches,
-      wins: profile?.wins || 0,
-      losses: profile?.losses || 0,
-      draws: profile?.draws || 0,
-      frags: profile?.frags || 0,
-      deaths: profile?.deaths || 0,
+      wins: mergedWins,
+      losses: mergedLosses,
+      draws: mergedDraws,
+      frags: mergedFrags,
+      deaths: mergedDeaths,
       playtimeSec,
       gameplaySec,
       queueSec,
@@ -483,7 +700,7 @@ export function buildPlayerRollups({
   return rollups
 }
 
-export function computeGlobalMetrics({ rollups, allSessions, allEvents, since, now }) {
+export function computeGlobalMetrics({ rollups, allSessions, allEvents, resolver, since, now }) {
   const registeredUsers = rollups.filter((r) => r.hasAccount).length || rollups.length
   const totalProfiles = rollups.length
   const activatedPlayers = rollups.filter((r) => r.activated).length
@@ -493,7 +710,10 @@ export function computeGlobalMetrics({ rollups, allSessions, allEvents, since, n
   const uniqueInWindow = (start, end = now + 1) => {
     const set = new Set()
     for (const s of allSessions) {
-      if (s.last_seen_at >= start && s.last_seen_at < end) set.add(s.player_key || s.session_id)
+      if (s.last_seen_at >= start && s.last_seen_at < end) {
+        const ck = resolver ? resolver.canonicalForRow(s) : s.player_key || s.session_id
+        if (ck) set.add(ck)
+      }
     }
     for (const r of rollups) {
       if (r.lastSeenAt >= start && r.lastSeenAt < end) set.add(r.key)
@@ -562,7 +782,7 @@ export function computeGlobalMetrics({ rollups, allSessions, allEvents, since, n
   }
 }
 
-export function computePlaytimeAnalytics({ sessRows, allSessions, rollups, allHistory, now }) {
+export function computePlaytimeAnalytics({ sessRows, allSessions, rollups, allHistory, resolver, now }) {
   const durations = sessRows.map((s) => s.duration_sec || 0)
   const lifetimePlaytimeSec = allSessions.reduce((s, r) => s + (r.duration_sec || 0), 0)
   const lifetimeGameplaySec = allSessions.reduce((s, r) => s + (r.gameplay_sec || 0), 0)
@@ -610,7 +830,7 @@ export function computePlaytimeAnalytics({ sessRows, allSessions, rollups, allHi
   const sessGaps = []
   const byPlayer = new Map()
   for (const s of allSessions) {
-    const k = s.player_key || s.session_id
+    const k = resolver ? resolver.canonicalForRow(s) : s.player_key || s.session_id
     if (!byPlayer.has(k)) byPlayer.set(k, [])
     byPlayer.get(k).push(s)
   }

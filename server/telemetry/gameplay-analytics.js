@@ -124,18 +124,32 @@ export function computeRealtimeActivity({ presence, concurrencyRows, rollups, no
   }
 }
 
-export function computeOnboardingFunnel({ sessRows, evRows, rollups, allHistory }) {
+export function computeOnboardingFunnel({ sessRows, evRows, rollups, allHistory, resolver }) {
+  const userOf = (row) => (resolver ? resolver.canonicalForRow(row) : row.player_key || row.session_id)
   const countSessEvent = (names) => {
     const set = new Set()
     for (const e of evRows) {
-      if (names.includes(e.event)) set.add(e.player_key || e.session_id)
+      if (names.includes(e.event)) {
+        const id = userOf(e)
+        if (id) set.add(id)
+      }
+    }
+    return set.size
+  }
+  const uniqueSessionUsers = (pred = null) => {
+    const set = new Set()
+    for (const s of sessRows) {
+      if (!pred || pred(s)) {
+        const id = userOf(s)
+        if (id) set.add(id)
+      }
     }
     return set.size
   }
 
-  const gameOpened = Math.max(sessRows.length, countSessEvent(['page_load', 'session_start']))
+  const gameOpened = Math.max(uniqueSessionUsers(), countSessEvent(['page_load', 'session_start']))
   const landingViewed = Math.max(
-    sessRows.filter((s) => s.reached_home).length,
+    uniqueSessionUsers((s) => s.reached_home),
     countSessEvent(['arena_enter', 'city_enter', 'page_view'])
   )
   const regStarted = countSessEvent(['registration_started'])
@@ -167,17 +181,17 @@ export function computeOnboardingFunnel({ sessRows, evRows, rollups, allHistory 
   }
 
   const firstQueueStarted = Math.max(
-    sessRows.filter((s) => s.reached_queue_or_room).length,
+    uniqueSessionUsers((s) => s.reached_queue_or_room),
     countSessEvent(['queue_start', 'queue_join', 'room_create', 'room_join'])
   )
   const firstQueueCancelled = countSessEvent(['queue_cancel'])
   const firstMatchFound = countSessEvent(['match_found', 'queue_matched'])
   const firstMatchStarted = Math.max(
-    sessRows.filter((s) => s.reached_match_start).length,
+    uniqueSessionUsers((s) => s.reached_match_start),
     countSessEvent(['match_start'])
   )
   const firstMatchCompleted = Math.max(
-    sessRows.filter((s) => s.reached_match_done).length,
+    uniqueSessionUsers((s) => s.reached_match_done),
     rollups.filter((r) => r.matches >= 1).length
   )
   const firstMatchAbandoned = countSessEvent(['match_abandoned'])
@@ -213,8 +227,8 @@ export function computeOnboardingFunnel({ sessRows, evRows, rollups, allHistory 
   // First-session stats
   const firstSessByPlayer = new Map()
   for (const s of [...sessRows].sort((a, b) => a.started_at - b.started_at)) {
-    const k = s.player_key || s.session_id
-    if (!firstSessByPlayer.has(k)) firstSessByPlayer.set(k, s)
+    const k = userOf(s)
+    if (k && !firstSessByPlayer.has(k)) firstSessByPlayer.set(k, s)
   }
   const firstSessions = [...firstSessByPlayer.values()]
   const totalBase = Math.max(1, rollups.length || gameOpened)

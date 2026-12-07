@@ -340,3 +340,267 @@ test('25-domain Admin telemetry platform works end-to-end across ingest, funnels
   const jsonExport = await jsonExportRes.json()
   assert.equal(jsonExport.domainsCatalog.length, 25)
 })
+
+test('Guest users on the same device collapse into 1 user across telemetry metrics while registered accounts stay distinct', async (t) => {
+  const runtime = await localRooms()
+  const sockets = []
+  t.after(async () => {
+    await Promise.all(
+      sockets.map(
+        (ws) =>
+          new Promise((resolve) => {
+            if (ws.readyState !== WebSocket.OPEN) return resolve()
+            ws.addEventListener('close', resolve, { once: true })
+            ws.close(1000)
+          })
+      )
+    )
+    await runtime.dispose()
+  })
+
+  const base = (await runtime.ready).origin
+  const wsBase = base.replace('http:', 'ws:')
+  const now = Date.now()
+  const postBatch = async (body, headers = {}) => {
+    const res = await fetch(`${base}/api/telemetry/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body)
+    })
+    assert.equal(res.status, 202)
+    return res.json()
+  }
+  const connectHub = (qs) =>
+    new Promise((resolve, reject) => {
+      const ws = new WebSocket(`${wsBase}/api/hub/socket?${qs}`)
+      sockets.push(ws)
+      const timer = setTimeout(() => reject(new Error('hub ws timeout')), 5000)
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data)
+        if (m.t === 'presence') {
+          clearTimeout(timer)
+          resolve({ ws, presence: m })
+        }
+      }
+      ws.onerror = (err) => {
+        clearTimeout(timer)
+        reject(err)
+      }
+    })
+
+  // 1. Same device (shared deviceId + IP/hardware fingerprint) connects as TWO different guest keys on MatchHub WS
+  const guestA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  const guestB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+  const guestIncognito = 'cccccccccccccccccccccccccccccccc'
+  const otherDeviceGuest = 'dddddddddddddddddddddddddddddddd'
+  const sharedDid = 'dev_macbook_primary_001'
+  const sharedIpHeaders = { 'CF-Connecting-IP': '198.51.100.42' }
+
+  await connectHub(`key=${guestA}&name=GuestOne&did=${sharedDid}`)
+  const secondConn = await connectHub(`key=${guestB}&name=GuestTwo&did=${sharedDid}`)
+  assert.equal(
+    secondConn.presence.activeUsers,
+    1,
+    'two guest sockets on the same deviceId count as 1 active user in live presence'
+  )
+
+  // 2. Same device generates 4 separate sessions:
+  //    - guestA (Arena, sharedDid + sharedIP)
+  //    - guestB (Arena after reset, sharedDid + sharedIP)
+  //    - anonymous City session (no playerKey, sharedDid + sharedIP)
+  //    - guestIncognito (Incognito: DIFFERENT deviceId, SAME IP + macOS + hwScreen + timezone!)
+  await postBatch(
+    {
+      sessionId: 'sess_same_dev_01',
+      deviceId: sharedDid,
+      playerKey: guestA,
+      playerName: 'GuestOne',
+      entryMode: 'arena',
+      device: 'desktop',
+      os: 'macOS',
+      browser: 'Chrome',
+      screen: '1280x720@2x',
+      hwScreen: '1440x900@2x',
+      timezone: 'Europe/Istanbul',
+      language: 'en-US',
+      events: [
+        { event: 'page_load', at: now - 50000 },
+        { event: 'arena_enter', map: 'drydock', at: now - 49000 },
+        { event: 'heartbeat', meta: { menuSec: 25 }, at: now - 45000 }
+      ]
+    },
+    sharedIpHeaders
+  )
+
+  await postBatch(
+    {
+      sessionId: 'sess_same_dev_02',
+      deviceId: sharedDid,
+      playerKey: guestB,
+      playerName: 'GuestTwo',
+      entryMode: 'arena',
+      device: 'desktop',
+      os: 'macOS',
+      browser: 'Chrome',
+      screen: '1200x680@2x',
+      hwScreen: '1440x900@2x',
+      timezone: 'Europe/Istanbul',
+      language: 'en-US',
+      events: [
+        { event: 'page_load', at: now - 40000 },
+        { event: 'arena_enter', map: 'alpine', at: now - 39000 },
+        { event: 'heartbeat', meta: { menuSec: 30 }, at: now - 35000 }
+      ]
+    },
+    sharedIpHeaders
+  )
+
+  await postBatch(
+    {
+      sessionId: 'sess_same_dev_city_03',
+      deviceId: sharedDid,
+      entryMode: 'city',
+      device: 'desktop',
+      os: 'macOS',
+      browser: 'Chrome',
+      screen: '1280x720@2x',
+      hwScreen: '1440x900@2x',
+      timezone: 'Europe/Istanbul',
+      language: 'en-US',
+      events: [
+        { event: 'page_load', at: now - 30000 },
+        { event: 'city_enter', mode: 'city', at: now - 29000 }
+      ]
+    },
+    sharedIpHeaders
+  )
+
+  await postBatch(
+    {
+      sessionId: 'sess_same_dev_incog_04',
+      deviceId: 'dev_incognito_ephemeral_99',
+      playerKey: guestIncognito,
+      playerName: 'GuestIncog',
+      entryMode: 'arena',
+      device: 'desktop',
+      os: 'macOS',
+      browser: 'Safari',
+      screen: '1320x740@2x',
+      hwScreen: '1440x900@2x',
+      timezone: 'Europe/Istanbul',
+      language: 'en-US',
+      events: [
+        { event: 'page_load', at: now - 20000 },
+        { event: 'arena_enter', map: 'blackwater', at: now - 19000 }
+      ]
+    },
+    sharedIpHeaders
+  )
+
+  // 3. A genuinely different device (mobile phone on different IP) SHOULD count as a 2nd distinct guest user
+  await postBatch(
+    {
+      sessionId: 'sess_other_phone_05',
+      deviceId: 'dev_iphone_other_002',
+      playerKey: otherDeviceGuest,
+      playerName: 'PhoneGuest',
+      entryMode: 'arena',
+      device: 'mobile',
+      os: 'iOS',
+      browser: 'Safari',
+      screen: '390x844@3x',
+      hwScreen: '390x844@3x',
+      timezone: 'America/New_York',
+      language: 'en-US',
+      events: [
+        { event: 'page_load', at: now - 15000 },
+        { event: 'arena_enter', map: 'drydock', at: now - 14000 }
+      ]
+    },
+    { 'CF-Connecting-IP': '203.0.113.77' }
+  )
+
+  // 4. Two registered accounts on the EXACT SAME device must remain 2 distinct users
+  const reg1 = await fetch(`${base}/api/hub/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: 'SharedPcAlice',
+      email: 'alice.shared@example.com',
+      password: 'Password123!'
+    })
+  })
+  assert.equal(reg1.status, 201)
+  const acct1 = (await reg1.json()).account
+
+  const reg2 = await fetch(`${base}/api/hub/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: 'SharedPcBob',
+      email: 'bob.shared@example.com',
+      password: 'Password123!'
+    })
+  })
+  assert.equal(reg2.status, 201)
+  const acct2 = (await reg2.json()).account
+
+  await postBatch(
+    {
+      sessionId: 'sess_acct1_same_dev',
+      deviceId: sharedDid,
+      playerKey: acct1.playerKey,
+      playerName: acct1.username,
+      entryMode: 'arena',
+      device: 'desktop',
+      os: 'macOS',
+      browser: 'Chrome',
+      hwScreen: '1440x900@2x',
+      timezone: 'Europe/Istanbul',
+      language: 'en-US',
+      events: [{ event: 'page_load', at: now - 10000 }]
+    },
+    sharedIpHeaders
+  )
+  await postBatch(
+    {
+      sessionId: 'sess_acct2_same_dev',
+      deviceId: sharedDid,
+      playerKey: acct2.playerKey,
+      playerName: acct2.username,
+      entryMode: 'arena',
+      device: 'desktop',
+      os: 'macOS',
+      browser: 'Chrome',
+      hwScreen: '1440x900@2x',
+      timezone: 'Europe/Istanbul',
+      language: 'en-US',
+      events: [{ event: 'page_load', at: now - 8000 }]
+    },
+    sharedIpHeaders
+  )
+
+  // 5. Verify telemetry overview:
+  //    - 7 total sessions (4 same-device guest + 1 other-device guest + 2 registered accounts)
+  //    - ONLY 2 guest users (same-device guests merged into 1, other phone = 1)
+  //    - 2 distinct registered accounts = 4 total unique users (NOT 7!)
+  const ovRes = await fetch(`${base}/api/admin/overview?range=7d`)
+  assert.equal(ovRes.status, 200)
+  const ov = await ovRes.json()
+
+  assert.equal(ov.kpis.activeSessions, 7, 'all 7 sessions are still tracked')
+  assert.equal(ov.kpis.uniquePlayers, 4, '4 same-device guest sessions collapse to 1 unique player (+ 1 other guest + 2 accounts = 4)')
+  assert.equal(ov.kpis.dau, 4, 'DAU counts 4 unique users instead of 7')
+  assert.equal(ov.kpis.wau, 4, 'WAU counts 4 unique users')
+  assert.equal(ov.kpis.mau, 4, 'MAU counts 4 unique users')
+  assert.equal(ov.kpis.totalProfiles, 4, 'totalProfiles collapses same-device guests to 1')
+  assert.equal(ov.accountFunnel.summary.guestCount, 2, 'guestCount counts 2 unique guest devices (not 4 guest identities)')
+  assert.equal(ov.accountFunnel.summary.accountCount, 2, 'both registered accounts on the same device remain distinct')
+  assert.equal(ov.accountFunnel.steps[0].count, 4, 'All Players & Guests funnel step counts 4 unique users')
+
+  // 6. Inspecting ANY merged guest alias key returns the combined 4 sessions across that device!
+  const detailRes = await fetch(`${base}/api/admin/player?key=${guestB}`)
+  assert.equal(detailRes.status, 200)
+  const detail = await detailRes.json()
+  assert.equal(detail.summary.sessions, 4, 'Player Inspector combines all 4 same-device guest sessions')
+})

@@ -22,6 +22,7 @@ import {
   topEntries
 } from '../shared/telemetry-schema.js'
 import {
+  buildGuestIdentityResolver,
   buildPlayerRollups,
   computeChurnAndSegments,
   computeGlobalMetrics,
@@ -299,16 +300,34 @@ export class AnalyticsStore {
       ['disconnects', 'INTEGER NOT NULL DEFAULT 0'],
       ['reconnects', 'INTEGER NOT NULL DEFAULT 0'],
       ['pages_json', "TEXT NOT NULL DEFAULT '{}'"],
-      ['invited_by', "TEXT NOT NULL DEFAULT ''"]
+      ['invited_by', "TEXT NOT NULL DEFAULT ''"],
+      ['device_id', "TEXT NOT NULL DEFAULT ''"],
+      ['device_fp', "TEXT NOT NULL DEFAULT ''"]
     ]
     for (const [col, def] of sessionCols) this.ensureColumn('analytics_sessions', col, def)
 
     const eventCols = [
       ['game_version', `TEXT NOT NULL DEFAULT '${GAME_VERSION}'`],
       ['region', "TEXT NOT NULL DEFAULT ''"],
-      ['country', "TEXT NOT NULL DEFAULT ''"]
+      ['country', "TEXT NOT NULL DEFAULT ''"],
+      ['device_id', "TEXT NOT NULL DEFAULT ''"],
+      ['device_fp', "TEXT NOT NULL DEFAULT ''"]
     ]
     for (const [col, def] of eventCols) this.ensureColumn('analytics_events', col, def)
+
+    const metaCols = [
+      ['device_id', "TEXT NOT NULL DEFAULT ''"],
+      ['device_fp', "TEXT NOT NULL DEFAULT ''"]
+    ]
+    for (const [col, def] of metaCols) this.ensureColumn('analytics_player_meta', col, def)
+    try {
+      this.sql.exec(`
+        CREATE INDEX IF NOT EXISTS idx_as_device ON analytics_sessions(device_id);
+        CREATE INDEX IF NOT EXISTS idx_as_device_fp ON analytics_sessions(device_fp);
+        CREATE INDEX IF NOT EXISTS idx_apm_device ON analytics_player_meta(device_id);
+        CREATE INDEX IF NOT EXISTS idx_apm_device_fp ON analytics_player_meta(device_fp);
+      `)
+    } catch {}
 
     const matchCols = [
       ['match_id', "TEXT NOT NULL DEFAULT ''"],
@@ -399,8 +418,9 @@ export class AnalyticsStore {
            player_key, first_seen_at, first_login_at, first_played_at, first_completed_match_at,
            last_login_at, last_played_at, country, region, timezone, language,
            device, os, browser, game_version, account_status, tier_status, invited_by,
-           tutorial_status, tutorial_ms, currency_earned, currency_spent, currency_balance
-         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           tutorial_status, tutorial_ms, currency_earned, currency_spent, currency_balance,
+           device_id, device_fp
+         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         playerKey,
         patch.firstSeenAt || now,
         patch.firstLoginAt || 0,
@@ -423,7 +443,9 @@ export class AnalyticsStore {
         num(patch.tutorialMs, 0, 3600000, 0),
         num(patch.currencyEarnedDelta, 0, 1e9, 0),
         num(patch.currencySpentDelta, 0, 1e9, 0),
-        Math.max(0, num(patch.currencyEarnedDelta, 0, 1e9, 0) - num(patch.currencySpentDelta, 0, 1e9, 0))
+        Math.max(0, num(patch.currencyEarnedDelta, 0, 1e9, 0) - num(patch.currencySpentDelta, 0, 1e9, 0)),
+        str(patch.deviceId, 64),
+        str(patch.deviceFp, 64)
       )
       return
     }
@@ -451,7 +473,9 @@ export class AnalyticsStore {
          tutorial_ms = CASE WHEN ? > 0 THEN ? ELSE tutorial_ms END,
          currency_earned = ?,
          currency_spent = ?,
-         currency_balance = ?
+         currency_balance = ?,
+         device_id = COALESCE(NULLIF(?, ''), device_id),
+         device_fp = COALESCE(NULLIF(?, ''), device_fp)
        WHERE player_key = ?`,
       patch.firstLoginAt || 0,
       patch.firstLoginAt || 0,
@@ -481,6 +505,8 @@ export class AnalyticsStore {
       earned,
       spent,
       Math.max(0, earned - spent),
+      str(patch.deviceId, 64),
+      str(patch.deviceFp, 64),
       playerKey
     )
   }
@@ -510,6 +536,8 @@ export class AnalyticsStore {
     if (!sessionId) return { ok: false, accepted: 0 }
     const playerKey = str(payload.playerKey, 64)
     const playerName = str(payload.playerName, 32)
+    const deviceId = str(payload.deviceId, 64)
+    const deviceFp = str(geo.deviceFp || payload.deviceFp || '', 64)
     const entryMode = payload.entryMode === 'city' ? 'city' : 'arena'
     const referrer = str(payload.referrer, 96)
     const device = ['mobile', 'tablet', 'desktop'].includes(payload.device) ? payload.device : 'desktop'
@@ -756,8 +784,8 @@ export class AnalyticsStore {
       }
 
       this.sql.exec(
-        `INSERT INTO analytics_events(at, session_id, player_key, player_name, event, source, map, mode, value, meta, game_version, region, country)
-         VALUES(?, ?, ?, ?, ?, 'client', ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO analytics_events(at, session_id, player_key, player_name, event, source, map, mode, value, meta, game_version, region, country, device_id, device_fp)
+         VALUES(?, ?, ?, ?, ?, 'client', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         at,
         sessionId,
         playerKey,
@@ -769,7 +797,9 @@ export class AnalyticsStore {
         metaStr,
         gameVersion,
         region,
-        country
+        country,
+        deviceId,
+        deviceFp
       )
       accepted++
     }
@@ -787,8 +817,9 @@ export class AnalyticsStore {
          rounds_played, matches_played, avg_fps, min_fps, fps_samples, quality, last_map, last_mode,
          region, timezone, language, game_version, gameplay_sec, queue_sec, menu_sec, inactive_sec,
          end_reason, load_ms, tti_ms, avg_latency_ms, max_latency_ms, jitter_ms, latency_samples,
-         fps_drops, memory_mb, js_errors, crashes, disconnects, reconnects, pages_json, invited_by
-       ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         fps_drops, memory_mb, js_errors, crashes, disconnects, reconnects, pages_json, invited_by,
+         device_id, device_fp
+       ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(session_id) DO UPDATE SET
          player_key = CASE WHEN excluded.player_key != '' THEN excluded.player_key ELSE player_key END,
          player_name = CASE WHEN excluded.player_name != '' THEN excluded.player_name ELSE player_name END,
@@ -830,7 +861,9 @@ export class AnalyticsStore {
          disconnects = excluded.disconnects,
          reconnects = excluded.reconnects,
          pages_json = excluded.pages_json,
-         invited_by = CASE WHEN excluded.invited_by != '' THEN excluded.invited_by ELSE invited_by END`,
+         invited_by = CASE WHEN excluded.invited_by != '' THEN excluded.invited_by ELSE invited_by END,
+         device_id = CASE WHEN excluded.device_id != '' THEN excluded.device_id ELSE device_id END,
+         device_fp = CASE WHEN excluded.device_fp != '' THEN excluded.device_fp ELSE device_fp END`,
       sessionId,
       playerKey,
       playerName,
@@ -879,7 +912,9 @@ export class AnalyticsStore {
       disconnects,
       reconnects,
       JSON.stringify(pagesMap),
-      invitedBy
+      invitedBy,
+      deviceId,
+      deviceFp
     )
 
     if (playerKey) {
@@ -904,7 +939,9 @@ export class AnalyticsStore {
           tutorialStatus,
           tutorialMs,
           currencyEarnedDelta,
-          currencySpentDelta
+          currencySpentDelta,
+          deviceId,
+          deviceFp
         },
         now
       )
@@ -948,9 +985,11 @@ export class AnalyticsStore {
     const playerKey = str(data.playerKey, 64)
     const country = str(data.country, 8).toUpperCase()
     const region = str(data.region, 48)
+    const deviceId = str(data.deviceId, 64)
+    const deviceFp = str(data.deviceFp, 64)
     this.sql.exec(
-      `INSERT INTO analytics_events(at, session_id, player_key, player_name, event, source, map, mode, value, meta, game_version, region, country)
-       VALUES(?, ?, ?, ?, ?, 'server', ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO analytics_events(at, session_id, player_key, player_name, event, source, map, mode, value, meta, game_version, region, country, device_id, device_fp)
+       VALUES(?, ?, ?, ?, ?, 'server', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       now,
       str(data.sessionId, 48),
       playerKey,
@@ -962,10 +1001,12 @@ export class AnalyticsStore {
       safeMeta(data.meta),
       str(data.gameVersion, 24) || GAME_VERSION,
       region,
-      country
+      country,
+      deviceId,
+      deviceFp
     )
     if (playerKey) {
-      const patch = { country, region }
+      const patch = { country, region, deviceId, deviceFp }
       if (event === 'login' || event === 'registration_completed') {
         patch.firstLoginAt = now
         patch.lastLoginAt = now
@@ -1370,6 +1411,15 @@ export class AnalyticsStore {
     const tournamentRows = this.safeQuery('SELECT * FROM analytics_tournaments ORDER BY at DESC LIMIT 500')
     const apiRows = this.safeQuery('SELECT * FROM analytics_api_metrics ORDER BY hour_key DESC LIMIT 720')
 
+    // Deduplicate same-device guests into a single canonical guest identity across all telemetry metrics
+    const resolver = buildGuestIdentityResolver({
+      profiles,
+      accounts,
+      playerMeta,
+      allSessions,
+      allEvents
+    })
+
     // Build unified player rollups for Domains 1, 2, 5, 6, 8, 11
     const rollups = buildPlayerRollups({
       profiles,
@@ -1380,16 +1430,17 @@ export class AnalyticsStore {
       allEvents,
       transactions,
       subscriptions,
+      resolver,
       now
     })
 
     // Compute all 25 domains
-    const globalMetrics = computeGlobalMetrics({ rollups, allSessions, allEvents, since, now })
+    const globalMetrics = computeGlobalMetrics({ rollups, allSessions, allEvents, resolver, since, now })
     const realtime = computeRealtimeActivity({ presence, concurrencyRows, rollups, now })
-    const playtime = computePlaytimeAnalytics({ sessRows, allSessions, rollups, allHistory, now })
+    const playtime = computePlaytimeAnalytics({ sessRows, allSessions, rollups, allHistory, resolver, now })
     const retention = computeRetentionAnalytics({ rollups, now })
     const { churn, segments } = computeChurnAndSegments({ rollups })
-    const onboarding = computeOnboardingFunnel({ sessRows, evRows, rollups, allHistory })
+    const onboarding = computeOnboardingFunnel({ sessRows, evRows, rollups, allHistory, resolver })
     const ranked = computeRankedAnalytics({ rollups, allHistory, seasonRewards, since, now })
     const matchmaking = computeMatchmakingAnalytics({ evRows, matchRows, concurrencyRows, rollups })
     const { maps, balance } = computeMapsAndBalance({ evRows, matchRows, rollups })
@@ -1480,7 +1531,7 @@ export class AnalyticsStore {
         const b = buckets.get(hourKey(s.started_at))
         if (b) {
           b.sessions++
-          b.players.add(s.player_key || s.session_id)
+          b.players.add(resolver.canonicalForRow(s))
           if (s.avg_fps > 0) {
             b.fpsSum += s.avg_fps
             b.fpsN++
@@ -1524,7 +1575,7 @@ export class AnalyticsStore {
       }
       for (const s of sessRows) {
         const b = buckets.get(dayKey(s.started_at))
-        if (b) b.players.add(s.player_key || s.session_id)
+        if (b) b.players.add(resolver.canonicalForRow(s))
       }
       for (const b of buckets.values()) {
         timeseries.push({
@@ -1606,7 +1657,7 @@ export class AnalyticsStore {
     const historyInRange = allHistory.filter((h) => h.at >= since)
     const historyFrags = historyInRange.reduce((s, h) => s + (h.frags || 0), 0)
 
-    const activePlayerKeys = new Set(sessRows.map((s) => s.player_key).filter(Boolean))
+    const activeCanonicalUsers = new Set(sessRows.map((s) => resolver.canonicalForRow(s)).filter(Boolean))
     const newPlayers = rollups.filter((r) => since > 0 ? r.createdAt >= since : r.matches <= 1).length
     const returningPlayers = Math.max(0, rollups.filter((r) => since === 0 || r.lastSeenAt >= since).length - newPlayers)
 
@@ -1627,7 +1678,7 @@ export class AnalyticsStore {
       kpis: {
         totalProfiles: rollups.length,
         activeSessions: sessRows.length,
-        uniquePlayers: Math.max(activePlayerKeys.size, sessRows.length),
+        uniquePlayers: activeCanonicalUsers.size,
         dau: globalMetrics.dau,
         wau: globalMetrics.wau,
         mau: globalMetrics.mau,
@@ -1744,8 +1795,12 @@ export class AnalyticsStore {
   getPlayerDetail(key, now = Date.now()) {
     const cleanKey = str(key, 64)
     if (!cleanKey) return null
-    const row = this.safeQuery('SELECT * FROM profiles WHERE key = ?', cleanKey)[0]
-    const account =
+    let targetKeys = [cleanKey]
+    let targetDeviceIds = []
+    let targetDeviceFps = []
+    let canonicalKey = cleanKey
+
+    const directAccount =
       this.safeQuery(
         'SELECT id, username, email, player_key, email_verified, verified_at, clerk_user_id, created_at, last_login_at FROM accounts WHERE player_key = ?',
         cleanKey
@@ -1754,11 +1809,55 @@ export class AnalyticsStore {
         'SELECT id, username, email, player_key, created_at, last_login_at FROM accounts WHERE player_key = ?',
         cleanKey
       )[0]
-    const meta = this.safeQuery('SELECT * FROM analytics_player_meta WHERE player_key = ?', cleanKey)[0]
+
+    // For guests, resolve all same-device alias keys & anonymous sessions so Player Inspector matches rollups
+    if (!directAccount) {
+      const allAccounts = this.safeQuery('SELECT player_key FROM accounts LIMIT 500')
+      const allProfilesSlim = this.safeQuery('SELECT key, matches, updated_at FROM profiles LIMIT 500')
+      const allMetaSlim = this.safeQuery(
+        'SELECT player_key, device_id, device_fp, first_seen_at, last_played_at FROM analytics_player_meta LIMIT 1000'
+      )
+      const allSessSlim = this.safeQuery(
+        'SELECT session_id, player_key, device_id, device_fp, started_at, last_seen_at FROM analytics_sessions ORDER BY started_at DESC LIMIT 4000'
+      )
+      const resolver = buildGuestIdentityResolver({
+        profiles: allProfilesSlim,
+        accounts: allAccounts,
+        playerMeta: allMetaSlim,
+        allSessions: allSessSlim
+      })
+      const aliasInfo = resolver.aliasesFor(cleanKey)
+      if (aliasInfo.canonical) canonicalKey = aliasInfo.canonical
+      if (aliasInfo.keys.length) targetKeys = aliasInfo.keys
+      targetDeviceIds = aliasInfo.deviceIds || []
+      targetDeviceFps = aliasInfo.deviceFps || []
+    }
+
+    const inPlaceholders = (arr) => arr.map(() => '?').join(', ')
+    const profileRows = targetKeys.length
+      ? this.safeQuery(`SELECT * FROM profiles WHERE key IN (${inPlaceholders(targetKeys)})`, ...targetKeys)
+      : []
+    const row =
+      profileRows.find((p) => p.key === canonicalKey) ||
+      profileRows.find((p) => p.key === cleanKey) ||
+      profileRows[0] ||
+      null
+    const account = directAccount || null
+    const metaRows = targetKeys.length
+      ? this.safeQuery(
+          `SELECT * FROM analytics_player_meta WHERE player_key IN (${inPlaceholders(targetKeys)})`,
+          ...targetKeys
+        )
+      : []
+    const meta =
+      metaRows.find((m) => m.player_key === canonicalKey) ||
+      metaRows.find((m) => m.player_key === cleanKey) ||
+      metaRows[0] ||
+      null
     if (!row && !account && !meta) return null
 
     const rp = row?.rp ?? 1000
-    const peakRp = row?.peak_rp ?? rp
+    const peakRp = Math.max(rp, ...profileRows.map((p) => p.peak_rp ?? p.rp ?? rp))
     const rank = rankForRp(rp)
     const peakRank = rankForRp(peakRp)
     const loadout = sanitizeLoadout(
@@ -1767,50 +1866,63 @@ export class AnalyticsStore {
     )
 
     const history = this.safeQuery(
-      'SELECT mode, won, score, frags, deaths, opp_rp AS oppRp, rp_before AS rpBefore, rp_after AS rpAfter, delta, at FROM history WHERE player_key = ? ORDER BY id DESC LIMIT 80',
-      cleanKey
+      `SELECT player_key, mode, won, score, frags, deaths, opp_rp AS oppRp, rp_before AS rpBefore, rp_after AS rpAfter, delta, at
+       FROM history WHERE player_key IN (${inPlaceholders(targetKeys)}) ORDER BY id DESC LIMIT 80`,
+      ...targetKeys
     )
     const seasonResults = this.safeQuery(
       `SELECT sr.season_id AS seasonId, sr.final_pos AS finalPos, sr.final_rp AS finalRp,
               sr.rank_label AS rankLabel, sr.wins, sr.losses, sr.kd, sr.prize_usd AS prizeUsd,
               sr.reward_label AS rewardLabel, sr.settled_at AS settledAt
-       FROM season_rewards sr WHERE sr.player_key = ? ORDER BY sr.season_id DESC LIMIT 12`,
-      cleanKey
+       FROM season_rewards sr WHERE sr.player_key IN (${inPlaceholders(targetKeys)}) ORDER BY sr.season_id DESC LIMIT 12`,
+      ...targetKeys
     )
+
+    const sessConds = [`player_key IN (${inPlaceholders(targetKeys)})`]
+    const sessParams = [...targetKeys]
+    if (!account && targetDeviceIds.length) {
+      sessConds.push(`(player_key = '' AND device_id IN (${inPlaceholders(targetDeviceIds)}))`)
+      sessParams.push(...targetDeviceIds)
+    }
+    if (!account && targetDeviceFps.length) {
+      sessConds.push(`(player_key = '' AND device_fp IN (${inPlaceholders(targetDeviceFps)}))`)
+      sessParams.push(...targetDeviceFps)
+    }
     const sessions = this.safeQuery(
-      'SELECT * FROM analytics_sessions WHERE player_key = ? ORDER BY started_at DESC LIMIT 50',
-      cleanKey
+      `SELECT * FROM analytics_sessions WHERE ${sessConds.join(' OR ')} ORDER BY started_at DESC LIMIT 50`,
+      ...sessParams
     )
     const events = this.safeQuery(
-      'SELECT id, at, event, source, map, mode, value, meta, game_version, country FROM analytics_events WHERE player_key = ? ORDER BY at DESC LIMIT 200',
-      cleanKey
+      `SELECT id, at, event, source, map, mode, value, meta, game_version, country, player_key, device_id, device_fp
+       FROM analytics_events WHERE ${sessConds.join(' OR ')} ORDER BY at DESC LIMIT 200`,
+      ...sessParams
     ).map((e) => ({ ...e, meta: parseJson(e.meta, {}) }))
     const transactions = this.safeQuery(
-      'SELECT * FROM analytics_transactions WHERE player_key = ? ORDER BY at DESC LIMIT 50',
-      cleanKey
+      `SELECT * FROM analytics_transactions WHERE player_key IN (${inPlaceholders(targetKeys)}) ORDER BY at DESC LIMIT 50`,
+      ...targetKeys
     )
     const subscriptions = this.safeQuery(
-      'SELECT * FROM analytics_subscriptions WHERE player_key = ? ORDER BY started_at DESC LIMIT 10',
-      cleanKey
+      `SELECT * FROM analytics_subscriptions WHERE player_key IN (${inPlaceholders(targetKeys)}) ORDER BY started_at DESC LIMIT 10`,
+      ...targetKeys
     )
     const reports = this.safeQuery(
-      'SELECT * FROM analytics_reports WHERE target_key = ? OR reporter_key = ? ORDER BY at DESC LIMIT 25',
-      cleanKey,
-      cleanKey
+      `SELECT * FROM analytics_reports WHERE target_key IN (${inPlaceholders(targetKeys)}) OR reporter_key IN (${inPlaceholders(targetKeys)}) ORDER BY at DESC LIMIT 25`,
+      ...targetKeys,
+      ...targetKeys
     )
 
     // Compute rollup for churn risk & streaks
     const allProfiles = this.safeQuery('SELECT key, rp FROM profiles ORDER BY rp DESC')
-    const globalPos = Math.max(1, allProfiles.findIndex((p) => p.key === cleanKey) + 1)
+    const globalPos = Math.max(1, allProfiles.findIndex((p) => p.key === canonicalKey) + 1)
     const percentileRank = allProfiles.length ? round1(((allProfiles.length - globalPos + 1) / allProfiles.length) * 100) : 100
 
     const [rollup] = buildPlayerRollups({
-      profiles: row ? [row] : [],
+      profiles: profileRows,
       accounts: account ? [account] : [],
-      playerMeta: meta ? [meta] : [],
-      allSessions: sessions,
+      playerMeta: metaRows,
+      allSessions: sessions.map((s) => ({ ...s, player_key: canonicalKey })),
       allHistory: history.map((h) => ({
-        player_key: cleanKey,
+        player_key: canonicalKey,
         mode: h.mode,
         won: h.won,
         score: h.score,
@@ -1822,7 +1934,7 @@ export class AnalyticsStore {
         delta: h.delta,
         at: h.at
       })),
-      allEvents: events.map((e) => ({ ...e, player_key: cleanKey, meta: JSON.stringify(e.meta) })),
+      allEvents: events.map((e) => ({ ...e, player_key: canonicalKey, meta: JSON.stringify(e.meta) })),
       transactions,
       subscriptions,
       now

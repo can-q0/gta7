@@ -88,9 +88,34 @@ export default {
         if (!body || typeof body.sessionId !== 'string')
           return json(req, { error: 'Invalid telemetry payload.' }, 400)
         const hub = env.HUB.getByName('global')
+        const rawIp =
+          req.headers.get('CF-Connecting-IP') ||
+          (req.headers.get('X-Forwarded-For') || '').split(',')[0].trim() ||
+          ''
+        let deviceFp = ''
+        if (rawIp) {
+          const hw = String(body.hwScreen || body.screen || '').slice(0, 32)
+          const sigParts = [
+            rawIp.slice(0, 64),
+            String(body.device || 'desktop').slice(0, 16),
+            String(body.os || '').slice(0, 32),
+            hw || String(body.browser || '').slice(0, 32),
+            String(body.timezone || '').slice(0, 48),
+            String(body.language || '').slice(0, 16)
+          ]
+          try {
+            const bytes = new TextEncoder().encode('ns-dev-v1|' + sigParts.join('|'))
+            const digest = await crypto.subtle.digest('SHA-256', bytes)
+            const hex = Array.from(new Uint8Array(digest))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('')
+            deviceFp = 'fp_' + hex.slice(0, 20)
+          } catch {}
+        }
         const geo = {
           country: req.cf?.country || req.headers.get('CF-IPCountry') || '',
-          region: req.cf?.region || req.cf?.colo || ''
+          region: req.cf?.region || req.cf?.colo || '',
+          deviceFp
         }
         return json(req, await hub.ingestTelemetry(body, geo), 202)
       }
