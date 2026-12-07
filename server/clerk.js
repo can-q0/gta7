@@ -26,18 +26,16 @@ function decodeBase64UrlJson(b64url) {
 }
 
 export function parseClerkPublishableKey(rawKey) {
-  const key = String(rawKey || '')
-    .trim()
-    .replace(/^['"]+|['"]+$/g, '')
-    .trim()
-  const m = /^pk_(test|live)_([A-Za-z0-9+/=_-]+)$/.exec(key)
+  const raw = String(rawKey || '').trim()
+  const m = /(pk_(test|live)_([A-Za-z0-9+/=_-]+))/.exec(raw)
   if (!m) return null
+  const key = m[1]
   try {
-    const decoded = new TextDecoder().decode(decodeBase64UrlToBytes(m[2]))
-    const frontendApi = decoded.replace(/\$+$/, '').trim()
+    const decoded = new TextDecoder().decode(decodeBase64UrlToBytes(m[3]))
+    const frontendApi = decoded.replace(/[\$\0\s]+$/g, '').trim()
     if (!frontendApi || !/^[a-z0-9.-]+$/i.test(frontendApi) || !frontendApi.includes('.')) return null
     return {
-      env: m[1],
+      env: m[2],
       publishableKey: key,
       frontendApi
     }
@@ -47,16 +45,16 @@ export function parseClerkPublishableKey(rawKey) {
 }
 
 export function clerkConfig(env) {
-  const rawPubKey =
+  const rawPubKey = String(
     env?.CLERK_PUBLISHABLE_KEY ||
-    env?.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
-    env?.VITE_CLERK_PUBLISHABLE_KEY ||
-    ''
+      env?.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+      env?.VITE_CLERK_PUBLISHABLE_KEY ||
+      ''
+  ).trim()
   const parsed = parseClerkPublishableKey(rawPubKey)
-  const secretKey = String(env?.CLERK_SECRET_KEY || '')
-    .trim()
-    .replace(/^['"]+|['"]+$/g, '')
-    .trim()
+  const rawSecret = String(env?.CLERK_SECRET_KEY || '').trim()
+  const sm = /(sk_(test|live)_[A-Za-z0-9._-]+)/.exec(rawSecret)
+  const secretKey = sm ? sm[1] : rawSecret.replace(/^['"]+|['"]+$/g, '').trim()
   const jwksUrl = String(
     env?.CLERK_JWKS_URL || (parsed ? `https://${parsed.frontendApi}/.well-known/jwks.json` : '')
   ).trim()
@@ -70,6 +68,7 @@ export function clerkConfig(env) {
     .replace(/\/+$/, '')
   return {
     enabled: Boolean(parsed),
+    hasPubKey: Boolean(rawPubKey),
     publishableKey: parsed?.publishableKey || '',
     frontendApi: parsed?.frontendApi || '',
     secretKey,

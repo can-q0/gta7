@@ -183,7 +183,9 @@ export default {
           provider: cfg.enabled ? 'clerk' : 'local',
           clerkEnabled: cfg.enabled,
           publishableKey: cfg.enabled ? cfg.publishableKey : '',
-          frontendApi: cfg.enabled ? cfg.frontendApi : ''
+          frontendApi: cfg.enabled ? cfg.frontendApi : '',
+          hasPubKey: cfg.hasPubKey,
+          hasSecretKey: cfg.hasSecretKey
         })
       }
       if (path === '/api/hub/auth/clerk-sync' && req.method === 'POST') {
