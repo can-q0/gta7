@@ -80,6 +80,17 @@ import {
   resetKnifeMotionState,
   stepKnifeSprings
 } from './knife-motion.js'
+import {
+  GUN_DRAW_DUR,
+  GUN_INSPECT_DUR,
+  createGunMotionState,
+  evalCarbineInspect,
+  evalCarbineReload,
+  evalGunDraw,
+  resetGunMotionState,
+  stepGunSprings,
+  triggerGunKick
+} from './gun-motion.js'
 import { buildAvatarBombProp, buildBombViewModel } from './bomb-models.js'
 import { applyRankFinish, prewarmWeaponSurface, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
 import { MarketStudio } from './market-studio.js'
@@ -687,16 +698,37 @@ function modelFor(models, parent, index, hands = false) {
     const model = weapon(parent, index, hands)
     if (!hands) model.position.set(0.13, 1.28, -0.28)
     model.userData.support = model.getObjectByName('SupportHand')
+    model.userData.carbineHand = model.getObjectByName('CarbineHand')
     model.userData.slide = model.getObjectByName('Slide')
     model.userData.bolt = model.getObjectByName('Bolt')
+    model.userData.mag = model.getObjectByName('Mag')
     model.visible = false
     models[index] = model
   }
   return models[index]
 }
-function animateAction(model, player, kick, now) {
-  const { slide, bolt } = model.userData
-  if (slide) slide.position.z = 0.021 * kick
+function animateAction(model, player, kick, now, reloadAnim = null, extraSlideZ = 0) {
+  const { slide, bolt, mag, carbineHand } = model.userData
+  if (slide) {
+    const isCarbine = equipped(player) === 0
+    slide.position.z = Math.max((isCarbine ? 0.044 : 0.021) * kick, extraSlideZ)
+  }
+  if (mag) {
+    if (reloadAnim) {
+      mag.position.set(0, reloadAnim.magY || 0, reloadAnim.magZ || 0)
+      mag.rotation.x = reloadAnim.magRx || 0
+    } else {
+      mag.position.set(0, 0, 0)
+      mag.rotation.x = 0
+    }
+  }
+  if (carbineHand) {
+    if (reloadAnim) {
+      carbineHand.position.set(reloadAnim.handX || 0, reloadAnim.handY || 0, reloadAnim.handZ || 0)
+    } else {
+      carbineHand.position.set(0, 0, 0)
+    }
+  }
   if (bolt) {
     const fraction =
       player.shotWeapon === equipped(player)
@@ -1102,7 +1134,11 @@ export class ArenaView {
     this.knifeSwingCombo = 0
     this.knifeInspectAge = 9
     this.knifeInspectDur = KNIFE_INSPECT_DUR
+    this.gunMotion = createGunMotionState()
+    this.gunDrawAge = 9
+    this.gunInspectAge = 9
     this.lastRigGunSlot = -1
+    this.lastRigWeaponIdx = -1
     this.lastRigKnifeId = null
     this.marketStudio = null
     this.previewToken = 0
@@ -1315,6 +1351,14 @@ export class ArenaView {
     if (this.knifeSwingAge < this.knifeSwingDur * 0.65) return
     this.knifeDrawAge = 9
     this.knifeInspectAge = 0
+  }
+  triggerGunDraw() {
+    this.gunDrawAge = 0
+    this.gunInspectAge = 9
+  }
+  triggerGunInspect() {
+    this.gunDrawAge = 9
+    this.gunInspectAge = 0
   }
   ensureKnifeViewModel(rawId) {
     const id = sanitizeKnife(rawId)
@@ -2002,6 +2046,11 @@ export class ArenaView {
     this.pendingShots.push({ e, local })
     if (local) {
       this.kick = 1
+      this.gunInspectAge = 9
+      triggerGunKick(this.gunMotion, {
+        isCarbine: (e.weapon ?? e.gun) === 0,
+        ads: this.focus
+      })
       this.flash.rotation.z = Math.random() * Math.PI * 2
       this.smokeAge = 0
       this.ejectShell(e.weapon ?? e.gun)
@@ -2678,6 +2727,7 @@ export class ArenaView {
       this.aimLagX = 0
       this.aimLagY = 0
       resetKnifeMotionState(this.knifeMotion)
+      resetGunMotionState(this.gunMotion)
       this.lastCamYaw = null
       this.lastCamPitch = null
       this.specPrevPos = null
@@ -2691,6 +2741,8 @@ export class ArenaView {
     this.knifeDrawAge = Math.min(9, this.knifeDrawAge + dt)
     this.knifeSwingAge = Math.min(9, this.knifeSwingAge + dt)
     this.knifeInspectAge = Math.min(9, this.knifeInspectAge + dt)
+    this.gunDrawAge = Math.min(9, this.gunDrawAge + dt)
+    this.gunInspectAge = Math.min(9, this.gunInspectAge + dt)
     const subjectBombBusy = !!(
       subject &&
       match?.bomb &&
@@ -2907,13 +2959,18 @@ export class ArenaView {
         const shakePitch = this.shake > 0.004 ? Math.sin(time * 54) * 0.042 * this.shake : 0
         const shakeRoll = this.shake > 0.004 ? Math.cos(time * 47) * 0.055 * this.shake : 0
         const km = this.knifeMotion
-        const knifeCamPitch =
-          inHand && subject && equipped(subject) === KNIFE_GUN_INDEX
-            ? km.camPitch + km.landY * 0.14
+        const gm = this.gunMotion
+        const holdingKnifeCam = !!(inHand && subject && equipped(subject) === KNIFE_GUN_INDEX)
+        const holdingGunCam = !!(inHand && subject && equipped(subject) !== KNIFE_GUN_INDEX)
+        const weaponCamPitch = holdingKnifeCam
+          ? km.camPitch + km.landY * 0.14
+          : holdingGunCam
+            ? gm.camPitch
             : 0
-        const knifeCamRoll =
-          inHand && subject && equipped(subject) === KNIFE_GUN_INDEX
-            ? km.camRoll - km.strafeRoll * 0.011
+        const weaponCamRoll = holdingKnifeCam
+          ? km.camRoll - km.strafeRoll * 0.011
+          : holdingGunCam
+            ? gm.camRoll
             : 0
         this.eye.rotation.set(
           (vision
@@ -2922,7 +2979,7 @@ export class ArenaView {
               ? this.eye.rotation.x + (subject.pitch - this.eye.rotation.x) * k
               : subject.pitch) +
             shakePitch +
-            knifeCamPitch,
+            weaponCamPitch,
           vision
             ? yaw
             : watching
@@ -2931,7 +2988,7 @@ export class ArenaView {
           (vision ? this.flinch * 0.016 : 0) +
             shakeRoll +
             carRoll +
-            knifeCamRoll +
+            weaponCamRoll +
             (subject.riding && raid
               ? hull.roll * 0.48
               : subject.swimming
@@ -3325,64 +3382,161 @@ export class ArenaView {
         this.muzzleLight.intensity = 0
         this.shellInst.visible = false
       } else {
-        this.lastRigGunSlot = rigHolder.gun
+        const g = guns[rigGunIdx]
+        if (this.lastRigGunSlot !== rigHolder.gun || this.lastRigWeaponIdx !== rigGunIdx) {
+          this.triggerGunDraw()
+          this.lastRigGunSlot = rigHolder.gun
+          this.lastRigWeaponIdx = rigGunIdx
+        }
         if (this.knifeTrail) this.knifeTrail.visible = false
         this.knifeMotion.sprintFov *= Math.exp(-dt * 10)
         this.knifeMotion.camPitch *= Math.exp(-dt * 16)
         this.knifeMotion.camRoll *= Math.exp(-dt * 16)
         for (const km of this.knifeModels.values()) km.visible = false
-        const g = guns[rigGunIdx],
-          reload = rigHolder.reloadAt ? Math.max(0, Math.min(1, (rigHolder.reloadAt - now) / g.reload)) : 0
-        const dip = Math.sin(Math.PI * reload),
-          rigFocus = g.family === 'Sniper' ? 0 : this.focus,
-          weight = 1 - rigFocus
-        const { carry, sight, muzzle, yaw: carryYaw, pitch: carryPitch = 0 } = weaponPose[rigGunIdx]
-        const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
-        this.rig.position.set(
-          carry[0] * weight * aspectScale,
-          carry[1] * weight - sight * rigFocus - dip * 0.13 - recoverT * 0.18,
-          carry[2] + this.kick * 0.047
-        )
-        const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
-        const strideSway = this.moveSway * (rigHolder.crouch ? 0.45 : 1) * (0.35 + 0.65 * weight)
-        // Tactile spring-damped first-person weapon inertia reacting to mouse turn velocity
-        if (this.lastCamYaw != null) {
-          const dYaw = angleDelta(this.lastCamYaw, this.eye.rotation.y)
-          const dPitch = this.eye.rotation.x - this.lastCamPitch
-          this.aimLagX = Math.max(-0.045, Math.min(0.045, this.aimLagX + dYaw * 0.14))
-          this.aimLagY = Math.max(-0.032, Math.min(0.032, this.aimLagY + dPitch * 0.12))
-        }
+        const reload = rigHolder.reloadAt ? Math.max(0, Math.min(1, (rigHolder.reloadAt - now) / g.reload)) : 0
+        const isCarbine = rigGunIdx === 0
+        const rigFocus = g.family === 'Sniper' ? 0 : this.focus
+        if (reload > 0 || rigFocus > 0.12) this.gunInspectAge = 9
+
+        const dYaw = this.lastCamYaw != null ? angleDelta(this.lastCamYaw, this.eye.rotation.y) : 0
+        const dPitch = this.lastCamPitch != null ? this.eye.rotation.x - this.lastCamPitch : 0
         this.lastCamYaw = this.eye.rotation.y
         this.lastCamPitch = this.eye.rotation.x
-        const lagDecay = Math.exp(-dt * 14)
-        this.aimLagX *= lagDecay
-        this.aimLagY *= lagDecay
-        const lagAmt = 0.22 + 0.78 * weight
-        this.rig.position.x += Math.cos(this.bob) * 0.011 * strideSway - this.aimLagX * 0.34 * lagAmt
-        this.rig.position.y +=
-          Math.sin(time * 1.6) * 0.0018 -
-          (1 - raiseEase) * 0.24 +
-          Math.abs(Math.sin(this.bob)) * 0.006 * strideSway -
-          this.aimLagY * 0.28 * lagAmt
-        this.rig.rotation.set(
-          carryPitch * weight + this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42 - recoverT * 0.38 - this.aimLagY * 0.7 * lagAmt,
-          carryYaw * weight * aspectScale + dip * 0.35 - this.aimLagX * 0.95 * lagAmt,
-          -0.04 * weight - dip * 0.59 + this.aimLagX * 0.85 * lagAmt
-        )
+
+        const gm = this.gunMotion
+        stepGunSprings(gm, {
+          dt,
+          dYaw,
+          dPitch,
+          focus: rigFocus,
+          yaw: this.eye.rotation.y,
+          vx: rigHolder.vx || 0,
+          vz: rigHolder.vz || 0,
+          vy: rigHolder.vy || 0,
+          crouch: !!rigHolder.crouch,
+          airborne: this.airborne > 0.08,
+          reloading: reload > 0,
+          recentlyFired: this.kick > 0.08
+        })
+
+        const weight = 1 - gm.adsEase
+        const adsMid = Math.sin(gm.adsEase * Math.PI)
+        const { carry, sight, muzzle, yaw: carryYaw, pitch: carryPitch = 0 } = weaponPose[rigGunIdx]
+        const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
+        const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
+        const strideSway = this.moveSway * (rigHolder.crouch ? 0.45 : 1) * (0.28 + 0.72 * weight)
+        const lagAmt = 0.16 + 0.84 * weight
+        const sprintAmt = isCarbine ? gm.sprintCarry * weight : gm.sprintCarry * weight * 0.55
+
+        // Base carry/ADS + second-order spring recoil, strafe bank, sprint low-ready cant, crouch brace & landing bounce
+        const breathY = Math.sin(time * 1.75) * (0.0018 * (0.35 + 0.65 * weight))
+        const breathX = Math.cos(time * 0.92) * (0.0009 * weight)
+        const bobSin = Math.sin(this.bob)
+        const bobCos = Math.cos(this.bob)
+
+        let px =
+          carry[0] * weight * aspectScale +
+          breathX -
+          gm.crouchBlend * 0.012 * weight -
+          gm.strafeRoll * 0.02 * weight -
+          sprintAmt * 0.032 +
+          bobCos * (isCarbine ? 0.016 : 0.011) * strideSway -
+          gm.lagX * 0.38 * lagAmt
+        let py =
+          carry[1] * weight -
+          sight * gm.adsEase +
+          breathY +
+          gm.landY * (0.45 + 0.55 * weight) -
+          gm.crouchBlend * 0.01 * weight -
+          sprintAmt * 0.022 -
+          (1 - raiseEase) * 0.24 -
+          recoverT * 0.18 +
+          Math.abs(bobSin) * (isCarbine ? 0.011 : 0.006) * strideSway -
+          gm.lagY * 0.3 * lagAmt
+        let pz =
+          carry[2] +
+          gm.recZ +
+          gm.crouchBlend * 0.018 * weight -
+          sprintAmt * 0.02 +
+          adsMid * 0.016
+        let rx =
+          carryPitch * weight +
+          gm.recPitch -
+          sprintAmt * 0.085 -
+          (1 - raiseEase) * 0.42 -
+          recoverT * 0.38 -
+          gm.lagY * 0.75 * lagAmt +
+          gm.landY * 1.15 * weight
+        let ry =
+          carryYaw * weight * aspectScale +
+          sprintAmt * 0.26 -
+          gm.lagX * 1.05 * lagAmt -
+          gm.strafeRoll * 0.045 * weight
+        let rz =
+          -0.04 * weight +
+          gm.recRoll -
+          adsMid * 0.13 +
+          sprintAmt * 0.22 +
+          gm.crouchBlend * 0.06 * weight -
+          gm.strafeRoll * 0.135 * weight +
+          gm.lagX * 0.9 * lagAmt
+
+        let reloadAnim = null
+        let extraSlideZ = 0
+        if (reload > 0) {
+          if (isCarbine) {
+            reloadAnim = evalCarbineReload(1 - reload)
+            px += reloadAnim.px
+            py += reloadAnim.py
+            pz += reloadAnim.pz
+            rx += reloadAnim.rx
+            ry += reloadAnim.ry
+            rz += reloadAnim.rz
+            extraSlideZ = Math.max(extraSlideZ, reloadAnim.slideZ)
+          } else {
+            const dip = Math.sin(Math.PI * reload)
+            py -= dip * 0.13
+            rx -= dip * 0.45
+            ry += dip * 0.35
+            rz -= dip * 0.59
+          }
+        } else if (this.gunDrawAge < GUN_DRAW_DUR) {
+          const d = evalGunDraw(this.gunDrawAge / GUN_DRAW_DUR, isCarbine)
+          px += d.px
+          py += d.py
+          pz += d.pz
+          rx += d.rx
+          ry += d.ry
+          rz += d.rz
+          extraSlideZ = Math.max(extraSlideZ, d.slideZ)
+        } else if (isCarbine && this.gunInspectAge < GUN_INSPECT_DUR) {
+          const ins = evalCarbineInspect(this.gunInspectAge / GUN_INSPECT_DUR)
+          px += ins.px
+          py += ins.py
+          pz += ins.pz
+          rx += ins.rx
+          ry += ins.ry
+          rz += ins.rz
+          extraSlideZ = Math.max(extraSlideZ, ins.slideZ)
+        }
+
         if (strideSway > 0.002) {
-          this.rig.rotation.x += Math.sin(this.bob * 2) * 0.011 * strideSway
-          this.rig.rotation.y += Math.cos(this.bob) * 0.016 * strideSway
-          this.rig.rotation.z += Math.sin(this.bob) * 0.022 * strideSway
+          rx += Math.sin(this.bob * 2) * (isCarbine ? 0.017 : 0.011) * strideSway
+          ry += bobCos * (isCarbine ? 0.028 : 0.016) * strideSway
+          rz += bobSin * (isCarbine ? 0.036 : 0.022) * strideSway
         }
         if (this.airborne > 0.002) {
           const airAmt = this.airborne * (0.55 + 0.45 * weight)
           const airVy = Math.max(-1, Math.min(1, (rigHolder.vy || 0) / 5.4))
-          this.rig.position.x += Math.sin(time * 9.2) * 0.014 * airAmt
-          this.rig.position.y += (-0.018 * airVy + Math.cos(time * 11.4) * 0.012) * airAmt
-          this.rig.rotation.x += (-0.055 * airVy + Math.sin(time * 8.6) * 0.032) * airAmt
-          this.rig.rotation.y += Math.cos(time * 7.8) * 0.038 * airAmt
-          this.rig.rotation.z += (-0.07 + Math.sin(time * 6.5) * 0.045) * airAmt
+          px += Math.sin(time * 9.2) * 0.014 * airAmt
+          py += (-0.02 * airVy + Math.cos(time * 11.4) * 0.012) * airAmt
+          rx += (-0.06 * airVy + Math.sin(time * 8.6) * 0.032) * airAmt
+          ry += Math.cos(time * 7.8) * 0.038 * airAmt
+          rz += (-0.075 + Math.sin(time * 6.5) * 0.045) * airAmt
         }
+
+        this.rig.position.set(px, py, pz)
+        this.rig.rotation.set(rx, ry, rz)
         const wasMissing = !this.weapons[rigGunIdx]
         const model = modelFor(this.weapons, this.rig, rigGunIdx, true)
         if (wasMissing) applyRankFinish(this.finishId)
@@ -3401,7 +3555,7 @@ export class ArenaView {
           support.rotation.set(-0.62 * pull, 0.58 * pull, 0.44 * pull)
           this.rig.position.y -= 0.045 * pull
         }
-        animateAction(model, rigHolder, this.kick, now)
+        animateAction(model, rigHolder, this.kick, now, reloadAnim, extraSlideZ)
         this.flash.visible = this.kick > 0.32
         this.flash.position.fromArray(muzzle)
         this.flash.scale.setScalar(this.kick * (rigHolder.gun ? 0.84 : 1.05))

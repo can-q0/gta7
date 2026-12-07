@@ -581,7 +581,10 @@ export class ArenaControls {
       }
     }
     if (e.code === 'KeyT') {
-      if (this.gun === KNIFE_SLOT && !this.nade) this.game.inspectKnife?.()
+      if (!this.nade) {
+        if (this.gun === KNIFE_SLOT) this.game.inspectKnife?.()
+        else this.game.inspectWeapon?.()
+      }
     }
     if (e.code === 'KeyE') this.drive = true
     if (e.code === 'Space') this.jump = true

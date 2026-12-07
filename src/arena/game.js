@@ -1091,7 +1091,7 @@ class ArenaGame {
   async submitCreatorClip() {
     if (this.creatorBusy) return
     if (!this.auth?.token) {
-      this.openAuthModal('register', 'Sign in to submit clips and track your affiliate payouts.', () =>
+      this.openAuthModal('register', 'Sign in to submit clips and track your real-money payouts.', () =>
         this.openCreatorModal()
       )
       return
@@ -1128,7 +1128,7 @@ class ArenaGame {
       renderCreatorModal(this.auth.account, this.creatorData)
       this.setAuthError(
         'creator-msg',
-        `Submitted! Estimated ${data.submission?.views?.toLocaleString('en-US') || check.views.toLocaleString('en-US')} views added to your payout batch.`,
+        `Submitted! Estimated ${data.submission?.views?.toLocaleString('en-US') || check.views.toLocaleString('en-US')} views added to your real-money payout batch.`,
         true
       )
     } catch {
@@ -1870,6 +1870,13 @@ class ArenaGame {
     this.view?.triggerKnifeInspect?.()
     this.audio.play('knife-inspect', false)
   }
+  inspectWeapon() {
+    if (!this.playing || this.overlay || this.marketOpen) return
+    const me = this.practice ? this.player : this.predicted || this.player
+    if (!me?.hp || me.gun === KNIFE_SLOT || me.reloadAt) return
+    this.view?.triggerGunInspect?.()
+    this.audio.play('market-hover', false)
+  }
   selectMarketPrimary(primary) {
     if (!this.match || !this.player || !this.marketOpen || !Number.isFinite(primary)) return false
     if (this.marketTab === 'knives') return false
@@ -2154,7 +2161,7 @@ class ArenaGame {
     }
     if (key === 'creator-signin') {
       byId('creator-modal').hidden = true
-      this.openAuthModal('register', 'Sign in to submit clips and collect batch payouts.', () =>
+      this.openAuthModal('register', 'Sign in to submit clips and collect real-money payouts.', () =>
         this.openCreatorModal()
       )
       return

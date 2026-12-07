@@ -5,7 +5,7 @@ import { weaponFinishes } from './weapon-finishes.js'
 
 const prototypes = new Map()
 export const weaponPose = [
-  { yaw: 0.019, pitch: 0.013, muzzle: [0, 0.019, -0.526], sight: 0.116, carry: [0.217, -0.169, -0.579] },
+  { yaw: 0.032, pitch: 0.015, muzzle: [0, 0.019, -0.538], sight: 0.114, carry: [0.204, -0.156, -0.532] },
   { yaw: 0.014, pitch: 0.008, muzzle: [0, 0.033, -0.186], sight: 0.073, carry: [0.164, -0.129, -0.52] },
   { yaw: 0.017, pitch: 0.011, muzzle: [0, 0.02, -0.34], sight: 0.087, carry: [0.19, -0.15, -0.55] },
   { yaw: 0.019, pitch: 0.013, muzzle: [0, 0.019, -0.68], sight: 0.116, carry: [0.22, -0.168, -0.6] },
@@ -106,6 +106,7 @@ function turned(parent, y, contour, finish) {
 }
 
 function badges(parent, x, y, z, lines) {
+  if (typeof document === 'undefined') return
   const c = document.createElement('canvas')
   c.width = 512
   c.height = 144
@@ -136,377 +137,372 @@ function fastener(parent, x, y, z, m) {
 }
 
 function carbine(g, m) {
-  // Walnut furniture has a continuous comb and heel, with a narrow wrist.
-  shell(
+  // === VECTOR CARBINE MK-II: Modern Spec-Ops Tactical Rifle ===
+  // 1. Skeletonized Collapsible Tactical Stock & Buffer Tube (+Z rear)
+  turned(
     g,
+    0.018,
     [
-      [0.071, -0.014, 0.027, 0.027],
-      [0.085, -0.019, 0.031, 0.031],
-      [0.14, -0.031, 0.024, 0.035],
-      [0.198, -0.036, 0.027, 0.041],
-      [0.245, -0.035, 0.033, 0.052],
-      [0.33, -0.041, 0.036, 0.067],
-      [0.349, -0.041, 0.034, 0.066]
+      [0.092, 0.017],
+      [0.102, 0.02],
+      [0.24, 0.018],
+      [0.325, 0.018]
     ],
-    m.wood,
-    0.75
+    m.dark
   )
-  shell(
+  // Castle nut & sling endplate collar
+  pad(g, 0, 0.018, 0.097, 0.042, 0.042, 0.014, m.satin, 0.004)
+  // Sleek collapsible polymer stock frame with triangular weight-saving cutout
+  profile(
     g,
     [
-      [0.348, -0.041, 0.035, 0.067],
-      [0.353, -0.041, 0.037, 0.069],
-      [0.363, -0.042, 0.035, 0.066]
+      [0.142, 0.034],
+      [0.338, 0.038],
+      [0.352, 0.025],
+      [0.346, -0.098],
+      [0.312, -0.095],
+      [0.236, -0.048],
+      [0.162, -0.02],
+      [0.138, 0.005]
     ],
-    m.rubber
+    0.038,
+    m.grip,
+    0.004,
+    [
+      [
+        [0.192, 0.003],
+        [0.304, 0.004],
+        [0.302, -0.056],
+        [0.242, -0.032]
+      ]
+    ]
   )
+  // Angled matte cheek riser & textured rubber recoil buttpad
+  pad(g, 0, 0.041, 0.244, 0.044, 0.016, 0.145, m.rubber, 0.005)
+  pad(g, 0, -0.03, 0.351, 0.04, 0.132, 0.016, m.rubber, 0.004)
+  for (let i = 0; i < 6; i++) {
+    pad(g, 0, 0.02 - i * 0.019, 0.36, 0.032, 0.005, 0.004, m.recess, 0.001)
+  }
+  // Stock adjustment latch + QD sling eyelet
+  pad(g, 0, -0.048, 0.258, 0.022, 0.026, 0.058, m.dark, 0.003)
+  eyelet(g, m, -0.023, -0.024, 0.315)
+
+  // 2. Fluted Match-Grade Free-Float Barrel, Low-Profile Gas Block & 3-Chamber Tactical Muzzle Brake
   shell(
     g,
     [
-      [-0.505, 0.019, 0.01, 0.01],
-      [-0.48, 0.019, 0.012, 0.012],
-      [-0.33, 0.019, 0.015, 0.015],
-      [-0.15, 0.019, 0.02, 0.02]
+      [-0.495, 0.019, 0.0095, 0.0095],
+      [-0.445, 0.019, 0.0112, 0.0112],
+      [-0.32, 0.019, 0.0126, 0.0126],
+      [-0.175, 0.019, 0.0165, 0.0165]
     ],
     m.satin,
     1
   )
+  // Stainless gas tube visible through top handguard slots
+  rod(g, [0, 0.036, -0.365], [0, 0.036, -0.172], 0.0035, m.edge, 10)
+  // Low-profile gas block
+  pad(g, 0, 0.027, -0.372, 0.022, 0.028, 0.026, m.dark, 0.003)
+  // Aggressive 3-chamber ported tactical compensator / muzzle brake (-0.492..-0.542)
   turned(
     g,
     0.019,
     [
-      [-0.526, 0.009],
-      [-0.526, 0.014],
-      [-0.523, 0.016],
-      [-0.49, 0.016],
-      [-0.487, 0.013]
+      [-0.542, 0.008],
+      [-0.542, 0.0138],
+      [-0.538, 0.0155],
+      [-0.494, 0.0155],
+      [-0.49, 0.0115]
     ],
     m.dark
   )
-  shell(
-    g,
-    [
-      [-0.37, -0.001, 0.02, 0.016],
-      [-0.36, -0.004, 0.031, 0.028],
-      [-0.328, -0.008, 0.037, 0.035],
-      [-0.24, -0.013, 0.039, 0.036],
-      [-0.183, -0.012, 0.034, 0.031],
-      [-0.17, -0.009, 0.028, 0.026]
-    ],
-    m.wood
-  )
-  shell(
-    g,
-    [
-      [-0.353, 0.025, 0.019, 0.02],
-      [-0.345, 0.029, 0.024, 0.022],
-      [-0.215, 0.034, 0.026, 0.024],
-      [-0.192, 0.03, 0.023, 0.02]
-    ],
-    m.wood
-  )
-  // A vented blued top cover and canvas cheek wrap break up the walnut furniture.
-  shell(
-    g,
-    [
-      [-0.343, 0.032, 0.025, 0.023],
-      [-0.335, 0.033, 0.027, 0.025],
-      [-0.215, 0.035, 0.028, 0.025],
-      [-0.205, 0.032, 0.026, 0.024]
-    ],
-    m.blue
-  )
-  for (let j = 0; j < 5; j++) {
-    const z = -0.322 + j * 0.023
-    pad(g, 0, 0.056, z, 0.026, 0.004, 0.008, m.recess, 0.002)
+  for (let b = 0; b < 3; b++) {
+    const bz = -0.532 + b * 0.013
+    pad(g, 0, 0.019, bz, 0.033, 0.012, 0.006, m.recess, 0.0015)
+    pad(g, 0, 0.032, bz, 0.012, 0.005, 0.005, m.recess, 0.001)
   }
+  pad(g, 0, 0.019, -0.541, 0.014, 0.014, 0.003, m.recess, 0.001)
+
+  // 3. CNC Octagonal M-LOK Free-Float Handguard (-0.172..-0.404)
   shell(
     g,
     [
-      [0.221, -0.034, 0.032, 0.048],
-      [0.23, -0.033, 0.034, 0.051],
-      [0.274, -0.036, 0.037, 0.058],
-      [0.28, -0.036, 0.036, 0.058]
+      [-0.404, 0.016, 0.024, 0.027],
+      [-0.394, 0.016, 0.0285, 0.0315],
+      [-0.182, 0.016, 0.0295, 0.0325],
+      [-0.172, 0.016, 0.0275, 0.0305]
     ],
-    m.canvas
+    m.blue,
+    0.58
   )
-  eyelet(g, m, -0.031, -0.073, 0.302)
-  for (const z of [-0.355, -0.191]) {
-    shell(
-      g,
-      [
-        [z - 0.005, 0.002, 0.031, 0.039],
-        [z - 0.003, 0.002, 0.034, 0.043],
-        [z + 0.005, 0.002, 0.034, 0.043]
-      ],
-      m.dark
-    )
-  }
-  for (const side of [-1, 1])
-    for (let n = 0; n < 4; n++) {
-      const p = pad(g, side * 0.03, 0.014, -0.311 + n * 0.028, 0.003, 0.008, 0.018, m.recess, 0.003)
-      p.rotation.z = side * 0.18
+  // Machined barrel nut locking collar with twin hex clamping bolts
+  pad(g, 0, 0.008, -0.184, 0.062, 0.056, 0.026, m.dark, 0.004)
+  for (const side of [-1, 1]) {
+    fastener(g, side * 0.032, -0.004, -0.184, m)
+    // Machined M-LOK side cooling slots & upper lightening bevels
+    for (let n = 0; n < 5; n++) {
+      const sz = -0.376 + n * 0.04
+      pad(g, side * 0.0285, 0.017, sz, 0.004, 0.0095, 0.026, m.recess, 0.002)
+      pad(g, side * 0.022, 0.036, sz + 0.005, 0.004, 0.0055, 0.022, m.recess, 0.0015).rotation.z = side * 0.72
+      pad(g, side * 0.022, -0.004, sz + 0.005, 0.004, 0.0055, 0.022, m.recess, 0.0015).rotation.z = -side * 0.72
     }
+    // Satin aluminum bevel accent trim strip along handguard
+    rod(g, [side * 0.026, 0.03, -0.392], [side * 0.026, 0.03, -0.198], 0.0018, m.edge, 8)
+  }
+  // Full-length monolithic Picatinny top rail teeth spanning handguard + upper receiver
+  pad(g, 0, 0.049, -0.168, 0.025, 0.008, 0.48, m.dark, 0.0015)
+  for (let i = 0; i < 18; i++) {
+    const rz = -0.394 + i * 0.025
+    pad(g, 0, 0.055, rz, 0.027, 0.005, 0.012, m.satin, 0.001)
+  }
+  // Ergonomic Angled Foregrip (AFG) positioned cleanly under the left gloved hand (-0.244)
   profile(
     g,
     [
-      [-0.185, 0.032],
-      [0.084, 0.032],
-      [0.097, 0.017],
-      [0.092, -0.035],
-      [0.051, -0.039],
-      [0.04, -0.052],
-      [-0.111, -0.06],
-      [-0.155, -0.046],
-      [-0.183, -0.022]
+      [-0.315, -0.015],
+      [-0.205, -0.015],
+      [-0.212, -0.042],
+      [-0.258, -0.056],
+      [-0.304, -0.042]
     ],
-    0.057,
-    m.blue,
+    0.031,
+    m.grip,
     0.004
   )
+  for (let i = 0; i < 4; i++) {
+    pad(g, 0, -0.046 - i * 0.0012, -0.285 + i * 0.016, 0.033, 0.003, 0.005, m.rubber, 0.001)
+  }
+  // Low-profile side Tactical Laser/Illuminator module (PEQ-style) on right rail with luminous indicator LED
+  const peq = group(g, 0.034, 0.024, -0.335)
+  pad(peq, 0, 0, 0, 0.022, 0.024, 0.076, m.dark, 0.003)
+  pad(peq, 0.003, 0.003, -0.039, 0.014, 0.014, 0.006, m.satin, 0.002)
+  mesh(peq, new T.CircleGeometry(0.0045, 14), m.lens, 0.003, 0.003, -0.0425).rotation.y = Math.PI
+  pad(peq, 0.002, 0.013, 0.018, 0.01, 0.003, 0.014, m.rubber, 0.001)
+  // Subtle status LED dot on rear face facing operator
+  mesh(peq, new T.CircleGeometry(0.0024, 10), m.redDot, 0.001, 0.005, 0.0386)
+
+  // Low-profile folded backup front iron sight
+  pad(g, 0, 0.062, -0.39, 0.024, 0.012, 0.024, m.dark, 0.002)
+  for (const side of [-1, 1]) pad(g, side * 0.011, 0.073, -0.39, 0.0035, 0.015, 0.012, m.satin, 0.001)
+
+  // 4. Sculpted CNC Billet Upper & Lower Receiver (-0.175..0.095)
+  profile(
+    g,
+    [
+      [-0.175, 0.046],
+      [0.086, 0.046],
+      [0.096, 0.03],
+      [0.094, -0.032],
+      [0.052, -0.042],
+      [0.038, -0.056],
+      [-0.064, -0.056],
+      [-0.078, -0.078],
+      [-0.156, -0.064],
+      [-0.174, -0.024]
+    ],
+    0.052,
+    m.blue,
+    0.0035
+  )
+  // Angular billet upper shroud & beveled facets
   shell(
     g,
     [
-      [-0.182, 0.027, 0.027, 0.021],
-      [-0.168, 0.028, 0.034, 0.03],
-      [0.071, 0.028, 0.034, 0.03],
-      [0.087, 0.026, 0.032, 0.027],
-      [0.094, 0.023, 0.03, 0.024],
-      [0.097, 0.022, 0.029, 0.023]
+      [-0.174, 0.031, 0.024, 0.019],
+      [-0.155, 0.033, 0.029, 0.022],
+      [0.074, 0.033, 0.029, 0.022],
+      [0.092, 0.028, 0.026, 0.019]
     ],
     m.blue,
-    0.56
+    0.52
   )
-  shell(
-    g,
-    [
-      [0.092, 0.024, 0.031, 0.024],
-      [0.094, 0.024, 0.033, 0.026],
-      [0.098, 0.024, 0.033, 0.026],
-      [0.101, 0.022, 0.029, 0.023]
-    ],
-    m.dark,
-    0.6
-  )
-  pad(g, 0, 0.029, 0.1, 0.023, 0.017, 0.009, m.satin, 0.004)
-  for (const y of [0.025, 0.029, 0.033]) pad(g, 0, y, 0.106, 0.017, 0.001, 0.0015, m.dark, 0.0004)
+  // Flared competition magwell rim & recessed side relief panels
+  pad(g, 0, -0.066, -0.117, 0.058, 0.018, 0.082, m.dark, 0.004)
   for (const side of [-1, 1]) {
-    rod(g, [side * 0.03, 0.035, -0.151], [side * 0.03, 0.035, 0.075], 0.0018, m.satin, 10)
-    pad(g, side * 0.03, 0.002, 0.062, 0.004, 0.008, 0.031, m.dark, 0.002)
+    pad(g, side * 0.027, -0.014, -0.046, 0.004, 0.026, 0.148, m.satin, 0.0025)
+    pad(g, side * 0.028, -0.012, -0.117, 0.004, 0.034, 0.058, m.dark, 0.002)
+    for (const z of [-0.155, -0.065, 0.034, 0.068]) fastener(g, side * 0.029, -0.016, z, m)
+    // Ambidextrous fire selector switch & bolt release paddle
+    pad(g, side * 0.03, -0.022, 0.036, 0.005, 0.008, 0.022, m.dark, 0.0015).rotation.x = 0.28
   }
-  for (const side of [-1, 1]) {
-    pad(g, side * 0.031, -0.012, -0.05, 0.004, 0.031, 0.152, m.blue, 0.004)
-    const dimple = profile(
-      g,
-      [
-        [-0.124, -0.026],
-        [-0.118, -0.032],
-        [-0.07, -0.032],
-        [-0.064, -0.025],
-        [-0.071, -0.021],
-        [-0.115, -0.021]
-      ],
-      0.0016,
-      m.dark,
-      0.0015
-    )
-    dimple.position.x = side * 0.031
-    for (const z of [-0.152, -0.13, 0.039, 0.069]) fastener(g, side * 0.034, -0.015, z, m)
-    for (const z of [-0.136, -0.106]) {
-      const rib = profile(
-        g,
-        [
-          [z, 0.048],
-          [z + 0.006, 0.055],
-          [z + 0.034, 0.055],
-          [z + 0.029, 0.051]
-        ],
-        0.002,
-        m.satin,
-        0.001
-      )
-      rib.position.x = side * 0.02
-    }
-  }
-  badges(g, -0.0337, -0.011, -0.048, ['CALDER WORKS', 'VC / 0241'])
-  // Curved magazine with pressed channels and a folded floor plate.
-  const mag = [
-    [-0.135, -0.045],
-    [-0.071, -0.051],
-    [-0.076, -0.116],
-    [-0.092, -0.172],
-    [-0.12, -0.216],
-    [-0.181, -0.192],
-    [-0.154, -0.146],
-    [-0.139, -0.094]
+  pad(g, -0.03, 0.002, -0.066, 0.005, 0.022, 0.012, m.edge, 0.0015)
+  // Recessed open ejection port & angled brass deflector (right side +X)
+  pad(g, 0.027, 0.025, -0.056, 0.008, 0.02, 0.072, m.recess, 0.0015)
+  pad(g, 0.032, 0.024, -0.006, 0.012, 0.022, 0.018, m.dark, 0.0025).rotation.y = 0.35
+  // Tactical T-handle rear charging latch
+  pad(g, 0, 0.041, 0.095, 0.048, 0.01, 0.016, m.dark, 0.002)
+  badges(g, -0.0295, -0.012, -0.046, ['CALDER WORKS', 'VC-14 SPEC'])
+
+  // 5. ANIMATED JOINT: Reciprocating CNC Bolt Carrier + Forward Side Charging Handle ('Slide')
+  const slide = group(g)
+  slide.name = 'Slide'
+  // Gleaming satin fluted bolt face visible inside ejection port
+  pad(slide, 0.0245, 0.025, -0.056, 0.0055, 0.017, 0.066, m.edge, 0.0015)
+  pad(slide, 0.028, 0.025, -0.062, 0.0025, 0.006, 0.022, m.dark, 0.0008)
+  // Left-side reciprocating non-glare charging knob clearly visible in 1st-person view!
+  pad(slide, -0.031, 0.032, -0.128, 0.014, 0.009, 0.018, m.dark, 0.002)
+  rod(slide, [-0.032, 0.032, -0.128], [-0.048, 0.032, -0.128], 0.0048, m.edge, 12)
+
+  // 6. ANIMATED JOINT: Curved Windowed Tactical Magazine with Visible Brass Rounds ('Mag')
+  const magGroup = group(g)
+  magGroup.name = 'Mag'
+  const magOutline = [
+    [-0.144, -0.058],
+    [-0.084, -0.062],
+    [-0.088, -0.124],
+    [-0.104, -0.178],
+    [-0.128, -0.222],
+    [-0.184, -0.198],
+    [-0.16, -0.152],
+    [-0.147, -0.102]
   ]
-  profile(g, mag, 0.04, m.dark, 0.004)
-  for (const side of [-1, 1])
-    for (let n = 0; n < 3; n++) {
-      const z = -0.127 + 0.019 * n
-      const rib = profile(
-        g,
-        [
-          [z, -0.064],
-          [z + 0.006, -0.064],
-          [z + 0.001, -0.12],
-          [z - 0.014, -0.164],
-          [z - 0.03, -0.19],
-          [z - 0.035, -0.188],
-          [z - 0.019, -0.158],
-          [z - 0.006, -0.116]
-        ],
-        0.002,
-        m.blue,
+  profile(magGroup, magOutline, 0.036, m.grip, 0.0035)
+  for (const side of [-1, 1]) {
+    // Magazine witness window showing stacked gleaming brass 5.56 cartridges!
+    pad(magGroup, side * 0.0195, -0.142, -0.132, 0.003, 0.062, 0.018, m.recess, 0.0015).rotation.x = 0.22
+    for (let r = 0; r < 4; r++) {
+      pad(
+        magGroup,
+        side * 0.0205,
+        -0.12 - r * 0.014,
+        -0.128 - r * 0.0035,
+        0.0022,
+        0.0085,
+        0.014,
+        m.bronze,
         0.001
-      )
-      rib.position.x = side * 0.023
+      ).rotation.x = 0.22
     }
+    // Tactile grip ribs
+    for (let n = 0; n < 3; n++) {
+      pad(
+        magGroup,
+        side * 0.02,
+        -0.09 - n * 0.012,
+        -0.115 - n * 0.002,
+        0.0024,
+        0.004,
+        0.044,
+        m.dark,
+        0.001
+      ).rotation.x = 0.16
+    }
+  }
+  // Extended tactical rubber bumper baseplate
   profile(
-    g,
+    magGroup,
     [
-      [-0.18, -0.187],
-      [-0.117, -0.211],
-      [-0.121, -0.219],
-      [-0.186, -0.196]
+      [-0.188, -0.194],
+      [-0.124, -0.218],
+      [-0.129, -0.232],
+      [-0.194, -0.206]
     ],
-    0.047,
-    m.satin
+    0.043,
+    m.dark,
+    0.0025
   )
+
+  // 7. Ergonomic Stippled Pistol Grip, Oversized Trigger Guard & Competition Flat Trigger
   profile(
     g,
     [
-      [0.02, -0.036],
-      [0.052, -0.038],
-      [0.087, -0.127],
-      [0.081, -0.143],
-      [0.052, -0.149],
-      [0.032, -0.129],
-      [0.025, -0.091],
-      [0.004, -0.069]
+      [0.018, -0.042],
+      [0.056, -0.042],
+      [0.09, -0.132],
+      [0.082, -0.15],
+      [0.05, -0.154],
+      [0.03, -0.134],
+      [0.024, -0.094],
+      [0.004, -0.072]
     ],
-    0.038,
-    m.wood,
-    0.007
+    0.036,
+    m.grip,
+    0.0055
   )
+  // Rubberized backstrap & finger grooves
+  for (let i = 0; i < 4; i++) {
+    pad(g, 0, -0.078 - i * 0.017, 0.064 + i * 0.007, 0.038, 0.005, 0.014, m.rubber, 0.002).rotation.x = -0.32
+  }
+  // Oversized tactical winter trigger guard
   profile(
     g,
     [
-      [-0.067, -0.039],
-      [0.032, -0.038],
-      [0.043, -0.094],
-      [0.021, -0.103],
-      [-0.044, -0.101],
-      [-0.063, -0.088]
+      [-0.068, -0.046],
+      [0.028, -0.045],
+      [0.038, -0.095],
+      [0.018, -0.105],
+      [-0.048, -0.103],
+      [-0.064, -0.088]
     ],
-    0.018,
-    m.blue,
+    0.016,
+    m.dark,
     0.002,
     [
       [
-        [-0.056, -0.047],
-        [-0.052, -0.082],
-        [-0.038, -0.094],
-        [0.019, -0.095],
-        [0.032, -0.087],
-        [0.023, -0.047]
+        [-0.056, -0.054],
+        [-0.052, -0.084],
+        [-0.04, -0.095],
+        [0.016, -0.096],
+        [0.028, -0.087],
+        [0.02, -0.054]
       ]
     ]
   )
-  profile(
-    g,
-    [
-      [-0.008, -0.044],
-      [0.003, -0.047],
-      [-0.005, -0.067],
-      [-0.015, -0.075],
-      [-0.02, -0.074],
-      [-0.012, -0.061]
-    ],
-    0.009,
-    m.satin,
-    0.001
-  )
-  // A short optical tube has a stepped inner wall and separate knurled collars.
-  const optic = group(g, 0, 0, -0.054)
-  pad(optic, 0, 0.061, -0.004, 0.042, 0.015, 0.096, m.dark)
-  for (const z of [-0.032, 0.024]) pad(optic, 0, 0.079, z, 0.036, 0.032, 0.018, m.blue)
-  turned(
-    optic,
-    0.116,
-    [
-      [-0.079, 0.028],
-      [-0.079, 0.034],
-      [-0.075, 0.037],
-      [-0.05, 0.037],
-      [-0.044, 0.03],
-      [0.017, 0.03],
-      [0.031, 0.038],
-      [0.058, 0.038],
-      [0.062, 0.035],
-      [0.062, 0.03],
-      [0.048, 0.028],
-      [-0.079, 0.028]
-    ],
-    m.blue
-  )
-  for (const z of [-0.07, 0.038, 0.054])
-    turned(
-      optic,
-      0.116,
-      [
-        [z - 0.002, 0.037],
-        [z, 0.039],
-        [z + 0.002, 0.037]
-      ],
-      m.dark
-    )
-  for (let n = 0; n < 32; n++) {
-    const a = (n * Math.PI) / 16
-    const ridge = pad(
-      optic,
-      0.0378 * Math.cos(a),
-      0.116 + 0.0378 * Math.sin(a),
-      0.046,
-      0.002,
-      0.002,
-      0.012,
-      m.dark,
-      0.0005
-    )
-    ridge.rotation.z = a
+  // Match flat-face satin trigger
+  pad(g, 0, -0.072, -0.012, 0.007, 0.032, 0.006, m.edge, 0.0012).rotation.x = 0.14
+
+  // 8. Sleek Open-Window Holographic Reflex Sight (EOTech EXPS3 style, centered at y = 0.114!)
+  const optic = group(g, 0, 0, -0.048)
+  // Quick-detach rail riser base + rear control buttons
+  pad(optic, 0, 0.067, -0.006, 0.044, 0.022, 0.094, m.dark, 0.003)
+  pad(optic, 0, 0.081, -0.024, 0.042, 0.014, 0.052, m.blue, 0.0025)
+  pad(optic, -0.024, 0.068, -0.012, 0.007, 0.012, 0.032, m.satin, 0.0015)
+  for (const x of [-0.01, 0.01]) {
+    pad(optic, x, 0.076, 0.043, 0.009, 0.008, 0.004, m.rubber, 0.001)
   }
-  turned(
-    optic,
-    0.116,
-    [
-      [0.061, 0.03],
-      [0.062, 0.031],
-      [0.062, 0.032]
-    ],
-    m.edge
-  )
-  mesh(optic, new T.CircleGeometry(0.028, 40), m.lens, 0, 0.116, 0.045)
-  rod(optic, [0, 0.14, -0.011], [0, 0.154, -0.011], 0.012, m.dark, 20)
-  rod(optic, [-0.029, 0.116, -0.009], [-0.041, 0.116, -0.009], 0.012, m.satin, 20)
-  for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI) / 6
-    pad(
-      optic,
-      0.0118 * Math.cos(a),
-      0.151,
-      -0.011 + 0.0118 * Math.sin(a),
-      0.002,
-      0.006,
-      0.002,
-      m.blue,
-      0.0005
-    )
+  // Open armored protective U-hood (extruded front-to-back along Z so window is genuinely crystal clear!)
+  const hood = new T.Shape()
+  hood.moveTo(-0.027, 0.085)
+  hood.lineTo(-0.027, 0.132)
+  hood.lineTo(-0.019, 0.142)
+  hood.lineTo(0.019, 0.142)
+  hood.lineTo(0.027, 0.132)
+  hood.lineTo(0.027, 0.085)
+  hood.closePath()
+  const win = new T.Path()
+  win.moveTo(-0.021, 0.091)
+  win.lineTo(-0.021, 0.128)
+  win.lineTo(-0.015, 0.135)
+  win.lineTo(0.015, 0.135)
+  win.lineTo(0.021, 0.128)
+  win.lineTo(0.021, 0.091)
+  win.closePath()
+  hood.holes = [win]
+  const hoodGeo = new T.ExtrudeGeometry(hood, {
+    depth: 0.054,
+    bevelThickness: 0.002,
+    bevelSize: 0.002,
+    bevelSegments: 2
+  })
+  hoodGeo.translate(0, 0, -0.027)
+  mesh(optic, hoodGeo, m.blue, 0, 0, 0.002)
+  // Secondary dark inner hood lip & side windage/elevation screws
+  for (const side of [-1, 1]) {
+    pad(optic, side * 0.0285, 0.112, 0.002, 0.004, 0.022, 0.034, m.dark, 0.0015)
+    fastener(optic, side * 0.03, 0.104, 0.002, m)
   }
-  // Slim front sight wings leave the optical window clear.
-  pad(g, 0, 0.043, -0.429, 0.023, 0.053, 0.016, m.blue)
-  for (const side of [-1, 1]) pad(g, side * 0.012, 0.068, -0.429, 0.003, 0.022, 0.013, m.dark)
-  pad(g, 0, 0.065, -0.429, 0.003, 0.017, 0.007, m.edge)
+  // Tinted anti-reflective reflex glass window + crisp glowing holographic reticle ring & dot!
+  mesh(optic, new T.PlaneGeometry(0.041, 0.042), m.lens, 0, 0.114, -0.02)
+  mesh(optic, new T.CircleGeometry(0.0015, 12), m.redDot, 0, 0.114, -0.016)
+  mesh(optic, new T.RingGeometry(0.0068, 0.0079, 28), m.redDot, 0, 0.114, -0.016)
+  for (const [rx, ry] of [
+    [0, 0.0096],
+    [0, -0.0096],
+    [0.0096, 0],
+    [-0.0096, 0]
+  ]) {
+    mesh(optic, new T.PlaneGeometry(rx ? 0.0036 : 0.001, ry ? 0.0036 : 0.001), m.redDot, rx, 0.114 + ry, -0.016)
+  }
 }
 
 function switchback(g, m) {
@@ -1536,7 +1532,13 @@ function gloves(root, index, m) {
   hand(1, 0.023, -0.072, isLong ? 0.061 : 0.078, -0.26)
   if (isLong) {
     const support = [-0.244, 0, -0.209, -0.296, -0.192, -0.305, -0.26, -0.281, -0.358][index]
-    hand(-1, -0.034, index === 4 ? -0.064 : -0.035, support, -0.4)
+    if (index === 0) {
+      const carbineHand = group(root)
+      carbineHand.name = 'CarbineHand'
+      hand(-1, -0.034, -0.035, support, -0.4, carbineHand)
+    } else {
+      hand(-1, -0.034, index === 4 ? -0.064 : -0.035, support, -0.4)
+    }
   } else {
     const support = group(root)
     support.name = 'SupportHand'
@@ -1586,7 +1588,7 @@ export function weapon(parent, index, hands = false) {
       finishes = weaponFinishes()
     silhouettes[index](model, finishes)
     if (hands) gloves(model, index, finishes)
-    const joints = ['Slide', 'Bolt', 'SupportHand']
+    const joints = ['Slide', 'Bolt', 'Mag', 'SupportHand', 'CarbineHand']
       .map((name) => model.getObjectByName(name))
       .filter(Boolean)
     for (const joint of joints) model.remove(joint)
