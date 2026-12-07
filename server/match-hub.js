@@ -34,6 +34,7 @@ import {
   sanitizeUnlockedKnife,
   unlockedKnives
 } from '../shared/knives.js'
+import { unlockedPrimaries } from '../shared/arena.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
@@ -128,6 +129,7 @@ function hydrateProfile(row, isPremiumExternal = false) {
   const peakRank = rankForRp(row.peak_rp)
   const grantedKnives = normalizeKnifeGrants(row.granted_knives)
   const isPremium = Boolean(row.is_premium || isPremiumExternal)
+  const isAdmin = Boolean(row.is_admin)
   const knifeCtx = {
     matches: row.matches,
     wins: row.wins,
@@ -136,6 +138,7 @@ function hydrateProfile(row, isPremiumExternal = false) {
     peakRp: row.peak_rp,
     rp: row.rp,
     isPremium,
+    isAdmin,
     grantedKnives
   }
   const loadout = {
@@ -157,9 +160,11 @@ function hydrateProfile(row, isPremiumExternal = false) {
     deaths: row.deaths,
     matches: row.matches,
     kd: Number(kd.toFixed(2)),
+    isAdmin,
     isPremium,
     grantedKnives,
     unlockedKnives: unlockedKnives(knifeCtx),
+    unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium }),
     loadout,
     unlocked: unlockedRewards(row.peak_rp)
   }
@@ -187,6 +192,7 @@ export class MatchHub extends DurableObject {
         knife TEXT NOT NULL DEFAULT 'tactical',
         granted_knives TEXT NOT NULL DEFAULT '[]',
         is_premium INTEGER NOT NULL DEFAULT 0,
+        is_admin INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS history (
@@ -305,6 +311,9 @@ export class MatchHub extends DurableObject {
     } catch {}
     try {
       this.sql.exec('ALTER TABLE profiles ADD COLUMN is_premium INTEGER NOT NULL DEFAULT 0')
+    } catch {}
+    try {
+      this.sql.exec('ALTER TABLE profiles ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0')
     } catch {}
     this.analytics = new AnalyticsStore(this.sql)
     this.clients = new Map()
@@ -2151,6 +2160,7 @@ export class MatchHub extends DurableObject {
     const now = Date.now()
     let grants = normalizeKnifeGrants(current.grantedKnives)
     let isPremium = current.isPremium
+    let isAdmin = Boolean(current.isAdmin)
     let detailNote = ''
 
     if (action === 'grant_knife') {
@@ -2204,7 +2214,27 @@ export class MatchHub extends DurableObject {
           {
             playerKey: key,
             playerName: current.name,
-            meta: { kind: 'premium', id: 'karambit_fade', source: 'admin_grant' }
+            meta: { kind: 'premium', id: 'breakwater_rifle', source: 'admin_grant' }
+          },
+          now
+        )
+      }
+    } else if (action === 'set_admin') {
+      isAdmin = Boolean(data.active)
+      detailNote = isAdmin ? 'Granted Admin access (Vector Carbine)' : 'Revoked Admin access'
+      this.sql.exec(
+        'UPDATE profiles SET is_admin = ?, updated_at = ? WHERE key = ?',
+        isAdmin ? 1 : 0,
+        now,
+        key
+      )
+      if (isAdmin) {
+        this.analytics.recordServerEvent(
+          'cosmetic_unlocked',
+          {
+            playerKey: key,
+            playerName: current.name,
+            meta: { kind: 'admin', id: 'vector_carbine', source: 'admin_grant' }
           },
           now
         )

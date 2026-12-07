@@ -3152,6 +3152,47 @@ html.ar-cursor-hidden #ar-hud *,
   color: var(--amber);
 }
 .ar-gun-card.is-queued .ar-gun-state { color: #7af2e0; }
+.ar-gun-card.is-access-admin .ar-gun-state { color: #ffe066; }
+.ar-gun-card.is-access-premium .ar-gun-state { color: #f3a6ff; }
+.ar-gun-card.is-locked {
+  background: rgba(14, 22, 27, 0.72);
+  border-color: rgba(188, 204, 210, 0.14);
+}
+.ar-gun-card.is-locked.is-access-admin {
+  border-color: rgba(255, 224, 102, 0.28);
+}
+.ar-gun-card.is-locked.is-access-premium {
+  border-color: rgba(243, 166, 255, 0.28);
+}
+.ar-gun-card.is-locked .ar-gun-thumb {
+  opacity: 0.62;
+  filter: saturate(0.75);
+  transition: opacity 140ms, filter 140ms;
+}
+.ar-gun-card.is-locked:hover .ar-gun-thumb,
+.ar-gun-card.is-locked.is-inspecting .ar-gun-thumb {
+  opacity: 0.94;
+  filter: saturate(1);
+}
+.ar-gun-lock-req {
+  display: block;
+  margin-top: 5px;
+  font: 700 9.5px/1.15 Barlow, sans-serif;
+  letter-spacing: .04em;
+  color: rgba(238, 222, 188, 0.78);
+}
+.ar-gun-card.is-access-admin .ar-gun-lock-req { color: #ffe066; }
+.ar-gun-card.is-access-premium .ar-gun-lock-req { color: #f3a6ff; }
+.ar-inspect-pill.is-locked.is-access-admin {
+  color: #ffe066;
+  border-color: rgba(255, 224, 102, 0.45);
+  background: rgba(66, 52, 18, 0.52);
+}
+.ar-inspect-pill.is-locked.is-access-premium {
+  color: #f3a6ff;
+  border-color: rgba(243, 166, 255, 0.45);
+  background: rgba(58, 26, 72, 0.52);
+}
 
 .ar-gun-thumb-wrap {
   position: relative;

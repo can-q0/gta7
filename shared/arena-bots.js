@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PRIMARY,
   eyeHeight,
   STEP,
   openFloor,
@@ -58,13 +59,19 @@ import {
 import { angleDelta, clamp } from '../src/random.js'
 
 const isLayeredMap = (map) => map === alpine.id || map === blackwater.id
+const safeDryLand = (x, z, m = 0.72) =>
+  dryLand(x, z) &&
+  dryLand(x + m, z) &&
+  dryLand(x - m, z) &&
+  dryLand(x, z + m) &&
+  dryLand(x, z - m)
 const navFloor = (x, z, map, y = 0) =>
   map === alpine.id
     ? alpineOpen(x, z, y) && Math.abs((alpineFloorAt(x, z, y)?.y ?? -99) - y) < 0.3
     : map === blackwater.id
       ? blackwaterOpen(x, z, y) && Math.abs((blackwaterFloorAt(x, z, y)?.y ?? -99) - y) < 0.3
       : openFloor(x, z, map) &&
-        (map !== 'breakwater' || dryLand(x, z)) &&
+        (map !== 'breakwater' || safeDryLand(x, z)) &&
         (map !== 'blacktop' || onCompoundGround(x, z))
 function clearPath(a, b, map) {
   if (isLayeredMap(map)) {
@@ -90,9 +97,19 @@ function clearPath(a, b, map) {
   }
   const dx = b.x - a.x,
     dz = b.z - a.z
-  const count = Math.ceil(Math.hypot(dx, dz) / 0.3)
-  for (let i = 1; i <= count; i++)
-    if (!navFloor(a.x + (dx * i) / count, a.z + (dz * i) / count, map)) return false
+  const dist = Math.hypot(dx, dz)
+  const count = Math.max(1, Math.ceil(dist / 0.3))
+  const startSafe = map !== 'breakwater' || safeDryLand(a.x, a.z)
+  for (let i = 1; i <= count; i++) {
+    const frac = i / count
+    const px = a.x + dx * frac
+    const pz = a.z + dz * frac
+    if (map === 'breakwater' && !startSafe && dist * frac < 0.9) {
+      if (!openFloor(px, pz, map) || !dryLand(px, pz)) return false
+    } else if (!navFloor(px, pz, map)) {
+      return false
+    }
+  }
   return true
 }
 const grids = new Map()
@@ -159,6 +176,11 @@ function layeredNavData(mapId, levels, ramps, minX, maxX, minZ, maxZ) {
     connectToFloor(highEnd, r.yHigh)
     connectToFloor(highApproach, r.yHigh)
   }
+  for (let i = 0; i < grid.length; i++) {
+    const n = grid[i]
+    n.idx = i
+    n.costs = n.links.map((o) => Math.hypot(o.x - n.x, (o.y ?? 0) - (n.y ?? 0), o.z - n.z))
+  }
   return { grid, byPosition: byKey, startX: minX, startZ: minZ, layered: true }
 }
 function navData(map) {
@@ -201,6 +223,11 @@ function navData(map) {
         const other = byPosition.get(n.x + dx + ',' + (n.z + dz))
         if (other && other !== n && clearPath(n, other, map)) n.links.push(other)
       }
+  for (let i = 0; i < grid.length; i++) {
+    const n = grid[i]
+    n.idx = i
+    n.costs = n.links.map((o) => Math.hypot(o.x - n.x, o.z - n.z))
+  }
   const data = { grid, byPosition, startX, startZ }
   grids.set(map, data)
   return data
@@ -230,8 +257,53 @@ function localGridNodes(p, radius, map) {
     }
   return out
 }
-function route(start, goal, map) {
+function nearestNavNode(p, map, requireClear = true) {
   const { grid, layered } = navData(map)
+  let best = null,
+    bestD = Infinity
+  const py = p.y ?? 0
+  for (const n of localGridNodes(p, layered ? 8 : 6, map)) {
+    const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2 + ((n.y ?? 0) - py) ** 2 * 6
+    if (d <= (layered ? 64 : 36) && d < bestD && (!requireClear || clearPath(p, n, map))) {
+      bestD = d
+      best = n
+    }
+  }
+  if (!best && (layered || !requireClear)) {
+    for (const n of grid) {
+      const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2 + ((n.y ?? 0) - py) ** 2 * 9
+      if (d < bestD) {
+        bestD = d
+        best = n
+      }
+    }
+  }
+  return best
+}
+function directSegmentCongested(start, goal, map, busy) {
+  if (!busy) return false
+  const dist = Math.hypot(goal.x - start.x, goal.z - start.z)
+  if (dist < 6.5) return false
+  const sy = start.y ?? 0,
+    gy = goal.y ?? sy
+  const samples = Math.min(8, Math.max(2, Math.floor(dist / 3)))
+  for (let i = 1; i < samples; i++) {
+    const t = i / samples
+    const sample = {
+      x: start.x + (goal.x - start.x) * t,
+      y: sy + (gy - sy) * t,
+      z: start.z + (goal.z - start.z) * t
+    }
+    const n = nearestNavNode(sample, map, false)
+    if (n && busy[n.idx] >= 3.2) return true
+  }
+  return false
+}
+function route(start, goal, map, navCtx = null) {
+  const { grid, layered } = navData(map)
+  const busy = navCtx?.busy || null
+  const preferX = navCtx?.preferX ?? null
+  const preferWeight = navCtx?.preferWeight ?? 0
   const gy = goal.y ?? 0
   if (!navFloor(goal.x, goal.z, map, gy)) {
     let nearest = null,
@@ -247,44 +319,106 @@ function route(start, goal, map) {
     if (!nearest) return []
     goal = nearest
   }
-  if (clearPath(start, goal, map)) return [goal]
-  const nearest = (p) => {
-    let best = null,
-      bestD = Infinity
-    const py = p.y ?? 0
-    for (const n of localGridNodes(p, layered ? 8 : 6, map)) {
-      const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2 + ((n.y ?? 0) - py) ** 2 * 6
-      if (d <= (layered ? 64 : 36) && d < bestD && clearPath(p, n, map)) {
-        bestD = d
-        best = n
-      }
-    }
-    if (!best && layered) {
-      for (const n of grid) {
-        const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2 + ((n.y ?? 0) - py) ** 2 * 9
-        if (d < bestD) {
-          bestD = d
-          best = n
-        }
-      }
-    }
-    return best
-  }
-  const a = nearest(start),
-    b = nearest(goal)
+  if (clearPath(start, goal, map) && !directSegmentCongested(start, goal, map, busy)) return [goal]
+  const a = nearestNavNode(start, map, true),
+    b = nearestNavNode(goal, map, true)
   if (!a || !b) return []
-  const queue = [a],
-    prev = new Map([[a, null]])
-  for (let i = 0; i < queue.length && !prev.has(b); i++) {
-    for (const n of queue[i].links)
-      if (!prev.has(n)) {
-        prev.set(n, queue[i])
-        queue.push(n)
-      }
+  if (a === b) return [{ x: goal.x, y: goal.y ?? b.y ?? 0, z: goal.z }]
+
+  // Weighted A* with soft teammate-corridor congestion costs so squadmates naturally split onto parallel lanes.
+  const count = grid.length
+  const gScore = new Float32Array(count)
+  gScore.fill(Infinity)
+  const cameFrom = new Int32Array(count)
+  cameFrom.fill(-1)
+  const closed = new Uint8Array(count)
+
+  // Compact binary min-heap storing (nodeIdx, fScore)
+  const heapNodes = []
+  const heapF = []
+  const heapPush = (idx, f) => {
+    let i = heapNodes.length
+    heapNodes.push(idx)
+    heapF.push(f)
+    while (i > 0) {
+      const p = (i - 1) >> 1
+      if (heapF[p] <= f) break
+      heapNodes[i] = heapNodes[p]
+      heapF[i] = heapF[p]
+      i = p
+    }
+    heapNodes[i] = idx
+    heapF[i] = f
   }
-  if (!prev.has(b)) return []
+  const heapPop = () => {
+    const top = heapNodes[0]
+    const lastN = heapNodes.pop()
+    const lastF = heapF.pop()
+    if (heapNodes.length > 0) {
+      let i = 0
+      const len = heapNodes.length
+      while (true) {
+        let l = (i << 1) + 1
+        if (l >= len) break
+        let s = l
+        const r = l + 1
+        if (r < len && heapF[r] < heapF[l]) s = r
+        if (lastF <= heapF[s]) break
+        heapNodes[i] = heapNodes[s]
+        heapF[i] = heapF[s]
+        i = s
+      }
+      heapNodes[i] = lastN
+      heapF[i] = lastF
+    }
+    return top
+  }
+
+  const hOf = (n) =>
+    layered
+      ? Math.hypot(b.x - n.x, (b.y ?? 0) - (n.y ?? 0), b.z - n.z)
+      : Math.hypot(b.x - n.x, b.z - n.z)
+
+  gScore[a.idx] = 0
+  heapPush(a.idx, hOf(a))
+
+  while (heapNodes.length > 0) {
+    const uIdx = heapPop()
+    if (closed[uIdx]) continue
+    if (uIdx === b.idx) break
+    closed[uIdx] = 1
+    const u = grid[uIdx]
+    const uG = gScore[uIdx]
+    const links = u.links
+    const costs = u.costs
+    for (let k = 0; k < links.length; k++) {
+      const v = links[k]
+      const vIdx = v.idx
+      if (closed[vIdx]) continue
+      let cong = busy ? busy[vIdx] : 0
+      if (cong > 0) {
+        // Damp congestion right at start/goal so bots exit spawns & converge on bomb sites cleanly.
+        const dStart = (v.x - a.x) ** 2 + (v.z - a.z) ** 2
+        const dGoal = (v.x - b.x) ** 2 + (v.z - b.z) ** 2
+        if (dStart < 6.25) cong *= 0.2
+        else if (dGoal < 10.24) cong *= 0.25
+      }
+      const laneBias = preferX != null ? Math.abs(v.x - preferX) * preferWeight : 0
+      const candG = uG + costs[k] + cong + laneBias
+      if (candG < gScore[vIdx]) {
+        gScore[vIdx] = candG
+        cameFrom[vIdx] = uIdx
+        heapPush(vIdx, candG + hOf(v))
+      }
+    }
+  }
+
+  if (cameFrom[b.idx] === -1) return []
   const path = [{ x: goal.x, y: goal.y ?? b.y ?? 0, z: goal.z }]
-  for (let n = b; n; n = prev.get(n)) path.push(n)
+  for (let cur = b.idx; cur !== -1; cur = cameFrom[cur]) {
+    path.push(grid[cur])
+    if (cur === a.idx) break
+  }
   return path.reverse()
 }
 
@@ -306,105 +440,288 @@ const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z)
 const distance3 = (a, b) => Math.hypot(b.x - a.x, (b.y ?? 0) - (a.y ?? 0), b.z - a.z)
 const point = (x, z, y = 0) => ({ x, y, z })
 
-// Patrol landmarks come from the map. Squadmates take different lanes.
-function patrol(s, bot) {
-  const lane = Math.floor(bot.slot / 2)
-  const side = (lane + s.round) % 2 ? -1 : 1
+// Assign each squadmate a unique lane index 0..(count-1) that stays stable during a round
+// and rotates cleanly between rounds so teammates split across separate routes.
+function assignLane(s, bot, count = 5) {
+  const squad = s.players
+    .filter((p) => p.team === bot.team)
+    .sort((a, b) => a.slot - b.slot)
+  const rank = Math.max(0, squad.findIndex((p) => p.id === bot.id))
+  const roundOffset = ((s.round || 1) - 1) * 2
+  return (rank + roundOffset) % count
+}
+
+function lanePreferX(s, bot, lane) {
+  const idx = ((lane ?? 0) % 5 + 5) % 5
+  if (s.map === blackwater.id) return [-28, 28, -15, 16, 0][idx]
+  if (s.map === alpine.id) return [-25, 24, 0, 29, -8][idx]
+  if (s.map === blacktop.id) return [-30, 30, -8, 12, 0][idx]
+  if (s.map === landing.id) return [-19, 16, -38, 39, -1][idx]
+  return [-6, 6, -17.2, 17.2, 0][idx]
+}
+
+// Helper for defender retake flank offsets around a planted bomb.
+function retakeOffsetPoint(bomb, lane, mapId, radius = 8) {
+  const offsets = [
+    [-radius, 0],
+    [radius, 0],
+    [0, radius],
+    [0, -radius],
+    [-radius * 0.72, radius * 0.72]
+  ]
+  const [ox, oz] = offsets[((lane ?? 0) % offsets.length + offsets.length) % offsets.length]
+  const cand = point(bomb.x + ox, bomb.z + oz, bomb.y ?? 0)
+  return navFloor(cand.x, cand.z, mapId, cand.y) ? cand : point(bomb.x, bomb.z, bomb.y ?? 0)
+}
+
+// Patrol landmarks come from the map. Every squadmate gets a genuinely separate multi-waypoint route.
+function patrol(s, bot, assignedLane = null) {
+  const lane = assignedLane != null ? ((assignedLane % 5) + 5) % 5 : assignLane(s, bot, 5)
   const effectiveTeam = s.sidesSwapped ? 1 - bot.team : bot.team
   const front = effectiveTeam ? 1 : -1
+
   if (s.map === blackwater.id) {
     const siteA = blackwater.sites[0]
     const siteB = blackwater.sites[1]
     const atk = isBlackwaterAttacker(s, bot)
     if (atk) {
-      return lane % 2 === 0
-        ? [
-            point(-19.0, 18.0, BLACKWATER_Y_GROUND), // Industrial Hall South entry
-            point(siteA.x + 2.0, siteA.z, BLACKWATER_Y_GROUND), // Industrial Hall Site A
-            point(-20.0, -29.0, BLACKWATER_Y_GROUND), // Panoramic Terrace flank
-            point(siteB.x, siteB.z + 3.0, BLACKWATER_Y_UPPER) // Operations L2 Site B
-          ]
-        : [
-            point(19.0, 18.0, BLACKWATER_Y_GROUND), // Maintenance Workshop South entry
-            point(15.5, 1.0, BLACKWATER_Y_UPPER), // Maintenance L2 Pipe Gallery
-            point(0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge
-            point(siteB.x, siteB.z + 3.0, BLACKWATER_Y_UPPER)
-          ]
+      // 5 genuinely distinct Blackwater attack routes (West L1, East L1, West L2 Catwalk, East L2 Pipe/Bridge, Center Courtyard)
+      const routes = [
+        [
+          point(-19.0, 18.0, BLACKWATER_Y_GROUND), // Industrial Hall South gate
+          point(-34.0, 2.0, BLACKWATER_Y_GROUND), // Industrial Hall West lane
+          point(siteA.x + 1.8, siteA.z, BLACKWATER_Y_GROUND), // Site A Turbine Floor
+          point(-33.0, -24.0, BLACKWATER_Y_GROUND), // Panoramic Terrace West exit
+          point(-8.0, -26.0, BLACKWATER_Y_GROUND) // Terrace North push
+        ],
+        [
+          point(19.0, 18.0, BLACKWATER_Y_GROUND), // Maintenance Workshop South gate
+          point(32.0, 0.0, BLACKWATER_Y_GROUND), // Maintenance East aisle
+          point(24.0, -18.0, BLACKWATER_Y_GROUND), // Maintenance North door
+          point(22.0, -24.0, BLACKWATER_Y_GROUND), // Operations Lobby L1
+          point(siteB.x, siteB.z + 3.0, BLACKWATER_Y_UPPER) // Operations L2 Site B
+        ],
+        [
+          point(-19.0, 18.0, BLACKWATER_Y_GROUND), // Industrial Hall South gate -> Stair #1
+          point(-34.0, 16.0, BLACKWATER_Y_UPPER), // Industrial South Crane Balcony L2
+          point(-15.0, 1.0, BLACKWATER_Y_UPPER), // Industrial Hall East Catwalk L2
+          point(-11.0, -22.5, BLACKWATER_Y_UPPER), // Panoramic Terrace Overlook L2
+          point(6.0, -24.0, BLACKWATER_Y_UPPER) // Operations L2 West flank
+        ],
+        [
+          point(19.0, 18.0, BLACKWATER_Y_GROUND), // Maintenance South gate -> Stair #3
+          point(32.0, 14.0, BLACKWATER_Y_UPPER), // Maintenance South Control Loft L2
+          point(15.5, 1.0, BLACKWATER_Y_UPPER), // Maintenance L2 Pipe Gallery
+          point(0.0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge L2
+          point(siteB.x, siteB.z + 3.0, BLACKWATER_Y_UPPER) // Operations L2 Site B
+        ],
+        [
+          point(0.0, 18.0, BLACKWATER_Y_GROUND), // Central Courtyard South entry
+          point(0.0, 6.0, BLACKWATER_Y_GROUND), // Central Courtyard Mid
+          point(-2.0, -14.0, BLACKWATER_Y_GROUND), // Central Courtyard North
+          point(6.0, -24.0, BLACKWATER_Y_GROUND), // Operations West Lobby L1
+          point(siteA.x + 1.8, siteA.z, BLACKWATER_Y_GROUND) // Rotate to Site A
+        ]
+      ]
+      return routes[lane]
     }
-    return lane % 2 === 0
-      ? [
-          point(24.0, -25.0, BLACKWATER_Y_UPPER), // Operations L2 Site B
-          point(-11.0, -22.5, BLACKWATER_Y_UPPER), // Panoramic Terrace L2 overlook
-          point(-15.0, 1.0, BLACKWATER_Y_UPPER) // Industrial Hall East Catwalk
-        ]
-      : [
-          point(-24.0, -1.0, BLACKWATER_Y_GROUND), // Industrial Hall Site A
-          point(0, -10.0, BLACKWATER_Y_GROUND), // Central Courtyard North
-          point(24.0, -12.0, BLACKWATER_Y_GROUND) // Maintenance Workshop North
-        ]
+    // 5 distinct Blackwater defender patrol sectors across both floors
+    const defRoutes = [
+      [
+        point(-24.0, -1.0, BLACKWATER_Y_GROUND), // Industrial Hall Site A
+        point(-34.0, 10.0, BLACKWATER_Y_GROUND), // Industrial Hall South watch
+        point(-23.0, -12.0, BLACKWATER_Y_GROUND) // Industrial Hall North watch
+      ],
+      [
+        point(24.0, -25.0, BLACKWATER_Y_UPPER), // Operations L2 Site B
+        point(36.0, -25.0, BLACKWATER_Y_UPPER), // Operations East desk
+        point(18.0, -24.0, BLACKWATER_Y_UPPER) // Operations West entry
+      ],
+      [
+        point(-15.0, 1.0, BLACKWATER_Y_UPPER), // Industrial Hall L2 Catwalk
+        point(-11.0, -22.5, BLACKWATER_Y_UPPER), // Panoramic Terrace L2 Overlook
+        point(-28.0, -28.0, BLACKWATER_Y_GROUND) // Panoramic Terrace L1 West
+      ],
+      [
+        point(28.0, -6.0, BLACKWATER_Y_GROUND), // Maintenance Workshop Mid L1
+        point(22.0, 12.0, BLACKWATER_Y_GROUND), // Maintenance South gate watch
+        point(15.5, 1.0, BLACKWATER_Y_UPPER) // Maintenance L2 Pipe Gallery
+      ],
+      [
+        point(0.0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge L2
+        point(0.0, -14.0, BLACKWATER_Y_GROUND), // Central Courtyard North
+        point(6.0, 6.0, BLACKWATER_Y_GROUND) // Central Courtyard South-East
+      ]
+    ]
+    return defRoutes[lane]
   }
+
   if (s.map === alpine.id) {
     const siteA = alpine.sites[0]
     const siteB = alpine.sites[1]
     const atk = isAlpineAttacker(s, bot)
     if (atk) {
-      return lane % 2 === 0
-        ? [
-            point(25, 10, ALPINE_Y_HIGH), // Observation Deck L2
-            point(0, 5, ALPINE_Y_HIGH), // Skybridge L2
-            point(siteA.x, siteA.z + 2, ALPINE_Y_HIGH) // Command L2 Site A
-          ]
-        : [
-            point(-20, 14, ALPINE_Y_MID), // Cable West Courtyard L1
-            point(siteB.x + 2, siteB.z, ALPINE_Y_MID), // Power Station Site B
-            point(0, -4, ALPINE_Y_LOW), // Maintenance Workshop B1
-            point(siteA.x, siteA.z + 2, ALPINE_Y_HIGH)
-          ]
+      // 5 distinct 3-tier Alpine attack routes (West Power L1, East Skybridge L2, Maint B1, Far East Comms L1, Center Courtyard L1)
+      const routes = [
+        [
+          point(-20, 16, ALPINE_Y_MID), // West Cable Stair landing
+          point(-24, 12, ALPINE_Y_MID), // West Courtyard Apron
+          point(siteB.x + 3.0, siteB.z, ALPINE_Y_MID), // Power Station Site B
+          point(-24, -16, ALPINE_Y_MID), // Power North Alley
+          point(siteA.x, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 Site A
+        ],
+        [
+          point(25, 10, ALPINE_Y_HIGH), // Observation Deck L2
+          point(10, 5, ALPINE_Y_HIGH), // Skybridge East L2
+          point(0, -4, ALPINE_Y_HIGH), // Skybridge North Spur L2
+          point(siteA.x, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 Site A
+        ],
+        [
+          point(4, 14, ALPINE_Y_MID), // South Courtyard approach -> Maint Stair
+          point(6, 4, ALPINE_Y_LOW), // Maintenance Workshop B1 South
+          point(0, -4, ALPINE_Y_LOW), // Maintenance Workshop B1 Center
+          point(-7, -15, ALPINE_Y_LOW), // North Maint Landing -> Command Stair
+          point(siteA.x - 4, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 West flank
+        ],
+        [
+          point(26, 10, ALPINE_Y_HIGH), // Observation Deck -> East Comms Stair
+          point(30, -8, ALPINE_Y_MID), // Comms Tower Plaza East L1
+          point(20, -14, ALPINE_Y_MID), // Command East Approach L1
+          point(15, -24, ALPINE_Y_HIGH), // Command East Stair top L2
+          point(siteA.x + 4, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 East flank
+        ],
+        [
+          point(0, 10, ALPINE_Y_MID), // Center Grand Stair -> Courtyard L1
+          point(-8, 2, ALPINE_Y_MID), // Central Snow Courtyard West
+          point(-12, -14, ALPINE_Y_MID), // Command Lobby West L1
+          point(-15, -24, ALPINE_Y_HIGH), // Command West Stair top L2
+          point(siteA.x, siteA.z + 2.4, ALPINE_Y_HIGH)
+        ]
+      ]
+      return routes[lane]
     }
-    return lane % 2 === 0
-      ? [
-          point(side * 4, -18, ALPINE_Y_HIGH), // Command Center L2
-          point(0, 4, ALPINE_Y_HIGH), // Skybridge overlook
-          point(24, 9, ALPINE_Y_HIGH) // Observation Deck
-        ]
-      : [
-          point(-24, -4, ALPINE_Y_MID), // Power Station L1
-          point(0, -4, ALPINE_Y_LOW), // Maintenance B1 flank
-          point(6, 4, ALPINE_Y_MID) // Central Courtyard
-        ]
+    // 5 distinct 3-tier Alpine defender patrol sectors
+    const defRoutes = [
+      [
+        point(-4, -18, ALPINE_Y_HIGH), // Command L2 Site A West
+        point(5, -18, ALPINE_Y_HIGH), // Command L2 Site A East
+        point(0, -6, ALPINE_Y_HIGH) // Skybridge North Spur watch
+      ],
+      [
+        point(-26, -4, ALPINE_Y_MID), // Power Station Site B
+        point(-22, 6, ALPINE_Y_MID), // Power Station South Hall
+        point(-20, -4, ALPINE_Y_HIGH) // Power Upper Catwalk L2
+      ],
+      [
+        point(6, 5, ALPINE_Y_HIGH), // Skybridge East L2
+        point(24, 9, ALPINE_Y_HIGH), // Observation Deck L2
+        point(-6, 5, ALPINE_Y_HIGH) // Skybridge West L2
+      ],
+      [
+        point(0, -2, ALPINE_Y_LOW), // Maintenance Workshop B1
+        point(-18, 0, ALPINE_Y_LOW), // West Power Service Tunnel B1
+        point(16, -2, ALPINE_Y_LOW) // East Comms Cable Tunnel B1
+      ],
+      [
+        point(28, -4, ALPINE_Y_MID), // Comms Tower Plaza L1
+        point(12, -8, ALPINE_Y_MID), // East Courtyard L1
+        point(-6, -8, ALPINE_Y_MID) // Center Courtyard North L1
+      ]
+    ]
+    return defRoutes[lane]
   }
+
   if (s.map === blacktop.id) {
     const core = blacktop.sites[0]
-    return isAttacker(s, bot)
-      ? [point(core.x, core.z), point(side * 14, -6), point(0, -20)]
-      : [
-          point(core.x + side * 8, core.z + (lane % 2 ? 7 : -7)),
-          point(side * 16, -8),
-          point(core.x, core.z - 4)
-        ]
+    if (isAttacker(s, bot)) {
+      // 5 distinct Blacktop compound approach/flank routes around Reactor Core
+      const routes = [
+        [point(-30, 10), point(-30, -6), point(-16, -6), point(-8, -16)], // West Fuel Farm flank
+        [point(30, 12), point(30, -6), point(16, -6), point(8, -16)], // East Apron flank
+        [point(-8, 16), point(-10, 4), point(-4, -1), point(core.x, core.z)], // South-West Courtyard push
+        [point(12, 16), point(10, 4), point(5, -1), point(core.x, core.z)], // South-East Courtyard push
+        [point(-18, -28), point(0, -26), point(18, -28), point(0, -18)] // North Hangars / Command wrap
+      ]
+      return routes[lane]
+    }
+    // 5 distinct Blacktop defender sector patrols
+    const defRoutes = [
+      [point(-16, -6), point(-28, -8), point(-16, 4)], // West Fuel Farm / West Core
+      [point(16, -6), point(28, -8), point(16, 4)], // East Apron / East Core
+      [point(-6, 16), point(8, 14), point(0, 6)], // South Courtyard approach
+      [point(-12, -26), point(12, -26), point(0, -18)], // North Command / Hangars
+      [point(-26, 26), point(0, 20), point(26, 26)] // Outer South perimeter scout
+    ]
+    return defRoutes[lane]
   }
-  if (s.map !== landing.id)
-    return [
-      [side * 4, -front * 14],
-      [side * 5, front * 4],
-      [side * 5, front * 20],
-      [-side * 7, front * 21],
-      [-side * 16, front * 5],
-      [-side * 5, -front * 12]
-    ].map(([x, z]) => point(x, z))
-  const pier = landing.piers[lane % 2]
-  return !isBreakwaterRaider(s, bot)
-    ? [
-        point(pier.x, pier.tip - 2),
-        lane === 3 ? point(41, -24) : point(landing.piers[1 - (lane % 2)].x, 9.6),
-        point(side * 18, -17)
+
+  if (s.map !== landing.id) {
+    // Drydock: 5 genuinely separate lanes spanning the full 40m width (West-Mid, East-Mid, Far West, Far East, Center Split)
+    // Every route finishes by sweeping both enemy spawn bays so solo/endgame fights never stall.
+    const routes = [
+      [
+        [-5.6, -front * 14],
+        [-5.6, -front * 4],
+        [-5.6, front * 6],
+        [-6.0, front * 20.5],
+        [6.0, front * 20.5],
+        [15.5, front * 4]
+      ],
+      [
+        [5.6, -front * 14],
+        [5.6, -front * 4],
+        [5.6, front * 6],
+        [6.0, front * 20.5],
+        [-6.0, front * 20.5],
+        [-15.5, front * 4]
+      ],
+      [
+        [-17.2, -front * 14],
+        [-17.2, -front * 2],
+        [-17.2, front * 10],
+        [-14.0, front * 20.5],
+        [0.0, front * 21.0],
+        [14.0, front * 20.5]
+      ],
+      [
+        [17.2, -front * 14],
+        [17.2, -front * 2],
+        [17.2, front * 10],
+        [14.0, front * 20.5],
+        [0.0, front * 21.0],
+        [-14.0, front * 20.5]
+      ],
+      [
+        [0.0, -front * 14],
+        [-4.8, -front * 4],
+        [4.8, front * 4],
+        [0.0, front * 21.0],
+        [-14.0, front * 14],
+        [14.0, front * 14]
       ]
-    : [
-        point(-8 + side * 3.4, 8.8),
-        point(side * 14, -18),
-        point(side * 11, -47),
-        point(-side * 10, -59)
-      ]
+    ]
+    return routes[lane].map(([x, z]) => point(x, z))
+  }
+
+  // Breakwater: 5 distinct harbor lanes for Raiders and 5 distinct coastal sectors for Defenders
+  if (!isBreakwaterRaider(s, bot)) {
+    const defRoutes = [
+      [point(-8, landing.piers[0].tip - 2), point(-11, 2), point(-14, -18)], // Pier 01 overlook & West Yard
+      [point(15, landing.piers[1].tip - 2), point(14, -4), point(24, -22)], // Pier 02 overlook & East Alley
+      [point(-34, 4), point(-38, -16), point(-28, -38)], // Far West coastal flank
+      [point(40, -6), point(47, -24), point(39, -46)], // Far East seawall & Pier 03
+      [point(1, 4), point(0, -14), point(-8, -30)] // Center dispatch crossfire
+    ]
+    return defRoutes[lane]
+  }
+  const raiderRoutes = [
+    [point(-19, 6), point(-19, -18), point(-24, -46), point(-6, -59), point(18, -50)], // West Yard / Watchtower
+    [point(14, 6), point(14, -12), point(26, -20), point(22, -45), point(0, -60)], // East Yard Alley
+    [point(-30, 2), point(-39, -15), point(-38, -42), point(-26, -58), point(0, -60)], // Far West coastal flank
+    [point(30, 3), point(39, -18), point(39, -38), point(37, -56), point(16, -60)], // Far East seawall flank
+    [point(-1, 4), point(-1, -14), point(-9, -31), point(2, -46), point(-8, -60)] // Center Dispatch push
+  ]
+  return raiderRoutes[lane]
 }
 
 function clearSight(origin, x, y, z, map) {
@@ -645,7 +962,8 @@ export class ArenaBot {
         return cmd
       }
 
-      // Planting the bomb at Site A or Site B
+      // Planting the bomb at Reactor Core: only 1 designated Planter pushes directly to plant;
+      // other ground attackers take their own distinct compound flank routes!
       if (bomb.state === 'carried' && !isHeliGuard) {
         const inSite = nearBombSite(bot, s)
         const planterBusy = bomb.planterId && bomb.planterId !== bot.id
@@ -658,16 +976,14 @@ export class ArenaBot {
             return cmd
           }
         }
-        if (!inSite && !planterBusy && (botIdx === 0 || !aliveTeam[0] || aliveTeam[0].bot)) {
+        const groundBots = aliveTeam.filter((p) => p.bot && !p.inHeli)
+        const planterBot = groundBots[0]
+        const isPlanter = planterBot && planterBot.id === bot.id
+        if (!inSite && !planterBusy && isPlanter) {
           this.blacktopGoal = point(targetSite.x, targetSite.z)
-        } else {
-          // Cover escort holds angles near the bomb site
-          const flank = botIdx % 2 ? 5.5 : -5.5
-          this.blacktopGoal = point(
-            clamp(targetSite.x + flank, -48, 48),
-            clamp(targetSite.z + (botIdx % 2 ? -4 : 4), -48, 48)
-          )
+          this.urgentObjective = true
         }
+        // Non-planters keep blacktopGoal = null so they execute their separate multi-waypoint patrol flank!
       } else if (isHeliGuard) {
         // Clever strategy: stay near the helicopter guarding exfil until bomb is planted!
         this.blacktopGoal = point(
@@ -675,12 +991,15 @@ export class ArenaBot {
           clamp(heli.z + (heli.z > 0 ? -4.5 : 4.5), -48, 48)
         )
       } else if (bomb.state === 'planted') {
-        // Cover the planted bomb from defenders trying to defuse!
-        const flank = botIdx % 2 ? 6.5 : -6.5
-        this.blacktopGoal = point(
-          clamp(bomb.x + flank, -48, 48),
-          clamp(bomb.z + (botIdx % 2 ? 5 : -5), -48, 48)
-        )
+        // Spread across 5 distinct cover angles around the planted bomb
+        const covers = [
+          point(clamp(bomb.x - 8, -48, 48), clamp(bomb.z - 6, -48, 48)),
+          point(clamp(bomb.x + 8, -48, 48), clamp(bomb.z - 6, -48, 48)),
+          point(clamp(bomb.x - 9, -48, 48), clamp(bomb.z + 7, -48, 48)),
+          point(clamp(bomb.x + 9, -48, 48), clamp(bomb.z + 7, -48, 48)),
+          point(clamp(bomb.x, -48, 48), clamp(bomb.z - 12, -48, 48))
+        ]
+        this.blacktopGoal = covers[(this.lane ?? botIdx) % covers.length]
       }
       return null
     }
@@ -699,15 +1018,26 @@ export class ArenaBot {
             return cmd
           }
         }
-        this.blacktopGoal = point(bomb.x, bomb.z)
+        const aliveDefBots = aliveTeam.filter((p) => p.bot)
+        const closestDef = aliveDefBots.reduce(
+          (best, p) => (!best || distance(p, bomb) < distance(best, bomb) ? p : best),
+          null
+        )
+        if (!closestDef || closestDef.id === bot.id || distance(bot, bomb) < 11) {
+          this.blacktopGoal = point(bomb.x, bomb.z)
+          this.urgentObjective = closestDef?.id === bot.id
+        } else {
+          // Flanking defenders pinch the bomb from separate sides instead of conga-lining
+          this.blacktopGoal = retakeOffsetPoint(bomb, this.lane ?? botIdx, blacktop.id, 9)
+        }
       } else {
-        // Guard the central Reactor Core from multiple angles and track incoming helicopter!
-        const core = blacktop.sites[0]
-        if (botIdx === 0) this.blacktopGoal = point(core.x - 9, core.z - 6)
-        else if (botIdx === 1) this.blacktopGoal = point(core.x + 9, core.z + 6)
-        else if (onCompoundGround(heli.x, heli.z))
-          this.blacktopGoal = point(clamp(heli.x, -46, 46), clamp(heli.z, -46, 46))
-        else this.blacktopGoal = point(core.x, core.z - 10)
+        // Pre-plant defenders patrol their 5 distinct compound sectors; at most 1 perimeter scout tracks a landed heli.
+        if ((this.lane ?? botIdx) === 4 && onCompoundGround(heli.x, heli.z)) {
+          this.blacktopGoal = point(
+            clamp(heli.x + (heli.x > 0 ? -12 : 12), -46, 46),
+            clamp(heli.z + (heli.z > 0 ? -12 : 12), -46, 46)
+          )
+        }
       }
     }
     return null
@@ -720,6 +1050,7 @@ export class ArenaBot {
     const aliveTeam = s.players
       .filter((p) => p.team === bot.team && p.hp > 0)
       .sort((a, b) => a.slot - b.slot)
+    const aliveBots = aliveTeam.filter((p) => p.bot && !p.inCableCar)
     const botIdx = aliveTeam.findIndex((p) => p.id === bot.id)
     const targetSite = alpine.sites[(s.round - 1) % alpine.sites.length]
 
@@ -735,34 +1066,37 @@ export class ArenaBot {
             return cmd
           }
         }
-        // First attacker bot pushes to plant; squadmates flank vertically via Skybridge/Maintenance/Courtyard
-        if (!inSite && !planterBusy && (botIdx === 0 || aliveTeam.length <= 2)) {
+        // Only 1 designated Planter pushes directly to plant; all other attackers run their own 3D lane patrol!
+        const planterBot = aliveBots[0]
+        const isPlanter = planterBot && planterBot.id === bot.id
+        if (!inSite && !planterBusy && isPlanter) {
           this.alpineGoal = point(targetSite.x, targetSite.z + 2.4, targetSite.y)
-        } else {
-          const flanks = [
-            point(0, 5, ALPINE_Y_HIGH), // Skybridge
-            point(25, 8, ALPINE_Y_HIGH), // Observation Deck
-            point(0, -2, ALPINE_Y_LOW), // Maintenance Level
-            point(-24, 4, ALPINE_Y_MID) // Power Station entry
-          ]
-          this.alpineGoal = flanks[(botIdx + s.round) % flanks.length]
+          this.urgentObjective = true
         }
       } else if (bomb.state === 'planted') {
-        // Hold vertical crossfire near planted C4
-        const hold =
+        // Hold 5 distinct vertical crossfire angles around planted C4
+        const holds =
           bomb.siteId === 'A'
-            ? botIdx % 2 === 0
-              ? point(-4, -17, ALPINE_Y_HIGH)
-              : point(4, -17, ALPINE_Y_HIGH)
-            : botIdx % 2 === 0
-              ? point(-24, -1, ALPINE_Y_MID)
-              : point(-20, 2, ALPINE_Y_HIGH)
-        this.alpineGoal = hold
+            ? [
+                point(-6, -17, ALPINE_Y_HIGH),
+                point(6, -17, ALPINE_Y_HIGH),
+                point(0, -10, ALPINE_Y_HIGH),
+                point(-15, -24, ALPINE_Y_HIGH),
+                point(15, -24, ALPINE_Y_HIGH)
+              ]
+            : [
+                point(-24, -1, ALPINE_Y_MID),
+                point(-20, 2, ALPINE_Y_HIGH),
+                point(-26, -11, ALPINE_Y_MID),
+                point(-20, -10, ALPINE_Y_HIGH),
+                point(-18, 0, ALPINE_Y_LOW)
+              ]
+        this.alpineGoal = holds[(this.lane ?? botIdx) % holds.length]
       }
       return null
     }
 
-    // Defenders: rotate across floors to detach C4, or split coverage across Site A (L2) & Site B (L1)
+    // Defenders: rotate across floors to detach C4 via separate retake routes, or patrol 5 distinct 3D sectors
     if (bomb.state === 'planted') {
       const fuseLeft = (bomb.detonateAt - now) / 1000
       const defuserBusy = bomb.defuserId && bomb.defuserId !== bot.id
@@ -774,16 +1108,18 @@ export class ArenaBot {
           return cmd
         }
       }
-      this.alpineGoal = point(bomb.x, bomb.z, bomb.y ?? 0)
-    } else {
-      const holds = [
-        point(-4, -18, ALPINE_Y_HIGH), // Command L2 Site A
-        point(-26, -4, ALPINE_Y_MID), // Power Station L1 Site B
-        point(3, 5, ALPINE_Y_HIGH), // Skybridge mid control
-        point(0, -2, ALPINE_Y_LOW) // Maintenance Level anchor
-      ]
-      this.alpineGoal = holds[botIdx % holds.length]
+      const closestDef = aliveBots.reduce(
+        (best, p) => (!best || distance3(p, bomb) < distance3(best, bomb) ? p : best),
+        null
+      )
+      if (!closestDef || closestDef.id === bot.id || distance3(bot, bomb) < 10) {
+        this.alpineGoal = point(bomb.x, bomb.z, bomb.y ?? 0)
+        this.urgentObjective = closestDef?.id === bot.id
+      } else {
+        this.alpineGoal = retakeOffsetPoint(bomb, this.lane ?? botIdx, alpine.id, 7.5)
+      }
     }
+    // Pre-plant defenders keep alpineGoal = null so they actively patrol their 5 distinct 3D lanes!
     return null
   }
   blackwaterInput(s, bot, cmd, skill, level, now) {
@@ -794,6 +1130,7 @@ export class ArenaBot {
     const aliveTeam = s.players
       .filter((p) => p.team === bot.team && p.hp > 0)
       .sort((a, b) => a.slot - b.slot)
+    const aliveBots = aliveTeam.filter((p) => p.bot && !p.inApc)
     const botIdx = aliveTeam.findIndex((p) => p.id === bot.id)
     const targetSite = blackwater.sites[(s.round - 1) % blackwater.sites.length]
 
@@ -809,36 +1146,40 @@ export class ArenaBot {
             return cmd
           }
         }
-        if (!inSite && !planterBusy && (botIdx === 0 || aliveTeam.length <= 2)) {
+        // Only 1 designated Planter pushes straight to plant; all other attackers spread across distinct lanes!
+        const planterBot = aliveBots[0]
+        const isPlanter = planterBot && planterBot.id === bot.id
+        if (!inSite && !planterBusy && isPlanter) {
           this.blackwaterGoal = point(
             targetSite.id === 'A' ? targetSite.x + 1.8 : targetSite.x,
             targetSite.id === 'A' ? targetSite.z : targetSite.z + 3.0,
             targetSite.y
           )
-        } else {
-          const flanks = [
-            point(-15.0, 1.0, BLACKWATER_Y_UPPER), // Industrial Hall L2 Catwalk
-            point(0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge
-            point(-20.0, -29.0, BLACKWATER_Y_GROUND), // Panoramic Terrace L1
-            point(28.0, -4.0, BLACKWATER_Y_GROUND) // Maintenance Workshop L1
-          ]
-          this.blackwaterGoal = flanks[(botIdx + s.round) % flanks.length]
+          this.urgentObjective = true
         }
       } else if (bomb.state === 'planted') {
-        const hold =
+        const holds =
           bomb.siteId === 'A'
-            ? botIdx % 2 === 0
-              ? point(-15.0, -1.0, BLACKWATER_Y_UPPER)
-              : point(-23.0, -11.0, BLACKWATER_Y_GROUND)
-            : botIdx % 2 === 0
-              ? point(19.0, -25.0, BLACKWATER_Y_UPPER)
-              : point(30.0, -25.0, BLACKWATER_Y_UPPER)
-        this.blackwaterGoal = hold
+            ? [
+                point(-15.0, -1.0, BLACKWATER_Y_UPPER),
+                point(-23.0, -11.0, BLACKWATER_Y_GROUND),
+                point(-34.0, 2.0, BLACKWATER_Y_GROUND),
+                point(-22.0, 12.0, BLACKWATER_Y_GROUND),
+                point(-15.0, 10.0, BLACKWATER_Y_UPPER)
+              ]
+            : [
+                point(19.0, -25.0, BLACKWATER_Y_UPPER),
+                point(30.0, -25.0, BLACKWATER_Y_UPPER),
+                point(15.5, -14.0, BLACKWATER_Y_UPPER),
+                point(39.0, -16.0, BLACKWATER_Y_UPPER),
+                point(24.0, -24.0, BLACKWATER_Y_GROUND)
+              ]
+        this.blackwaterGoal = holds[(this.lane ?? botIdx) % holds.length]
       }
       return null
     }
 
-    // Defenders: rotate across both floors to detach C4, or split coverage across Industrial Hall (A) & Operations (B)
+    // Defenders: rotate across both floors via separate retake lanes to detach C4, or patrol 5 distinct sectors
     if (bomb.state === 'planted') {
       const fuseLeft = (bomb.detonateAt - now) / 1000
       const defuserBusy = bomb.defuserId && bomb.defuserId !== bot.id
@@ -850,16 +1191,18 @@ export class ArenaBot {
           return cmd
         }
       }
-      this.blackwaterGoal = point(bomb.x, bomb.z, bomb.y ?? 0)
-    } else {
-      const holds = [
-        point(-24.0, -1.0, BLACKWATER_Y_GROUND), // Industrial Hall Site A
-        point(24.0, -25.0, BLACKWATER_Y_UPPER), // Operations Building Site B
-        point(0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge mid control
-        point(28.0, -10.0, BLACKWATER_Y_GROUND) // Maintenance Workshop anchor
-      ]
-      this.blackwaterGoal = holds[botIdx % holds.length]
+      const closestDef = aliveBots.reduce(
+        (best, p) => (!best || distance3(p, bomb) < distance3(best, bomb) ? p : best),
+        null
+      )
+      if (!closestDef || closestDef.id === bot.id || distance3(bot, bomb) < 11) {
+        this.blackwaterGoal = point(bomb.x, bomb.z, bomb.y ?? 0)
+        this.urgentObjective = closestDef?.id === bot.id
+      } else {
+        this.blackwaterGoal = retakeOffsetPoint(bomb, this.lane ?? botIdx, blackwater.id, 8.5)
+      }
     }
+    // Pre-plant defenders keep blackwaterGoal = null so they actively patrol their 5 distinct sectors!
     return null
   }
   hear(origin, bot, now) {
@@ -875,31 +1218,93 @@ export class ArenaBot {
     const is3D = isLayeredMap(s.map)
     const movedGoal = !this.destination || (is3D ? distance3(this.destination, goal) : distance(this.destination, goal)) > 1.5
     if (movedGoal || now >= this.repath) {
-      this.path = route(bot, goal, s.map)
+      const busy = this._busyProvider ? this._busyProvider() : null
+      const preferX = lanePreferX(s, bot, this.lane)
+      this.path = route(bot, goal, s.map, { busy, preferX, preferWeight: 0.03 })
       this.destination = point(goal.x, goal.z, goal.y ?? 0)
-      this.repath = now + 1600
+      this.repath = now + 1450 + (bot.slot % 5) * 140
     }
-    while (this.path.length > 1 && clearPath(bot, this.path[1], s.map)) this.path.shift()
+    while (this.path.length > 1 && clearPath(bot, this.path[1], s.map)) {
+      // Preserve congestion-avoidance bends when a teammate is close to the shortcut chord.
+      const nextPt = this.path[1]
+      const midX = (bot.x + nextPt.x) * 0.5
+      const midZ = (bot.z + nextPt.z) * 0.5
+      const midY = ((bot.y ?? 0) + (nextPt.y ?? 0)) * 0.5
+      const allyOnChord = s.players.some(
+        (q) =>
+          q !== bot &&
+          q.hp > 0 &&
+          q.team === bot.team &&
+          Math.abs((q.y ?? 0) - midY) < 1.3 &&
+          Math.hypot(q.x - midX, q.z - midZ) < 3.4
+      )
+      if (allyOnChord) break
+      this.path.shift()
+    }
     const next = this.path[0]
     if (!next) return
     const reach = is3D ? distance3(next, bot) : distance(next, bot)
+    let target = next
     if (reach < 0.45) {
       this.path.shift()
       const after = this.path[0]
       if (!after) return
-      steer(cmd, bot, after, speed)
-      return heading(bot, after)
+      target = after
     }
-    steer(cmd, bot, next, speed)
-    return heading(bot, next)
+    steer(cmd, bot, target, speed)
+    // Soft teammate separation so bots don't pile up on the exact same spot while moving.
+    // Skip lateral separation on narrow Breakwater piers so bots never nudge each other toward water edges.
+    const onNarrowPier =
+      s.map === landing.id && (bot.z > landing.shore - 1.8 || bot.x > landing.eastShore - 1.8)
+    let sepX = 0,
+      sepZ = 0
+    if (!onNarrowPier) {
+      for (const q of s.players) {
+        if (
+          q === bot ||
+          !q.hp ||
+          q.team !== bot.team ||
+          q.riding ||
+          q.inHeli ||
+          q.inCableCar ||
+          q.inApc
+        )
+          continue
+        if (Math.abs((q.y ?? 0) - (bot.y ?? 0)) > 1.2) continue
+        const dx = bot.x - q.x,
+          dz = bot.z - q.z
+        const d = Math.hypot(dx, dz)
+        if (d > 0.05 && d < 2.35) {
+          const push = (2.35 - d) / 2.35
+          sepX += (dx / d) * push
+          sepZ += (dz / d) * push
+        }
+      }
+    }
+    if (sepX || sepZ) {
+      const mag = Math.hypot(sepX, sepZ)
+      const nx = sepX / mag,
+        nz = sepZ / mag
+      if (navFloor(bot.x + nx * 0.85, bot.z + nz * 0.85, s.map, bot.y ?? 0)) {
+        const weight = Math.min(0.45, mag * 0.42) * speed
+        const sepDelta = heading(bot, { x: bot.x + nx, z: bot.z + nz }) - cmd.yaw
+        cmd.forward = clamp(cmd.forward + Math.cos(sepDelta) * weight, -1, 1)
+        cmd.side = clamp(cmd.side - Math.sin(sepDelta) * weight, -1, 1)
+      }
+    }
+    return heading(bot, target)
   }
-  input(s, bot, now) {
+  input(s, bot, now, busyProvider = null) {
+    this._busyProvider = busyProvider
+    this.urgentObjective = false
     if (s.round !== this.round || s.roundStarted !== this.roundStarted) {
       this.round = s.round
       this.roundStarted = s.roundStarted
-      this.patrol = patrol(s, bot)
+      this.lane = assignLane(s, bot, 5)
+      this.patrol = patrol(s, bot, this.lane)
       this.leg = 0
       this.dockLeg = 0
+      this.path = []
       this.target = this.seen = this.sound = this.destination = this.cover = null
       this.nextCover = 0
       this.nextScan = 0
@@ -1022,18 +1427,7 @@ export class ArenaBot {
       }
     }
     cmd.gun = bot.primaryLost || bot.mags[0] + bot.reserves[0] === 0 ? 1 : 0
-    const gun = guns[cmd.gun === 1 ? 1 : bot.primary || 0]
-    // Teammates are on the same radar the player sees. Escort a moving human,
-    // then resume the lane patrol if they stay put.
-    const humans = s.players.filter((p) => p !== bot && !p.bot && p.team === bot.team && p.hp > 0)
-    const partner = humans[Math.floor(bot.slot / 2) % (humans.length || 1)]
-    if (
-      partner &&
-      (!this.ally || this.ally.id !== partner.id || distance(partner, this.ally) > 1.2)
-    ) {
-      const moved = this.ally?.id === partner.id
-      this.ally = { id: partner.id, x: partner.x, z: partner.z, at: moved ? now : -Infinity }
-    }
+    const gun = guns[cmd.gun === 1 ? 1 : (bot.primary ?? DEFAULT_PRIMARY)]
     // Stagger full LOS visibility scans across bots (~10Hz) while tracking an active target's live coordinates at 30Hz.
     const blinded = flashIntensity(bot, now) > 0.42
     let contact = null
@@ -1130,18 +1524,11 @@ export class ArenaBot {
     } else {
       this.target = null
       const memory = this.seen && now - this.seen.at < skill.memory ? this.seen : null
-      const sound = this.sound && now - this.sound.at < skill.memory ? this.sound : null
+      const rawSound = this.sound && now - this.sound.at < skill.memory ? this.sound : null
+      // Planters/defusers stay focused on their bomb objective unless a gunshot is right next to them.
+      const sound =
+        rawSound && (!this.urgentObjective || distance(bot, rawSound) <= 14) ? rawSound : null
       const clue = memory && sound ? (memory.at > sound.at ? memory : sound) : memory || sound
-      const escort =
-        !clue && partner && !partner.riding && !partner.swimming && now - this.ally.at < 4000
-      const flank = bot.slot % 4 < 2 ? -2.8 : 2.8
-      const rally = escort
-        ? point(
-            partner.x + flank * Math.cos(partner.yaw),
-            partner.z - flank * Math.sin(partner.yaw),
-            partner.y ?? 0
-          )
-        : null
       const objGoal =
         s.map === blacktop.id
           ? this.blacktopGoal
@@ -1150,15 +1537,14 @@ export class ArenaBot {
             : s.map === blackwater.id
               ? this.blackwaterGoal
               : null
-      destination = clue || objGoal || rally || this.patrol[this.leg]
+      destination = clue || objGoal || this.patrol[this.leg]
       const closeEnough = isLayeredMap(s.map)
         ? distance3(bot, destination) < 1.5
         : distance(bot, destination) < 1.35
       if (closeEnough) {
         if (clue) look = heading(bot, clue) + Math.sin(phase * 2) * 0.85
-        else if (!escort && !objGoal)
-          this.leg = (this.leg + 1) % this.patrol.length
-        destination = clue || escort || objGoal ? null : this.patrol[this.leg]
+        else if (!objGoal) this.leg = (this.leg + 1) % this.patrol.length
+        destination = clue || objGoal ? null : this.patrol[this.leg]
       }
     }
     cmd.reload = bot.mags[cmd.gun] === 0 || (!contact && bot.mags[cmd.gun] < gun.mag * 0.55)
@@ -1230,7 +1616,25 @@ export class ArenaBot {
     if (onHarbor && !disembark && !bot.swimming) {
       const dx = cmd.side * Math.cos(yaw) - cmd.forward * Math.sin(yaw)
       const dz = -cmd.forward * Math.cos(yaw) - cmd.side * Math.sin(yaw)
-      if (!dryLand(bot.x + dx * 0.25, bot.z + dz * 0.25)) cmd.forward = cmd.side = 0
+      const vx = bot.vx || 0
+      const vz = bot.vz || 0
+      if (
+        !dryLand(bot.x + dx * 0.55, bot.z + dz * 0.55) ||
+        !dryLand(bot.x + vx * 0.16 + dx * 0.3, bot.z + vz * 0.16 + dz * 0.3)
+      ) {
+        const safe = nearestLandTarget(bot)
+        const sdx = safe.x - bot.x
+        const sdz = safe.z - bot.z
+        const sd = Math.hypot(sdx, sdz)
+        if (sd > 0.05) {
+          const ux = sdx / sd
+          const uz = sdz / sd
+          cmd.forward = clamp(-ux * Math.sin(yaw) - uz * Math.cos(yaw), -1, 1)
+          cmd.side = clamp(ux * Math.cos(yaw) - uz * Math.sin(yaw), -1, 1)
+        } else {
+          cmd.forward = cmd.side = 0
+        }
+      }
     }
     // Tactical utility usage for medium & hard bots (smoke cover, flash breach, frag flush)
     if (
@@ -1312,15 +1716,70 @@ export class ArenaBot {
 export class ArenaBots {
   constructor() {
     this.brains = new Map()
+    this.busyBuffers = new Map()
+  }
+  computeBusyMap(s, bot) {
+    const { grid } = navData(s.map)
+    let busy = this.busyBuffers.get(s.map)
+    if (!busy || busy.length !== grid.length) {
+      busy = new Float32Array(grid.length)
+      this.busyBuffers.set(s.map, busy)
+    } else {
+      busy.fill(0)
+    }
+    const stamp = (node, centerCost, ringCost) => {
+      if (!node || node.idx == null) return
+      busy[node.idx] = Math.min(26, busy[node.idx] + centerCost)
+      const links = node.links
+      for (let i = 0; i < links.length; i++) {
+        const nb = links[i]
+        busy[nb.idx] = Math.min(26, busy[nb.idx] + ringCost)
+      }
+    }
+    for (const q of s.players) {
+      if (q === bot || !q.hp || q.team !== bot.team) continue
+      if (q.riding || q.inHeli || q.inCableCar || q.inApc) continue
+      const posNode = nearestNavNode(q, s.map, false)
+      stamp(posNode, 4.5, 2.0)
+      const qBrain = q.bot ? this.brains.get(q.id) : null
+      const qPath = qBrain?.path
+      if (qPath && qPath.length) {
+        const limit = Math.min(qPath.length, 18)
+        for (let i = 0; i < limit; i++) {
+          const step = qPath[i]
+          const node = step.idx != null ? step : nearestNavNode(step, s.map, false)
+          if (i < 10) stamp(node, 6.0, 2.6)
+          else stamp(node, 3.5, 1.4)
+        }
+      }
+    }
+    return busy
   }
   listen(s, events, now) {
     for (const event of events) {
       const origin = event.origin || (event.kind !== 'nade-bounce' ? event.pos : null)
       if (!origin) continue
       const shooter = s.players.find((p) => p.id === event.id)
-      for (const p of s.players)
-        if (p.bot && p.hp && shooter && shooter.team !== p.team)
+      if (!shooter) continue
+      // Only dispatch the closest 1-2 teammates to investigate a distant gunshot so the whole squad
+      // doesn't abandon separate routes and pile into one corridor (close-range <=14m still alerts).
+      const listeners = []
+      for (const p of s.players) {
+        if (!p.bot || !p.hp || p.team === shooter.team) continue
+        const d = Math.hypot(origin[0] - p.x, origin[2] - p.z)
+        if (d <= 36) listeners.push({ p, d })
+      }
+      listeners.sort((a, b) => a.d - b.d)
+      let distantDispatched = 0
+      for (const { p, d } of listeners) {
+        if (d <= 14) {
           this.brains.get(p.id)?.hear(origin, p, now)
+          distantDispatched++
+        } else if (distantDispatched === 0 || (distantDispatched === 1 && d <= 24)) {
+          this.brains.get(p.id)?.hear(origin, p, now)
+          distantDispatched++
+        }
+      }
     }
   }
   step(s, now, events) {
@@ -1330,7 +1789,8 @@ export class ArenaBots {
       if (!p.bot || !p.hp) continue
       if (!this.brains.has(p.id)) this.brains.set(p.id, new ArenaBot())
       const ai = this.brains.get(p.id)
-      applyInput(s, p, ai.input(s, p, now), now, events)
+      const busyProvider = () => this.computeBusyMap(s, p)
+      applyInput(s, p, ai.input(s, p, now, busyProvider), now, events)
     }
     this.listen(s, events.slice(first), now)
   }

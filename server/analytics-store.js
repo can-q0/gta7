@@ -1,4 +1,4 @@
-import { guns } from '../shared/arena.js'
+import { guns, unlockedPrimaries } from '../shared/arena.js'
 import { RANK_TIERS, rankForRp, sanitizeLoadout, unlockedRewards } from '../shared/ranking.js'
 import { normalizeKnifeGrants, sanitizeUnlockedKnife, unlockedKnives } from '../shared/knives.js'
 import {
@@ -2011,6 +2011,7 @@ export class AnalyticsStore {
     const lifetimeSpend = round2(spendVals.reduce((s, v) => s + v, 0))
     const activeSub = subscriptions.find((s) => s.status === 'active') || null
     const isPremium = Boolean(row?.is_premium) || rollup?.tierStatus === 'premium' || Boolean(activeSub)
+    const isAdmin = Boolean(row?.is_admin)
     const grantedKnives = normalizeKnifeGrants(row?.granted_knives)
     const knifeCtx = {
       matches: totalMatches,
@@ -2020,6 +2021,7 @@ export class AnalyticsStore {
       peakRp,
       rp,
       isPremium,
+      isAdmin,
       grantedKnives
     }
     const fullLoadout = {
@@ -2075,9 +2077,11 @@ export class AnalyticsStore {
         deaths: row?.deaths || 0,
         kd: round2((row?.frags || 0) / Math.max(1, row?.deaths || 0)),
         matches: totalMatches,
+        isAdmin,
         isPremium,
         grantedKnives,
         unlockedKnives: unlockedKnives(knifeCtx),
+        unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium }),
         loadout: fullLoadout,
         unlocked: unlockedRewards(peakRp),
         updatedAt: row?.updated_at || now

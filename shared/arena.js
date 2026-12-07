@@ -139,6 +139,7 @@ export const guns = [
     name: 'Vector carbine',
     family: 'Main rifle',
     trait: 'Balanced recoil',
+    access: 'admin',
     aimFov: 54,
     pace: 1,
     icon: 'ion',
@@ -244,6 +245,7 @@ export const guns = [
     name: 'Breakwater rifle',
     family: 'Main rifle',
     trait: 'Heavy automatic fire',
+    access: 'premium',
     icon: 'ion',
     mag: 20,
     reserve: 80,
@@ -349,8 +351,63 @@ export const guns = [
   }
 ]
 export const primaries = [2, 4, 3, 6, 0, 5, 7, 8]
+export const DEFAULT_PRIMARY = 2
+export const ADMIN_ONLY_PRIMARY = 0
+export const PREMIUM_PRIMARY = 5
+
+export function primaryUnlockState(index, ctx = {}) {
+  const gun = guns[index]
+  const access = gun?.access || 'free'
+  if (access === 'admin') {
+    const isAdmin = Boolean(ctx?.isAdmin || ctx?.is_admin || ctx?.admin)
+    return {
+      unlocked: isAdmin,
+      access: 'admin',
+      badge: 'ADMIN ONLY',
+      shortReq: 'Admin Only',
+      requirement: isAdmin
+        ? 'Unlocked · Admin exclusive rifle'
+        : 'Admin only · Granted via Admin Panel'
+    }
+  }
+  if (access === 'premium') {
+    const isPremium = Boolean(
+      ctx?.isPremium ||
+        ctx?.premium ||
+        ctx?.is_premium ||
+        ctx?.tierStatus === 'premium' ||
+        ctx?.tier_status === 'premium'
+    )
+    return {
+      unlocked: isPremium,
+      access: 'premium',
+      badge: 'PREMIUM',
+      shortReq: 'Premium',
+      requirement: isPremium
+        ? 'Unlocked with Premium membership'
+        : 'Requires Premium membership'
+    }
+  }
+  return {
+    unlocked: primaries.includes(index),
+    access: 'free',
+    badge: '',
+    shortReq: 'Standard',
+    requirement: 'Standard issue primary'
+  }
+}
+export function isPrimaryUnlocked(index, ctx = {}) {
+  return primaries.includes(index) && primaryUnlockState(index, ctx).unlocked
+}
+export function unlockedPrimaries(ctx = {}) {
+  return primaries.filter((i) => isPrimaryUnlocked(i, ctx))
+}
+export function sanitizeUnlockedPrimary(index, ctx = {}) {
+  return isPrimaryUnlocked(index, ctx) ? index : DEFAULT_PRIMARY
+}
+
 export const equipped = (p) =>
-  p.gun === KNIFE_SLOT ? KNIFE_GUN_INDEX : p.gun === 1 ? 1 : (p.primary ?? 0)
+  p.gun === KNIFE_SLOT ? KNIFE_GUN_INDEX : p.gun === 1 ? 1 : (p.primary ?? DEFAULT_PRIMARY)
 export function selectKnife(s, p, knifeId, unlockCtx = null) {
   if (!p) return false
   const clean = sanitizeKnife(knifeId)
@@ -360,8 +417,9 @@ export function selectKnife(s, p, knifeId, unlockCtx = null) {
 }
 export const nextRoundPurchase = (s, p) =>
   s.phase === 'live' || (s.phase === 'countdown' && (p.primaryLost || p.shotWeapon != null))
-export function selectPrimary(s, p, index) {
+export function selectPrimary(s, p, index, unlockCtx = null) {
   if (!primaries.includes(index)) return false
+  if (unlockCtx && !isPrimaryUnlocked(index, unlockCtx)) return false
   if (nextRoundPurchase(s, p)) {
     p.nextPrimary = index
     return true
@@ -634,6 +692,8 @@ export function spawnHeading(x, team) {
 function spawn(p, s, now) {
   if (p.nextPrimary != null) p.primary = p.nextPrimary
   p.nextPrimary = null
+  const primary = primaries.includes(p.primary) ? p.primary : DEFAULT_PRIMARY
+  p.primary = primary
   const effectiveTeam = s.sidesSwapped ? 1 - p.team : p.team
   const side = effectiveTeam ? -1 : 1
   const x = spawnLanes[Math.floor(p.slot / teams.length)]
@@ -654,8 +714,8 @@ function spawn(p, s, now) {
     lastFwdDir: 0,
     hp: maxHp,
     gun: startGun,
-    mags: [guns[p.primary ?? 0].mag, guns[1].mag],
-    reserves: [guns[p.primary ?? 0].reserve, guns[1].reserve],
+    mags: [guns[primary].mag, guns[1].mag],
+    reserves: [guns[primary].reserve, guns[1].reserve],
     heat: 0,
     shotAt: 0,
     shotWeapon: null,
@@ -763,6 +823,7 @@ export function addFighter(
     tier: rank.id,
     finish: typeof meta?.finish === 'string' ? meta.finish : 'steel',
     knife: sanitizeKnife(meta?.knife),
+    primary: primaries.includes(meta?.primary) ? meta.primary : DEFAULT_PRIMARY,
     title: typeof meta?.title === 'string' ? meta.title : 'contender',
     ready: true,
     frags: 0,

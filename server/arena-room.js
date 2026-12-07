@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import {
   DEFAULT_KNIFE_ID,
+  DEFAULT_PRIMARY,
   STEP,
   addFighter,
   canWalk,
@@ -8,6 +9,7 @@ import {
   advanceMatch,
   applyInput,
   forceStart,
+  guns,
   newMatch,
   nextCompetitiveFillAt,
   replaceBotForHuman,
@@ -209,6 +211,8 @@ export class ArenaRoom extends DurableObject {
           ? att.unlockedKnives
           : [DEFAULT_KNIFE_ID]
       ),
+      isAdmin: Boolean(att?.isAdmin),
+      isPremium: Boolean(att?.isPremium),
       at: now,
       budget: 3 * tickMs,
       rateAt: now,
@@ -392,6 +396,8 @@ export class ArenaRoom extends DurableObject {
     let requestedName = rawName
     let requestedTeam
     let playerUnlockedKnives = [DEFAULT_KNIFE_ID]
+    let playerIsAdmin = false
+    let playerIsPremium = false
     if (this.match && validPlayerKey(key)) {
       const hub = this.hub()
       if (hub) {
@@ -403,11 +409,14 @@ export class ArenaRoom extends DurableObject {
             if (Array.isArray(profile.unlockedKnives) && profile.unlockedKnives.length) {
               playerUnlockedKnives = profile.unlockedKnives
             }
+            playerIsAdmin = Boolean(profile.isAdmin)
+            playerIsPremium = Boolean(profile.isPremium)
             fighterMeta = {
               key: profile.key,
               rp: profile.rp,
               finish: profile.loadout.finish,
               knife: profile.loadout.knife,
+              primary: DEFAULT_PRIMARY,
               title: profile.loadout.title
             }
           }
@@ -439,7 +448,9 @@ export class ArenaRoom extends DurableObject {
         id: p.id,
         arsenal: url.searchParams.get('arsenal') === '2',
         playerKey: validPlayerKey(key) ? key : '',
-        unlockedKnives: playerUnlockedKnives
+        unlockedKnives: playerUnlockedKnives,
+        isAdmin: playerIsAdmin,
+        isPremium: playerIsPremium
       })
       this.attach(p.id, ws, now)
       if (this.match.mode === 'competitive' && this.match.compFill && this.match.compStartedAt == null) {
@@ -545,8 +556,41 @@ export class ArenaRoom extends DurableObject {
     advanceMatch(this.match, now, events)
     if (m?.t === 'loadout') {
       let changed = false
-      if (m.round === this.match.round && selectPrimary(this.match, p, m.primary)) {
-        changed = true
+      if (m.round === this.match.round && Number.isInteger(m.primary)) {
+        const access = guns[m.primary]?.access
+        if (access && peer.playerKey) {
+          const hub = this.hub()
+          if (hub) {
+            try {
+              const fresh = await hub.getProfile(peer.playerKey)
+              if (fresh) {
+                peer.isAdmin = Boolean(fresh.isAdmin)
+                peer.isPremium = Boolean(fresh.isPremium)
+                if (Array.isArray(fresh.unlockedKnives) && fresh.unlockedKnives.length) {
+                  peer.unlockedKnives = new Set(fresh.unlockedKnives)
+                }
+                ws.serializeAttachment({
+                  id: p.id,
+                  arsenal: peer.arsenal,
+                  playerKey: peer.playerKey,
+                  unlockedKnives: [...peer.unlockedKnives],
+                  isAdmin: peer.isAdmin,
+                  isPremium: peer.isPremium
+                })
+              }
+            } catch {
+              /* keep cached entitlements */
+            }
+          }
+        }
+        if (
+          selectPrimary(this.match, p, m.primary, {
+            isAdmin: peer.isAdmin,
+            isPremium: peer.isPremium
+          })
+        ) {
+          changed = true
+        }
       }
       if (typeof m.knife === 'string') {
         const wantKnife = sanitizeKnife(m.knife)
@@ -558,11 +602,15 @@ export class ArenaRoom extends DurableObject {
               const fresh = await hub.getProfile(peer.playerKey)
               if (fresh?.unlockedKnives) {
                 peer.unlockedKnives = new Set(fresh.unlockedKnives)
+                peer.isAdmin = Boolean(fresh.isAdmin)
+                peer.isPremium = Boolean(fresh.isPremium)
                 ws.serializeAttachment({
                   id: p.id,
                   arsenal: peer.arsenal,
                   playerKey: peer.playerKey,
-                  unlockedKnives: fresh.unlockedKnives
+                  unlockedKnives: fresh.unlockedKnives,
+                  isAdmin: peer.isAdmin,
+                  isPremium: peer.isPremium
                 })
                 allowed = peer.unlockedKnives.has(wantKnife)
               }

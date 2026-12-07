@@ -48,10 +48,12 @@ import { icon } from '../icons.js'
 import { colors, drawPlan } from './view.js'
 import { capacity } from '../../shared/network.js'
 import {
+  DEFAULT_PRIMARY,
   guns,
   botLevels,
   equipped,
   primaries,
+  primaryUnlockState,
   teams,
   arenaMap,
   displaySides,
@@ -718,7 +720,8 @@ export function makeScreen() {
             gun.family === 'Sniper'
               ? `${(gun.delay / 1000).toFixed(2)}s bolt`
               : `${Math.round(60000 / gun.delay)} RPM`
-          return `<button type="button" class="ar-gun-card is-${meta.cls}" data-primary="${i}" aria-pressed="false">
+          const accessCls = gun.access ? ` is-access-${gun.access}` : ''
+          return `<button type="button" class="ar-gun-card is-${meta.cls}${accessCls}" data-primary="${i}" aria-pressed="false">
             <div class="ar-gun-card-top">
               <kbd>${key}</kbd>
               <em class="ar-gun-state"></em>
@@ -729,6 +732,7 @@ export function makeScreen() {
             <div class="ar-gun-card-foot">
               <b>${gun.name}</b>
               <span class="ar-gun-meta">${gun.damage} DMG · ${cadence}</span>
+              <span class="ar-gun-lock-req" hidden></span>
             </div>
           </button>`
         })
@@ -820,9 +824,9 @@ export function makeScreen() {
           <canvas id="ar-inspect-3d" width="560" height="260" aria-label="3D weapon preview"></canvas>
           <div class="ar-inspect-top">
             <div>
-              <span id="ar-inspect-class" class="ar-inspect-class">MAIN RIFLE</span>
-              <h3 id="ar-inspect-name">Vector carbine</h3>
-              <p id="ar-inspect-trait">Balanced recoil</p>
+              <span id="ar-inspect-class" class="ar-inspect-class">SMG</span>
+              <h3 id="ar-inspect-name">Switchback SMG</h3>
+              <p id="ar-inspect-trait">Fastest fire rate</p>
             </div>
             <span id="ar-inspect-pill" class="ar-inspect-pill">EQUIPPED</span>
           </div>
@@ -989,7 +993,7 @@ export function inspectMarketWeapon(match, me, opts = {}) {
   byId('kit-knife-btn')?.classList.remove('is-inspecting')
   if (cta) cta.removeAttribute('data-equip-knife')
 
-  const currentPrimary = me.primary ?? 0
+  const currentPrimary = me.primary ?? DEFAULT_PRIMARY
   const queuedPrimary = me.nextPrimary
   const selected = queuedPrimary ?? currentPrimary
   const inspectIdx =
@@ -1001,16 +1005,20 @@ export function inspectMarketWeapon(match, me, opts = {}) {
   const comparing = inspectIdx !== selected && inspectIdx !== 1
   const isNextRound = nextRoundPurchase(match, me)
   const cls = CLASS_STYLE[g.family] || 'rifle'
+  const unlock = inspectIdx === 1 ? { unlocked: true, access: 'free', badge: '' } : primaryUnlockState(inspectIdx, profile || {})
 
   if (stage) stage.dataset.gunClass = cls
-  if (clsEl) clsEl.textContent = g.family.toUpperCase()
+  if (clsEl) clsEl.textContent = unlock.badge ? `${g.family.toUpperCase()} · ${unlock.badge}` : g.family.toUpperCase()
   if (nameEl) nameEl.textContent = g.name
-  if (traitEl) traitEl.textContent = g.trait
+  if (traitEl) traitEl.textContent = unlock.unlocked ? g.trait : `${g.trait} · ${unlock.requirement}`
 
   if (pillEl) {
     if (inspectIdx === 1) {
       pillEl.textContent = 'BACKUP SIDEARM'
       pillEl.className = 'ar-inspect-pill is-sidearm'
+    } else if (!unlock.unlocked) {
+      pillEl.textContent = `LOCKED · ${unlock.badge}`
+      pillEl.className = `ar-inspect-pill is-locked is-access-${unlock.access}`
     } else if (queuedPrimary != null && inspectIdx === queuedPrimary) {
       pillEl.textContent = 'QUEUED NEXT RD'
       pillEl.className = 'ar-inspect-pill is-queued'
@@ -1126,11 +1134,19 @@ export function inspectMarketWeapon(match, me, opts = {}) {
     if (inspectIdx === 1) {
       cta.removeAttribute('data-primary')
       cta.disabled = true
+      cta.classList.remove('is-locked')
       cta.textContent = 'Always equipped (Key 2)'
+    } else if (!unlock.unlocked) {
+      cta.dataset.primary = String(inspectIdx)
+      cta.disabled = true
+      cta.classList.add('is-locked')
+      cta.textContent =
+        unlock.access === 'admin' ? 'Locked · Admin only' : 'Locked · Requires Premium'
     } else {
       cta.dataset.primary = String(inspectIdx)
       const already = inspectIdx === selected
       cta.disabled = already
+      cta.classList.remove('is-locked')
       cta.textContent = already
         ? queuedPrimary != null && inspectIdx === queuedPrimary
           ? 'Queued for next round'
@@ -1170,11 +1186,11 @@ export function loadoutHud(match, me, open, opts = {}) {
       ruleNote.textContent =
         modeRule === 'sidearm'
           ? 'Sidearms only rule active'
-          : 'Vector carbine only rule active'
+          : 'Primary weapon only rule active'
     }
   }
 
-  const currentPrimary = me.primary ?? 0
+  const currentPrimary = me.primary ?? DEFAULT_PRIMARY
   const queuedPrimary = me.nextPrimary
   const selected = queuedPrimary ?? currentPrimary
   picker.dataset.selected = String(selected)
@@ -1182,15 +1198,30 @@ export function loadoutHud(match, me, open, opts = {}) {
   for (const button of picker.querySelectorAll('[data-primary]')) {
     if (button.id === 'ar-inspect-equip') continue
     const idx = Number(button.dataset.primary)
+    const unlock = primaryUnlockState(idx, opts.profile || {})
     const isSelected = idx === selected
     const isEquippedNow = idx === currentPrimary
     const isQueued = queuedPrimary != null && idx === queuedPrimary
     button.setAttribute('aria-pressed', String(isSelected))
     button.classList.toggle('is-equipped', isEquippedNow && !isQueued)
     button.classList.toggle('is-queued', isQueued)
+    button.classList.toggle('is-locked', !unlock.unlocked)
+    button.classList.toggle('is-access-admin', unlock.access === 'admin')
+    button.classList.toggle('is-access-premium', unlock.access === 'premium')
     const stateEl = button.querySelector('.ar-gun-state')
     if (stateEl) {
-      stateEl.textContent = isQueued ? 'NEXT RD' : isEquippedNow ? 'EQUIPPED' : ''
+      stateEl.textContent = !unlock.unlocked
+        ? `LOCKED · ${unlock.badge}`
+        : isQueued
+          ? 'NEXT RD'
+          : isEquippedNow
+            ? 'EQUIPPED'
+            : unlock.badge || ''
+    }
+    const reqEl = button.querySelector('.ar-gun-lock-req')
+    if (reqEl) {
+      reqEl.hidden = unlock.unlocked
+      if (!unlock.unlocked) reqEl.textContent = unlock.requirement
     }
   }
 

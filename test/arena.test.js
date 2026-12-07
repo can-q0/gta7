@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import {
+  DEFAULT_PRIMARY,
   STEP,
   WIN_SCORE,
   arenaMap,
@@ -75,7 +76,7 @@ test('cover blocks movement and shots, weapon switching cancels a reload, and fr
   shoot(3200)
   assert.equal(b.hp, 100)
   assert.ok(Math.abs(events[0].end[2] - 1.6) < 0.003)
-  assert.equal(a.mags[0], guns[0].mag - 1)
+  assert.equal(a.mags[0], guns[DEFAULT_PRIMARY].mag - 1)
   shoot(3210)
   assert.equal(events.length, 1)
   shoot(3400, { fire: false, reload: true })
@@ -83,11 +84,11 @@ test('cover blocks movement and shots, weapon switching cancels a reload, and fr
   shoot(3500, { gun: 1, fire: false })
   assert.equal(a.reloadAt, 0)
   advanceMatch(s, 6000)
-  assert.equal(a.mags[0], guns[0].mag - 1)
+  assert.equal(a.mags[0], guns[DEFAULT_PRIMARY].mag - 1)
   shoot(6100, { fire: false, reload: true })
   advanceMatch(s, 8000)
-  assert.equal(a.mags[0], guns[0].mag)
-  assert.equal(a.reserves[0], guns[0].reserve - 1)
+  assert.equal(a.mags[0], guns[DEFAULT_PRIMARY].mag)
+  assert.equal(a.reserves[0], guns[DEFAULT_PRIMARY].reserve - 1)
   Object.assign(a, { x: 6, z: 4 })
   Object.assign(b, { x: 6, z: -4 })
   const ally = addFighter(s, 'c')
@@ -104,7 +105,7 @@ test('team elimination resets both spawns each round and supports a full first-t
   for (let i = 1; i <= WIN_SCORE; i++) {
     Object.assign(a, { x: 6, z: 4 })
     Object.assign(b, { x: 6, z: -4 })
-    for (let n = 0; n < 4; n++)
+    for (let n = 0; n < 5; n++)
       applyInput(s, a, { ...idle, round: s.round, fire: true }, (now += 650), [])
     assert.equal(s.score[0], i)
     assert.equal(s.winner, 0)
@@ -113,7 +114,7 @@ test('team elimination resets both spawns each round and supports a full first-t
       advanceMatch(s, (now = s.until))
       assert.equal(s.phase, 'countdown')
       assert.equal(b.hp, 100)
-      assert.equal(a.mags[0], guns[0].mag)
+      assert.equal(a.mags[0], guns[DEFAULT_PRIMARY].mag)
       advanceMatch(s, (now = s.until))
     }
   }
@@ -139,7 +140,7 @@ test('crouching lowers the target and head impacts carry distinct damage and dir
     events = []
   const fire = (pitch, time) =>
     applyInput(s, a, { ...idle, round: s.round, focus: true, fire: true, pitch }, time, events)
-  Object.assign(a, { x: 6, z: 4 })
+  Object.assign(a, { x: 6, z: 4, primary: 0 })
   Object.assign(b, { x: 6, z: -4, yaw: Math.PI })
   fire(-0.05, 3100)
   assert.equal(b.hp, 74)
@@ -719,6 +720,7 @@ test('jumping and moving make aim significantly less predictable while standing 
 
 test('WS and AD movement have grounded acceleration, calmer strafe speed, and damped ADAD reversals', () => {
   const { s, a } = duel()
+  a.primary = 0
   const reset = () => {
     Object.assign(a, {
       x: 0,

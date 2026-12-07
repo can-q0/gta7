@@ -952,6 +952,7 @@ function renderDrawer() {
     const unlockedList = Array.isArray(pr.unlockedKnives) ? pr.unlockedKnives : ['tactical'];
     const hasSpecial = grantedList.includes(SPECIAL_ID);
     const isPrem = !!(pr.isPremium || pi.tierStatus === 'premium');
+    const isAdm = !!pr.isAdmin;
     const customKnives = KNIFE_CAT.filter((k) => k.type !== 'default');
     const knifeName = (id) => (KNIFE_CAT.find((k) => k.id === id)?.name || id || 'tactical');
 
@@ -964,15 +965,18 @@ function renderDrawer() {
       '</div>' +
       '<div class="card" style="margin-bottom:12px;padding:12px 14px;background:var(--panel2);border:1px solid var(--border2)">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap">' +
-          '<h4 style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber)">Special Knife &amp; Premium Entitlements</h4>' +
+          '<h4 style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber)">Weapon, Knife &amp; Premium Entitlements</h4>' +
           '<span class="badge info">' + unlockedList.length + ' / ' + KNIFE_CAT.length + ' Knives Unlocked</span>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' +
-          '<button class="btn sm ' + (hasSpecial ? 'danger' : '') + '" data-p-ent="' + (hasSpecial ? 'revoke_special' : 'grant_special') + '" style="' + (!hasSpecial ? 'border-color:var(--amber);color:var(--amber)' : '') + '">' +
-            (hasSpecial ? 'Revoke Sovereign · Void Relic' : '★ Grant Sovereign · Void Relic (Admin Special)') +
+          '<button class="btn sm ' + (isAdm ? 'danger' : '') + '" data-p-ent="' + (isAdm ? 'revoke_admin' : 'grant_admin') + '" style="' + (!isAdm ? 'border-color:var(--amber);color:var(--amber)' : '') + '">' +
+            (isAdm ? 'Revoke Admin (Vector Carbine)' : '★ Grant Admin (Vector Carbine)') +
           '</button>' +
           '<button class="btn sm ' + (isPrem ? 'danger' : '') + '" data-p-ent="' + (isPrem ? 'revoke_premium' : 'grant_premium') + '" style="' + (!isPrem ? 'border-color:var(--purple);color:var(--purple)' : '') + '">' +
-            (isPrem ? 'Revoke Premium' : '◆ Grant Premium (Karambit · Solar Fade)') +
+            (isPrem ? 'Revoke Premium' : '◆ Grant Premium (Breakwater Rifle + Karambit)') +
+          '</button>' +
+          '<button class="btn sm ' + (hasSpecial ? 'danger' : '') + '" data-p-ent="' + (hasSpecial ? 'revoke_special' : 'grant_special') + '" style="' + (!hasSpecial ? 'border-color:var(--amber);color:var(--amber)' : '') + '">' +
+            (hasSpecial ? 'Revoke Sovereign · Void Relic' : '★ Grant Sovereign · Void Relic') +
           '</button>' +
         '</div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">' +
@@ -983,10 +987,11 @@ function renderDrawer() {
           '<button class="btn sm" data-p-ent="revoke_pick">Revoke Selected</button>' +
         '</div>' +
         '<div style="font-size:11.5px;color:var(--muted)">' +
-          '<b>Equipped Knife:</b> ' + esc(knifeName(pr.loadout?.knife)) +
-          ' · <b>Admin Special:</b> <span class="badge ' + (hasSpecial ? 'ok' : 'muted') + '">' + (hasSpecial ? 'GRANTED' : 'LOCKED') + '</span>' +
-          ' · <b>Premium:</b> <span class="badge ' + (isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'ACTIVE' : 'FREE') + '</span>' +
-          (grantedList.length ? '<div style="margin-top:5px"><b>Admin Grants:</b> ' + grantedList.map((id) => '<span class="badge warn" style="margin-right:4px">' + esc(knifeName(id)) + '</span>').join('') + '</div>' : '') +
+          '<b>Admin (Vector Carbine):</b> <span class="badge ' + (isAdm ? 'ok' : 'muted') + '">' + (isAdm ? 'ADMIN' : 'LOCKED') + '</span>' +
+          ' · <b>Premium (Breakwater Rifle):</b> <span class="badge ' + (isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'ACTIVE' : 'FREE') + '</span>' +
+          ' · <b>Special Knife:</b> <span class="badge ' + (hasSpecial ? 'ok' : 'muted') + '">' + (hasSpecial ? 'GRANTED' : 'LOCKED') + '</span>' +
+          ' · <b>Equipped Knife:</b> ' + esc(knifeName(pr.loadout?.knife)) +
+          (grantedList.length ? '<div style="margin-top:5px"><b>Admin Knife Grants:</b> ' + grantedList.map((id) => '<span class="badge warn" style="margin-right:4px">' + esc(knifeName(id)) + '</span>').join('') + '</div>' : '') +
         '</div>' +
       '</div>' +
       '<div class="kv-grid">' +
@@ -1012,7 +1017,9 @@ function renderDrawer() {
       const mode = b.dataset.pEnt;
       const pick = document.getElementById('dr-knife-pick')?.value || SPECIAL_ID;
       let payload = { playerKey: pi.playerId };
-      if (mode === 'grant_special') payload = { playerKey: pi.playerId, action: 'grant_knife', knifeId: SPECIAL_ID };
+      if (mode === 'grant_admin') payload = { playerKey: pi.playerId, action: 'set_admin', active: true };
+      else if (mode === 'revoke_admin') payload = { playerKey: pi.playerId, action: 'set_admin', active: false };
+      else if (mode === 'grant_special') payload = { playerKey: pi.playerId, action: 'grant_knife', knifeId: SPECIAL_ID };
       else if (mode === 'revoke_special') payload = { playerKey: pi.playerId, action: 'revoke_knife', knifeId: SPECIAL_ID };
       else if (mode === 'grant_premium') payload = { playerKey: pi.playerId, action: 'set_premium', active: true };
       else if (mode === 'revoke_premium') payload = { playerKey: pi.playerId, action: 'set_premium', active: false };

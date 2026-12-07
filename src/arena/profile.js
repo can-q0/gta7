@@ -8,6 +8,7 @@ import {
   unlockedRewards
 } from '../../shared/ranking.js'
 import { crewNames } from '../../shared/network.js'
+import { unlockedPrimaries } from '../../shared/arena.js'
 import { normalizeKnifeGrants, sanitizeUnlockedKnife, unlockedKnives } from '../../shared/knives.js'
 
 const PROFILE_STORAGE = 'nightshift.arena.profile.v1'
@@ -70,9 +71,10 @@ export function hydrateLocalProfile(raw = {}) {
   const frags = Math.max(0, Math.round(Number(raw.frags) || 0))
   const deaths = Math.max(0, Math.round(Number(raw.deaths) || 0))
   const matches = Math.max(wins + losses + draws, Math.round(Number(raw.matches) || 0))
+  const isAdmin = Boolean(raw.isAdmin || raw.is_admin || raw.admin)
   const isPremium = Boolean(raw.isPremium || raw.is_premium || raw.tierStatus === 'premium')
   const grantedKnives = normalizeKnifeGrants(raw.grantedKnives ?? raw.granted_knives)
-  const knifeCtx = { matches, wins, losses, draws, peakRp, rp, isPremium, grantedKnives }
+  const knifeCtx = { matches, wins, losses, draws, peakRp, rp, isAdmin, isPremium, grantedKnives }
   const loadout = {
     ...sanitizeLoadout(raw.loadout || raw, peakRp),
     knife: sanitizeUnlockedKnife(raw.loadout?.knife ?? raw.knife, knifeCtx)
@@ -93,9 +95,11 @@ export function hydrateLocalProfile(raw = {}) {
     deaths,
     matches,
     kd: Number((frags / Math.max(1, deaths)).toFixed(2)),
+    isAdmin,
     isPremium,
     grantedKnives,
     unlockedKnives: unlockedKnives(knifeCtx),
+    unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium }),
     loadout,
     unlocked: unlockedRewards(peakRp),
     history,
@@ -129,6 +133,7 @@ export function saveLocalProfile(profile) {
         frags: profile.frags,
         deaths: profile.deaths,
         matches: profile.matches,
+        isAdmin: Boolean(profile.isAdmin),
         isPremium: Boolean(profile.isPremium),
         grantedKnives: normalizeKnifeGrants(profile.grantedKnives),
         loadout: profile.loadout,

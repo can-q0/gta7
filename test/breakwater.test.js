@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  DEFAULT_PRIMARY,
   arenaMap,
   addFighter,
   configureSquads,
+  guns,
   newMatch,
   startMatch,
   advanceMatch,
@@ -85,7 +87,7 @@ test('walking and jumping work on the moving deck, and an idle rider arrives eve
   }
   assert.ok(a.x > -8 && high > 0.5)
   assert.ok(a.riding && !a.swimming && a.y === landing.deckY)
-  assert.ok(b.z > -63 && b.mags[0] < 24)
+  assert.ok(b.z > -63 && b.mags[0] < guns[DEFAULT_PRIMARY].mag)
   advanceMatch(s, s.arrival)
   assert.equal(s.phase, 'live')
   assert.ok(Math.abs(c.z - offset - 27.65) < 1e-6)

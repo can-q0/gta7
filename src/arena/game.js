@@ -1,5 +1,6 @@
 import './arena.css'
 import {
+  DEFAULT_PRIMARY,
   STEP,
   KNIFE_GUN_INDEX,
   KNIFE_SLOT,
@@ -17,6 +18,7 @@ import {
   knifeById,
   lookVector,
   newMatch,
+  primaryUnlockState,
   sanitizeKnife,
   sanitizeUnlockedKnife,
   selectKnife,
@@ -1880,6 +1882,20 @@ class ArenaGame {
   selectMarketPrimary(primary) {
     if (!this.match || !this.player || !this.marketOpen || !Number.isFinite(primary)) return false
     if (this.marketTab === 'knives') return false
+    const unlock = primaryUnlockState(primary, this.profile)
+    if (!unlock.unlocked) {
+      this.marketInspectKitKnife = false
+      this.marketInspectGun = primary
+      this.audio.unlock()
+      this.audio.play('market-hover')
+      this.refreshMarketInspector()
+      this.notice(
+        unlock.access === 'admin'
+          ? `${guns[primary]?.name || 'Vector carbine'} is Admin Only.`
+          : `${guns[primary]?.name || 'Breakwater rifle'} requires Premium membership.`
+      )
+      return false
+    }
     const card = this.root.querySelector('.ar-gun-card[data-primary="' + primary + '"]')
     if (card?.disabled) return false
     this.audio.unlock()
@@ -1891,7 +1907,7 @@ class ArenaGame {
       meta: { weapon: guns[primary]?.name || '' }
     })
     if (this.practice) {
-      selectPrimary(this.match, this.player, primary)
+      selectPrimary(this.match, this.player, primary, this.profile)
     } else if (this.socket?.readyState === WebSocket.OPEN)
       this.socket.send(JSON.stringify({ t: 'loadout', primary, round: this.match.round }))
     this.setMarket(false, true)
@@ -1902,7 +1918,7 @@ class ArenaGame {
     this.controls.clear()
     if (open) {
       this.marketTab = 'weapons'
-      this.marketInspectGun = this.player?.nextPrimary ?? this.player?.primary ?? 0
+      this.marketInspectGun = this.player?.nextPrimary ?? this.player?.primary ?? DEFAULT_PRIMARY
       this.marketInspectKnife = sanitizeKnife(this.profile?.loadout?.knife ?? this.player?.knife)
       this.marketHoverKnife = null
       this.marketInspectKitKnife = false
@@ -3685,7 +3701,7 @@ class ArenaGame {
           }
         : {
             canvas: byId('inspect-3d'),
-            gun: this.marketInspectGun ?? (this.player.nextPrimary ?? this.player.primary ?? 0),
+            gun: this.marketInspectGun ?? (this.player.nextPrimary ?? this.player.primary ?? DEFAULT_PRIMARY),
             finish: previewFinish,
             paintThumbs: needThumbs,
             thumbContainer: byId('loadout'),
