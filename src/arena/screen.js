@@ -430,6 +430,11 @@ export function makeScreen() {
             <option value="low">Graphics: Low (Max FPS)</option>
           </select>
         </div>
+        <label class="ar-pause-sens" for="ar-pause-sens">
+          <span>Mouse sensitivity</span>
+          <input id="ar-pause-sens" type="range" min="0.2" max="2.5" step="0.05" value="1" aria-label="Mouse sensitivity">
+          <b id="ar-pause-sens-val">1.00×</b>
+        </label>
         <div id="ar-pause-telemetry" class="ar-pause-telemetry" hidden></div>
         <label id="ar-live-bots" class="ar-bot-level" hidden>Difficulty for all bots <select id="ar-live-level"><option value="" disabled>Mixed</option>${levelOptions}</select></label>
         <p id="ar-pause-note"></p>

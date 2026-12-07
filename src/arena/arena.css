@@ -2426,6 +2426,31 @@
   cursor: pointer;
 }
 .ar-pause-q { min-height: 36px; font-size: 12.5px; padding: 0 10px; }
+.ar-pause-sens {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 6px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: rgba(12, 18, 22, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12.5px;
+  color: rgba(235, 242, 245, 0.88);
+}
+.ar-pause-sens span { white-space: nowrap; font-weight: 600; }
+.ar-pause-sens input[type='range'] {
+  flex: 1;
+  min-width: 96px;
+  accent-color: #f0ab54;
+  cursor: pointer;
+}
+.ar-pause-sens b {
+  min-width: 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #f4be74;
+}
 .ar-pause-telemetry {
   margin: 8px 0 4px;
   padding: 7px 10px;

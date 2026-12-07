@@ -271,6 +271,24 @@ class ArenaGame {
         sel.addEventListener('change', (e) => syncQuality(e.target.value))
       }
     }
+    const sensInput = byId('pause-sens')
+    const sensVal = byId('pause-sens-val')
+    const syncSensUi = (val) => {
+      if (sensInput) sensInput.value = String(val)
+      if (sensVal) sensVal.textContent = `${Number(val).toFixed(2)}×`
+    }
+    syncSensUi(this.controls.sensitivity)
+    if (sensInput) {
+      sensInput.addEventListener('input', (e) => {
+        const next = this.controls.setSensitivity(e.target.value)
+        syncSensUi(next)
+      })
+      sensInput.addEventListener('change', (e) => {
+        const next = this.controls.setSensitivity(e.target.value)
+        syncSensUi(next)
+        trackEvent('settings_change', { meta: { setting: 'sensitivity', value: next } })
+      })
+    }
     this.syncSound()
     renderHomeRules(this.friendlyRules)
     this.refreshProfileUi()

@@ -1,6 +1,13 @@
 import { clamp } from '../random.js'
 import { STEP, canWalk, primaries, guns, equipped } from '../../shared/arena.js'
 import { byId } from './screen.js'
+import {
+  BASE_ADS_RAD,
+  BASE_LOOK_RAD,
+  PointerLookFilter,
+  loadSavedSensitivity,
+  saveSensitivity
+} from './mouse-filter.js'
 
 export class ArenaControls {
   constructor(game) {
@@ -13,10 +20,13 @@ export class ArenaControls {
     this.lastMouseY = null
     this.lockPending = false
     this.lockUnsupported = false
+    this.unadjustedUnsupported = false
     this.lastUnlockAt = 0
     this.marketClosedByUnlockAt = 0
     this.menuStageDrag = false
     this.menuStageDragged = false
+    this.sensitivity = loadSavedSensitivity()
+    this.lookFilter = new PointerLookFilter()
     this.keys = new Set()
     this.gun = 0
     this.nade = null
@@ -39,6 +49,7 @@ export class ArenaControls {
       const hadLock = this.locked
       this.locked = document.pointerLockElement === this.canvas
       this.lockPending = false
+      this.lookFilter.onLockChange(this.locked)
       if (this.locked) {
         this.drag = null
         if (this.menuPointer && this.lastMouseX != null) {
@@ -177,47 +188,53 @@ export class ArenaControls {
       this.focus = !!(e.buttons & 2)
     })
     window.addEventListener('pointermove', (e) => {
+      if (e.isPrimary === false) return
       if (!this.locked && e.pointerType === 'mouse') {
         this.lastMouseX = clamp(e.clientX, 0, innerWidth - 1)
         this.lastMouseY = clamp(e.clientY, 0, innerHeight - 1)
       }
       if (this.menuPointer) {
+        const mdx = Number.isFinite(e.movementX) ? clamp(e.movementX, -140, 140) : 0
+        const mdy = Number.isFinite(e.movementY) ? clamp(e.movementY, -140, 140) : 0
         if (this.menuStageDrag) {
-          if (Math.hypot(e.movementX, e.movementY) > 0) this.menuStageDragged = true
-          game.view?.studio?.().nudgeDrag(e.movementX, e.movementY)
+          if (Math.hypot(mdx, mdy) > 0) this.menuStageDragged = true
+          game.view?.studio?.().nudgeDrag(mdx, mdy)
           return
         }
-        this.cursorX = clamp(this.cursorX + e.movementX, 0, innerWidth - 1)
-        this.cursorY = clamp(this.cursorY + e.movementY, 0, innerHeight - 1)
+        this.cursorX = clamp(this.cursorX + mdx, 0, innerWidth - 1)
+        this.cursorY = clamp(this.cursorY + mdy, 0, innerHeight - 1)
         this.syncCursor()
         return
       }
       if (!game.playing || game.overlay || game.marketOpen) return
       if (this.isWatchingMatch) {
         if (this.locked) {
-          game.spectatorLook(e.movementX, e.movementY)
-        } else if (this.drag?.id === e.pointerId) {
-          game.spectatorLook(e.clientX - this.drag.x, e.clientY - this.drag.y)
+          const { dx, dy, dropped } = this.lookFilter.filter(e.movementX, e.movementY)
+          if (!dropped && (dx || dy)) game.spectatorLook(dx * this.sensitivity, dy * this.sensitivity)
+        } else if (this.drag && this.drag.id === e.pointerId) {
+          const dx = clamp(e.clientX - this.drag.x, -180, 180)
+          const dy = clamp(e.clientY - this.drag.y, -180, 180)
+          game.spectatorLook(dx * this.sensitivity, dy * this.sensitivity)
           this.drag.x = e.clientX
           this.drag.y = e.clientY
         }
         return
       }
       if (this.isSpectating) return
-      if (
-        this.locked ||
-        (e.pointerType === 'mouse' && canWalk(game.match) && !this.drag && e.target === this.canvas)
-      )
-        this.turn(e.movementX, e.movementY)
-      else if (this.drag?.id === e.pointerId) {
-        this.turn(e.clientX - this.drag.x, e.clientY - this.drag.y)
+      if (this.locked) {
+        const { dx, dy, dropped } = this.lookFilter.filter(e.movementX, e.movementY)
+        if (!dropped && (dx || dy)) this.turn(dx, dy)
+      } else if (this.drag && this.drag.id === e.pointerId) {
+        const dx = clamp(e.clientX - this.drag.x, -180, 180)
+        const dy = clamp(e.clientY - this.drag.y, -180, 180)
+        this.turn(dx, dy)
         this.drag.x = e.clientX
         this.drag.y = e.clientY
       }
     })
     const finish = (e) => {
       this.endMenuStageDrag()
-      if (this.drag?.id === e.pointerId) this.drag = null
+      if (this.drag && this.drag.id === e.pointerId) this.drag = null
       if (e.pointerType !== 'touch') {
         this.fireDown = !!(e.buttons & 1)
         this.focus = !!(e.buttons & 2)
@@ -329,6 +346,8 @@ export class ArenaControls {
   }
   syncCursor() {
     const menu = this.menuPointer
+    if (this.wasMenuPointer && !menu) this.lookFilter.resetMotion()
+    this.wasMenuPointer = !!menu
     this.cursor.hidden = !menu
     if (menu) this.cursor.style.transform = `translate(${this.cursorX}px,${this.cursorY}px)`
     else this.endMenuStageDrag()
@@ -343,9 +362,14 @@ export class ArenaControls {
       this.game.onMenuHover?.(button)
     }
   }
+  setSensitivity(value) {
+    this.sensitivity = saveSensitivity(value)
+    return this.sensitivity
+  }
   turn(dx, dy) {
     const gear = this.game.player && guns[equipped(this.game.player)]
-    const speed = this.focus && gear ? (0.00135 * gear.aimFov) / 54 : 0.00235
+    const base = this.focus && gear ? (BASE_ADS_RAD * gear.aimFov) / 54 : BASE_LOOK_RAD
+    const speed = base * this.sensitivity
     this.yaw -= dx * speed
     this.pitch = clamp(this.pitch - dy * speed, -1.36, 1.36)
   }
@@ -359,26 +383,65 @@ export class ArenaControls {
     )
       return false
     this.canvas.focus({ preventScroll: true })
+    const tryPlainLock = () => {
+      this.lookFilter.setRawInput(false)
+      try {
+        const res = this.canvas.requestPointerLock()
+        if (res && typeof res.then === 'function') {
+          this.lockPending = true
+          res
+            .then(() => {
+              this.lockPending = false
+            })
+            .catch((err) => {
+              this.lockPending = false
+              const name = err?.name || ''
+              if (name === 'NotSupportedError' || /sandbox/i.test(err?.message || ''))
+                this.lockUnsupported = true
+            })
+        }
+        return true
+      } catch (err) {
+        this.lockPending = false
+        if (err?.name === 'NotSupportedError' || /sandbox/i.test(err?.message || ''))
+          this.lockUnsupported = true
+        return false
+      }
+    }
+    if (this.unadjustedUnsupported) return tryPlainLock()
     try {
-      const result = this.canvas.requestPointerLock()
+      // Request raw hardware HID input (bypasses OS acceleration & cursor-warp glitches on Chrome/Edge Windows).
+      const result = this.canvas.requestPointerLock({ unadjustedMovement: true })
       if (result && typeof result.then === 'function') {
         this.lockPending = true
         result
           .then(() => {
             this.lockPending = false
+            this.lookFilter.setRawInput(true)
           })
           .catch((err) => {
             this.lockPending = false
             const name = err?.name || ''
-            if (name === 'NotSupportedError' || /sandbox/i.test(err?.message || ''))
-              this.lockUnsupported = true
+            if (name === 'NotSupportedError') {
+              // Browser/OS (e.g. macOS Chrome or Safari) doesn't support unadjustedMovement -> fall back cleanly.
+              this.unadjustedUnsupported = true
+              tryPlainLock()
+              return
+            }
+            if (/sandbox/i.test(err?.message || '')) this.lockUnsupported = true
           })
+      } else {
+        // Older non-Promise browsers ignore the options argument and grant standard pointer lock.
+        this.lookFilter.setRawInput(false)
       }
       return true
     } catch (err) {
       this.lockPending = false
-      if (err?.name === 'NotSupportedError' || /sandbox/i.test(err?.message || ''))
-        this.lockUnsupported = true
+      if (err?.name === 'NotSupportedError' || err instanceof TypeError) {
+        this.unadjustedUnsupported = true
+        return tryPlainLock()
+      }
+      if (/sandbox/i.test(err?.message || '')) this.lockUnsupported = true
       return false
     }
   }
