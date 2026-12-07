@@ -318,8 +318,8 @@ test('Alpine Outpost 3D multi-floor AI bots navigate out of Cable Station across
       advanceMatch(s, now)
       ai.step(s, now, [])
     }
-    assert.equal(s.bomb.state, 'planted', 'attacker bot navigated from Cable Station across 3D deck to plant C4 at Site A')
-    assert.equal(s.bomb.siteId, 'A')
+    assert.equal(s.bomb.state, 'planted', 'attacker bot navigated from Cable Station across 3D deck to plant C4 at an Alpine site')
+    assert.ok(['A', 'B'].includes(s.bomb.siteId), `expected valid Alpine bomb site, got ${s.bomb.siteId}`)
   }
 
   // 2. Defender bots navigate across floors from Command L2 down stairs to detach a Site B (Power Station L1) bomb

@@ -350,8 +350,8 @@ test('Cloudflare ArenaRoom validates, steps, and broadcasts grenades over WebSoc
   const guest = await connect()
   host.ws.send(JSON.stringify({ t: 'start' }))
 
-  // Wait for Drydock 6.5s countdown -> live
-  const deadline = Date.now() + 8500
+  // Wait for Drydock 9.5s countdown -> live
+  const deadline = Date.now() + 14000
   while (host.state?.phase !== 'live' && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 80))
   }

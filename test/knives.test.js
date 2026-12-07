@@ -523,7 +523,7 @@ test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, an
 
   // 7. Start match, equip knife (gun: 2), execute Heavy Stab with Sovereign · Void Relic!
   host.ws.send(JSON.stringify({ t: 'start' }))
-  const liveDeadline = Date.now() + 9000
+  const liveDeadline = Date.now() + 14000
   while (host.state?.phase !== 'live' && Date.now() < liveDeadline) {
     await new Promise((r) => setTimeout(r, 80))
   }
