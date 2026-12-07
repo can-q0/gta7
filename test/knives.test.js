@@ -36,6 +36,15 @@ import {
   knifeStudioFraming
 } from '../src/arena/knife-models.js'
 import { ArenaAudio } from '../src/arena/audio.js'
+import {
+  createKnifeMotionState,
+  evalKnifeDraw,
+  evalKnifeInspect,
+  evalKnifeSwing,
+  nextKnifeComboStep,
+  registerKnifeHitImpact,
+  stepKnifeSprings
+} from '../src/arena/knife-motion.js'
 import { localRooms } from '../scripts/rooms-local.mjs'
 
 const idle = {
@@ -309,6 +318,78 @@ test('All 7 knife audio cues run safely without DOM', () => {
       audio.play(cue, true)
     }
   })
+})
+
+test('Knife motion spring physics, 3-hit combo, heavy stab, draw & inspect flourishes stay smooth and finite', () => {
+  const st = createKnifeMotionState()
+  // Strafe right + sprint forward builds positive strafeRoll, fwdLean & sprintFov
+  for (let i = 0; i < 30; i++) {
+    stepKnifeSprings(st, {
+      dt: 0.016,
+      dYaw: i < 5 ? 0.12 : 0,
+      dPitch: 0,
+      yaw: 0,
+      vx: 5.5,
+      vz: -6.0,
+      vy: 0,
+      crouch: false,
+      airborne: false,
+      holdingKnife: true
+    })
+  }
+  assert.ok(st.strafeRoll > 0.5, 'strafing right builds wrist bank')
+  assert.ok(st.fwdLean > 0.5, 'sprinting forward leans blade into runner stance')
+  assert.ok(st.sprintFov > 1.5 && st.sprintFov <= 3.3, 'sprinting with knife smoothly boosts FOV')
+
+  // Jump -> fall -> touchdown fires landing compression dip spring
+  stepKnifeSprings(st, { dt: 0.016, yaw: 0, vx: 0, vz: 0, vy: -5.2, airborne: true, holdingKnife: true })
+  stepKnifeSprings(st, { dt: 0.016, yaw: 0, vx: 0, vz: 0, vy: 0, airborne: false, holdingKnife: true })
+  assert.ok(st.landY < -0.002, 'landing from jump dips knife arm downward')
+  for (let i = 0; i < 60; i++) {
+    stepKnifeSprings(st, { dt: 0.016, yaw: 0, vx: 0, vz: 0, vy: 0, airborne: false, holdingKnife: true })
+  }
+  assert.ok(Math.abs(st.landY) < 0.005, 'landing spring settles smoothly back to zero')
+
+  // Hit-confirm recoil impulse decays cleanly
+  registerKnifeHitImpact(st, true)
+  assert.equal(st.hitRecoil, 1)
+  stepKnifeSprings(st, { dt: 0.05, yaw: 0, vx: 0, vz: 0, vy: 0, airborne: false, holdingKnife: true })
+  assert.ok(st.hitRecoil < 0.6 && st.hitRecoil > 0)
+
+  // 3-hit quick slash combo chains 0 -> 1 -> 2 -> 0 within window, resets after pause
+  assert.equal(nextKnifeComboStep(st, 1.0), 0)
+  assert.equal(nextKnifeComboStep(st, 1.45), 1)
+  assert.equal(nextKnifeComboStep(st, 1.9), 2)
+  assert.equal(nextKnifeComboStep(st, 2.35), 0)
+  assert.equal(nextKnifeComboStep(st, 5.0), 0)
+
+  // Verify every knife inspectStyle produces finite bounded draw, slash, heavy stab, and inspect frames
+  const styles = ['tactical', 'karambit', 'butterfly', 'kunai', 'stiletto', 'tanto', 'heavy', 'sovereign']
+  for (const style of styles) {
+    for (const u of [0, 0.1, 0.25, 0.35, 0.5, 0.75, 0.9, 1]) {
+      for (const pose of [
+        evalKnifeDraw(u, style),
+        evalKnifeSwing(u, false, 0, style),
+        evalKnifeSwing(u, false, 1, style),
+        evalKnifeSwing(u, false, 2, style),
+        evalKnifeSwing(u, true, 0, style),
+        evalKnifeInspect(u, style)
+      ]) {
+        for (const [k, v] of Object.entries(pose)) {
+          assert.ok(Number.isFinite(v), `${style} u=${u} ${k} must be finite`)
+        }
+      }
+    }
+  }
+  // Peak whip phase emits luminous slash ribbon & camera punch
+  const peakSlash = evalKnifeSwing(0.24, false, 0, 'karambit')
+  const peakHeavy = evalKnifeSwing(0.32, true, 0, 'sovereign')
+  assert.ok(peakSlash.trailAlpha > 0.5, 'quick slash whip emits slash trail')
+  assert.ok(peakHeavy.trailAlpha > 0.5 && peakHeavy.camPitch < -0.01, 'heavy stab lunges camera & emits trail')
+  assert.ok(peakHeavy.coreBoost > 3, 'Sovereign VoidCore flares during heavy stab')
+  // Balisong draw fans handles wide mid-flip and snaps closed at u=1
+  assert.ok(evalKnifeDraw(0.35, 'butterfly').sFan > 1.2)
+  assert.ok(Math.abs(evalKnifeDraw(1, 'butterfly').sFan - 0.015) < 0.001)
 })
 
 test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, and ArenaRoom validates live swaps', async (t) => {

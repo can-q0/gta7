@@ -1434,24 +1434,26 @@ export function walk(p, cmd, s, now) {
       p.lastFwdDir = 0
     }
     p.turnLoad = turnLoad
-    const speedScale = 1 - 0.5 * turnLoad
-    const rateScale = 1 - 0.55 * turnLoad
+    const isKnife = p.gun === KNIFE_SLOT
+    const speedScale = 1 - (isKnife ? 0.34 : 0.5) * turnLoad
+    const rateScale = 1 - (isKnife ? 0.38 : 0.55) * turnLoad
+    const agility = isKnife ? 1.22 : 1
     const tFwd = nf * (nf >= 0 ? profile.fwd : profile.back) * pace * speedScale
     const tSide = nr * profile.side * pace * speedScale
     const nextFwd = smoothVel(
       vFwd,
       tFwd,
-      (airborne ? 6.5 : 11.5 * rateScale) * pace,
-      (airborne ? 4.5 : 8.2 * rateScale) * pace,
-      airborne ? 1.6 : 15.0 * pace,
+      (airborne ? 6.5 * agility : 11.5 * rateScale * agility) * pace,
+      (airborne ? 4.5 * agility : 8.2 * rateScale * agility) * pace,
+      airborne ? 1.6 : 15.0 * pace * agility,
       STEP
     )
     const nextSide = smoothVel(
       vSide,
       tSide,
-      (airborne ? 5.8 : 9.5 * rateScale) * pace,
-      (airborne ? 4.2 : 7.2 * rateScale) * pace,
-      airborne ? 1.6 : 14.5 * pace,
+      (airborne ? 5.8 * agility : 9.5 * rateScale * agility) * pace,
+      (airborne ? 4.2 * agility : 7.2 * rateScale * agility) * pace,
+      airborne ? 1.6 : 14.5 * pace * agility,
       STEP
     )
     p.vx = fx * nextFwd + rx * nextSide

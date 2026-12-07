@@ -682,7 +682,7 @@ export class ArenaAudio {
       tone(0.032, 0.048, 1920, 1180, 0.085, 'sine')
       tone(0.068, 0.03, 980, 620, 0.055, 'triangle')
     } else if (kind === 'knife-draw') {
-      // Crisp metallic sheath ring + razor steel slide
+      // Crisp 2-stage metallic sheath slide + resonant steel lock-click
       if (!this.noise) {
         this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
         const data = this.noise.getChannelData(0)
@@ -693,41 +693,43 @@ export class ArenaAudio {
         g = c.createGain()
       n.buffer = this.noise
       f.type = 'bandpass'
-      f.frequency.setValueAtTime(3200, t)
-      f.frequency.exponentialRampToValueAtTime(6400, t + 0.14)
-      f.Q.value = 3.2
+      f.frequency.setValueAtTime(2800, t)
+      f.frequency.exponentialRampToValueAtTime(6800, t + 0.16)
+      f.Q.value = 3.4
       g.gain.setValueAtTime(0.001, t)
-      g.gain.exponentialRampToValueAtTime(0.095 * level, t + 0.03)
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16)
+      g.gain.exponentialRampToValueAtTime(0.105 * level, t + 0.032)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19)
       n.connect(f).connect(g).connect(c.destination)
       n.start(t)
-      n.stop(t + 0.17)
-      tone(0.01, 0.14, 2450, 3120, 0.045, 'sine')
-      tone(0.055, 0.09, 4180, 3650, 0.032, 'triangle')
+      n.stop(t + 0.2)
+      tone(0.01, 0.15, 2450, 3260, 0.048, 'sine')
+      tone(0.055, 0.09, 4350, 3780, 0.034, 'triangle')
+      tone(0.145, 0.045, 3150, 2120, 0.036, 'triangle')
     } else if (kind === 'knife-slash' || kind === 'knife-heavy') {
-      // Fast aerodynamic blade whoosh (deeper, wider cut for heavy stab)
+      // Fast aerodynamic whip-whoosh with crisp leading edge transient
       if (!this.noise) {
         this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
         const data = this.noise.getChannelData(0)
         for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
       }
       const isHeavy = kind === 'knife-heavy'
-      const dur = isHeavy ? 0.2 : 0.13
+      const dur = isHeavy ? 0.22 : 0.14
       const n = c.createBufferSource(),
         f = c.createBiquadFilter(),
         g = c.createGain()
       n.buffer = this.noise
       f.type = 'bandpass'
-      f.frequency.setValueAtTime(isHeavy ? 920 : 1480, t)
-      f.frequency.exponentialRampToValueAtTime(isHeavy ? 280 : 480, t + dur)
-      f.Q.value = 1.4
+      f.frequency.setValueAtTime(isHeavy ? 1040 : 1720, t)
+      f.frequency.exponentialRampToValueAtTime(isHeavy ? 260 : 440, t + dur)
+      f.Q.value = isHeavy ? 1.25 : 1.55
       g.gain.setValueAtTime(0.001, t)
-      g.gain.exponentialRampToValueAtTime((isHeavy ? 0.22 : 0.15) * level, t + 0.025)
+      g.gain.exponentialRampToValueAtTime((isHeavy ? 0.24 : 0.165) * level, t + 0.022)
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
       n.connect(f).connect(g).connect(c.destination)
       n.start(t)
       n.stop(t + dur + 0.01)
-      tone(0, dur * 0.85, isHeavy ? 210 : 320, isHeavy ? 72 : 120, isHeavy ? 0.09 : 0.055, 'triangle')
+      tone(0, dur * 0.85, isHeavy ? 235 : 350, isHeavy ? 68 : 115, isHeavy ? 0.098 : 0.058, 'triangle')
+      tone(0.012, 0.065, isHeavy ? 1920 : 2840, isHeavy ? 960 : 1680, isHeavy ? 0.034 : 0.024, 'sine')
     } else if (kind === 'knife-hit' || kind === 'knife-backstab') {
       // Visceral tactile melee impact (extra resonant crunch on lethal backstab)
       const back = kind === 'knife-backstab'
@@ -740,9 +742,11 @@ export class ArenaAudio {
       tone(0.008, 0.11, 4620, 3150, 0.065, 'sine')
       tone(0, 0.055, 520, 190, 0.07, 'sawtooth')
     } else if (kind === 'knife-inspect') {
-      // Crisp mechanical balisong / ring flick flourish click
-      tone(0, 0.032, 2680, 1920, 0.052, 'triangle')
-      tone(0.07, 0.045, 3420, 2860, 0.042, 'sine')
+      // Rhythmic triple-beat balisong / ring spin flourish clicks & steel shimmer
+      tone(0, 0.032, 2680, 1920, 0.054, 'triangle')
+      tone(0.095, 0.045, 3560, 2940, 0.044, 'sine')
+      tone(0.24, 0.036, 2980, 2240, 0.04, 'triangle')
+      tone(0.46, 0.055, 3920, 3360, 0.036, 'sine')
     } else if (kind === 'head') {
       tone(0, 0.09, 1280, 1760, 0.12)
       tone(0.042, 0.12, 1890, 2350, 0.075)
