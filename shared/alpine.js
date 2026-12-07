@@ -9,9 +9,9 @@ export const ALPINE_Y_LOW = -3.6
 export const ALPINE_Y_MID = 0.0
 export const ALPINE_Y_HIGH = 4.0
 
-export const ALPINE_INTRO_MS = 7000 // Full Round 1 cinematic cable car arrival (7.0s)
-export const ALPINE_SHORT_INTRO_MS = 4200 // Shortened Round 2+ arrival animation (4.2s)
-export const ALPINE_SWAP_INTRO_MS = 5200 // Side-swap round arrival (Round 5)
+export const ALPINE_INTRO_MS = 9000 // Full Round 1 cinematic cable car arrival (9.0s)
+export const ALPINE_SHORT_INTRO_MS = 7000 // Round 2+ arrival & buy window (7.0s)
+export const ALPINE_SWAP_INTRO_MS = 8000 // Side-swap round arrival (Round 5, 8.0s)
 
 export const ALPINE_BOMB_PLANT_MS = 3000
 export const ALPINE_BOMB_DEFUSE_MS = 4500

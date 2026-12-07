@@ -18,15 +18,19 @@ import {
   ALPINE_BOMB_PLANT_MS,
   ALPINE_INTRO_MS,
   ALPINE_SHORT_INTRO_MS,
+  ALPINE_SWAP_INTRO_MS,
   ALPINE_Y_HIGH,
   ALPINE_Y_LOW,
   ALPINE_Y_MID,
   alpineFloorAt,
+  alpineOpen,
+  alpineRayBoxes,
   alpineZoneAt,
   CABLE_BAYS,
   cableCarState,
   cableElevationAtZ,
-  isAlpineAttacker
+  isAlpineAttacker,
+  moveAlpine
 } from '../shared/alpine.js'
 import { ArenaBots } from '../shared/arena-bots.js'
 import { ArenaAudio } from '../src/arena/audio.js'
@@ -510,7 +514,7 @@ test('Alpine Outpost geometry has zero coplanar z-fighting overlaps across floor
 
   // Verify Phase 1 exterior camera stays cleanly outside Cable Station wall (z=34.1), pylons (|x|<=9.2) & both cabins
   for (const round of [1, 2, 5]) {
-    const dur = round === 1 ? ALPINE_INTRO_MS : round === 5 ? 5200 : ALPINE_SHORT_INTRO_MS
+    const dur = round === 1 ? ALPINE_INTRO_MS : round === 5 ? ALPINE_SWAP_INTRO_MS : ALPINE_SHORT_INTRO_MS
     const cutT = round <= 1 ? 0.46 : 0.24
     const s = { map: alpine.id, phase: 'countdown', round, roundStarted: start, until: start + dur }
     for (let step = 0; step <= 20; step++) {

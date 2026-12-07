@@ -390,7 +390,7 @@ function connect(url) {
     ws,
     events: [],
     seq: 0,
-    until: async (predicate, timeout = 8500) => {
+    until: async (predicate, timeout = 14000) => {
       const stop = Date.now() + timeout
       while (!guest.state || !predicate(guest.state)) {
         if (Date.now() > stop)
@@ -676,6 +676,7 @@ test('jumping and moving make aim significantly less predictable while standing 
 
   // End-to-end simulation: shots fired while moving or jumping scatter off the exact aim centerline
   const { s, a } = duel()
+  a.primary = 0
   const measureScatter = (patch, setup = () => {}) => {
     const offsets = []
     let now = s.until + 2000

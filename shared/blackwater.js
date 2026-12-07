@@ -12,9 +12,9 @@ export const BLACKWATER_Y_GROUND = 0.0
 export const BLACKWATER_Y_UPPER = 4.4
 export const BLACKWATER_APC_FLOOR_Y = 0.36
 
-export const BLACKWATER_INTRO_MS = 7400 // Full Round 1 armored convoy arrival (7.4s)
-export const BLACKWATER_SHORT_INTRO_MS = 3800 // Shortened Round 2+ courtyard pull-in (3.8s)
-export const BLACKWATER_SWAP_INTRO_MS = 4800 // Side-swap round arrival (Round 5)
+export const BLACKWATER_INTRO_MS = 9200 // Full Round 1 armored convoy arrival (9.2s)
+export const BLACKWATER_SHORT_INTRO_MS = 7000 // Round 2+ courtyard pull-in & buy window (7.0s)
+export const BLACKWATER_SWAP_INTRO_MS = 8000 // Side-swap round arrival (Round 5, 8.0s)
 
 export const BLACKWATER_BOMB_PLANT_MS = 3000
 export const BLACKWATER_BOMB_DEFUSE_MS = 4500

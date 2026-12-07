@@ -125,6 +125,10 @@ export {
 export const STEP = 1 / 30
 export const WIN_SCORE = 5
 export const ROUND_MS = 75000
+export const ROUND_RESULT_MS = 6000
+export const DRYDOCK_COUNTDOWN_MS = 9500
+export const BLACKTOP_COUNTDOWN_MS = 7500
+export const BLACKTOP_SWAP_COUNTDOWN_MS = 8500
 export const COMP_NO_BOT_MS = 30000
 export const COMP_BOT_INTERVAL_MS = 50000
 export const COMP_FILL_GAPS_MS = 80000
@@ -984,7 +988,11 @@ function beginRound(s, now) {
     const swapped = Math.floor((s.round - 1) / blacktop.swapAfter) % 2 === 1
     s.sidesSwapped = swapped
     s.attackTeam = swapped ? 1 : 0
-    s.until = now + (s.round > 1 && (s.round - 1) % blacktop.swapAfter === 0 ? 4500 : 3500)
+    s.until =
+      now +
+      (s.round > 1 && (s.round - 1) % blacktop.swapAfter === 0
+        ? BLACKTOP_SWAP_COUNTDOWN_MS
+        : BLACKTOP_COUNTDOWN_MS)
     s.boat = null
     s.heli = newHeli(s.round, now)
     s.bomb = newBomb()
@@ -1010,7 +1018,7 @@ function beginRound(s, now) {
     const swapped = Math.floor((s.round - 1) / drydock.swapAfter) % 2 === 1
     s.sidesSwapped = swapped
     s.attackTeam = swapped ? 1 : 0
-    s.until = now + 6500
+    s.until = now + DRYDOCK_COUNTDOWN_MS
     s.boat = null
     s.heli = null
     s.bomb = null
@@ -1058,7 +1066,7 @@ function endRound(s, winner, now, reason = '') {
     s.until = 0
   } else {
     s.phase = 'result'
-    s.until = now + 3600
+    s.until = now + ROUND_RESULT_MS
   }
 }
 function checkBlacktopRound(s, now) {

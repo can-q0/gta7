@@ -234,17 +234,18 @@ test('friendly mode supports group rules and team switching while competitive lo
   assert.equal(c.team, 1)
 
   startMatch(friendly, a, 0)
-  advanceMatch(friendly, 7000)
+  const liveAt = friendly.until
+  advanceMatch(friendly, liveAt)
   assert.equal(friendly.phase, 'live')
   assert.equal(a.hp, 150)
   assert.equal(a.gun, 1)
   // Trying to switch to primary stays on sidearm under sidearm-only group rule
-  applyInput(friendly, a, { ...idle, round: 1, gun: 0 }, 7100, [])
+  applyInput(friendly, a, { ...idle, round: 1, gun: 0 }, liveAt + 100, [])
   assert.equal(a.gun, 1)
   // Friendly fire hits teammate b when c shoots b
   Object.assign(c, { x: 6, z: 4, yaw: 0, pitch: 0 })
   Object.assign(b, { x: 6, z: -4 })
-  applyInput(friendly, c, { ...idle, round: 1, gun: 1, fire: true }, 7200, [])
+  applyInput(friendly, c, { ...idle, round: 1, gun: 1, fire: true }, liveAt + 200, [])
   assert.ok(b.hp < 150, 'friendly fire deals damage when enabled in group rules')
 
   // Competitive mode ignores custom rule changes and team switching
