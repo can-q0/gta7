@@ -945,8 +945,8 @@ export class MatchHub extends DurableObject {
     return `Op_${randomHex(4)}`
   }
 
-  async syncClerkAccount(clerkToken = '', { guestKey = '' } = {}) {
-    const verified = await verifyClerkToken(this.env, clerkToken)
+  async syncClerkAccount(clerkToken = '', { guestKey = '', hint = {} } = {}) {
+    const verified = await verifyClerkToken(this.env, clerkToken, hint)
     if (!verified.ok) {
       return { ok: false, status: verified.status || 401, error: verified.error }
     }
@@ -959,7 +959,7 @@ export class MatchHub extends DurableObject {
       .exec('SELECT * FROM accounts WHERE clerk_user_id = ?', u.id)
       .toArray()[0]
 
-    if (!row && emailNorm && emailVerified) {
+    if (!row && u.emailAuthoritative && emailNorm && emailVerified) {
       const byEmail = this.sql
         .exec('SELECT * FROM accounts WHERE email_norm = ?', emailNorm)
         .toArray()[0]

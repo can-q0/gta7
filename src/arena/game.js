@@ -220,37 +220,9 @@ class ArenaGame {
       location.protocol === 'file:'
         ? 'Online rooms are available on the game server.'
         : 'Finding rooms…'
-    byId('register-form')?.addEventListener('submit', (e) => {
-      e.preventDefault()
-      this.submitRegister()
-    })
-    byId('login-form')?.addEventListener('submit', (e) => {
-      e.preventDefault()
-      this.submitLogin()
-    })
     byId('acct-name-form')?.addEventListener('submit', (e) => {
       e.preventDefault()
       this.submitAccountCallsign()
-    })
-    byId('acct-email-form')?.addEventListener('submit', (e) => {
-      e.preventDefault()
-      this.submitAccountEmail()
-    })
-    byId('acct-pass-form')?.addEventListener('submit', (e) => {
-      e.preventDefault()
-      this.submitAccountPassword()
-    })
-    byId('verify-form')?.addEventListener('submit', (e) => {
-      e.preventDefault()
-      this.submitVerifyCode()
-    })
-    byId('reset-req-form')?.addEventListener('submit', (e) => {
-      e.preventDefault()
-      this.submitResetRequest()
-    })
-    byId('reset-confirm-form')?.addEventListener('submit', (e) => {
-      e.preventDefault()
-      this.submitResetConfirm()
     })
     byId('creator-form')?.addEventListener('submit', (e) => {
       e.preventDefault()
@@ -511,7 +483,7 @@ class ArenaGame {
     })
     this.verifyAuthSession()
     this.clerk = new ClerkBridge(base, {
-      onSignedIn: (token) => this.syncClerkSession(token),
+      onSignedIn: (token, user) => this.syncClerkSession(token, user),
       onSignedOut: () => this.handleClerkSignedOut()
     })
     this.clerk.init()
@@ -825,13 +797,13 @@ class ArenaGame {
   async openAuthModal(tab = 'register', prompt = '', pendingAction = null) {
     trackEvent('modal_open', { meta: { modal: 'auth', tab } })
     if (tab === 'register' && !this.auth?.account) trackEvent('registration_started')
-    this.authTab = ['login', 'reset-request', 'reset-confirm'].includes(tab) ? tab : 'register'
+    this.authTab = tab === 'login' ? 'login' : 'register'
     this.authPromptText = prompt || ''
     this.authPendingAction = pendingAction
     byId('rewards-modal').hidden = true
     byId('creator-modal').hidden = true
-    if (!this.auth?.account && (this.authTab === 'register' || this.authTab === 'login')) {
-      const clerkReady = this.clerk?.ready || (await this.clerk?.waitReady?.(3500))
+    if (!this.auth?.account) {
+      const clerkReady = this.clerk?.ready || (await this.clerk?.waitReady?.(5000))
       if (clerkReady) {
         const opened = this.authTab === 'login' ? this.clerk.openSignIn() : this.clerk.openSignUp()
         if (opened) return
@@ -840,24 +812,15 @@ class ArenaGame {
     renderAccountModal(this.profile, this.auth?.account || null, {
       tab: this.authTab,
       prompt: this.authPromptText,
-      allowGuestSkip: !!pendingAction
+      allowGuestSkip: !!pendingAction,
+      error: !this.auth?.account ? this.clerk?.lastError || '' : ''
     })
     byId('auth-modal').hidden = false
-    if (!this.auth?.account) {
-      const target =
-        this.authTab === 'login'
-          ? byId('login-user')
-          : this.authTab === 'reset-request'
-            ? byId('reset-email')
-            : this.authTab === 'reset-confirm'
-              ? byId('reset-code')
-              : byId('reg-user')
-      target?.focus()
-    } else if (!this.auth.account.emailVerified) {
-      byId('verify-code')?.focus()
+    if (this.auth?.account) {
+      byId('acct-name')?.focus()
     }
   }
-  async syncClerkSession(clerkToken) {
+  async syncClerkSession(clerkToken, clerkUser = null) {
     if (!clerkToken || location.protocol === 'file:') return
     try {
       const res = await fetch(base + '/api/hub/auth/clerk-sync', {
@@ -866,7 +829,14 @@ class ArenaGame {
           'Content-Type': 'application/json',
           Authorization: 'Bearer ' + clerkToken
         },
-        body: JSON.stringify({ guestKey: this.profile.key })
+        body: JSON.stringify({
+          guestKey: this.profile.key,
+          hint: {
+            username: clerkUser?.username || '',
+            firstName: clerkUser?.firstName || '',
+            email: clerkUser?.primaryEmailAddress?.emailAddress || ''
+          }
+        })
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
@@ -1843,6 +1813,16 @@ class ArenaGame {
     }
     if (key === 'auth-logout') {
       this.signOutAccount()
+      return
+    }
+    if (key === 'clerk-signup') {
+      byId('auth-modal').hidden = true
+      this.openAuthModal('register', this.authPromptText, this.authPendingAction)
+      return
+    }
+    if (key === 'clerk-signin') {
+      byId('auth-modal').hidden = true
+      this.openAuthModal('login', this.authPromptText, this.authPendingAction)
       return
     }
     if (key === 'clerk-profile') {

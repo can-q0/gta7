@@ -448,144 +448,34 @@ export function makeScreen() {
         <div class="ar-modal-body">
         <div id="ar-auth-guest-view">
           <p id="ar-auth-prompt" class="ar-auth-prompt" hidden></p>
-          <div class="ar-auth-tabs" role="tablist" aria-label="Account mode">
-            <button id="ar-auth-tab-register" type="button" role="tab" aria-selected="true" data-arena="auth-tab-register" class="is-active">Create Account</button>
-            <button id="ar-auth-tab-login" type="button" role="tab" aria-selected="false" data-arena="auth-tab-login">Sign In</button>
+          <p class="ar-auth-hint">Sign in or create an account with Clerk to keep your RP, callsign, weapon finishes, and monthly Top 10 cash prizes across devices.</p>
+          <div id="ar-auth-error" class="ar-auth-msg is-error" role="alert" hidden></div>
+          <div class="ar-auth-form">
+            <button type="button" data-arena="clerk-signup" class="ar-btn ar-primary ar-auth-submit">Create Account with Clerk</button>
+            <button type="button" data-arena="clerk-signin" class="ar-btn ar-secondary ar-auth-submit">Sign In with Clerk</button>
           </div>
-          <form id="ar-register-form" class="ar-auth-form" novalidate>
-            <label class="ar-auth-field">
-              <span>Username</span>
-              <input id="ar-reg-user" type="text" minlength="3" maxlength="16" autocomplete="username" placeholder="e.g. Valkyrie_01" required>
-              <small>3–16 characters · letters, numbers, _ or -</small>
-            </label>
-            <label class="ar-auth-field">
-              <span>Email</span>
-              <input id="ar-reg-email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" required>
-              <small>We'll send a 6-digit confirmation code &amp; link (also used for cash prizes)</small>
-            </label>
-            <div class="ar-auth-row2">
-              <label class="ar-auth-field">
-                <span>Password</span>
-                <input id="ar-reg-pass" type="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="Min 6 characters" required>
-              </label>
-              <label class="ar-auth-field">
-                <span>Confirm password</span>
-                <input id="ar-reg-pass2" type="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="Repeat password" required>
-              </label>
-            </div>
-            <p class="ar-auth-hint">Your rank, stats, weapon finishes, and monthly Top 10 cash prizes stay tied to your account across devices.</p>
-            <div id="ar-auth-error" class="ar-auth-msg is-error" role="alert" hidden></div>
-            <button id="ar-reg-submit" type="submit" class="ar-btn ar-primary ar-auth-submit">Create Account</button>
-          </form>
-          <form id="ar-login-form" class="ar-auth-form" hidden novalidate>
-            <label class="ar-auth-field">
-              <span>Username or email</span>
-              <input id="ar-login-user" type="text" maxlength="120" autocomplete="username" placeholder="Enter your username or email" required>
-            </label>
-            <label class="ar-auth-field">
-              <span>Password</span>
-              <input id="ar-login-pass" type="password" maxlength="72" autocomplete="current-password" placeholder="Enter your password" required>
-            </label>
-            <div id="ar-login-error" class="ar-auth-msg is-error" role="alert" hidden></div>
-            <button id="ar-login-submit" type="submit" class="ar-btn ar-primary ar-auth-submit">Sign In</button>
-            <button type="button" data-arena="auth-forgot" class="ar-auth-skip">Forgot password?</button>
-          </form>
-          <form id="ar-reset-req-form" class="ar-auth-form" hidden novalidate>
-            <p class="ar-auth-hint">Enter your account email and we'll send you a 6-digit password reset code.</p>
-            <label class="ar-auth-field">
-              <span>Account email</span>
-              <input id="ar-reset-email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" required>
-            </label>
-            <div id="ar-reset-msg" class="ar-auth-msg" role="status" hidden></div>
-            <button id="ar-reset-req-btn" type="submit" class="ar-btn ar-primary ar-auth-submit">Send Reset Code</button>
-            <button type="button" data-arena="auth-reset-have-code" class="ar-auth-skip">Already have a code? Enter it</button>
-            <button type="button" data-arena="auth-tab-login" class="ar-auth-skip">Back to Sign In</button>
-          </form>
-          <form id="ar-reset-confirm-form" class="ar-auth-form" hidden novalidate>
-            <p class="ar-auth-hint">Enter the 6-digit code sent to your email and choose a new password.</p>
-            <label class="ar-auth-field">
-              <span>Account email</span>
-              <input id="ar-reset-confirm-email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" required>
-            </label>
-            <div class="ar-auth-row2">
-              <label class="ar-auth-field">
-                <span>6-digit code</span>
-                <input id="ar-reset-code" type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" class="ar-code-input" required>
-              </label>
-              <label class="ar-auth-field">
-                <span>New password</span>
-                <input id="ar-reset-new-pass" type="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="Min 6 characters" required>
-              </label>
-            </div>
-            <div id="ar-reset-confirm-msg" class="ar-auth-msg" role="status" hidden></div>
-            <button id="ar-reset-confirm-btn" type="submit" class="ar-btn ar-primary ar-auth-submit">Reset Password &amp; Sign In</button>
-            <button type="button" data-arena="auth-forgot" class="ar-auth-skip">Resend reset code</button>
-            <button type="button" data-arena="auth-tab-login" class="ar-auth-skip">Back to Sign In</button>
-          </form>
           <button id="ar-auth-guest-skip" type="button" data-arena="auth-continue-guest" class="ar-auth-skip" hidden>Continue as guest instead</button>
         </div>
         <div id="ar-auth-member-view" hidden>
           <p id="ar-member-prompt" class="ar-auth-prompt" hidden></p>
           <div id="ar-acct-card" class="ar-acct-member-card"></div>
-          <div id="ar-verify-box" class="ar-verify-box" hidden>
-            <div class="ar-verify-head">
-              <strong>Confirm your email address</strong>
-              <small id="ar-verify-dest">Enter the 6-digit code or click the link we sent to your inbox.</small>
-            </div>
-            <form id="ar-verify-form" class="ar-auth-form" novalidate>
-              <div class="ar-auth-inline">
-                <input id="ar-verify-code" type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" class="ar-code-input" aria-label="6-digit verification code" required>
-                <button id="ar-verify-btn" type="submit" class="ar-btn ar-primary">Confirm</button>
-              </div>
-            </form>
-            <div class="ar-verify-actions">
-              <button id="ar-resend-btn" type="button" data-arena="auth-resend" class="ar-op-link">Resend confirmation email</button>
-              <button type="button" data-arena="close-auth" class="ar-verify-later">Verify later (Rivals &amp; Friendly unlocked)</button>
-            </div>
-          </div>
           <form id="ar-acct-name-form" class="ar-auth-form" novalidate>
             <label class="ar-auth-field">
               <span>Arena callsign</span>
               <div class="ar-auth-inline">
-                <input id="ar-acct-name" type="text" minlength="3" maxlength="20" autocomplete="username" placeholder="Your in-game handle" required>
-                <button id="ar-acct-name-btn" type="submit" class="ar-btn ar-secondary">Save</button>
+                <input id="ar-acct-name" type="text" minlength="3" maxlength="16" autocomplete="username" placeholder="Your in-game handle" required>
+                <button id="ar-acct-name-btn" type="submit" class="ar-btn ar-primary">Save</button>
               </div>
               <small>Shown on the leaderboard, kill feed, and match lobby.</small>
             </label>
           </form>
-          <div id="ar-clerk-manage" class="ar-clerk-manage" hidden>
+          <div id="ar-clerk-manage" class="ar-clerk-manage">
             <div class="ar-clerk-manage-info">
               <strong id="ar-clerk-email">Managed by Clerk</strong>
               <small>Update email, password, 2FA, or connected login providers.</small>
             </div>
             <button type="button" data-arena="clerk-profile" class="ar-btn ar-secondary ar-auth-submit">Manage Account &amp; Security</button>
           </div>
-          <form id="ar-acct-email-form" class="ar-auth-form" novalidate>
-            <label class="ar-auth-field">
-              <span>Payout &amp; contact email</span>
-              <div class="ar-auth-inline">
-                <input id="ar-acct-email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com">
-                <button id="ar-acct-email-btn" type="submit" class="ar-btn ar-secondary">Save</button>
-              </div>
-              <small>Used to reach you when you place in the monthly Top 10 cash prizes.</small>
-            </label>
-          </form>
-          <details id="ar-acct-pass-details" class="ar-auth-details">
-            <summary>Change password</summary>
-            <form id="ar-acct-pass-form" class="ar-auth-form" novalidate>
-              <div class="ar-auth-row2">
-                <label class="ar-auth-field">
-                  <span>Current password</span>
-                  <input id="ar-acct-cur-pass" type="password" maxlength="72" autocomplete="current-password" required>
-                </label>
-                <label class="ar-auth-field">
-                  <span>New password</span>
-                  <input id="ar-acct-new-pass" type="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="Min 6 characters" required>
-                </label>
-              </div>
-              <button id="ar-acct-pass-btn" type="submit" class="ar-btn ar-secondary ar-auth-submit">Update Password</button>
-            </form>
-          </details>
           <div id="ar-acct-msg" class="ar-auth-msg" role="status" hidden></div>
           <div class="ar-acct-footer">
             <button type="button" data-arena="rewards" class="ar-btn ar-secondary">Rank &amp; Loadout</button>
@@ -1194,7 +1084,11 @@ export function renderProfileCard(profile, account = null) {
   }
 }
 
-export function renderAccountModal(profile, account = null, { tab = 'register', prompt = '', allowGuestSkip = false } = {}) {
+export function renderAccountModal(
+  profile,
+  account = null,
+  { tab = 'register', prompt = '', allowGuestSkip = false, error = '' } = {}
+) {
   const titleEl = byId('auth-title')
   const guestView = byId('auth-guest-view')
   const memberView = byId('auth-member-view')
@@ -1204,7 +1098,7 @@ export function renderAccountModal(profile, account = null, { tab = 'register', 
     guestView.hidden = true
     memberView.hidden = false
     const verified = !!account.emailVerified
-    if (titleEl) titleEl.textContent = verified ? 'Account' : 'Verify Email'
+    if (titleEl) titleEl.textContent = 'Account'
     const memberPrompt = byId('member-prompt')
     if (memberPrompt) {
       memberPrompt.hidden = !prompt
@@ -1228,77 +1122,32 @@ export function renderAccountModal(profile, account = null, { tab = 'register', 
           </div>
         </div>`
     }
-    const isClerk = account.authProvider === 'clerk'
     const nameInput = byId('acct-name')
     if (nameInput && document.activeElement !== nameInput) nameInput.value = account.username || ''
     const clerkBox = byId('clerk-manage')
     if (clerkBox) {
-      clerkBox.hidden = !isClerk
+      clerkBox.hidden = false
       const clerkEmail = byId('clerk-email')
       if (clerkEmail) clerkEmail.textContent = account.email || 'Clerk Account'
     }
-    const emailForm = byId('acct-email-form')
-    if (emailForm) emailForm.hidden = isClerk
-    const passDetails = byId('acct-pass-details')
-    if (passDetails) passDetails.hidden = isClerk
-    const verifyBox = byId('verify-box')
-    if (verifyBox) {
-      verifyBox.hidden = verified || isClerk
-      const dest = byId('verify-dest')
-      if (dest) {
-        dest.textContent = account.email
-          ? `Enter the 6-digit code or click the confirmation link sent to ${account.email}.`
-          : 'Save your email below to receive a 6-digit verification code and confirmation link.'
-      }
-    }
-    const emailInput = byId('acct-email')
-    if (emailInput && document.activeElement !== emailInput) emailInput.value = account.email || ''
     return
   }
 
   guestView.hidden = false
   memberView.hidden = true
   const isLogin = tab === 'login'
-  const isResetReq = tab === 'reset-request'
-  const isResetConfirm = tab === 'reset-confirm'
-  if (titleEl) {
-    titleEl.textContent =
-      isResetReq || isResetConfirm ? 'Reset Password' : isLogin ? 'Sign In' : 'Create Account'
-  }
-  const tabsWrap = guestView.querySelector('.ar-auth-tabs')
-  if (tabsWrap) tabsWrap.hidden = isResetReq || isResetConfirm
-  const regTab = byId('auth-tab-register')
-  const logTab = byId('auth-tab-login')
-  if (regTab) {
-    regTab.classList.toggle('is-active', !isLogin)
-    regTab.setAttribute('aria-selected', String(!isLogin))
-  }
-  if (logTab) {
-    logTab.classList.toggle('is-active', isLogin)
-    logTab.setAttribute('aria-selected', String(isLogin))
-  }
-  const regForm = byId('register-form')
-  const logForm = byId('login-form')
-  const resetReqForm = byId('reset-req-form')
-  const resetConfForm = byId('reset-confirm-form')
-  if (regForm) regForm.hidden = isLogin || isResetReq || isResetConfirm
-  if (logForm) logForm.hidden = !isLogin
-  if (resetReqForm) resetReqForm.hidden = !isResetReq
-  if (resetConfForm) resetConfForm.hidden = !isResetConfirm
-
+  if (titleEl) titleEl.textContent = isLogin ? 'Sign In' : 'Create Account'
   const promptEl = byId('auth-prompt')
   if (promptEl) {
-    promptEl.hidden = !prompt || isResetReq || isResetConfirm
+    promptEl.hidden = !prompt
     promptEl.textContent = prompt || ''
   }
   const skipBtn = byId('auth-guest-skip')
-  if (skipBtn) skipBtn.hidden = !allowGuestSkip || isResetReq || isResetConfirm
-  for (const id of ['auth-error', 'login-error', 'reset-msg', 'reset-confirm-msg']) {
-    const el = byId(id)
-    if (el) {
-      el.hidden = true
-      el.textContent = ''
-    }
+  if (skipBtn) skipBtn.hidden = !allowGuestSkip
+  const errEl = byId('auth-error')
+  if (errEl) {
+    errEl.hidden = !error
+    errEl.textContent = error || ''
   }
 }
 

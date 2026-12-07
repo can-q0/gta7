@@ -192,7 +192,10 @@ export default {
         const body = await readJson(req, 16384)
         if (!body) return json(req, { error: 'Invalid Clerk sync payload.' }, 400)
         const clerkToken = rawBearerToken(req) || body.token || ''
-        const res = await hub.syncClerkAccount(clerkToken, { guestKey: body.guestKey || '' })
+        const res = await hub.syncClerkAccount(clerkToken, {
+          guestKey: body.guestKey || '',
+          hint: body.hint && typeof body.hint === 'object' ? body.hint : {}
+        })
         return json(req, res, res.status || (res.ok ? 200 : 401))
       }
       if (path === '/api/hub/auth/register' && req.method === 'POST') {

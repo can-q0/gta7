@@ -12,8 +12,17 @@ const notices = [
   .map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'))
   .join('\n\n')
 
+const buildClerkPubKey =
+  process.env.CLERK_PUBLISHABLE_KEY ||
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+  process.env.VITE_CLERK_PUBLISHABLE_KEY ||
+  ''
+
 export default defineConfig({
   base: './',
+  define: {
+    __BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(buildClerkPubKey)
+  },
   server: { proxy: { '/api': { target: 'http://127.0.0.1', ws: true } } },
   plugins: [
     roomsDevPlugin(),

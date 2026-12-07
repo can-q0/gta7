@@ -45,10 +45,13 @@ export function parseClerkPublishableKey(rawKey) {
 }
 
 export function clerkConfig(env) {
+  const buildPubKey =
+    typeof __BUILD_CLERK_PUBLISHABLE_KEY__ === 'string' ? __BUILD_CLERK_PUBLISHABLE_KEY__ : ''
   const rawPubKey = String(
     env?.CLERK_PUBLISHABLE_KEY ||
       env?.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
       env?.VITE_CLERK_PUBLISHABLE_KEY ||
+      buildPubKey ||
       ''
   ).trim()
   const parsed = parseClerkPublishableKey(rawPubKey)
@@ -140,7 +143,7 @@ async function fetchClerkUserProfile(cfg, userId) {
   }
 }
 
-export async function verifyClerkToken(env, rawToken) {
+export async function verifyClerkToken(env, rawToken, hint = {}) {
   const cfg = clerkConfig(env)
   if (!cfg.enabled || !cfg.jwksUrl) {
     return { ok: false, status: 503, error: 'Clerk authentication is not configured.' }
@@ -202,17 +205,28 @@ export async function verifyClerkToken(env, rawToken) {
   }
 
   const fetched = await fetchClerkUserProfile(cfg, payload.sub)
-  const fallbackEmail = typeof payload.email === 'string' ? payload.email.trim() : ''
-  const user = fetched || {
-    id: payload.sub,
-    username: typeof payload.username === 'string' ? payload.username.trim() : '',
-    firstName: typeof payload.first_name === 'string' ? payload.first_name.trim() : '',
-    lastName: typeof payload.last_name === 'string' ? payload.last_name.trim() : '',
-    email: fallbackEmail,
-    emailVerified:
-      payload.email_verified !== undefined ? Boolean(payload.email_verified) : Boolean(fallbackEmail),
-    imageUrl: ''
-  }
+  const fallbackEmail =
+    typeof payload.email === 'string' && payload.email.trim()
+      ? payload.email.trim()
+      : typeof hint?.email === 'string'
+        ? hint.email.trim()
+        : ''
+  const user = fetched
+    ? { ...fetched, emailAuthoritative: true }
+    : {
+        id: payload.sub,
+        username:
+          (typeof payload.username === 'string' && payload.username.trim()) ||
+          (typeof hint?.username === 'string' ? hint.username.trim() : ''),
+        firstName:
+          (typeof payload.first_name === 'string' && payload.first_name.trim()) ||
+          (typeof hint?.firstName === 'string' ? hint.firstName.trim() : ''),
+        lastName: typeof payload.last_name === 'string' ? payload.last_name.trim() : '',
+        email: fallbackEmail,
+        emailVerified: true,
+        emailAuthoritative: false,
+        imageUrl: ''
+      }
 
   return { ok: true, user, claims: payload }
 }
