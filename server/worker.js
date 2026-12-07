@@ -3,6 +3,7 @@ import { act, disconnect, join, move, newWorld, privatePlayer, roomView, snapsho
 import { RoomUpdates } from './room-updates.js'
 import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
 import { renderAdminHtml } from './admin-page.js'
+import { clerkConfig } from './clerk.js'
 export { ArenaDirectory } from './arena-directory.js'
 export { ArenaRoom } from './arena-room.js'
 export { MatchHub } from './match-hub.js'
@@ -177,7 +178,13 @@ export default {
         return json(req, await hub.getSeasonsOverview())
       }
       if (path === '/api/hub/auth/config' && req.method === 'GET') {
-        return json(req, await hub.getAuthConfig())
+        const cfg = clerkConfig(env)
+        return json(req, {
+          provider: cfg.enabled ? 'clerk' : 'local',
+          clerkEnabled: cfg.enabled,
+          publishableKey: cfg.enabled ? cfg.publishableKey : '',
+          frontendApi: cfg.enabled ? cfg.frontendApi : ''
+        })
       }
       if (path === '/api/hub/auth/clerk-sync' && req.method === 'POST') {
         const body = await readJson(req, 16384)

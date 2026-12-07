@@ -26,7 +26,10 @@ function decodeBase64UrlJson(b64url) {
 }
 
 export function parseClerkPublishableKey(rawKey) {
-  const key = String(rawKey || '').trim()
+  const key = String(rawKey || '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim()
   const m = /^pk_(test|live)_([A-Za-z0-9+/=_-]+)$/.exec(key)
   if (!m) return null
   try {
@@ -44,8 +47,16 @@ export function parseClerkPublishableKey(rawKey) {
 }
 
 export function clerkConfig(env) {
-  const parsed = parseClerkPublishableKey(env?.CLERK_PUBLISHABLE_KEY)
-  const secretKey = String(env?.CLERK_SECRET_KEY || '').trim()
+  const rawPubKey =
+    env?.CLERK_PUBLISHABLE_KEY ||
+    env?.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+    env?.VITE_CLERK_PUBLISHABLE_KEY ||
+    ''
+  const parsed = parseClerkPublishableKey(rawPubKey)
+  const secretKey = String(env?.CLERK_SECRET_KEY || '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim()
   const jwksUrl = String(
     env?.CLERK_JWKS_URL || (parsed ? `https://${parsed.frontendApi}/.well-known/jwks.json` : '')
   ).trim()
