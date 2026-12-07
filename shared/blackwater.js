@@ -788,19 +788,21 @@ export function blackwaterSpawn(p, s, now) {
 // ============================================================================
 // 5. 3D WALKABLE FLOOR / RAMP / SOLID COLLISION & ZONE / SURFACE QUERIES
 // ============================================================================
+const FOOT_CLEAR = 0.08
+
 function rampYAt(r, x, z) {
-  const halfW = r.w / 2 + 0.22
-  const halfD = r.d / 2 + 0.22
+  const halfW = r.vehicleRamp ? r.w / 2 + 0.22 : r.w / 2
+  const halfD = r.d / 2 + 0.18
   if (Math.abs(x - r.x) > halfW || Math.abs(z - r.z) > halfD) return null
   const coord = r.axis === 'z' ? z : x
   const t = Math.max(0, Math.min(1, (coord - r.lowEnd) / (r.highEnd - r.lowEnd)))
   return r.yLow + (r.yHigh - r.yLow) * t
 }
 
-export function blackwaterFloorAt(x, z, curY = 0) {
+export function blackwaterFloorAt(x, z, curY = 0, maxStepUp = STEP_UP) {
   let bestY = -Infinity
   let bestInfo = null
-  const ceiling = curY + STEP_UP + 0.16
+  const ceiling = curY + maxStepUp + 0.16
 
   for (let i = 0; i < blackwater.floors.length; i++) {
     const f = blackwater.floors[i]
@@ -845,13 +847,46 @@ export function blackwaterOpen(x, z, y = 0, crouch = false) {
   // Strictly enforce non-playable forested corners flanking Staging Courtyard (z > 22)
   if (z > 22.0 - PLAYER_R && (x < -28.0 + PLAYER_R || x > 28.0 - PLAYER_R)) return false
 
-  const bodyLow = y + STEP_UP
+  const bodyLow = y + FOOT_CLEAR
   const bodyHigh = y + (crouch ? CROUCH_H : PLAYER_H)
   for (let i = 0; i < blackwater.solids.length; i++) {
     const b = blackwater.solids[i]
-    if (b.y1 <= bodyLow || b.y0 >= bodyHigh) continue
+    const effTop =
+      b.kind === 'sill'
+        ? b.y1 + 2.2
+        : b.kind === 'railing'
+          ? b.y1 + 0.85
+          : b.y1
+    const effLow = b.kind === 'slab' ? y + STEP_UP : bodyLow
+    if (effTop <= effLow || b.y0 >= bodyHigh) continue
     if (Math.abs(x - b.x) < b.w / 2 + PLAYER_R && Math.abs(z - b.z) < b.d / 2 + PLAYER_R) {
       return false
+    }
+  }
+  for (let i = 0; i < blackwater.ramps.length; i++) {
+    const r = blackwater.ramps[i]
+    if (r.vehicleRamp) continue
+    const minZ = Math.min(r.lowEnd, r.highEnd)
+    const maxZ = Math.max(r.lowEnd, r.highEnd)
+    if (z < minZ - 0.1 || z > maxZ + 0.1) continue
+    const t = Math.max(0, Math.min(1, (z - r.lowEnd) / (r.highEnd - r.lowEnd)))
+    const ry = r.yLow + (r.yHigh - r.yLow) * t
+    const halfW = r.w / 2
+    if (z > minZ + 0.2 && z < maxZ - 0.2) {
+      const railLow = ry - 0.28
+      const railHigh = ry + 1.35
+      if (railHigh > bodyLow && railLow < bodyHigh) {
+        if (
+          Math.abs(x - (r.x - halfW)) < 0.08 + PLAYER_R ||
+          Math.abs(x - (r.x + halfW)) < 0.08 + PLAYER_R
+        ) {
+          return false
+        }
+      }
+    }
+    if (Math.abs(x - r.x) < halfW + PLAYER_R * 0.5 && y < ry - 0.55) {
+      if (t > 0.12 && bodyLow < ry - 0.05) return false
+      if (bodyHigh > ry - 0.34 && bodyLow < ry - 0.02) return false
     }
   }
   return true
@@ -867,11 +902,21 @@ function ceilingAbove(x, z, y, crouch = false) {
       if (b.y0 < ceil) ceil = b.y0
     }
   }
+  for (let i = 0; i < blackwater.ramps.length; i++) {
+    const r = blackwater.ramps[i]
+    if (r.vehicleRamp) continue
+    const minZ = Math.min(r.lowEnd, r.highEnd)
+    const maxZ = Math.max(r.lowEnd, r.highEnd)
+    if (z < minZ || z > maxZ || Math.abs(x - r.x) > r.w / 2 + PLAYER_R * 0.5) continue
+    const t = Math.max(0, Math.min(1, (z - r.lowEnd) / (r.highEnd - r.lowEnd)))
+    const underY = r.yLow + (r.yHigh - r.yLow) * t - 0.34
+    if (underY >= head - 0.15 && underY < ceil) ceil = underY
+  }
   return ceil
 }
 
-export function blackwaterCanStep(x, z, curY, crouch = false) {
-  const floorHit = blackwaterFloorAt(x, z, curY)
+export function blackwaterCanStep(x, z, curY, crouch = false, maxStepUp = STEP_UP) {
+  const floorHit = blackwaterFloorAt(x, z, curY, maxStepUp)
   if (!floorHit) return false
   const targetY = floorHit.y > curY ? floorHit.y : curY
   return blackwaterOpen(x, z, targetY, crouch)
@@ -1020,15 +1065,30 @@ export function moveBlackwater(p, s, cmd, now, dx, dz, dt) {
     return
   }
 
+  const prevX = p.x
   const prevY = p.y || 0
-  if (blackwaterCanStep(p.x + dx, p.z, prevY, p.crouch)) p.x += dx
-  if (blackwaterCanStep(p.x, p.z + dz, prevY, p.crouch)) p.z += dz
+  const prevZ = p.z
+  const prevSupport = blackwaterFloorAt(prevX, prevZ, prevY, 0.25)
+  const wasGrounded = prevSupport != null && prevY <= prevSupport.y + 0.14 && (p.vy || 0) <= 0.15
 
-  const support = blackwaterFloorAt(p.x, p.z, prevY)
-  const floorY = support ? support.y : BLACKWATER_Y_GROUND
-  const grounded = prevY <= floorY + 0.08 && (p.vy || 0) <= 0.1
+  if (!p.crouch && !blackwaterOpen(p.x, p.z, prevY, false) && blackwaterOpen(p.x, p.z, prevY, true)) {
+    p.crouch = true
+  }
+
+  const stepAllowance = wasGrounded ? STEP_UP : 0.14
+  if (blackwaterCanStep(p.x + dx, p.z, prevY, p.crouch, stepAllowance)) p.x += dx
+  if (blackwaterCanStep(p.x, p.z + dz, prevY, p.crouch, stepAllowance)) p.z += dz
+
+  const support = blackwaterFloorAt(p.x, p.z, prevY, stepAllowance)
+  const floorY = support ? support.y : prevSupport ? prevSupport.y : BLACKWATER_Y_GROUND
+  const drop = prevY - floorY
+  const grounded =
+    support != null &&
+    (p.vy || 0) <= 0.15 &&
+    (prevY <= floorY + 0.14 || (wasGrounded && drop > 0 && drop <= 0.45))
 
   if (cmd.jump && grounded && !p.crouch) {
+    p.y = Math.max(prevY, floorY)
     p.vy = 5.35
   } else if (grounded && support) {
     p.y = floorY
@@ -1037,7 +1097,7 @@ export function moveBlackwater(p, s, cmd, now, dx, dz, dt) {
   }
 
   p.vy = (p.vy || 0) - 15 * dt
-  let nextY = prevY + p.vy * dt
+  let nextY = (p.y ?? prevY) + p.vy * dt
   if (p.vy > 0) {
     const ceil = ceilingAbove(p.x, p.z, prevY, p.crouch)
     const maxY = ceil - (p.crouch ? CROUCH_H : PLAYER_H) - 0.02
@@ -1046,13 +1106,15 @@ export function moveBlackwater(p, s, cmd, now, dx, dz, dt) {
       p.vy = 0
     }
   }
-  if (nextY <= floorY) {
+  const landSupport = p.vy <= 0 ? blackwaterFloorAt(p.x, p.z, prevY, 0.16) : null
+  const landY = landSupport ? landSupport.y : floorY
+  if (nextY <= landY && p.vy <= 0) {
     if (p.vy < -12.5) {
       const damage = Math.min(p.hp, Math.max(1, Math.round((-p.vy - 12.5) * 4.5)))
       p.hp -= damage
       p.fallHit = { at: now, damage }
     }
-    p.y = floorY
+    p.y = landY
     p.vy = 0
   } else {
     p.y = nextY
@@ -1070,7 +1132,11 @@ export function blackwaterRayBoxes() {
     b.x + b.w / 2,
     b.y1,
     b.z + b.d / 2,
-    b.mat === 'steel' ? 'metal' : b.mat === 'crate' ? 'wood' : 'concrete'
+    b.paint === 'steel' || b.kind === 'console' || b.kind === 'railing' || b.kind === 'roof'
+      ? 'metal'
+      : b.paint === 'crate' || b.kind === 'crate'
+        ? 'wood'
+        : 'concrete'
   ])
   // Solid ground bedrock slab below L1 (y = 0)
   boxes.push([-46, -4, -42, 46, BLACKWATER_Y_GROUND, 48, 'concrete'])

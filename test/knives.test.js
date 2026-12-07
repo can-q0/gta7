@@ -608,4 +608,15 @@ test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, an
   const revPremData = await revPrem.json()
   assert.equal(revPremData.profile.isPremium, false)
   assert.deepEqual(revPremData.profile.unlockedKnives, [DEFAULT_KNIFE_ID])
+
+  // 6. Admin RP adjustment updates rp, peakRp, and rank-unlocked rewards cleanly
+  const rpRes = await fetch(base + '/api/admin/player/entitlements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
+    body: JSON.stringify({ playerKey, action: 'adjust_rp', delta: 300 })
+  })
+  assert.equal(rpRes.status, 200)
+  const rpData = await rpRes.json()
+  assert.equal(rpData.profile.rp, 1300)
+  assert.equal(rpData.profile.peakRp, 1300)
 })

@@ -6,6 +6,7 @@ import {
   advanceMatch,
   applyInput,
   configureSquads,
+  isAirborne,
   newMatch,
   openFloor,
   startMatch,
@@ -530,4 +531,137 @@ test('Alpine Outpost geometry has zero coplanar z-fighting overlaps across floor
       }
     }
   }
+})
+
+test('Alpine Outpost jumping, stairs, railings, windows, voids, raybox materials, and 4v4 bots stay completely bug-free', () => {
+  // 1. Zero jump-trap solids: jumping at peak height (+0.95m) never clips inside crates/barriers/consoles/railings/sills
+  const jumpTraps = []
+  for (const b of alpine.solids) {
+    if (b.kind === 'slab' || b.kind === 'roof' || b.kind === 'lintel') continue
+    if (alpineOpen(b.x, b.z, b.y0 + 0.95, false) && !alpineOpen(b.x, b.z, b.y0, false)) {
+      jumpTraps.push(`${b.kind}@(${b.x},${b.z})`)
+    }
+  }
+  assert.deepEqual(jumpTraps, [], `Expected zero jump-trap solids, found: ${jumpTraps.slice(0, 6).join(', ')}`)
+
+  // 2. Jumping inside Skybridge never escapes through panoramic glass windows
+  {
+    const p = { x: 0, y: ALPINE_Y_HIGH, z: 7.2, vy: 0, hp: 100, crouch: false }
+    for (let i = 0; i < 22; i++) {
+      moveAlpine(p, { map: alpine.id, bomb: null }, { jump: i === 0, interact: false }, i * tick, 0, 5.45 * STEP, STEP)
+    }
+    assert.ok(p.z <= 7.8, `Skybridge glass must block jump-through (ended at z=${p.z.toFixed(2)})`)
+  }
+
+  // 3. Walking DOWN all 10 staircases keeps player grounded (zero airborne stutter / false jump spread) and allows jumping
+  for (const r of alpine.ramps) {
+    const dirDown = Math.sign(r.lowEnd - r.highEnd)
+    const p = { x: r.x, y: r.yHigh, z: r.highEnd, vy: 0, hp: 100, crouch: false }
+    for (let i = 0; i < 40; i++) {
+      moveAlpine(p, { map: alpine.id, bomb: null }, { jump: false, interact: false }, i * tick, 0, dirDown * 5.45 * STEP, STEP)
+      assert.equal(isAirborne(p, { map: alpine.id }), false, `${r.zone} x=${r.x} tick ${i}: walking down stair must stay grounded`)
+    }
+    // Jumping mid-stair while descending launches cleanly
+    const pj = { x: r.x, y: (r.yLow + r.yHigh) / 2, z: (r.lowEnd + r.highEnd) / 2, vy: 0, hp: 100, crouch: false }
+    moveAlpine(pj, { map: alpine.id, bomb: null }, { jump: true, interact: false }, 0, 0, dirDown * 5.45 * STEP, STEP)
+    assert.ok(pj.vy > 4.0, `${r.zone} x=${r.x}: jumping while walking downstairs must launch cleanly`)
+  }
+
+  // 4. All staircases block sideways handrail escapes, hollow underside clipping, and jump-through teleports
+  for (const r of alpine.ramps) {
+    const midZ = (r.lowEnd + r.highEnd) / 2
+    const midY = (r.yLow + r.yHigh) / 2
+    for (const side of [-1, 1]) {
+      const p = { x: r.x, y: midY, z: midZ, vy: 0, hp: 100, crouch: false }
+      for (let i = 0; i < 25; i++) {
+        moveAlpine(p, { map: alpine.id, bomb: null }, { jump: i === 8, interact: false }, i * tick, side * 5.45 * STEP, 0, STEP)
+      }
+      assert.ok(Math.abs(p.x - r.x) <= r.w / 2, `${r.zone} x=${r.x}: stair side handrail must prevent walking/jumping sideways off stair`)
+    }
+    const underZ = r.lowEnd + (r.highEnd - r.lowEnd) * 0.75
+    assert.equal(
+      alpineOpen(r.x, underZ, r.yLow) && alpineFloorAt(r.x, underZ, r.yLow)?.y === r.yLow,
+      false,
+      `${r.zone} x=${r.x}: stair underside must be sealed`
+    )
+    const lowZ = r.lowEnd + (r.highEnd - r.lowEnd) * 0.28
+    const pu = { x: r.x, y: r.yLow, z: lowZ, vy: 0, hp: 100, crouch: false }
+    if (alpineOpen(pu.x, pu.z, pu.y)) {
+      for (let i = 0; i < 20; i++) {
+        moveAlpine(pu, { map: alpine.id, bomb: null }, { jump: i === 0, interact: false }, i * tick, 0, 0, STEP)
+      }
+      assert.ok(pu.y <= r.yLow + 0.35, `${r.zone} x=${r.x}: jumping beneath stair must never teleport up onto stair`)
+    }
+  }
+
+  // 5. Zero unguarded void drops across all 3 tiers & correct surface material classification in alpineRayBoxes
+  const drops = []
+  for (const lvlY of [ALPINE_Y_HIGH, ALPINE_Y_MID, ALPINE_Y_LOW]) {
+    for (let x = -33; x <= 33; x += 1) {
+      for (let z = -31; z <= 33; z += 1) {
+        if (!alpineOpen(x, z, lvlY)) continue
+        const f = alpineFloorAt(x, z, lvlY)
+        if (!f || Math.abs(f.y - lvlY) > 0.3) continue
+        for (const [dx, dz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) {
+          if (!alpineOpen(x + dx, z + dz, lvlY)) continue
+          const f2 = alpineFloorAt(x + dx, z + dz, lvlY)
+          if (!f2 || lvlY - f2.y > 2.5) drops.push(`${lvlY}@(${x},${z})->${f2?.y ?? 'VOID'}`)
+        }
+      }
+    }
+  }
+  assert.deepEqual(drops, [], `Expected zero open void drops on Alpine, found: ${drops.slice(0, 6).join(', ')}`)
+  const mats = new Set(alpineRayBoxes().map((b) => b[6]))
+  assert.ok(mats.has('metal') && mats.has('wood') && mats.has('concrete'), 'alpineRayBoxes classifies metal, wood, and concrete')
+
+  // 6. Full 4v4 Alpine bot match has zero stuck bots and keeps sound/memory clues at Alpine L2 (y=4.0, never 4.4)
+  const s = newMatch(alpine.id)
+  const host = addFighter(s, 'host')
+  const ai = new ArenaBots()
+  s.hostId = host.id
+  configureSquads(s, host, { t: 'team', team: 1 }, start)
+  for (let i = 0; i < 4; i++) configureSquads(s, host, { t: 'addBot', team: 0, level: 'hard' }, start)
+  for (let i = 0; i < 3; i++) configureSquads(s, host, { t: 'addBot', team: 1, level: 'hard' }, start)
+  startMatch(s, host, start)
+  let now = s.until
+  advanceMatch(s, now)
+  host.hp = 0
+  const prevPos = new Map()
+  const stuckStreak = new Map()
+  const stuck = []
+  for (let i = 0; i < 900 && s.phase === 'live'; i++) {
+    now += tick
+    advanceMatch(s, now)
+    ai.step(s, now, [])
+    for (const p of s.players) {
+      if (!p.bot || !p.hp) continue
+      const b = ai.brains.get(p.id)
+      if (b?.sound?.y != null) {
+        assert.ok(
+          [ALPINE_Y_LOW, ALPINE_Y_MID, ALPINE_Y_HIGH].includes(b.sound.y),
+          `Alpine sound clue y=${b.sound.y} must match an Alpine floor tier`
+        )
+      }
+      if (i % 60 === 0 && i > 0) {
+        const prev = prevPos.get(p.id)
+        const distToDest = b?.destination
+          ? Math.hypot(p.x - b.destination.x, (p.y ?? 0) - (b.destination.y ?? 0), p.z - b.destination.z)
+          : 0
+        if (prev && s.bomb.planterId !== p.id && s.bomb.defuserId !== p.id && !b?.target && distToDest > 2.2) {
+          const moved = Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z)
+          if (moved < 0.6) {
+            const streak = (stuckStreak.get(p.id) || 0) + 1
+            stuckStreak.set(p.id, streak)
+            if (streak >= 2) stuck.push(`${p.id}@${(i / 30).toFixed(1)}s`)
+          } else {
+            stuckStreak.set(p.id, 0)
+          }
+        } else {
+          stuckStreak.set(p.id, 0)
+        }
+        prevPos.set(p.id, { x: p.x, y: p.y, z: p.z })
+      }
+    }
+  }
+  assert.deepEqual(stuck, [], `Expected zero stuck bots in 4v4 Alpine match, found: ${stuck.join(', ')}`)
 })

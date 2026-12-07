@@ -278,8 +278,8 @@ alpine.solids = [
 
   // --- CABLE STATION PERIMETER & INTERIOR (L2, y = 4.0..10.6) ---
   // West & East terminal walls (non-overlapping with South piers z: 33.5..34.1 & North wall z: 19.9..20.5)
-  solid(-22.3, 4.0, 10.6, 27, 0.6, 13.0, 'wall', 'concrete', 'Cable Station'),
-  solid(22.3, 4.0, 10.6, 27.75, 0.6, 11.5, 'wall', 'concrete', 'Cable Station'),
+  solid(-22.3, 4.0, 10.6, 26.75, 0.6, 13.5, 'wall', 'concrete', 'Cable Station'),
+  solid(22.3, 4.0, 10.6, 26.75, 0.6, 13.5, 'wall', 'concrete', 'Cable Station'),
   // South cliff portal piers framing twin 5.4m-wide open cable car portals (K-01: -10.2..-4.8, K-02: 4.8..10.2)
   solid(0, 4.0, 10.6, 33.8, 9.6, 0.6, 'wall', 'concrete', 'Cable Station'),
   solid(-16.1, 4.0, 10.6, 33.8, 11.8, 0.6, 'wall', 'concrete', 'Cable Station'),
@@ -289,13 +289,17 @@ alpine.solids = [
   solid(-4.65, 4.0, 5.2, 30.275, 0.3, 6.25, 'railing', 'steel', 'Cable Station'),
   solid(4.65, 4.0, 5.2, 30.275, 0.3, 6.25, 'railing', 'steel', 'Cable Station'),
   solid(10.35, 4.0, 5.2, 30.275, 0.3, 6.25, 'railing', 'steel', 'Cable Station'),
-  // Invisible collision shells matching docked cable car closed side & rear bulkheads (keeps players safely inside cabin/bay!)
+  // Invisible collision shells matching docked cable car closed side, rear & front-jamb bulkheads (keeps 2.46m open doorway!)
   solid(-7.5, 4.0, 7.2, 31.85, 5.4, 0.3, 'cabinCollider', 'steel', 'Cable Station'),
   solid(7.5, 4.0, 7.2, 31.85, 5.4, 0.3, 'cabinCollider', 'steel', 'Cable Station'),
   solid(-9.35, 4.0, 7.2, 29.5, 0.2, 4.6, 'cabinCollider', 'steel', 'Cable Station'),
   solid(-5.65, 4.0, 7.2, 29.5, 0.2, 4.6, 'cabinCollider', 'steel', 'Cable Station'),
   solid(5.65, 4.0, 7.2, 29.5, 0.2, 4.6, 'cabinCollider', 'steel', 'Cable Station'),
   solid(9.35, 4.0, 7.2, 29.5, 0.2, 4.6, 'cabinCollider', 'steel', 'Cable Station'),
+  solid(-9.04, 4.0, 7.2, 27.28, 0.42, 0.22, 'cabinCollider', 'steel', 'Cable Station'),
+  solid(-5.96, 4.0, 7.2, 27.28, 0.42, 0.22, 'cabinCollider', 'steel', 'Cable Station'),
+  solid(5.96, 4.0, 7.2, 27.28, 0.42, 0.22, 'cabinCollider', 'steel', 'Cable Station'),
+  solid(9.04, 4.0, 7.2, 27.28, 0.42, 0.22, 'cabinCollider', 'steel', 'Cable Station'),
   // North facade of Cable Station along z = 20.2 (3 exits: West x:-22..-18, Center x:-3..3, East x:18..22)
   solid(-10.5, 4.0, 10.6, 20.2, 15, 0.6, 'wall', 'concrete', 'Cable Station'),
   solid(10.5, 4.0, 10.6, 20.2, 15, 0.6, 'wall', 'concrete', 'Cable Station'),
@@ -304,9 +308,10 @@ alpine.solids = [
   solid(0, 4.0, 6.8, 21.4, 3.0, 0.6, 'baffle', 'concrete', 'Cable Station'),
   solid(-14.2, 4.0, 5.4, 24.5, 2.6, 1.4, 'crate', 'crate', 'Cable Station'),
   solid(14.2, 4.0, 5.4, 24.5, 2.6, 1.4, 'crate', 'crate', 'Cable Station'),
-  // East upper connector safety railings (x: 18..24, z: 18..19.9 cleanly between Observation & Cable Station)
+  // East upper connector safety railings (x: 18..24, z: 18..19.9 cleanly sealed at NE corner!)
   solid(18.12, 4.0, 5.15, 18.95, 0.24, 1.9, 'railing', 'steel', 'Observation Deck'),
   solid(23.88, 4.0, 5.15, 18.95, 0.24, 1.9, 'railing', 'steel', 'Observation Deck'),
+  solid(23.18, 4.0, 5.15, 19.88, 1.12, 0.24, 'railing', 'steel', 'Observation Deck'),
 
   // --- OBSERVATION DECK (L2, x: 18..34, z: 2..18, y = 4.0) ---
   // Non-overlapping edge railings (East rail spans full z: 2..18; South & North stop cleanly at x = 33.7)
@@ -364,11 +369,13 @@ alpine.solids = [
   solid(-17.7, 4.0, 7.6, -1.5, 0.6, 5, 'wall', 'concrete', 'Power Station'),
   solid(-17.7, 0, 3.66, 6, 0.6, 10, 'wall', 'concrete', 'Power Station'),
   solid(-17.7, 4.0, 7.6, 9.5, 0.6, 3, 'wall', 'concrete', 'Power Station'),
-  // Power Station Upper Gallery interior safety railing (starts cleanly 10cm clear of Stair #3 top riser!)
+  // Power Station Upper Gallery interior safety railings (including South drop rail at z = 7.88!)
   solid(-25.85, 4.0, 5.15, 3.05, 0.25, 9.9, 'railing', 'steel', 'Power Station'),
   solid(-21.85, 4.0, 5.15, -8, 0.25, 12, 'railing', 'steel', 'Power Station'),
-  // West Command Exterior Catwalk west safety railing (x = -22.1, z: -18..-14.6)
+  solid(-21.86, 4.0, 5.15, 7.88, 7.68, 0.24, 'railing', 'steel', 'Power Station'),
+  // West Command Exterior Catwalk west & north safety railings (seals cliff drop!)
   solid(-22.1, 4.0, 5.15, -16.3, 0.25, 3.4, 'railing', 'steel', 'Command Center'),
+  solid(-20.28, 4.0, 5.15, -18.12, 3.36, 0.24, 'railing', 'steel', 'Command Center'),
   // Power Station Interior Machinery & Site B Cover
   solid(-31.6, 0, 2.4, -7.2, 3.2, 4.8, 'generator', 'steel', 'Power Station'), // Twin Alpine Diesel-Electric Turbine 1
   solid(-31.6, 0, 2.4, -1.1, 3.2, 3.0, 'generator', 'steel', 'Power Station'), // Turbine 2 (clean clearance from Maint rail!)
@@ -451,6 +458,13 @@ alpine.solids = [
   solid(10.3, -3.6, -0.35, -9.8, 0.6, 9.6, 'wall', 'concrete', 'Maintenance Level'), // Central E wall N (z: -14.6..-5)
   solid(3.0, -3.6, -0.35, -14.3, 14.0, 0.6, 'wall', 'concrete', 'Maintenance Level'), // Central N wall (x: -4..10)
   solid(-7.0, -3.6, -0.35, -24.3, 6.0, 0.6, 'wall', 'concrete', 'Maintenance Level'), // North stair shaft back cap (z < -24)
+  solid(-9.3, -3.6, -0.35, -20.5, 0.6, 6.8, 'wall', 'concrete', 'Maintenance Level'), // North stair shaft W wall
+  solid(-3.7, -3.6, -0.35, -15.85, 0.6, 2.5, 'wall', 'concrete', 'Maintenance Level'), // North landing E wall
+  solid(-4.5, -3.6, -0.35, -17.3, 1.0, 0.6, 'wall', 'concrete', 'Maintenance Level'), // North landing NE return
+  solid(-4.7, -3.6, -0.35, -20.75, 0.6, 6.3, 'wall', 'concrete', 'Maintenance Level'), // North stair shaft E wall
+  solid(-32.3, -3.6, -0.35, 6.35, 0.6, 5.3, 'wall', 'concrete', 'Maintenance Level'), // West stair shaft W wall
+  solid(-27.7, -3.6, -0.35, 6.35, 0.6, 5.3, 'wall', 'concrete', 'Maintenance Level'), // West stair shaft E wall
+  solid(-30.0, -3.6, -0.35, 9.3, 4.0, 0.6, 'wall', 'concrete', 'Maintenance Level'), // West stair shaft back cap
   // Maintenance Workshop interior machinery, pillars & crates
   solid(-3.2, -3.6, -0.35, -3.5, 1.2, 1.2, 'pillar', 'concrete', 'Maintenance Level'),
   solid(3.2, -3.6, -0.35, -3.5, 1.2, 1.2, 'pillar', 'concrete', 'Maintenance Level'),
@@ -465,6 +479,7 @@ alpine.solids = [
   solid(10.12, 0, 1.08, 14, 0.24, 8, 'railing', 'steel', 'Central Courtyard'),
   solid(8, 0, 1.08, 9.88, 4.0, 0.24, 'railing', 'steel', 'Central Courtyard'),
   solid(-27.88, 0, 1.08, 5, 0.24, 8, 'railing', 'steel', 'Power Station'),
+  solid(-32.12, 0, 1.08, 5, 0.24, 8, 'railing', 'steel', 'Power Station'),
   solid(-30, 0, 1.08, 0.88, 4.0, 0.24, 'railing', 'steel', 'Power Station'),
   solid(-9.12, 0, 1.08, -20, 0.24, 8, 'railing', 'steel', 'Command Center'),
   solid(-4.88, 0, 1.08, -20, 0.24, 8, 'railing', 'steel', 'Command Center'),
@@ -635,19 +650,21 @@ export function alpineSpawn(p, s, now) {
 // ============================================================================
 // 5. 3D WALKABLE FLOOR / RAMP / SOLID COLLISION & ZONE / SURFACE QUERIES
 // ============================================================================
+const FOOT_CLEAR = 0.08 // Clears only the floor slab directly underfoot, never crates/railings/sills
+
 function rampYAt(r, x, z) {
-  const halfW = r.w / 2 + 0.22
-  const halfD = r.d / 2 + 0.22
+  const halfW = r.w / 2
+  const halfD = r.d / 2 + 0.18
   if (Math.abs(x - r.x) > halfW || Math.abs(z - r.z) > halfD) return null
   const coord = r.axis === 'z' ? z : x
   const t = Math.max(0, Math.min(1, (coord - r.lowEnd) / (r.highEnd - r.lowEnd)))
   return r.yLow + (r.yHigh - r.yLow) * t
 }
 
-export function alpineFloorAt(x, z, curY = 0) {
+export function alpineFloorAt(x, z, curY = 0, maxStepUp = STEP_UP) {
   let bestY = -Infinity
   let bestInfo = null
-  const ceiling = curY + STEP_UP + 0.16
+  const ceiling = curY + maxStepUp + 0.16
 
   for (let i = 0; i < alpine.floors.length; i++) {
     const f = alpine.floors[i]
@@ -690,13 +707,49 @@ export function alpineOpen(x, z, y = 0, crouch = false) {
     z > alpine.maxZ - PLAYER_R
   )
     return false
-  const bodyLow = y + STEP_UP
+  const bodyLow = y + FOOT_CLEAR
   const bodyHigh = y + (crouch ? CROUCH_H : PLAYER_H)
   for (let i = 0; i < alpine.solids.length; i++) {
     const b = alpine.solids[i]
-    if (b.y1 <= bodyLow || b.y0 >= bodyHigh) continue
+    // Block jumping through panoramic glass windows (sills) or vaulting over safety railings into shafts/cliffs
+    // while keeping bullet/LOS alpineRayBoxes at visual b.y1 so sightlines & fire work cleanly.
+    const effTop =
+      b.kind === 'sill'
+        ? b.y1 + 2.2
+        : b.kind === 'railing'
+          ? b.y1 + 0.85
+          : b.y1
+    const effLow = b.kind === 'slab' ? y + STEP_UP : bodyLow
+    if (effTop <= effLow || b.y0 >= bodyHigh) continue
     if (Math.abs(x - b.x) < b.w / 2 + PLAYER_R && Math.abs(z - b.z) < b.d / 2 + PLAYER_R) {
       return false
+    }
+  }
+  // Enforce staircase side safety handrails & solid undersides matching rendered alpineStaircase 1:1
+  for (let i = 0; i < alpine.ramps.length; i++) {
+    const r = alpine.ramps[i]
+    const minZ = Math.min(r.lowEnd, r.highEnd)
+    const maxZ = Math.max(r.lowEnd, r.highEnd)
+    if (z < minZ - 0.1 || z > maxZ + 0.1) continue
+    const t = Math.max(0, Math.min(1, (z - r.lowEnd) / (r.highEnd - r.lowEnd)))
+    const ry = r.yLow + (r.yHigh - r.yLow) * t
+    const halfW = r.w / 2
+    if (z > minZ + 0.2 && z < maxZ - 0.2) {
+      const railLow = ry - 0.28
+      const railHigh = ry + 1.35
+      if (railHigh > bodyLow && railLow < bodyHigh) {
+        if (
+          Math.abs(x - (r.x - halfW)) < 0.08 + PLAYER_R ||
+          Math.abs(x - (r.x + halfW)) < 0.08 + PLAYER_R
+        ) {
+          return false
+        }
+      }
+    }
+    if (Math.abs(x - r.x) < halfW + PLAYER_R * 0.5 && y < ry - 0.55) {
+      // Seal hollow stair underside on L1->L2 stairs and prevent clipping into low ramp undersides
+      if (r.yLow >= 0 && t > 0.12 && bodyLow < ry - 0.05) return false
+      if (bodyHigh > ry - 0.34 && bodyLow < ry - 0.02) return false
     }
   }
   return true
@@ -712,11 +765,20 @@ function ceilingAbove(x, z, y, crouch = false) {
       if (b.y0 < ceil) ceil = b.y0
     }
   }
+  for (let i = 0; i < alpine.ramps.length; i++) {
+    const r = alpine.ramps[i]
+    const minZ = Math.min(r.lowEnd, r.highEnd)
+    const maxZ = Math.max(r.lowEnd, r.highEnd)
+    if (z < minZ || z > maxZ || Math.abs(x - r.x) > r.w / 2 + PLAYER_R * 0.5) continue
+    const t = Math.max(0, Math.min(1, (z - r.lowEnd) / (r.highEnd - r.lowEnd)))
+    const underY = r.yLow + (r.yHigh - r.yLow) * t - 0.34
+    if (underY >= head - 0.15 && underY < ceil) ceil = underY
+  }
   return ceil
 }
 
-export function alpineCanStep(x, z, curY, crouch = false) {
-  const floorHit = alpineFloorAt(x, z, curY)
+export function alpineCanStep(x, z, curY, crouch = false, maxStepUp = STEP_UP) {
+  const floorHit = alpineFloorAt(x, z, curY, maxStepUp)
   if (!floorHit) return false
   // Allow stepping smoothly onto ramps/floors or dropping off balconies, but block stepping into void
   const targetY = floorHit.y > curY ? floorHit.y : curY
@@ -867,15 +929,33 @@ export function moveAlpine(p, s, cmd, now, dx, dz, dt) {
     return
   }
 
+  const prevX = p.x
   const prevY = p.y || 0
-  if (alpineCanStep(p.x + dx, p.z, prevY, p.crouch)) p.x += dx
-  if (alpineCanStep(p.x, p.z + dz, prevY, p.crouch)) p.z += dz
+  const prevZ = p.z
+  const prevSupport = alpineFloorAt(prevX, prevZ, prevY, 0.25)
+  const wasGrounded = prevSupport != null && prevY <= prevSupport.y + 0.14 && (p.vy || 0) <= 0.15
 
-  const support = alpineFloorAt(p.x, p.z, prevY)
-  const floorY = support ? support.y : ALPINE_Y_LOW
-  const grounded = prevY <= floorY + 0.08 && (p.vy || 0) <= 0.1
+  // Keep player crouched if standing up would clip head into an overhead slab or stair underside
+  // (walk() sets p.crouch = !!cmd.crouch before calling moveAlpine, so test standing clearance directly)
+  if (!p.crouch && !alpineOpen(p.x, p.z, prevY, false) && alpineOpen(p.x, p.z, prevY, true)) {
+    p.crouch = true
+  }
+
+  const stepAllowance = wasGrounded ? STEP_UP : 0.14
+  if (alpineCanStep(p.x + dx, p.z, prevY, p.crouch, stepAllowance)) p.x += dx
+  if (alpineCanStep(p.x, p.z + dz, prevY, p.crouch, stepAllowance)) p.z += dz
+
+  const support = alpineFloorAt(p.x, p.z, prevY, stepAllowance)
+  const floorY = support ? support.y : prevSupport ? prevSupport.y : ALPINE_Y_LOW
+  const drop = prevY - floorY
+  // Stay firmly grounded while walking smoothly down staircases (drop <= 0.45m/tick) instead of bouncing airborne
+  const grounded =
+    support != null &&
+    (p.vy || 0) <= 0.15 &&
+    (prevY <= floorY + 0.14 || (wasGrounded && drop > 0 && drop <= 0.45))
 
   if (cmd.jump && grounded && !p.crouch) {
+    p.y = Math.max(prevY, floorY)
     p.vy = 5.35
   } else if (grounded && support) {
     // Stick smoothly to descending/ascending staircases without bouncing
@@ -885,7 +965,7 @@ export function moveAlpine(p, s, cmd, now, dx, dz, dt) {
   }
 
   p.vy = (p.vy || 0) - 15 * dt
-  let nextY = prevY + p.vy * dt
+  let nextY = (p.y ?? prevY) + p.vy * dt
   if (p.vy > 0) {
     const ceil = ceilingAbove(p.x, p.z, prevY, p.crouch)
     const maxY = ceil - (p.crouch ? CROUCH_H : PLAYER_H) - 0.02
@@ -894,13 +974,15 @@ export function moveAlpine(p, s, cmd, now, dx, dz, dt) {
       p.vy = 0
     }
   }
-  if (nextY <= floorY) {
+  const landSupport = p.vy <= 0 ? alpineFloorAt(p.x, p.z, prevY, 0.16) : null
+  const landY = landSupport ? landSupport.y : floorY
+  if (nextY <= landY && p.vy <= 0) {
     if (p.vy < -12.5) {
       const damage = Math.min(p.hp, Math.max(1, Math.round((-p.vy - 12.5) * 4.5)))
       p.hp -= damage
       p.fallHit = { at: now, damage }
     }
-    p.y = floorY
+    p.y = landY
     p.vy = 0
   } else {
     p.y = nextY
@@ -918,7 +1000,11 @@ export function alpineRayBoxes() {
     b.x + b.w / 2,
     b.y1,
     b.z + b.d / 2,
-    b.mat === 'steel' || b.kind === 'console' ? 'metal' : b.mat === 'crate' || b.kind === 'crate' ? 'wood' : 'concrete'
+    b.paint === 'steel' || b.kind === 'console' || b.kind === 'railing' || b.kind === 'roof'
+      ? 'metal'
+      : b.paint === 'crate' || b.kind === 'crate'
+        ? 'wood'
+        : 'concrete'
   ])
   // Add ground bedrock floor below Maintenance Level (y = -3.6) and solid stair stringer wedges (stepped boxes)
   boxes.push([-36, -6, -34, 36, ALPINE_Y_LOW, 36, 'concrete'])

@@ -986,6 +986,10 @@ function renderDrawer() {
           '<button class="btn sm" data-p-ent="grant_pick">Grant Selected</button>' +
           '<button class="btn sm" data-p-ent="revoke_pick">Revoke Selected</button>' +
         '</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">' +
+          '<input id="dr-rp-delta" type="number" value="100" step="25" min="-5000" max="5000" style="width:96px;background:var(--bg2);border:1px solid var(--border2);border-radius:5px;padding:5px 8px;font-size:12px;color:var(--text)" />' +
+          '<button class="btn sm" data-p-ent="adjust_rp">Adjust RP</button>' +
+        '</div>' +
         '<div style="font-size:11.5px;color:var(--muted)">' +
           '<b>Admin (Vector Carbine):</b> <span class="badge ' + (isAdm ? 'ok' : 'muted') + '">' + (isAdm ? 'ADMIN' : 'LOCKED') + '</span>' +
           ' · <b>Premium (Breakwater Rifle):</b> <span class="badge ' + (isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'ACTIVE' : 'FREE') + '</span>' +
@@ -1025,6 +1029,7 @@ function renderDrawer() {
       else if (mode === 'revoke_premium') payload = { playerKey: pi.playerId, action: 'set_premium', active: false };
       else if (mode === 'grant_pick') payload = { playerKey: pi.playerId, action: 'grant_knife', knifeId: pick };
       else if (mode === 'revoke_pick') payload = { playerKey: pi.playerId, action: 'revoke_knife', knifeId: pick };
+      else if (mode === 'adjust_rp') payload = { playerKey: pi.playerId, action: 'adjust_rp', delta: Number(document.getElementById('dr-rp-delta')?.value || 0) };
       b.disabled = true;
       try {
         const res = await api('/api/admin/player/entitlements', {

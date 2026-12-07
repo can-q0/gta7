@@ -2241,6 +2241,35 @@ export class MatchHub extends DurableObject {
           now
         )
       }
+    } else if (action === 'adjust_rp') {
+      const delta = Math.round(Number(data.delta))
+      if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 5000) {
+        return { ok: false, error: 'Valid RP delta (-5000..5000, non-zero) required.' }
+      }
+      const beforeRp = current.rp ?? DEFAULT_RP
+      const nextRp = Math.max(0, Math.min(9999, beforeRp + delta))
+      const nextPeak = Math.max(current.peakRp ?? beforeRp, nextRp)
+      detailNote = `Adjusted RP by ${delta > 0 ? '+' : ''}${delta} (${beforeRp} -> ${nextRp})`
+      this.sql.exec(
+        'UPDATE profiles SET rp = ?, peak_rp = ?, updated_at = ? WHERE key = ?',
+        nextRp,
+        nextPeak,
+        now,
+        key
+      )
+      for (const client of this.clients.values()) {
+        if (client.key === key) client.rp = nextRp
+      }
+      this.analytics.recordServerEvent(
+        'rp_adjusted',
+        {
+          playerKey: key,
+          playerName: current.name,
+          value: delta,
+          meta: { before: beforeRp, after: nextRp, peakAfter: nextPeak, source: 'admin_grant' }
+        },
+        now
+      )
     } else {
       return { ok: false, error: 'Unsupported entitlement action.' }
     }

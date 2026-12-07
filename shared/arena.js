@@ -467,7 +467,7 @@ export function isAirborne(p, s) {
   } else if (s?.map === landing.id) {
     floorY = onTowerDeck(p) ? tower.h : dryLand(p.x, p.z) ? 0 : p.riding ? landing.deckY : -Infinity
   }
-  return py > floorY + 0.08 || Math.abs(p.vy || 0) > 0.35
+  return py > floorY + 0.16 || Math.abs(p.vy || 0) > 0.45
 }
 export const spreadAt = (gear, heat, focus, crouch, airborne = false, moving = 0) => {
   const base = gear.spread * heat * (focus ? 0.63 : 1) * (crouch ? 0.8 : 1)

@@ -117,11 +117,15 @@ function layeredNavData(mapId, levels, ramps, minX, maxX, minZ, maxZ) {
   const grid = []
   const byKey = new Map()
   const keyOf = (x, lvl, z) => `${x},${lvl},${z}`
+  const openAt = mapId === alpine.id ? alpineOpen : blackwaterOpen
+  const floorAt = mapId === alpine.id ? alpineFloorAt : blackwaterFloorAt
   for (let lvl = 0; lvl < levels.length; lvl++) {
     const y = levels[lvl]
     for (let x = minX; x <= maxX; x += 2) {
       for (let z = minZ; z <= maxZ; z += 2) {
-        if (navFloor(x, z, mapId, y)) {
+        // Only place grid nodes on genuine flat floor slabs (|floorY - y| < 0.08),
+        // never phantom island nodes on/under sloped staircase treads (e.g. Blackwater APC y=0.36 vs stair steps).
+        if (openAt(x, z, y) && Math.abs((floorAt(x, z, y)?.y ?? -99) - y) < 0.08) {
           const n = { x, y, z, lvl, links: [] }
           grid.push(n)
           byKey.set(keyOf(x, lvl, z), n)
@@ -133,6 +137,12 @@ function layeredNavData(mapId, levels, ramps, minX, maxX, minZ, maxZ) {
     for (const dx of [-2, 0, 2]) {
       for (const dz of [-2, 0, 2]) {
         if (!dx && !dz) continue
+        if (
+          dx &&
+          dz &&
+          (!byKey.get(keyOf(n.x + dx, n.lvl, n.z)) || !byKey.get(keyOf(n.x, n.lvl, n.z + dz)))
+        )
+          continue
         const other = byKey.get(keyOf(n.x + dx, n.lvl, n.z + dz))
         if (other && clearPath(n, other, mapId)) n.links.push(other)
       }
@@ -165,10 +175,22 @@ function layeredNavData(mapId, levels, ramps, minX, maxX, minZ, maxZ) {
     const dir = Math.sign(r.highEnd - r.lowEnd) || 1
     const lowApproach = { x: r.x, y: r.yLow, z: r.lowEnd - dir * 1.1, links: [] }
     const lowEnd = { x: r.x, y: r.yLow, z: r.lowEnd, links: [] }
+    const q1 = {
+      x: r.x,
+      y: r.yLow + (r.yHigh - r.yLow) * 0.25,
+      z: r.lowEnd + (r.highEnd - r.lowEnd) * 0.25,
+      links: []
+    }
     const mid = { x: r.x, y: (r.yLow + r.yHigh) / 2, z: (r.lowEnd + r.highEnd) / 2, links: [] }
+    const q3 = {
+      x: r.x,
+      y: r.yLow + (r.yHigh - r.yLow) * 0.75,
+      z: r.lowEnd + (r.highEnd - r.lowEnd) * 0.75,
+      links: []
+    }
     const highEnd = { x: r.x, y: r.yHigh, z: r.highEnd, links: [] }
     const highApproach = { x: r.x, y: r.yHigh, z: r.highEnd + dir * 1.1, links: [] }
-    const chain = [lowEnd, mid, highEnd]
+    const chain = [lowEnd, q1, mid, q3, highEnd]
     for (let i = 0; i < chain.length - 1; i++) linkPair(chain[i], chain[i + 1])
     for (const n of chain) grid.push(n)
     const attachApproach = (endNode, centerApp, targetY, appZ) => {
@@ -177,14 +199,14 @@ function layeredNavData(mapId, levels, ramps, minX, maxX, minZ, maxZ) {
         linkPair(endNode, centerApp)
         connectToFloor(centerApp, targetY)
       }
-      // If a baffle/cover sits in front of a wide staircase (e.g. Alpine Center Grand Stair),
-      // add side flank approach nodes around the baffle so bots can smoothly use the staircase!
+      // If a baffle or facing wall sits in front of a staircase end, add side flank approach nodes
+      // both ahead (around a central baffle) and laterally beside the landing (e.g. Alpine West Cable Stair).
       if (!navFloor(centerApp.x, centerApp.z, mapId, targetY) || r.w >= 5) {
         const off = Math.min(2.3, Math.max(1.4, r.w * 0.38))
         for (const sx of [-off, off]) {
           const sideEnd = { x: r.x + sx * 0.85, y: targetY, z: endNode.z, links: [] }
           const sideApp = { x: r.x + sx, y: targetY, z: appZ, links: [] }
-          if (navFloor(sideApp.x, sideApp.z, mapId, targetY)) {
+          if (navFloor(sideApp.x, sideApp.z, mapId, targetY) && clearPath(endNode, sideApp, mapId)) {
             if (navFloor(sideEnd.x, sideEnd.z, mapId, targetY)) {
               grid.push(sideEnd, sideApp)
               linkPair(endNode, sideEnd)
@@ -197,12 +219,24 @@ function layeredNavData(mapId, levels, ramps, minX, maxX, minZ, maxZ) {
             }
           }
         }
+        // Lateral exits right off the open landing when a wall directly faces the stair end
+        const latOff = r.w / 2 + 1.15
+        for (const sx of [-latOff, latOff]) {
+          const latApp = { x: r.x + sx, y: targetY, z: endNode.z, links: [] }
+          if (navFloor(latApp.x, latApp.z, mapId, targetY) && clearPath(endNode, latApp, mapId)) {
+            grid.push(latApp)
+            linkPair(endNode, latApp)
+            connectToFloor(latApp, targetY)
+          }
+        }
       }
     }
     attachApproach(lowEnd, lowApproach, r.yLow, r.lowEnd - dir * 1.1)
     attachApproach(highEnd, highApproach, r.yHigh, r.highEnd + dir * 1.1)
-    connectToFloor(lowEnd, r.yLow)
-    connectToFloor(highEnd, r.yHigh)
+    // Only fall back to direct end-to-floor links if no approach node connected cleanly;
+    // otherwise bots enter/exit strictly through the open center approach (never cutting across stairwell guardrails!).
+    if (lowEnd.links.length <= 1) connectToFloor(lowEnd, r.yLow)
+    if (highEnd.links.length <= 1) connectToFloor(highEnd, r.yHigh)
   }
   for (let i = 0; i < grid.length; i++) {
     const n = grid[i]
@@ -291,6 +325,7 @@ function nearestNavNode(p, map, requireClear = true) {
     bestD = Infinity
   const py = p.y ?? 0
   for (const n of localGridNodes(p, layered ? 8 : 6, map)) {
+    if (!n.links.length) continue
     const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2 + ((n.y ?? 0) - py) ** 2 * 6
     if (d <= (layered ? 64 : 36) && d < bestD && (!requireClear || clearPath(p, n, map))) {
       bestD = d
@@ -299,6 +334,7 @@ function nearestNavNode(p, map, requireClear = true) {
   }
   if (!best && (layered || !requireClear)) {
     for (const n of grid) {
+      if (!n.links.length) continue
       const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2 + ((n.y ?? 0) - py) ** 2 * 9
       if (d < bestD) {
         bestD = d
@@ -482,7 +518,7 @@ function assignLane(s, bot, count = 5) {
 function lanePreferX(s, bot, lane) {
   const idx = ((lane ?? 0) % 5 + 5) % 5
   if (s.map === blackwater.id) return [-28, 28, -15, 16, 0][idx]
-  if (s.map === alpine.id) return [-25, 24, 0, 29, -8][idx]
+  if (s.map === alpine.id) return [24, -25, 0, 29, -8][idx]
   if (s.map === blacktop.id) return [-30, 30, -8, 12, 0][idx]
   if (s.map === landing.id) return [-19, 16, -38, 39, -1][idx]
   return [-6, 6, -17.2, 17.2, 0][idx]
@@ -540,7 +576,7 @@ function patrol(s, bot, assignedLane = null) {
           point(19.0, 18.0, BLACKWATER_Y_GROUND), // Maintenance South gate -> Stair #3
           point(32.0, 14.0, BLACKWATER_Y_UPPER), // Maintenance South Control Loft L2
           point(15.5, 1.0, BLACKWATER_Y_UPPER), // Maintenance L2 Pipe Gallery
-          point(0.0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge L2
+          point(0.0, -1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge L2
           point(siteB.x, siteB.z + 3.0, BLACKWATER_Y_UPPER) // Operations L2 Site B
         ],
         [
@@ -557,7 +593,7 @@ function patrol(s, bot, assignedLane = null) {
     const defRoutes = [
       [
         point(-24.0, -1.0, BLACKWATER_Y_GROUND), // Industrial Hall Site A
-        point(-34.0, 10.0, BLACKWATER_Y_GROUND), // Industrial Hall South watch
+        point(-24.0, 10.0, BLACKWATER_Y_GROUND), // Industrial Hall South watch
         point(-23.0, -12.0, BLACKWATER_Y_GROUND) // Industrial Hall North watch
       ],
       [
@@ -576,7 +612,7 @@ function patrol(s, bot, assignedLane = null) {
         point(15.5, 1.0, BLACKWATER_Y_UPPER) // Maintenance L2 Pipe Gallery
       ],
       [
-        point(0.0, 1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge L2
+        point(0.0, -1.0, BLACKWATER_Y_UPPER), // Upper Crossover Bridge L2
         point(0.0, -14.0, BLACKWATER_Y_GROUND), // Central Courtyard North
         point(6.0, 6.0, BLACKWATER_Y_GROUND) // Central Courtyard South-East
       ]
@@ -589,19 +625,18 @@ function patrol(s, bot, assignedLane = null) {
     const siteB = alpine.sites[1]
     const atk = isAlpineAttacker(s, bot)
     if (atk) {
-      // 5 distinct 3-tier Alpine attack routes (West Power L1, East Skybridge L2, Maint B1, Far East Comms L1, Center Courtyard L1)
+      // 5 distinct 3-tier Alpine attack routes (East Skybridge L2, West Power L1, Maint B1, Far East Comms L1, Center Courtyard L1)
       const routes = [
-        [
-          point(-20, 16, ALPINE_Y_MID), // West Cable Stair landing
-          point(-24, 12, ALPINE_Y_MID), // West Courtyard Apron
-          point(siteB.x + 3.0, siteB.z, ALPINE_Y_MID), // Power Station Site B
-          point(-24, -16, ALPINE_Y_MID), // Power North Alley
-          point(siteA.x, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 Site A
-        ],
         [
           point(25, 10, ALPINE_Y_HIGH), // Observation Deck L2
           point(10, 5, ALPINE_Y_HIGH), // Skybridge East L2
           point(0, -4, ALPINE_Y_HIGH), // Skybridge North Spur L2
+          point(siteA.x, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 Site A
+        ],
+        [
+          point(-24, 15, ALPINE_Y_MID), // West Courtyard Apron (open landing west of West Cable Stair)
+          point(siteB.x + 3.0, siteB.z, ALPINE_Y_MID), // Power Station Site B
+          point(-24, -16, ALPINE_Y_MID), // Power North Alley
           point(siteA.x, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 Site A
         ],
         [
@@ -613,7 +648,7 @@ function patrol(s, bot, assignedLane = null) {
         ],
         [
           point(14, 6, ALPINE_Y_MID), // Center Stair -> East Courtyard L1
-          point(30, -4, ALPINE_Y_MID), // Comms Tower Plaza East L1
+          point(30, -6, ALPINE_Y_MID), // Comms Tower Plaza East L1
           point(20, -14, ALPINE_Y_MID), // Command East Approach L1
           point(15, -24, ALPINE_Y_HIGH), // Command East Stair top L2
           point(siteA.x + 4, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 East flank
@@ -636,7 +671,7 @@ function patrol(s, bot, assignedLane = null) {
         point(0, -6, ALPINE_Y_HIGH) // Skybridge North Spur watch
       ],
       [
-        point(-26, -4, ALPINE_Y_MID), // Power Station Site B
+        point(-24, 0, ALPINE_Y_MID), // Power Station Site B
         point(-22, 6, ALPINE_Y_MID), // Power Station South Hall
         point(-20, -4, ALPINE_Y_HIGH) // Power Upper Catwalk L2
       ],
@@ -651,7 +686,7 @@ function patrol(s, bot, assignedLane = null) {
         point(16, -2, ALPINE_Y_LOW) // East Comms Cable Tunnel B1
       ],
       [
-        point(28, -4, ALPINE_Y_MID), // Comms Tower Plaza L1
+        point(28, -6, ALPINE_Y_MID), // Comms Tower Plaza L1
         point(12, -8, ALPINE_Y_MID), // East Courtyard L1
         point(-6, -8, ALPINE_Y_MID) // Center Courtyard North L1
       ]
@@ -775,10 +810,11 @@ function visibleContact(s, bot, current, now, settled) {
     if (Math.abs(angleDelta(bot.yaw, yaw)) > 0.95) continue
     // Try the torso first, then the head for a player peeking over low cover.
     const precise = settled && p.id === current && range < 28
+    const vFov = isLayeredMap(s.map) ? 0.95 : 0.63
     for (const height of precise ? [1.04, 0.79] : [0.79, 1.02]) {
       const y = p.y + eyeHeight(p) * height
       if (
-        Math.abs(Math.atan2(y - eye[1], range) - bot.pitch) > 0.63 ||
+        Math.abs(Math.atan2(y - eye[1], range) - bot.pitch) > vFov ||
         !clearSight(eye, p.x, y, p.z, s.map) ||
         smokeBlocksSight(s, eye, [p.x, y, p.z], now)
       )
@@ -786,7 +822,7 @@ function visibleContact(s, bot, current, now, settled) {
       const score = range * (p.id === current ? 0.65 : 1)
       if (score < bestScore) {
         bestScore = score
-        best = { id: p.id, x: p.x, y, z: p.z, range, yaw }
+        best = { id: p.id, x: p.x, y, floorY: p.y ?? 0, z: p.z, range, yaw }
       }
       break
     }
@@ -1086,7 +1122,9 @@ export class ArenaBot {
       if (bomb.state === 'carried') {
         const inSite = nearAlpineBombSite(bot, s)
         const planterBusy = bomb.planterId && bomb.planterId !== bot.id
-        if (inSite && !planterBusy) {
+        const planterBot = aliveBots[0]
+        const isPlanter = planterBot && planterBot.id === bot.id
+        if (inSite && !planterBusy && inSite.id === targetSite.id) {
           const threat = visibleContact(s, bot, this.target, now, false)
           if (!threat || threat.range > 12 || bomb.planterId === bot.id) {
             cmd.interact = true
@@ -1095,9 +1133,7 @@ export class ArenaBot {
           }
         }
         // Only 1 designated Planter pushes directly to plant; all other attackers run their own 3D lane patrol!
-        const planterBot = aliveBots[0]
-        const isPlanter = planterBot && planterBot.id === bot.id
-        if (!inSite && !planterBusy && isPlanter) {
+        if ((!inSite || inSite.id !== targetSite.id) && !planterBusy && isPlanter) {
           this.alpineGoal = point(targetSite.x, targetSite.z + 2.4, targetSite.y)
           this.urgentObjective = true
         }
@@ -1193,7 +1229,7 @@ export class ArenaBot {
                 point(-23.0, -11.0, BLACKWATER_Y_GROUND),
                 point(-34.0, 2.0, BLACKWATER_Y_GROUND),
                 point(-22.0, 12.0, BLACKWATER_Y_GROUND),
-                point(-15.0, 10.0, BLACKWATER_Y_UPPER)
+                point(-16.0, 10.0, BLACKWATER_Y_UPPER)
               ]
             : [
                 point(19.0, -25.0, BLACKWATER_Y_UPPER),
@@ -1233,28 +1269,64 @@ export class ArenaBot {
     // Pre-plant defenders keep blackwaterGoal = null so they actively patrol their 5 distinct sectors!
     return null
   }
-  hear(origin, bot, now) {
+  hear(origin, bot, now, mapId = null) {
     if (Math.hypot(origin[0] - bot.x, origin[2] - bot.z) > 38) return
     // A gunshot is an approximate area at the time of firing.
     const clue = { x: Math.round(origin[0] / 7) * 7, z: Math.round(origin[2] / 7) * 7, at: now }
-    if (origin[1] < -1.2) clue.y = ALPINE_Y_LOW
-    else if (origin[1] >= 2.6) clue.y = origin[1] >= 4.1 ? BLACKWATER_Y_UPPER : ALPINE_Y_HIGH
+    if (mapId === alpine.id) {
+      if (origin[1] < -1.2) clue.y = ALPINE_Y_LOW
+      else if (origin[1] >= 2.8) clue.y = ALPINE_Y_HIGH
+      else clue.y = ALPINE_Y_MID
+    } else if (mapId === blackwater.id) {
+      clue.y = origin[1] >= 3.2 ? BLACKWATER_Y_UPPER : BLACKWATER_Y_GROUND
+    } else if (!mapId) {
+      // Legacy direct hear(origin, bot, now) call without mapId
+      if (origin[1] < -1.2) clue.y = ALPINE_Y_LOW
+      else if (origin[1] >= 2.6) clue.y = origin[1] >= 4.1 ? BLACKWATER_Y_UPPER : ALPINE_Y_HIGH
+    }
     this.sound = clue
   }
   navigate(cmd, bot, goal, s, speed, now) {
     if (!goal) return
     const is3D = isLayeredMap(s.map)
+    // Corner/doorway stuck detector: if actively navigating and barely moved over 750ms, repath + sidestep!
+    if (speed > 0.2) {
+      if (!this.moveCheck) {
+        this.moveCheck = { x: bot.x, y: bot.y ?? 0, z: bot.z, at: now }
+      } else if (now - this.moveCheck.at >= 750) {
+        const moved = Math.hypot(
+          bot.x - this.moveCheck.x,
+          (bot.y ?? 0) - this.moveCheck.y,
+          bot.z - this.moveCheck.z
+        )
+        if (moved < 0.32) {
+          this.repath = 0
+          this.unstuckSign = -(this.unstuckSign || (bot.slot % 2 ? 1 : -1))
+          this.unstuckUntil = now + 420
+        }
+        this.moveCheck = { x: bot.x, y: bot.y ?? 0, z: bot.z, at: now }
+      }
+    }
     const movedGoal = !this.destination || (is3D ? distance3(this.destination, goal) : distance(this.destination, goal)) > 1.5
-    if (movedGoal || now >= this.repath) {
+    const blockedNext =
+      is3D &&
+      this.path?.length > 0 &&
+      now >= (this.lastBlockRepath || 0) + 250 &&
+      !clearPath(bot, this.path[0], s.map)
+    if (movedGoal || blockedNext || now >= this.repath) {
       const busy = this._busyProvider ? this._busyProvider() : null
       const preferX = lanePreferX(s, bot, this.lane)
       this.path = route(bot, goal, s.map, { busy, preferX, preferWeight: 0.03 })
       this.destination = point(goal.x, goal.z, goal.y ?? 0)
       this.repath = now + 1450 + (bot.slot % 5) * 140
+      if (blockedNext) this.lastBlockRepath = now
     }
     while (this.path.length > 1 && clearPath(bot, this.path[1], s.map)) {
-      // Preserve congestion-avoidance bends when a teammate is close to the shortcut chord.
+      // Don't string-pull diagonally across staircase elevation changes (keeps bots centered between handrails!)
+      // and cap shortcut chords on 3D decks so combat strafes never push bots behind skipped obstacles.
       const nextPt = this.path[1]
+      if (is3D && (Math.abs((bot.y ?? 0) - (nextPt.y ?? 0)) > 0.25 || distance(bot, nextPt) > 7.5)) break
+      // Preserve congestion-avoidance bends when a teammate is close to the shortcut chord.
       const midX = (bot.x + nextPt.x) * 0.5
       const midZ = (bot.z + nextPt.z) * 0.5
       const midY = ((bot.y ?? 0) + (nextPt.y ?? 0)) * 0.5
@@ -1270,16 +1342,29 @@ export class ArenaBot {
       this.path.shift()
     }
     const next = this.path[0]
-    if (!next) return
-    const reach = is3D ? distance3(next, bot) : distance(next, bot)
+    if (!next) {
+      // If current patrol leg is somehow unreachable, advance immediately so bot never stalls
+      if (this.patrol?.length && this.patrol[this.leg] === goal) {
+        this.leg = (this.leg + 1) % this.patrol.length
+        this.destination = null
+      }
+      return
+    }
+    const reached = is3D
+      ? distance(next, bot) < 0.45 && Math.abs((next.y ?? 0) - (bot.y ?? 0)) < 0.85
+      : distance(next, bot) < 0.45
     let target = next
-    if (reach < 0.45) {
+    if (reached) {
       this.path.shift()
       const after = this.path[0]
       if (!after) return
       target = after
     }
     steer(cmd, bot, target, speed)
+    if (now < (this.unstuckUntil || 0)) {
+      const sign = this.unstuckSign || 1
+      cmd.side = clamp(cmd.side + sign * 0.72 * speed, -1, 1)
+    }
     // Soft teammate separation so bots don't pile up on the exact same spot while moving.
     // Skip lateral separation on narrow Breakwater piers so bots never nudge each other toward water edges.
     const onNarrowPier =
@@ -1339,6 +1424,8 @@ export class ArenaBot {
       this.nextNadeAt = now + 3500 + (bot.slot % 4) * 900
       this.cachedContact = null
       this.ally = null
+      this.moveCheck = null
+      this.unstuckUntil = 0
     }
     const level = bot.bot || 'medium',
       skill = skills[level]
@@ -1487,13 +1574,14 @@ export class ArenaBot {
           level === 'hard' && now - this.acquired >= 480 && range < 28 ? 1.04 : 0.79
         const y = liveTarget.y + eyeHeight(liveTarget) * height
         const eye = [bot.x, bot.y + eyeHeight(bot), bot.z]
+        const vFov = isLayeredMap(s.map) ? 0.95 : 0.63
         if (
           Math.abs(angleDelta(bot.yaw, yaw)) <= 0.95 &&
-          Math.abs(Math.atan2(y - eye[1], range) - bot.pitch) <= 0.63 &&
+          Math.abs(Math.atan2(y - eye[1], range) - bot.pitch) <= vFov &&
           clearSight(eye, liveTarget.x, y, liveTarget.z, s.map) &&
           !smokeBlocksSight(s, eye, [liveTarget.x, y, liveTarget.z], now)
         ) {
-          contact = { id: liveTarget.id, x: liveTarget.x, y, z: liveTarget.z, range, yaw }
+          contact = { id: liveTarget.id, x: liveTarget.x, y, floorY: liveTarget.y ?? 0, z: liveTarget.z, range, yaw }
         }
       }
       if (!contact) this.cachedContact = null
@@ -1505,7 +1593,8 @@ export class ArenaBot {
     if (contact) {
       if (this.target !== contact.id) this.acquired = now
       this.target = contact.id
-      this.seen = { ...contact, at: now }
+      // Store target's actual floor elevation (floorY) for 3D pathfinding while preserving aimY for grenades/aim!
+      this.seen = { ...contact, y: contact.floorY ?? 0, aimY: contact.y, at: now }
       this.sound = null
       const aimError = skill.error * (0.35 + 8 / Math.max(8, contact.range))
       look = contact.yaw + aimError * (Math.sin(phase * 2.7) + 0.57 * Math.sin(phase * 5.2))
@@ -1801,10 +1890,10 @@ export class ArenaBots {
       let distantDispatched = 0
       for (const { p, d } of listeners) {
         if (d <= 14) {
-          this.brains.get(p.id)?.hear(origin, p, now)
+          this.brains.get(p.id)?.hear(origin, p, now, s.map)
           distantDispatched++
         } else if (distantDispatched === 0 || (distantDispatched === 1 && d <= 24)) {
-          this.brains.get(p.id)?.hear(origin, p, now)
+          this.brains.get(p.id)?.hear(origin, p, now, s.map)
           distantDispatched++
         }
       }
