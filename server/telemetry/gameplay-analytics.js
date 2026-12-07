@@ -248,9 +248,9 @@ export function computeOnboardingFunnel({ sessRows, evRows, rollups, allHistory 
   const allAccounts = rollups.filter((r) => r.hasAccount)
   const verifiedAccts = allAccounts.filter((r) => r.emailVerified)
   const unverifiedAccts = allAccounts.filter((r) => !r.emailVerified)
-  const activatedAccts = allAccounts.filter((r) => r.matches >= 1)
-  const rankedAccts = allAccounts.filter((r) => (r.compMatches || 0) >= 1)
-  const retainedAccts = allAccounts.filter((r) => r.matches >= 5)
+  const activatedAccts = verifiedAccts.filter((r) => r.matches >= 1)
+  const rankedAccts = verifiedAccts.filter((r) => (r.compMatches || 0) >= 1)
+  const retainedAccts = verifiedAccts.filter((r) => r.matches >= 5)
 
   const signupAttempts = Math.max(regStarted, allAccounts.length)
   const accountFunnelSteps = buildFunnelSteps([
