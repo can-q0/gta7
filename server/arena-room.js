@@ -12,6 +12,7 @@ import {
   replaceBotForHuman,
   startMatch,
   selectPrimary,
+  selectKnife,
   removeFighter,
   validGrenadeType
 } from '../shared/arena.js'
@@ -19,7 +20,7 @@ import { rankForRp } from '../shared/ranking.js'
 import { ArenaBots } from '../shared/arena-bots.js'
 import { validPlayerKey } from './match-hub.js'
 
-const legacyModel = { 4: 2, 5: 0, 6: 3, 7: 3, 8: 3 }
+const legacyModel = { 4: 2, 5: 0, 6: 3, 7: 3, 8: 3, 9: 1 }
 const tickMs = STEP * 1000
 function validInput(c) {
   return (
@@ -40,7 +41,7 @@ function validInput(c) {
     (c.interact === undefined || typeof c.interact === 'boolean') &&
     (c.throwNade === undefined || c.throwNade === null || validGrenadeType(c.throwNade)) &&
     (c.lob === undefined || typeof c.lob === 'boolean') &&
-    (c.gun === 0 || c.gun === 1)
+    (c.gun === 0 || c.gun === 1 || c.gun === 2)
   )
 }
 
@@ -393,6 +394,7 @@ export class ArenaRoom extends DurableObject {
               key: profile.key,
               rp: profile.rp,
               finish: profile.loadout.finish,
+              knife: profile.loadout.knife,
               title: profile.loadout.title
             }
           }
@@ -528,8 +530,8 @@ export class ArenaRoom extends DurableObject {
     advanceMatch(this.match, now, events)
     if (
       m?.t === 'loadout' &&
-      m.round === this.match.round &&
-      selectPrimary(this.match, p, m.primary)
+      ((m.round === this.match.round && selectPrimary(this.match, p, m.primary)) ||
+        (typeof m.knife === 'string' && selectKnife(this.match, p, m.knife)))
     ) {
       this.save(now)
       this.frame(now)

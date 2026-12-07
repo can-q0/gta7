@@ -62,7 +62,14 @@ import {
   COMP_NO_BOT_MS,
   COMP_FILL_GAPS_MS,
   GRENADES,
-  GRENADE_TYPES
+  GRENADE_TYPES,
+  KNIVES,
+  KNIFE_GUN_INDEX,
+  KNIFE_SLOT,
+  KNIFE_STATS,
+  knifeById,
+  knifeRarity,
+  sanitizeKnife
 } from '../../shared/arena.js'
 import {
   FINISHES,
@@ -172,6 +179,7 @@ export function makeScreen() {
               <span id="ar-op-stats" class="ar-op-stats"></span>
               <span class="ar-op-links">
                 <button id="ar-op-account-link" type="button" data-arena="account" class="ar-op-link" hidden>Account</button>
+                <button type="button" data-arena="rewards-knives" class="ar-op-link is-knives">Knives (9)</button>
                 <button type="button" data-arena="rewards" class="ar-op-link is-loadout">Loadout ›</button>
               </span>
             </div>
@@ -393,13 +401,14 @@ export function makeScreen() {
         }).join('')}
       </div>
       <div class="ar-armory"><small id="ar-weapon"></small><div><i id="ar-gun-icon"></i><b id="ar-ammo"></b><span id="ar-reserve"></span></div><em id="ar-load-status"></em></div>
-      <div id="ar-bindings" class="ar-bindings">${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('3–5 / G', 'Grenades')}${control('C', 'Crouch')}</div>
+      <div id="ar-bindings" class="ar-bindings">${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Guns')}${control('Q', 'Knife')}${control('3–5 / G', 'Grenades')}${control('C', 'Crouch')}</div>
 
       <div class="ar-touch"><div id="ar-stick" aria-label="Move"><i></i></div>
         <div class="ar-touch-actions">
           <button id="ar-aim" data-arena="aim" aria-pressed="false">Aim</button>
           <button id="ar-crouch" data-arena="crouch" aria-pressed="false">Crouch</button>
           <button data-arena="swap" aria-label="Switch gun">Swap</button>
+          <button id="ar-touch-knife" data-arena="knife" aria-label="Equip knife">Knife</button>
           <button data-arena="reload" aria-label="Reload">Reload</button>
           <button data-arena="jump" aria-label="Jump">Jump</button>
           <button data-arena="nade-smoke" aria-label="Throw Smoke Grenade">Smoke</button>
@@ -418,8 +427,8 @@ export function makeScreen() {
         <h2 id="ar-menu-title"></h2>
         <div id="ar-score-list" class="ar-roster" hidden></div>
         <div id="ar-keys" class="ar-keys">
-          ${control('WASD', 'Move')}${control('Mouse / arrows', 'Look')}${control('Click / F', 'Fire / Throw')}
-          ${control('Right click', 'Aim / Lob grenade')}${control('3 / 4 / 5', 'Smoke / Flash / Bomb')}${control('G', 'Quick throw grenade')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('E', 'Drive / Board / Plant')}${control('R', 'Reload')}${control('1 / 2', 'Switch gun')}${control('LMB / RMB', 'Switch teammate (spectating)')}${control('M / N', 'Music / Next')}${control('Tab', 'Scoreboard')}
+          ${control('WASD', 'Move')}${control('Mouse / arrows', 'Look')}${control('Click / F', 'Fire / Slash / Throw')}
+          ${control('Right click', 'Aim / Heavy stab / Lob')}${control('Q / V', 'Knife (fast run)')}${control('R / T', 'Reload / Inspect knife')}${control('3 / 4 / 5', 'Smoke / Flash / Bomb')}${control('G', 'Quick throw grenade')}${control('C', 'Hold to crouch')}${control('Space', 'Jump')}${control('E', 'Drive / Board / Plant')}${control('1 / 2', 'Switch gun')}${control('LMB / RMB', 'Switch teammate (spectating)')}${control('M / N', 'Music / Next')}${control('Tab', 'Scoreboard')}
         </div>
         <div class="ar-pause-music">
           <button id="ar-pause-music" type="button" data-arena="music" class="ar-btn ar-secondary"></button>
@@ -501,6 +510,25 @@ export function makeScreen() {
         </div>
         <div class="ar-rewards-body">
           <div id="ar-tier-ladder" class="ar-tier-ladder"></div>
+          <div id="ar-knives-section" class="ar-reward-group">
+            <h3>Melee knives <small>(Default + 8 custom 3D designs &amp; skins · Key Q)</small></h3>
+            <div id="ar-loadout-knife-stage" class="ar-loadout-knife-stage" title="Drag to spin 3D knife">
+              <canvas id="ar-loadout-knife-3d" width="560" height="220" aria-label="3D knife preview"></canvas>
+              <div class="ar-lk-top">
+                <div>
+                  <span id="ar-lk-rarity" class="ar-lk-rarity">STANDARD</span>
+                  <h4 id="ar-lk-name">K-09 Field Knife</h4>
+                  <p id="ar-lk-design">Drop-Point Combat · Parkerized Steel</p>
+                </div>
+                <span id="ar-lk-pill" class="ar-inspect-pill is-equipped">EQUIPPED</span>
+              </div>
+              <div class="ar-lk-bottom">
+                <span id="ar-lk-tagline"></span>
+                <small>Drag to spin 360° · Press Q in match</small>
+              </div>
+            </div>
+            <div id="ar-knife-grid" class="ar-knife-grid"></div>
+          </div>
           <div class="ar-reward-group">
             <h3>Monthly season rewards <small>(Top 10 cash prizes · starts Jan 1)</small></h3>
             <div id="ar-season-rewards-box" class="ar-season-modal"></div>
@@ -715,6 +743,25 @@ export function makeScreen() {
     </span>`
   }).join('')
 
+  const knifeCardsHtml = KNIVES.map((k) => {
+    const rar = knifeRarity(k)
+    const grad = `linear-gradient(90deg, ${k.swatch.join(', ')})`
+    return `<button type="button" class="ar-knife-card is-rar-${k.rarity}" data-market-knife="${k.id}" style="--knife-accent:${k.accent};--rar-color:${rar.color}" aria-pressed="false">
+      <div class="ar-knife-card-top">
+        <span class="ar-knife-rar">${k.isDefault ? 'DEFAULT' : rar.label}</span>
+        <em class="ar-knife-state"></em>
+      </div>
+      <div class="ar-knife-thumb-wrap">
+        <canvas class="ar-knife-thumb" data-knife-thumb="${k.id}" width="320" height="120" aria-hidden="true"></canvas>
+      </div>
+      <div class="ar-knife-swatch-bar" style="background:${grad}"></div>
+      <div class="ar-knife-card-foot">
+        <b>${esc(k.name)}</b>
+        <span class="ar-knife-meta">${esc(k.design)} · ${esc(k.skin)}</span>
+      </div>
+    </button>`
+  }).join('')
+
   const picker = document.createElement('section')
   picker.id = 'ar-loadout'
   picker.className = 'ar-market'
@@ -725,6 +772,10 @@ export function makeScreen() {
     <header class="ar-mkt-head">
       <div class="ar-mkt-heading">
         <h2 id="ar-market-title">Market</h2>
+        <div class="ar-mkt-tabs" role="tablist" aria-label="Market category">
+          <button type="button" role="tab" data-market-tab="weapons" class="ar-mkt-tab is-active" aria-selected="true">Weapons</button>
+          <button type="button" role="tab" data-market-tab="knives" class="ar-mkt-tab" aria-selected="false">${icon('knife')} Knives · ${KNIVES.length}</button>
+        </div>
         <span id="ar-mkt-badge" class="ar-mkt-badge">EQUIPS NOW</span>
         <span id="ar-mkt-map" class="ar-mkt-map">DRYDOCK</span>
         <span id="ar-mkt-rule-note" class="ar-mkt-rule-note" hidden></span>
@@ -733,13 +784,28 @@ export function makeScreen() {
     </header>
     <div id="ar-market-body" class="ar-mkt-body">
       <div class="ar-mkt-grid-pane">
-        <div class="ar-mkt-columns">${columnsHtml}</div>
-        <div class="ar-mkt-kit">
-          <button type="button" class="ar-kit-sidearm" data-inspect-gun="1" aria-pressed="false">
-            <canvas class="ar-gun-thumb" data-gun-thumb="1" width="320" height="120" aria-hidden="true"></canvas>
-            <span><b>${sidearm.name}</b><small>Key 2 · Backup</small></span>
-          </button>
-          <div class="ar-kit-nades" aria-label="Included tactical utility">${nadesKitHtml}</div>
+        <div id="ar-mkt-weapons-pane" class="ar-mkt-weapons-pane">
+          <div class="ar-mkt-columns">${columnsHtml}</div>
+          <div class="ar-mkt-kit">
+            <div class="ar-mkt-kit-left">
+              <button type="button" class="ar-kit-sidearm" data-inspect-gun="1" aria-pressed="false">
+                <canvas class="ar-gun-thumb" data-gun-thumb="1" width="320" height="120" aria-hidden="true"></canvas>
+                <span><b>${sidearm.name}</b><small>Key 2 · Backup</small></span>
+              </button>
+              <button type="button" id="ar-kit-knife-btn" class="ar-kit-sidearm ar-kit-knife" data-inspect-knife="1" aria-pressed="false">
+                <canvas id="ar-kit-knife-thumb" class="ar-gun-thumb" data-knife-thumb="tactical" width="320" height="120" aria-hidden="true"></canvas>
+                <span><b id="ar-kit-knife-name">K-09 Field Knife</b><small>Key Q · ${KNIVES.length} Designs ›</small></span>
+              </button>
+            </div>
+            <div class="ar-kit-nades" aria-label="Included tactical utility">${nadesKitHtml}</div>
+          </div>
+        </div>
+        <div id="ar-mkt-knives-pane" class="ar-mkt-knives-pane" hidden>
+          <div class="ar-mkt-knife-banner">
+            <span><strong>MELEE ARSENAL</strong> · Choose from the default K-09 Field Knife or 8 custom blade designs &amp; skins</span>
+            <small>Equips instantly · Key Q to draw · R to inspect</small>
+          </div>
+          <div class="ar-mkt-knife-grid">${knifeCardsHtml}</div>
         </div>
       </div>
       <aside class="ar-mkt-inspector" aria-label="Weapon inspector">
@@ -757,7 +823,7 @@ export function makeScreen() {
             <span id="ar-inspect-finish-tag" class="ar-inspect-finish-tag">Field Steel</span>
           </div>
         </div>
-        <div class="ar-mkt-finishes">
+        <div id="ar-mkt-finishes" class="ar-mkt-finishes">
           <div class="ar-mkt-finishes-head">
             <small>FINISH</small>
             <span id="ar-mkt-finish-status">Field Steel · Equipped</span>
@@ -791,31 +857,113 @@ const CLASS_STYLE = {
   'Semi-auto': 'semi',
   'Main rifle': 'rifle',
   Sniper: 'sniper',
-  Sidearm: 'sidearm'
+  Sidearm: 'sidearm',
+  Melee: 'melee'
 }
 
 export function inspectMarketWeapon(match, me, opts = {}) {
   if (!match || !me) return
+  const profile = opts.profile
+  const equippedKnifeId = sanitizeKnife(profile?.loadout?.knife ?? me.knife)
+  const inspectingKnife = opts.marketTab === 'knives' || Boolean(opts.inspectKnife)
+  const finishesBox = byId('mkt-finishes')
+  const stage = byId('inspect-stage')
+  const clsEl = byId('inspect-class')
+  const nameEl = byId('inspect-name')
+  const traitEl = byId('inspect-trait')
+  const pillEl = byId('inspect-pill')
+  const finTag = byId('inspect-finish-tag')
+  const statsEl = byId('inspect-stats')
+  const rangeEl = byId('inspect-range')
+  const cta = byId('inspect-equip')
+  const picker = byId('loadout')
+
+  if (inspectingKnife) {
+    const kId = sanitizeKnife(opts.inspectKnife || equippedKnifeId)
+    const kObj = knifeById(kId)
+    const rar = knifeRarity(kObj)
+    const isEquipped = kId === equippedKnifeId
+    if (stage) {
+      stage.dataset.gunClass = 'melee'
+      stage.style.setProperty('--cls-accent', kObj.accent || rar.color)
+    }
+    if (clsEl) clsEl.textContent = `${kObj.isDefault ? 'DEFAULT MELEE' : rar.label} · ${kObj.design.toUpperCase()}`
+    if (nameEl) nameEl.textContent = kObj.name
+    if (traitEl) traitEl.textContent = kObj.tagline
+    if (pillEl) {
+      pillEl.textContent = isEquipped ? 'EQUIPPED' : 'PREVIEWING'
+      pillEl.className = `ar-inspect-pill ${isEquipped ? 'is-equipped' : 'is-compare'}`
+    }
+    if (finTag) {
+      finTag.textContent = `Skin · ${kObj.skin} · Drag to spin 360°`
+      finTag.classList.remove('is-locked')
+    }
+    if (finishesBox) finishesBox.hidden = true
+    if (picker) {
+      for (const btn of picker.querySelectorAll('[data-primary],[data-inspect-gun]')) {
+        btn.classList.remove('is-inspecting')
+      }
+      for (const btn of picker.querySelectorAll('[data-market-knife]')) {
+        const bid = btn.dataset.marketKnife
+        btn.classList.toggle('is-inspecting', bid === kId)
+        btn.classList.toggle('is-equipped', bid === equippedKnifeId)
+        btn.setAttribute('aria-pressed', String(bid === equippedKnifeId))
+        const st = btn.querySelector('.ar-knife-state')
+        if (st) st.textContent = bid === equippedKnifeId ? 'EQUIPPED' : ''
+      }
+      byId('kit-knife-btn')?.classList.add('is-inspecting')
+    }
+    const metrics = weaponMetrics(guns[KNIFE_GUN_INDEX])
+    if (statsEl) {
+      statsEl.innerHTML = metrics
+        .map(
+          (m) => `<div class="ar-stat-row">
+          <span class="ar-stat-label">${m.label}</span>
+          <div class="ar-stat-track"><i class="ar-stat-base" style="width:${m.score}%"></i></div>
+          <span class="ar-stat-val">${m.text}</span>
+        </div>`
+        )
+        .join('')
+    }
+    if (rangeEl) {
+      rangeEl.innerHTML = `
+        <div><small>QUICK SLASH</small><b>${KNIFE_STATS.slashDamage} · <em>${KNIFE_STATS.slashBackDamage} BACK</em></b></div>
+        <div><small>HEAVY STAB</small><b>${KNIFE_STATS.heavyDamage} · <em>${KNIFE_STATS.heavyBackDamage} BACK</em></b></div>
+        <div><small>SPRINT SPEED</small><b>${Math.round(KNIFE_STATS.pace * 100)}% · Key Q</b></div>
+        <span class="ar-range-callout">LMB Slash · RMB Heavy Stab · R Inspect Flourish</span>`
+    }
+    if (cta) {
+      cta.removeAttribute('data-primary')
+      cta.dataset.equipKnife = kId
+      cta.disabled = isEquipped
+      cta.textContent = isEquipped ? 'Currently equipped (Key Q)' : `Equip ${kObj.shortName}`
+    }
+    return
+  }
+
+  if (finishesBox) finishesBox.hidden = false
+  if (stage) stage.style.removeProperty('--cls-accent')
+  byId('kit-knife-btn')?.classList.remove('is-inspecting')
+  if (cta) cta.removeAttribute('data-equip-knife')
+
   const currentPrimary = me.primary ?? 0
   const queuedPrimary = me.nextPrimary
   const selected = queuedPrimary ?? currentPrimary
-  const inspectIdx = opts.inspectGun != null && guns[opts.inspectGun] ? opts.inspectGun : selected
+  const inspectIdx =
+    opts.inspectGun != null && guns[opts.inspectGun] && !guns[opts.inspectGun].melee
+      ? opts.inspectGun
+      : selected
   const g = guns[inspectIdx]
   const ref = guns[selected]
   const comparing = inspectIdx !== selected && inspectIdx !== 1
   const isNextRound = nextRoundPurchase(match, me)
   const cls = CLASS_STYLE[g.family] || 'rifle'
 
-  const stage = byId('inspect-stage')
   if (stage) stage.dataset.gunClass = cls
-  const clsEl = byId('inspect-class')
   if (clsEl) clsEl.textContent = g.family.toUpperCase()
-  const nameEl = byId('inspect-name')
   if (nameEl) nameEl.textContent = g.name
-  const traitEl = byId('inspect-trait')
   if (traitEl) traitEl.textContent = g.trait
 
-  const pillEl = byId('inspect-pill')
   if (pillEl) {
     if (inspectIdx === 1) {
       pillEl.textContent = 'BACKUP SIDEARM'
@@ -833,7 +981,6 @@ export function inspectMarketWeapon(match, me, opts = {}) {
   }
 
   // Highlight hovered/inspected card softly without losing equipped state
-  const picker = byId('loadout')
   if (picker) {
     for (const btn of picker.querySelectorAll('[data-primary],[data-inspect-gun]')) {
       const idx = Number(btn.dataset.primary ?? btn.dataset.inspectGun)
@@ -842,7 +989,6 @@ export function inspectMarketWeapon(match, me, opts = {}) {
   }
 
   // Finish tag & swatch strip
-  const profile = opts.profile
   const peak = profile?.peakRp ?? 0
   const equippedFinish = profile?.loadout?.finish || 'steel'
   const previewFinish = opts.previewFinish || equippedFinish
@@ -850,7 +996,6 @@ export function inspectMarketWeapon(match, me, opts = {}) {
   const activeFinUnlocked = peak >= activeFinObj.minRp
   const activeFinTier = RANK_TIERS.find((t) => t.id === activeFinObj.tier)
 
-  const finTag = byId('inspect-finish-tag')
   if (finTag) {
     finTag.textContent =
       previewFinish === equippedFinish
@@ -893,7 +1038,6 @@ export function inspectMarketWeapon(match, me, opts = {}) {
   // 5 Stat bars with live green/red hover comparison deltas against currently selected primary
   const metrics = weaponMetrics(g)
   const refMetrics = weaponMetrics(ref)
-  const statsEl = byId('inspect-stats')
   if (statsEl) {
     statsEl.innerHTML = metrics
       .map((m, i) => {
@@ -921,7 +1065,6 @@ export function inspectMarketWeapon(match, me, opts = {}) {
   }
 
   // Clean inline ballistics summary (Close / Long / Mag & Reload)
-  const rangeEl = byId('inspect-range')
   if (rangeEl) {
     const callout =
       g.damage >= 100
@@ -936,7 +1079,6 @@ export function inspectMarketWeapon(match, me, opts = {}) {
       ${callout ? `<span class="ar-range-callout">${callout}</span>` : ''}`
   }
 
-  const cta = byId('inspect-equip')
   if (cta) {
     if (inspectIdx === 1) {
       cta.removeAttribute('data-primary')
@@ -1012,6 +1154,31 @@ export function loadoutHud(match, me, open, opts = {}) {
   for (const t of GRENADE_TYPES) {
     const el = picker.querySelector(`[data-kit-nade-count="${t}"]`)
     if (el) el.textContent = String(me.nades?.[t] ?? GRENADES[t].count)
+  }
+
+  const mktTab = opts.marketTab === 'knives' ? 'knives' : 'weapons'
+  const weaponsPane = byId('mkt-weapons-pane')
+  const knivesPane = byId('mkt-knives-pane')
+  if (weaponsPane) weaponsPane.hidden = mktTab === 'knives'
+  if (knivesPane) knivesPane.hidden = mktTab !== 'knives'
+  for (const tabBtn of picker.querySelectorAll('[data-market-tab]')) {
+    const active = tabBtn.dataset.marketTab === mktTab
+    tabBtn.classList.toggle('is-active', active)
+    tabBtn.setAttribute('aria-selected', String(active))
+  }
+  const eqKnifeId = sanitizeKnife(opts.profile?.loadout?.knife ?? me.knife)
+  const eqKnife = knifeById(eqKnifeId)
+  const kitKnifeThumb = byId('kit-knife-thumb')
+  if (kitKnifeThumb) kitKnifeThumb.dataset.knifeThumb = eqKnifeId
+  const kitKnifeName = byId('kit-knife-name')
+  if (kitKnifeName) kitKnifeName.textContent = eqKnife.name
+  for (const btn of picker.querySelectorAll('[data-market-knife]')) {
+    const bid = btn.dataset.marketKnife
+    const isEq = bid === eqKnifeId
+    btn.classList.toggle('is-equipped', isEq)
+    btn.setAttribute('aria-pressed', String(isEq))
+    const st = btn.querySelector('.ar-knife-state')
+    if (st) st.textContent = isEq ? 'EQUIPPED' : ''
   }
 
   inspectMarketWeapon(match, me, opts)
@@ -1345,7 +1512,40 @@ export function renderHubPresence(presence, localProfile, now = Date.now()) {
       : '')
 }
 
-export function renderRewardsModal(profile, presence = null, now = Date.now()) {
+export function updateLoadoutKnifePreview(previewKnifeId, equippedKnifeId) {
+  const pid = sanitizeKnife(previewKnifeId || equippedKnifeId)
+  const eid = sanitizeKnife(equippedKnifeId)
+  const info = knifeById(pid)
+  const rar = knifeRarity(info)
+  const isEq = pid === eid
+  const stage = byId('loadout-knife-stage')
+  if (stage) stage.style.setProperty('--knife-accent', info.accent || rar.color)
+  const rarEl = byId('lk-rarity')
+  if (rarEl) {
+    rarEl.textContent = info.isDefault ? 'DEFAULT · STANDARD' : rar.label
+    rarEl.style.color = rar.color
+  }
+  const nameEl = byId('lk-name')
+  if (nameEl) nameEl.textContent = info.name
+  const designEl = byId('lk-design')
+  if (designEl) designEl.textContent = `${info.design} · ${info.skin}`
+  const pillEl = byId('lk-pill')
+  if (pillEl) {
+    pillEl.textContent = isEq ? 'EQUIPPED' : 'CLICK TO EQUIP'
+    pillEl.className = `ar-inspect-pill ${isEq ? 'is-equipped' : 'is-compare'}`
+  }
+  const tagEl = byId('lk-tagline')
+  if (tagEl) tagEl.textContent = info.tagline
+  const grid = byId('knife-grid')
+  if (grid) {
+    for (const btn of grid.querySelectorAll('[data-equip^="knife:"]')) {
+      const bid = btn.dataset.equip.slice(6)
+      btn.classList.toggle('is-previewing', bid === pid)
+    }
+  }
+}
+
+export function renderRewardsModal(profile, presence = null, now = Date.now(), previewKnifeId = null) {
   const peak = profile.peakRp
   byId('tier-ladder').innerHTML = RANK_TIERS.map((t) => {
     const reached = peak >= t.minRp
@@ -1356,6 +1556,31 @@ export function renderRewardsModal(profile, presence = null, now = Date.now()) {
       <small>${t.minRp}+ RP</small>
     </div>`
   }).join('')
+
+  const eqKnife = sanitizeKnife(profile?.loadout?.knife)
+  const knifeGrid = byId('knife-grid')
+  if (knifeGrid) {
+    knifeGrid.innerHTML = KNIVES.map((k) => {
+      const rar = knifeRarity(k)
+      const isEq = eqKnife === k.id
+      const grad = `linear-gradient(90deg, ${k.swatch.join(', ')})`
+      return `<button type="button" class="ar-knife-item is-rar-${k.rarity}${isEq ? ' is-equipped' : ''}" data-equip="knife:${k.id}" data-preview-knife="${k.id}" style="--knife-accent:${k.accent};--rar-color:${rar.color}">
+        <div class="ar-knife-item-top">
+          <span class="ar-knife-rar">${k.isDefault ? 'DEFAULT' : rar.label}</span>
+          <em>${isEq ? 'EQUIPPED' : ''}</em>
+        </div>
+        <div class="ar-knife-thumb-wrap">
+          <canvas class="ar-knife-thumb" data-knife-thumb="${k.id}" width="320" height="120" aria-hidden="true"></canvas>
+        </div>
+        <div class="ar-knife-swatch-bar" style="background:${grad}"></div>
+        <div class="ar-knife-item-foot">
+          <b>${esc(k.name)}</b>
+          <small>${esc(k.design)} · ${esc(k.skin)}</small>
+        </div>
+      </button>`
+    }).join('')
+  }
+  updateLoadoutKnifePreview(previewKnifeId || eqKnife, eqKnife)
 
   const seasonBox = byId('season-rewards-box')
   if (seasonBox) {
@@ -1992,6 +2217,9 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
         btn.querySelector('b').textContent = String(qty)
       }
     }
+    const activeIdx = equipped(viewPlayer)
+    const activeGear = guns[activeIdx]
+    const activeKnife = activeGear?.melee ? knifeById(viewPlayer.knife) : null
     byId('weapon').textContent = viewPlayer.piloting
       ? 'Flight controls'
       : viewPlayer.driving
@@ -2000,17 +2228,25 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
           ? 'Swimming'
           : activeNade
             ? activeNade.name
-            : guns[equipped(viewPlayer)].name
+            : activeKnife
+              ? activeKnife.name
+              : activeGear.name
     const glyph = byId('gun-icon')
-    const iconKey = activeNade ? 'nade-' + activeNade.id : String(equipped(viewPlayer))
+    const iconKey = activeNade ? 'nade-' + activeNade.id : String(activeIdx)
     if (glyph.dataset.gun !== iconKey) {
       glyph.dataset.gun = iconKey
-      glyph.innerHTML = icon(activeNade ? activeNade.icon : guns[equipped(viewPlayer)].icon)
+      glyph.innerHTML = icon(activeNade ? activeNade.icon : activeGear.icon)
     }
     byId('ammo').textContent = activeNade
       ? String(viewPlayer.nades?.[activeNade.id] || 0)
-      : viewPlayer.mags[viewPlayer.gun]
-    byId('reserve').textContent = activeNade ? 'READY' : '/ ' + viewPlayer.reserves[viewPlayer.gun]
+      : activeKnife
+        ? 'MELEE'
+        : viewPlayer.mags[viewPlayer.gun]
+    byId('reserve').textContent = activeNade
+      ? 'READY'
+      : activeKnife
+        ? `${Math.round(KNIFE_STATS.pace * 100)}% SPD`
+        : '/ ' + viewPlayer.reserves[viewPlayer.gun]
     byId('load-status').textContent = viewPlayer.piloting
       ? specActive ? 'In flight' : 'WASD · Space/C'
       : viewPlayer.driving
@@ -2019,22 +2255,25 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
           ? 'Weapons unavailable'
           : activeNade
             ? 'LMB Throw · RMB Lob · 1/2 Gun'
-            : viewPlayer.reloadAt
-              ? 'Reloading…'
-              : guns[equipped(viewPlayer)].family === 'Sniper' &&
-                  viewPlayer.shotWeapon === equipped(viewPlayer) &&
-                  now < viewPlayer.shotAt + guns[equipped(viewPlayer)].delay
-                ? 'Cycling bolt…'
-                : !viewPlayer.mags[viewPlayer.gun]
-                  ? viewPlayer.reserves[viewPlayer.gun]
-                    ? 'Reload'
-                    : 'Switch weapon'
-                  : ''
+            : activeKnife
+              ? 'LMB Slash · RMB Heavy · R Inspect'
+              : viewPlayer.reloadAt
+                ? 'Reloading…'
+                : activeGear.family === 'Sniper' &&
+                    viewPlayer.shotWeapon === activeIdx &&
+                    now < viewPlayer.shotAt + activeGear.delay
+                  ? 'Cycling bolt…'
+                  : !viewPlayer.mags[viewPlayer.gun]
+                    ? viewPlayer.reserves[viewPlayer.gun]
+                      ? 'Reload'
+                      : 'Switch weapon'
+                    : ''
   } else {
     hudRoot.style.setProperty('--team', '#7ae8ff')
   }
   const bindings = byId('bindings')
   const specCands = specSnap.candidates || []
+  const holdingKnifeFoot = !!(me?.hp && equipped(me) === KNIFE_GUN_INDEX && !activeNade)
   const bindMode = specActive
     ? isExternal
       ? isFreeCam
@@ -2049,7 +2288,9 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
         ? 'boat'
         : activeNade
           ? 'nade'
-          : 'foot'
+          : holdingKnifeFoot
+            ? 'knife'
+            : 'foot'
   if (bindings && bindings.dataset.mode !== bindMode) {
     bindings.dataset.mode = bindMode
     bindings.innerHTML =
@@ -2067,7 +2308,9 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
                   ? `${control('W / S', 'Throttle')}${control('A / D', 'Steer')}${control('E / Space', 'Leave helm')}`
                   : bindMode === 'nade'
                     ? `${control('LMB', 'Overhand throw')}${control('RMB', 'Underhand lob')}${control('3 / 4 / 5', 'Switch grenade')}${control('1 / 2', 'Back to gun')}`
-                    : `${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Weapon')}${control('3–5 / G', 'Grenades')}${control('C', 'Crouch')}`
+                    : bindMode === 'knife'
+                      ? `${control('LMB', 'Quick slash')}${control('RMB', 'Heavy stab (150 back)')}${control('R', 'Inspect')}${control('1 / 2 / Q', 'Guns')}`
+                      : `${control('WASD', 'Move')}${control('Click', 'Fire')}${control('R', 'Reload')}${control('1 / 2', 'Guns')}${control('Q', 'Knife')}${control('3–5 / G', 'Grenades')}${control('C', 'Crouch')}`
   }
 
   // Minimal non-interactive spectator banner (zero clickable buttons, pointer-events: none)
@@ -2104,7 +2347,7 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
         nameEl.textContent = watch.name
         nameEl.style.color = colors[watch.team] || '#fff4dc'
         subEl.textContent = isExternal
-          ? `${watch.hp} HP · ${guns[equipped(watch)].name}`
+          ? `${watch.hp} HP · ${equipped(watch) === KNIFE_GUN_INDEX ? knifeById(watch.knife).name : guns[equipped(watch)].name}`
           : roundWait
       } else {
         badgeEl.textContent = 'SPECTATING'
@@ -2117,6 +2360,7 @@ export function hud(s, me, now, spec, practice, reticleId = 'cross', heldNade = 
 
   const ret = byId('reticle')
   for (const r of RETICLES) ret.classList.toggle('ar-ret-' + r.id, r.id === reticleId)
+  ret.classList.toggle('is-melee', !!(viewPlayer && !activeNade && equipped(viewPlayer) === KNIFE_GUN_INDEX))
   const showReticle = specActive
     ? !!(
         !isFreeCam &&

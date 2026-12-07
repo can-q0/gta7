@@ -23,6 +23,7 @@ import { AnalyticsStore } from './analytics-store.js'
 import { emailConfig, sendPasswordResetEmail, sendVerificationEmail } from './email.js'
 import { clerkConfig, verifyClerkToken } from './clerk.js'
 import { calculateCreatorPayout, validateCreatorSubmission } from '../shared/creator-program.js'
+import { DEFAULT_KNIFE_ID, sanitizeKnife } from '../shared/knives.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
@@ -115,10 +116,10 @@ function defaultNameFor(key) {
 function hydrateProfile(row) {
   const rank = rankForRp(row.rp)
   const peakRank = rankForRp(row.peak_rp)
-  const loadout = sanitizeLoadout(
-    { finish: row.finish, reticle: row.reticle, title: row.title },
-    row.peak_rp
-  )
+  const loadout = {
+    ...sanitizeLoadout({ finish: row.finish, reticle: row.reticle, title: row.title }, row.peak_rp),
+    knife: sanitizeKnife(row.knife)
+  }
   const kd = row.frags / Math.max(1, row.deaths)
   return {
     key: row.key,
@@ -158,6 +159,7 @@ export class MatchHub extends DurableObject {
         finish TEXT NOT NULL DEFAULT 'steel',
         reticle TEXT NOT NULL DEFAULT 'cross',
         title TEXT NOT NULL DEFAULT 'contender',
+        knife TEXT NOT NULL DEFAULT 'tactical',
         updated_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS history (
@@ -267,6 +269,9 @@ export class MatchHub extends DurableObject {
     } catch {}
     try {
       this.sql.exec("ALTER TABLE accounts ADD COLUMN clerk_user_id TEXT NOT NULL DEFAULT ''")
+    } catch {}
+    try {
+      this.sql.exec("ALTER TABLE profiles ADD COLUMN knife TEXT NOT NULL DEFAULT 'tactical'")
     } catch {}
     this.analytics = new AnalyticsStore(this.sql)
     this.clients = new Map()
@@ -438,12 +443,13 @@ export class MatchHub extends DurableObject {
     const now = Date.now()
     const name = sanitizeCallsign(preferredName, defaultNameFor(key))
     this.sql.exec(
-      `INSERT INTO profiles(key, name, rp, peak_rp, wins, losses, draws, frags, deaths, matches, finish, reticle, title, updated_at)
-       VALUES(?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 'steel', 'cross', 'contender', ?)`,
+      `INSERT INTO profiles(key, name, rp, peak_rp, wins, losses, draws, frags, deaths, matches, finish, reticle, title, knife, updated_at)
+       VALUES(?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 'steel', 'cross', 'contender', ?, ?)`,
       key,
       name,
       DEFAULT_RP,
       DEFAULT_RP,
+      DEFAULT_KNIFE_ID,
       now
     )
     return hydrateProfile(this.sql.exec('SELECT * FROM profiles WHERE key = ?', key).one())
@@ -475,21 +481,25 @@ export class MatchHub extends DurableObject {
     if (!current) return null
     // Authenticated account usernames are managed by the account record, not free-form callsign edits
     const name = !owner && patch.name ? sanitizeCallsign(patch.name, current.name) : current.name
-    const loadout = sanitizeLoadout(
-      {
-        finish: patch.finish ?? current.loadout.finish,
-        reticle: patch.reticle ?? current.loadout.reticle,
-        title: patch.title ?? current.loadout.title
-      },
-      current.peakRp
-    )
+    const loadout = {
+      ...sanitizeLoadout(
+        {
+          finish: patch.finish ?? current.loadout.finish,
+          reticle: patch.reticle ?? current.loadout.reticle,
+          title: patch.title ?? current.loadout.title
+        },
+        current.peakRp
+      ),
+      knife: sanitizeKnife(patch.knife ?? current.loadout.knife)
+    }
     const now = Date.now()
     this.sql.exec(
-      'UPDATE profiles SET name = ?, finish = ?, reticle = ?, title = ?, updated_at = ? WHERE key = ?',
+      'UPDATE profiles SET name = ?, finish = ?, reticle = ?, title = ?, knife = ?, updated_at = ? WHERE key = ?',
       name,
       loadout.finish,
       loadout.reticle,
       loadout.title,
+      loadout.knife,
       now,
       key
     )

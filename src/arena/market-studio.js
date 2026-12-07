@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { guns } from '../../shared/arena.js'
+import { KNIVES, knifeById, knifeRarity, sanitizeKnife } from '../../shared/knives.js'
 import { weapon } from './weapon-models.js'
+import { knifeModel, knifeStudioFraming } from './knife-models.js'
 import { applyRankFinish, weaponFinishes } from './weapon-finishes.js'
 
 const STUDIO_VERT =
@@ -132,8 +134,11 @@ export class MarketStudio {
     this.scene.add(this.stageTilt)
 
     this.models = new Map()
+    this.knifeModels = new Map()
     this.thumbCache = new Map()
+    this.knifeThumbCache = null
     this.activeGun = -1
+    this.activeKnife = null
     this.swapEase = 1
     this.dragYaw = 0
     this.dragPitch = 0
@@ -165,9 +170,40 @@ export class MarketStudio {
     return pivot
   }
 
+  ensureKnifeModel(rawId) {
+    const id = sanitizeKnife(rawId)
+    if (this.knifeModels.has(id)) return this.knifeModels.get(id)
+    weaponFinishes()
+    const pivot = new T.Group()
+    const raw = knifeModel(pivot, id, false)
+    raw.updateMatrixWorld(true)
+    const box = new T.Box3().setFromObject(raw)
+    const center = box.getCenter(new T.Vector3())
+    const size = box.getSize(new T.Vector3())
+    raw.position.sub(center)
+    const frame = knifeStudioFraming(id)
+    const maxLen = Math.max(0.12, size.z)
+    const maxH = Math.max(0.05, size.y)
+    const scale = Math.min(frame.targetLen / maxLen, 0.32 / maxH)
+    pivot.scale.setScalar(scale)
+    pivot.visible = false
+    this.turntable.add(pivot)
+    this.knifeModels.set(id, pivot)
+    return pivot
+  }
+
   showOnly(index) {
     const model = this.ensureModel(index)
     for (const [id, m] of this.models) m.visible = id === index
+    for (const m of this.knifeModels.values()) m.visible = false
+    return model
+  }
+
+  showOnlyKnife(rawId) {
+    const id = sanitizeKnife(rawId)
+    const model = this.ensureKnifeModel(id)
+    for (const m of this.models.values()) m.visible = false
+    for (const [kid, m] of this.knifeModels) m.visible = kid === id
     return model
   }
 
@@ -238,6 +274,7 @@ export class MarketStudio {
 
     const thumbs = new Map()
     for (let i = 0; i < guns.length; i++) {
+      if (guns[i]?.melee) continue
       const m = this.showOnly(i)
       m.position.set(0, 0, 0)
       this.stageTilt.rotation.set(0.045, 0, -0.09)
@@ -256,12 +293,57 @@ export class MarketStudio {
     return thumbs
   }
 
+  ensureKnifeThumbnails() {
+    if (this.knifeThumbCache) return this.knifeThumbCache
+    this.plinth.visible = false
+    this.cam.aspect = this.thumbW / this.thumbH
+    this.cam.fov = 22
+    this.cam.position.set(1.32, 0.08, 0)
+    this.cam.lookAt(0, -0.01, 0)
+    this.cam.updateProjectionMatrix()
+
+    const thumbs = new Map()
+    for (const k of KNIVES) {
+      const m = this.showOnlyKnife(k.id)
+      const frame = knifeStudioFraming(k.id)
+      m.position.set(0, 0, 0)
+      this.stageTilt.rotation.set(0.06, 0, frame.tiltZ)
+      this.stageTilt.position.set(0, 0, 0)
+      this.stageTilt.scale.setScalar(1)
+      this.turntable.rotation.set(0, frame.yawOff, 0)
+      const c = document.createElement('canvas')
+      c.width = this.thumbW
+      c.height = this.thumbH
+      this.blitToCanvas(this.thumbTarget, c, '#132025')
+      thumbs.set(k.id, c)
+    }
+    this.knifeThumbCache = thumbs
+    return thumbs
+  }
+
   paintThumbnails(container, finishId, activeFinishId) {
     if (!container) return
     const thumbs = this.ensureThumbnails(finishId, activeFinishId)
     for (const canvas of container.querySelectorAll('canvas[data-gun-thumb]')) {
       const idx = Number(canvas.dataset.gunThumb)
       const src = thumbs.get(idx)
+      if (!src) continue
+      const ctx = canvas.getContext('2d')
+      if (!ctx) continue
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.drawImage(src, 0, 0, canvas.width, canvas.height)
+    }
+    this.paintKnifeThumbnails(container)
+  }
+
+  paintKnifeThumbnails(container) {
+    if (!container) return
+    const knifeCanvases = container.querySelectorAll('canvas[data-knife-thumb]')
+    if (!knifeCanvases.length) return
+    const thumbs = this.ensureKnifeThumbnails()
+    for (const canvas of knifeCanvases) {
+      const id = sanitizeKnife(canvas.dataset.knifeThumb)
+      const src = thumbs.get(id)
       if (!src) continue
       const ctx = canvas.getContext('2d')
       if (!ctx) continue
@@ -286,9 +368,11 @@ export class MarketStudio {
   }
 
   renderStage(dstCanvas, gunIndex, previewFinishId, activeFinishId, time, dt) {
-    if (!dstCanvas || gunIndex == null || gunIndex < 0 || gunIndex >= guns.length) return
-    if (gunIndex !== this.activeGun) {
+    if (!dstCanvas || gunIndex == null || gunIndex < 0 || gunIndex >= guns.length || guns[gunIndex]?.melee)
+      return
+    if (gunIndex !== this.activeGun || this.activeKnife !== null) {
       this.activeGun = gunIndex
+      this.activeKnife = null
       this.swapEase = 0
       this.dragYaw *= 0.25
       this.dragPitch *= 0.25
@@ -335,5 +419,62 @@ export class MarketStudio {
 
     // Always restore player's real equipped finish before main first-person render
     applyRankFinish(activeFinishId || 'steel')
+  }
+
+  renderKnifeStage(dstCanvas, rawKnifeId, time, dt) {
+    if (!dstCanvas) return
+    const id = sanitizeKnife(rawKnifeId)
+    if (id !== this.activeKnife) {
+      this.activeKnife = id
+      this.activeGun = -1
+      this.swapEase = 0
+      this.dragYaw *= 0.25
+      this.dragPitch *= 0.25
+    }
+    this.swapEase = Math.min(1, this.swapEase + Math.max(0.01, dt || 0.016) * 5.2)
+    const ease = 1 - Math.pow(1 - this.swapEase, 3)
+
+    if (!this.dragging) {
+      const relax = 1 - Math.exp(-(dt || 0.016) * 2.4)
+      this.dragPitch += (0 - this.dragPitch) * relax
+    }
+
+    const info = knifeById(id)
+    const rarity = knifeRarity(info)
+    const frame = knifeStudioFraming(id)
+    this.ringMat.color.set(info.accent || rarity.glow || '#ffb464')
+    this.plinth.visible = true
+    this.plinth.rotation.y = time * 0.36
+
+    const model = this.showOnlyKnife(id)
+    // Gentle signature butterfly channel breathing on Balisong turntable!
+    const safeH = model.getObjectByName('SafeHandle')
+    const biteH = model.getObjectByName('BiteHandle')
+    if (safeH && biteH) {
+      const fan = Math.max(0, Math.sin(time * 1.15)) * 0.16
+      safeH.rotation.x = 0.015 + fan
+      biteH.rotation.x = -0.015 - fan
+    }
+
+    this.cam.aspect = this.stageW / this.stageH
+    this.cam.fov = 25
+    this.cam.position.set(1.38, 0.15, 0)
+    this.cam.lookAt(0, -0.015, 0)
+    this.cam.updateProjectionMatrix()
+
+    const autoYaw = this.dragging ? 0 : Math.sin(time * 0.72) * 0.56 + frame.yawOff
+    const autoTilt = this.dragging ? 0 : Math.sin(time * 0.52) * 0.07 + frame.tiltZ
+    this.stageTilt.rotation.set(0.08, 0, autoTilt - this.dragPitch)
+    this.stageTilt.position.set(0, Math.sin(time * 1.65) * 0.014 + (1 - ease) * -0.03, 0)
+    this.stageTilt.scale.setScalar(0.88 + 0.12 * ease)
+    this.turntable.rotation.set(0, autoYaw + this.dragYaw + (1 - ease) * 0.65, 0)
+
+    this.blitToCanvas(this.stageTarget, dstCanvas, '#0e171c', (ctx, w, h) => {
+      const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, h * 0.2, w * 0.5, h * 0.5, w * 0.66)
+      vig.addColorStop(0, 'rgba(0,0,0,0)')
+      vig.addColorStop(1, 'rgba(5,9,12,0.56)')
+      ctx.fillStyle = vig
+      ctx.fillRect(0, 0, w, h)
+    })
   }
 }

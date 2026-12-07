@@ -301,6 +301,14 @@
   transition: color .12s;
 }
 .ar-op-link:hover { color: #ffd9a6; text-decoration: underline; }
+.ar-op-link.is-knives {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #8af0de;
+}
+.ar-op-link.is-knives .icon { width: 13px; height: 13px; }
+.ar-op-link.is-knives:hover { color: #c4fff4; }
 
 .ar-hero {
   position: absolute;
@@ -1463,6 +1471,16 @@
 #ar-reticle i::after,#ar-reticle b::after {left:calc(50% + 4px + var(--gap,0px));}
 #ar-reticle.ar-ads.bloom i,#ar-reticle.ar-ads.bloom b {display:block;}
 #ar-reticle.is-scoped { display: none !important; }
+#ar-reticle.is-melee {
+  width: 12px;
+  height: 12px;
+  background: radial-gradient(circle at center, #fff6e0 0 1.8px, rgba(18, 26, 28, 0.85) 2.2px, transparent 3.4px) !important;
+  border: 1.5px solid rgba(255, 214, 150, 0.72);
+  border-radius: 2px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  box-shadow: 0 0 6px rgba(255, 184, 117, 0.28);
+}
+#ar-reticle.is-melee i, #ar-reticle.is-melee b { display: none !important; }
 
 #ar-hud.arming .ar-touch, #ar-hud.arming .ar-announcer { display:none; }
 #ar-menu-cursor { position:fixed; left:0; top:0; z-index:60; width:14px; height:20px; pointer-events:none; filter:drop-shadow(1px 1px 1px #101918); }
@@ -2722,6 +2740,261 @@ html.ar-cursor-hidden #ar-hud *,
 .is-rifle, [data-gun-class="rifle"] { --cls-accent: #ffb464; }
 .is-sniper, [data-gun-class="sniper"] { --cls-accent: #ff6f61; }
 .is-sidearm, [data-gun-class="sidearm"] { --cls-accent: #d2dcc8; }
+.is-melee, [data-gun-class="melee"] { --cls-accent: #ffb875; }
+
+/* Market category tabs (Weapons | Knives) */
+.ar-mkt-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 4px;
+  background: rgba(11, 19, 23, 0.76);
+  border: 1px solid rgba(215, 226, 218, 0.12);
+}
+.ar-mkt-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: rgba(214, 226, 220, 0.74);
+  font: 800 11.5px/1 Condensed, sans-serif;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 120ms, color 120ms, border-color 120ms;
+}
+.ar-mkt-tab .icon { width: 14px; height: 14px; }
+.ar-mkt-tab:hover,
+.ar-mkt-tab.ar-hover {
+  color: var(--ivory);
+  background: rgba(255, 255, 255, 0.06);
+}
+.ar-mkt-tab.is-active {
+  color: #141c1f;
+  background: linear-gradient(135deg, #ffd194, #ffb464);
+  border-color: rgba(255, 234, 196, 0.45);
+}
+
+.ar-mkt-weapons-pane,
+.ar-mkt-knives-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ar-mkt-weapons-pane[hidden],
+.ar-mkt-knives-pane[hidden] { display: none; }
+
+.ar-mkt-kit-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ar-kit-knife {
+  border-color: rgba(124, 234, 214, 0.24);
+}
+.ar-kit-knife:hover,
+.ar-kit-knife.ar-hover,
+.ar-kit-knife.is-inspecting {
+  border-color: #7cead6;
+  background: rgba(22, 46, 52, 0.92);
+}
+
+/* Market Knives 3x3 Gallery */
+.ar-mkt-knife-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(24, 40, 46, 0.9), rgba(16, 26, 31, 0.72));
+  border: 1px solid rgba(124, 234, 214, 0.18);
+  font: 600 11.5px/1.25 Barlow, sans-serif;
+  color: rgba(224, 234, 228, 0.85);
+}
+.ar-mkt-knife-banner strong {
+  font: 800 12px/1 Condensed, sans-serif;
+  letter-spacing: .12em;
+  color: #7cead6;
+}
+.ar-mkt-knife-banner small {
+  font: 600 10.5px/1 Barlow, sans-serif;
+  letter-spacing: .04em;
+  color: rgba(255, 206, 146, 0.82);
+}
+.ar-mkt-knife-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+}
+.ar-knife-card,
+.ar-knife-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 9px 10px 10px;
+  background: rgba(19, 31, 36, 0.82);
+  border: 1px solid color-mix(in srgb, var(--rar-color, #9cb0b8) 28%, rgba(214, 226, 220, 0.1));
+  border-radius: 5px;
+  color: var(--ivory);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 120ms, background 120ms, transform 120ms, box-shadow 120ms;
+}
+.ar-knife-card:hover,
+.ar-knife-card.ar-hover,
+.ar-knife-card.is-inspecting,
+.ar-knife-item:hover,
+.ar-knife-item.is-previewing {
+  border-color: color-mix(in srgb, var(--knife-accent, var(--rar-color, #ffb875)) 80%, #fff);
+  background: rgba(25, 41, 48, 0.96);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34), 0 0 0 1px color-mix(in srgb, var(--knife-accent, #ffb875) 28%, transparent);
+}
+.ar-knife-card.is-equipped,
+.ar-knife-item.is-equipped {
+  border-color: var(--amber);
+  background: linear-gradient(180deg, rgba(66, 52, 34, 0.56), rgba(20, 29, 33, 0.96));
+  box-shadow: inset 0 2px 0 var(--amber), 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+.ar-knife-card-top,
+.ar-knife-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ar-knife-rar {
+  font: 800 9px/1 Barlow, sans-serif;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--rar-color, #9cb0b8);
+}
+.ar-knife-state,
+.ar-knife-item-top em {
+  font: 800 9px/1 Barlow, sans-serif;
+  font-style: normal;
+  letter-spacing: .12em;
+  color: var(--amber);
+}
+.ar-knife-thumb-wrap {
+  position: relative;
+  border-radius: 3px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 45%, rgba(30, 48, 56, 0.95), #101b20);
+  aspect-ratio: 320 / 120;
+}
+.ar-knife-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ar-knife-swatch-bar {
+  height: 3px;
+  border-radius: 2px;
+  opacity: 0.9;
+}
+.ar-knife-card-foot b,
+.ar-knife-item-foot b {
+  display: block;
+  font: 800 15px/1.1 Condensed, sans-serif;
+  letter-spacing: .02em;
+  color: var(--ivory);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ar-knife-meta,
+.ar-knife-item-foot small {
+  display: block;
+  margin-top: 3px;
+  font: 600 10px/1.15 Barlow, sans-serif;
+  color: rgba(206, 218, 212, 0.66);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Home Loadout Modal: Live 3D Knife Showcase + 3x3 Grid */
+.ar-loadout-knife-stage {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--knife-accent, #ffb875) 35%, rgba(214, 226, 220, 0.14));
+  background: radial-gradient(ellipse at 50% 44%, #16262e, #0c1418);
+  aspect-ratio: 640 / 225;
+  margin-bottom: 11px;
+  cursor: grab;
+  user-select: none;
+}
+.ar-loadout-knife-stage.is-dragging { cursor: grabbing; }
+#ar-loadout-knife-3d {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ar-lk-top,
+.ar-lk-bottom {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 2;
+}
+.ar-lk-top { top: 11px; }
+.ar-lk-bottom {
+  bottom: 10px;
+  align-items: center;
+  font: 600 11px/1.2 Barlow, sans-serif;
+  color: rgba(218, 228, 222, 0.8);
+  text-shadow: 0 1px 6px rgba(4, 10, 12, 0.9);
+}
+.ar-lk-bottom small {
+  font: 700 9.5px/1 Barlow, sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: rgba(255, 204, 142, 0.78);
+  white-space: nowrap;
+}
+.ar-lk-rarity {
+  display: inline-block;
+  font: 800 9.5px/1 Barlow, sans-serif;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.ar-lk-top h4 {
+  margin: 3px 0 0;
+  font: 800 22px/1 Condensed, sans-serif;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  color: var(--ivory);
+  text-shadow: 0 2px 10px rgba(4, 10, 12, 0.85);
+}
+.ar-lk-top p {
+  margin: 3px 0 0;
+  font: 600 11px/1.15 Barlow, sans-serif;
+  color: rgba(212, 224, 218, 0.76);
+}
+.ar-knife-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
 
 .ar-mkt-grid-pane {
   display: flex;
@@ -3186,6 +3459,9 @@ html.ar-cursor-hidden #ar-hud *,
   .ar-mkt-columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .ar-mkt-knife-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 760px) {
   .ar-market-overlay { padding: 10px; }
@@ -3206,5 +3482,12 @@ html.ar-cursor-hidden #ar-hud *,
   .ar-mkt-kit {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .ar-knife-grid,
+  .ar-mkt-knife-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ar-loadout-knife-stage {
+    aspect-ratio: 480 / 215;
   }
 }

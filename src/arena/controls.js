@@ -1,5 +1,5 @@
 import { clamp } from '../random.js'
-import { STEP, canWalk, primaries, guns, equipped } from '../../shared/arena.js'
+import { STEP, canWalk, primaries, guns, equipped, KNIFE_SLOT } from '../../shared/arena.js'
 import { byId } from './screen.js'
 import {
   BASE_ADS_RAD,
@@ -29,6 +29,7 @@ export class ArenaControls {
     this.lookFilter = new PointerLookFilter()
     this.keys = new Set()
     this.gun = 0
+    this.lastGun = 0
     this.nade = null
     this.pendingThrow = null
     this.yaw = this.pitch = 0
@@ -176,6 +177,10 @@ export class ArenaControls {
         return
       }
       this.focus = !!(e.buttons & 2)
+      if (e.button === 2 && this.gun === KNIFE_SLOT) {
+        this.altTap = true
+        this.capture()
+      }
       if (e.button === 0) {
         this.fireDown = this.tap = true
         this.capture()
@@ -368,7 +373,8 @@ export class ArenaControls {
   }
   turn(dx, dy) {
     const gear = this.game.player && guns[equipped(this.game.player)]
-    const base = this.focus && gear ? (BASE_ADS_RAD * gear.aimFov) / 54 : BASE_LOOK_RAD
+    const base =
+      this.focus && gear && !gear.melee ? (BASE_ADS_RAD * gear.aimFov) / 54 : BASE_LOOK_RAD
     const speed = base * this.sensitivity
     this.yaw -= dx * speed
     this.pitch = clamp(this.pitch - dy * speed, -1.36, 1.36)
@@ -455,6 +461,7 @@ export class ArenaControls {
     this.pendingThrow = null
     this.fireDown =
       this.tap =
+      this.altTap =
       this.reload =
       this.jump =
       this.focus =
@@ -543,7 +550,7 @@ export class ArenaControls {
     if (
       this.game.overlay ||
       this.isSpectating ||
-      !/^(Key[WASDFRCEQG]|Arrow(Up|Down|Left|Right)|Digit[1-5]|Space|ShiftLeft|ShiftRight)$/.test(
+      !/^(Key[WASDFRCEQGVT]|Arrow(Up|Down|Left|Right)|Digit[1-5]|Space|ShiftLeft|ShiftRight)$/.test(
         e.code
       )
     )
@@ -566,19 +573,44 @@ export class ArenaControls {
       } else this.tap = true
     }
     if (e.code === 'KeyR') {
-      this.nade = null
-      this.reload = true
+      if (this.gun === KNIFE_SLOT && !this.nade) {
+        this.game.inspectKnife?.()
+      } else {
+        this.nade = null
+        this.reload = true
+      }
+    }
+    if (e.code === 'KeyT') {
+      if (this.gun === KNIFE_SLOT && !this.nade) this.game.inspectKnife?.()
     }
     if (e.code === 'KeyE') this.drive = true
     if (e.code === 'Space') this.jump = true
     if (e.code === 'Digit1' || e.code === 'Digit2') {
       this.nade = null
       this.gun = Number(e.code.slice(-1)) - 1
+      this.lastGun = this.gun
+    }
+    if ((e.code === 'KeyQ' && !this.game.player?.piloting) || e.code === 'KeyV') {
+      this.equipKnife(true)
     }
     if (e.code === 'Digit3') this.equipNade('smoke')
     if (e.code === 'Digit4') this.equipNade('flash')
     if (e.code === 'Digit5') this.equipNade('frag')
     if (e.code === 'KeyG') this.quickThrow()
+  }
+  equipKnife(toggle = true) {
+    this.nade = null
+    if (toggle && this.gun === KNIFE_SLOT) {
+      const me = this.game.practice ? this.game.player : this.game.predicted || this.game.player
+      const fallback = me?.primaryLost ? 1 : this.lastGun === 1 ? 1 : 0
+      this.gun = fallback
+      this.focus = false
+      return
+    }
+    if (this.gun === 0 || this.gun === 1) this.lastGun = this.gun
+    this.gun = KNIFE_SLOT
+    this.focus = false
+    this.game.audio?.play?.('knife-draw', false)
   }
   equipNade(type) {
     const me = this.game.practice ? this.game.player : this.game.predicted || this.game.player
@@ -630,7 +662,12 @@ export class ArenaControls {
       gun: this.gun,
       forward: clamp(this.forward + key('KeyW') - key('KeyS'), -1, 1),
       side: clamp(this.side + key('KeyD') - key('KeyA'), -1, 1),
-      focus: holdingNade || busyBomb ? false : this.focus,
+      focus:
+        holdingNade || busyBomb
+          ? false
+          : this.gun === KNIFE_SLOT
+            ? !!(this.focus || this.altTap)
+            : this.focus,
       crouch: this.crouchToggle || this.keys.has('KeyC'),
       jump: this.jump,
       fire: holdingNade || busyBomb ? false : this.fireDown || this.tap || !!key('KeyF'),
@@ -647,7 +684,7 @@ export class ArenaControls {
       throwNade: busyBomb ? null : throwReq?.type || null,
       lob: !!throwReq?.lob
     }
-    this.tap = this.jump = this.reload = this.drive = false
+    this.tap = this.altTap = this.jump = this.reload = this.drive = false
     this.pendingThrow = null
     return c
   }

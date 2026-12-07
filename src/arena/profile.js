@@ -8,6 +8,7 @@ import {
   unlockedRewards
 } from '../../shared/ranking.js'
 import { crewNames } from '../../shared/network.js'
+import { sanitizeKnife } from '../../shared/knives.js'
 
 const PROFILE_STORAGE = 'nightshift.arena.profile.v1'
 const AUTH_STORAGE = 'nightshift.arena.auth.v1'
@@ -69,7 +70,10 @@ export function hydrateLocalProfile(raw = {}) {
   const frags = Math.max(0, Math.round(Number(raw.frags) || 0))
   const deaths = Math.max(0, Math.round(Number(raw.deaths) || 0))
   const matches = Math.max(wins + losses + draws, Math.round(Number(raw.matches) || 0))
-  const loadout = sanitizeLoadout(raw.loadout || raw, peakRp)
+  const loadout = {
+    ...sanitizeLoadout(raw.loadout || raw, peakRp),
+    knife: sanitizeKnife(raw.loadout?.knife ?? raw.knife)
+  }
   const history = Array.isArray(raw.history) ? raw.history.slice(0, 10) : []
   const seasonResults = Array.isArray(raw.seasonResults) ? raw.seasonResults.slice(0, 6) : []
   return {

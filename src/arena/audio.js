@@ -681,6 +681,68 @@ export class ArenaAudio {
       tone(0, 0.035, 340, 145, 0.11, 'triangle')
       tone(0.032, 0.048, 1920, 1180, 0.085, 'sine')
       tone(0.068, 0.03, 980, 620, 0.055, 'triangle')
+    } else if (kind === 'knife-draw') {
+      // Crisp metallic sheath ring + razor steel slide
+      if (!this.noise) {
+        this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
+        const data = this.noise.getChannelData(0)
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      }
+      const n = c.createBufferSource(),
+        f = c.createBiquadFilter(),
+        g = c.createGain()
+      n.buffer = this.noise
+      f.type = 'bandpass'
+      f.frequency.setValueAtTime(3200, t)
+      f.frequency.exponentialRampToValueAtTime(6400, t + 0.14)
+      f.Q.value = 3.2
+      g.gain.setValueAtTime(0.001, t)
+      g.gain.exponentialRampToValueAtTime(0.095 * level, t + 0.03)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16)
+      n.connect(f).connect(g).connect(c.destination)
+      n.start(t)
+      n.stop(t + 0.17)
+      tone(0.01, 0.14, 2450, 3120, 0.045, 'sine')
+      tone(0.055, 0.09, 4180, 3650, 0.032, 'triangle')
+    } else if (kind === 'knife-slash' || kind === 'knife-heavy') {
+      // Fast aerodynamic blade whoosh (deeper, wider cut for heavy stab)
+      if (!this.noise) {
+        this.noise = c.createBuffer(1, Math.ceil(c.sampleRate * 0.24), c.sampleRate)
+        const data = this.noise.getChannelData(0)
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      }
+      const isHeavy = kind === 'knife-heavy'
+      const dur = isHeavy ? 0.2 : 0.13
+      const n = c.createBufferSource(),
+        f = c.createBiquadFilter(),
+        g = c.createGain()
+      n.buffer = this.noise
+      f.type = 'bandpass'
+      f.frequency.setValueAtTime(isHeavy ? 920 : 1480, t)
+      f.frequency.exponentialRampToValueAtTime(isHeavy ? 280 : 480, t + dur)
+      f.Q.value = 1.4
+      g.gain.setValueAtTime(0.001, t)
+      g.gain.exponentialRampToValueAtTime((isHeavy ? 0.22 : 0.15) * level, t + 0.025)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+      n.connect(f).connect(g).connect(c.destination)
+      n.start(t)
+      n.stop(t + dur + 0.01)
+      tone(0, dur * 0.85, isHeavy ? 210 : 320, isHeavy ? 72 : 120, isHeavy ? 0.09 : 0.055, 'triangle')
+    } else if (kind === 'knife-hit' || kind === 'knife-backstab') {
+      // Visceral tactile melee impact (extra resonant crunch on lethal backstab)
+      const back = kind === 'knife-backstab'
+      tone(0, back ? 0.16 : 0.1, back ? 210 : 185, 48, back ? 0.26 : 0.18, 'sawtooth')
+      tone(0.01, back ? 0.18 : 0.09, back ? 1480 : 980, back ? 2120 : 620, back ? 0.12 : 0.08, 'triangle')
+      if (back) tone(0.045, 0.16, 2320, 2740, 0.09, 'sine')
+    } else if (kind === 'knife-wall') {
+      // Metallic steel-on-concrete/metal scrape spark clang
+      tone(0, 0.08, 2850, 1420, 0.11, 'triangle')
+      tone(0.008, 0.11, 4620, 3150, 0.065, 'sine')
+      tone(0, 0.055, 520, 190, 0.07, 'sawtooth')
+    } else if (kind === 'knife-inspect') {
+      // Crisp mechanical balisong / ring flick flourish click
+      tone(0, 0.032, 2680, 1920, 0.052, 'triangle')
+      tone(0.07, 0.045, 3420, 2860, 0.042, 'sine')
     } else if (kind === 'head') {
       tone(0, 0.09, 1280, 1760, 0.12)
       tone(0.042, 0.12, 1890, 2350, 0.075)

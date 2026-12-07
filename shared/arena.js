@@ -73,6 +73,17 @@ import {
   throwGrenade,
   validGrenadeType
 } from './grenades.js'
+import {
+  DEFAULT_KNIFE_ID,
+  KNIVES,
+  KNIFE_GUN_INDEX,
+  KNIFE_RARITIES,
+  KNIFE_SLOT,
+  KNIFE_STATS,
+  knifeById,
+  knifeRarity,
+  sanitizeKnife
+} from './knives.js'
 
 export {
   GRENADES,
@@ -83,7 +94,16 @@ export {
   smokeBlocksSight,
   smokeOpacityAt,
   smokeRadiusAt,
-  validGrenadeType
+  validGrenadeType,
+  DEFAULT_KNIFE_ID,
+  KNIVES,
+  KNIFE_GUN_INDEX,
+  KNIFE_RARITIES,
+  KNIFE_SLOT,
+  KNIFE_STATS,
+  knifeById,
+  knifeRarity,
+  sanitizeKnife
 }
 
 export const STEP = 1 / 30
@@ -287,10 +307,39 @@ export const guns = [
     climb: 0.069,
     aimFov: 18,
     pace: 0.78
+  },
+  {
+    name: 'Combat knife',
+    family: 'Melee',
+    trait: 'Fastest sprint · 150 backstab',
+    icon: 'knife',
+    melee: true,
+    mag: 0,
+    reserve: 0,
+    delay: KNIFE_STATS.slashDelay,
+    heavyDelay: KNIFE_STATS.heavyDelay,
+    damage: KNIFE_STATS.slashDamage,
+    headDamage: KNIFE_STATS.heavyBackDamage,
+    farDamage: KNIFE_STATS.heavyDamage,
+    reload: 0,
+    automatic: true,
+    near: KNIFE_STATS.slashRange,
+    far: KNIFE_STATS.heavyRange,
+    bloom: 0,
+    spread: 0,
+    climb: 0,
+    aimFov: 73,
+    pace: KNIFE_STATS.pace
   }
 ]
 export const primaries = [2, 4, 3, 6, 0, 5, 7, 8]
-export const equipped = (p) => (p.gun === 1 ? 1 : (p.primary ?? 0))
+export const equipped = (p) =>
+  p.gun === KNIFE_SLOT ? KNIFE_GUN_INDEX : p.gun === 1 ? 1 : (p.primary ?? 0)
+export function selectKnife(s, p, knifeId) {
+  if (!p) return false
+  p.knife = sanitizeKnife(knifeId)
+  return true
+}
 export const nextRoundPurchase = (s, p) =>
   s.phase === 'live' || (s.phase === 'countdown' && (p.primaryLost || p.shotWeapon != null))
 export function selectPrimary(s, p, index) {
@@ -389,7 +438,8 @@ export function moveSpeedFactor(p, s, focus = false) {
   const speed = Math.hypot(p.vx || 0, p.vz || 0)
   if (speed <= 0.32) return 0
   const pace = guns[equipped(p)]?.pace ?? 1
-  const top = (p.crouch ? MOVE_SPEEDS.crouch.fwd : focus ? MOVE_SPEEDS.focus.fwd : 4.85) * pace
+  const aiming = focus && p.gun !== KNIFE_SLOT
+  const top = (p.crouch ? MOVE_SPEEDS.crouch.fwd : aiming ? MOVE_SPEEDS.focus.fwd : 4.85) * pace
   return clamp((speed - 0.32) / Math.max(0.4, top - 0.32), 0, 1)
 }
 export function damageAt(gear, distance, head) {
@@ -398,6 +448,40 @@ export function damageAt(gear, distance, head) {
   return Math.round(body * (head ? gear.headDamage / gear.damage : 1))
 }
 export function weaponMetrics(g) {
+  if (g.melee) {
+    return [
+      {
+        id: 'damage',
+        label: 'Slash / Back',
+        score: 84,
+        text: `${KNIFE_STATS.slashDamage} / ${KNIFE_STATS.heavyBackDamage} BACK`
+      },
+      {
+        id: 'rate',
+        label: 'Swing Speed',
+        score: 86,
+        text: `${(KNIFE_STATS.slashDelay / 1000).toFixed(2)}s / ${(KNIFE_STATS.heavyDelay / 1000).toFixed(2)}s`
+      },
+      {
+        id: 'range',
+        label: 'Reach',
+        score: 22,
+        text: `${KNIFE_STATS.slashRange.toFixed(1)}–${KNIFE_STATS.heavyRange.toFixed(1)}m`
+      },
+      {
+        id: 'control',
+        label: 'Heavy Stab',
+        score: 94,
+        text: `${KNIFE_STATS.heavyDamage} / ${KNIFE_STATS.heavyHeadDamage} HS`
+      },
+      {
+        id: 'mobility',
+        label: 'Mobility',
+        score: 100,
+        text: `${Math.round(g.pace * 100)}%`
+      }
+    ]
+  }
   const rpm = Math.round(60000 / g.delay)
   const damageScore = Math.min(100, Math.round((g.damage / 100) * 100))
   const rateScore = Math.min(100, Math.round(Math.pow(rpm / 720, 0.62) * 100))
@@ -541,9 +625,13 @@ function spawn(p, s, now) {
     heat: 0,
     shotAt: 0,
     shotWeapon: null,
+    meleeAt: 0,
+    meleeHeavy: false,
+    meleeSeq: 0,
     reloadAt: 0,
     nextShot: 0,
     trigger: false,
+    altTrigger: false,
     nades: defaultGrenades(),
     nextNadeAt: 0,
     throwAt: 0,
@@ -640,6 +728,7 @@ export function addFighter(
     rank: rank.label,
     tier: rank.id,
     finish: typeof meta?.finish === 'string' ? meta.finish : 'steel',
+    knife: sanitizeKnife(meta?.knife),
     title: typeof meta?.title === 'string' ? meta.title : 'contender',
     ready: true,
     frags: 0,
@@ -971,6 +1060,7 @@ function addRankedBot(s, team, now) {
     {
       rp,
       finish: FINISHES[Math.min(FINISHES.length - 1, rank.index)].id,
+      knife: KNIVES[seed % KNIVES.length].id,
       title: TITLES[Math.min(TITLES.length - 1, rank.index)].id
     }
   )
@@ -1142,9 +1232,11 @@ export function advanceMatch(s, now, events = null) {
       syncBlackwaterRider(p, s, now)
     }
     if (p.reloadAt && now >= p.reloadAt) {
-      const qty = Math.min(guns[equipped(p)].mag - p.mags[p.gun], p.reserves[p.gun])
-      p.mags[p.gun] += qty
-      p.reserves[p.gun] -= qty
+      if (p.gun === 0 || p.gun === 1) {
+        const qty = Math.min(guns[equipped(p)].mag - p.mags[p.gun], p.reserves[p.gun])
+        p.mags[p.gun] += qty
+        p.reserves[p.gun] -= qty
+      }
       p.reloadAt = 0
     }
   }
@@ -1244,7 +1336,8 @@ export function walk(p, cmd, s, now) {
   }
   p.crouch = !!cmd.crouch && !p.swimming
   const pace = guns[equipped(p)].pace
-  const profile = p.crouch ? MOVE_SPEEDS.crouch : cmd.focus ? MOVE_SPEEDS.focus : MOVE_SPEEDS.stand
+  const aiming = !!cmd.focus && p.gun !== KNIFE_SLOT
+  const profile = p.crouch ? MOVE_SPEEDS.crouch : aiming ? MOVE_SPEEDS.focus : MOVE_SPEEDS.stand
   const f = clamp(cmd.forward || 0, -1, 1)
   const r = clamp(cmd.side || 0, -1, 1)
   const mag = Math.hypot(f, r)
@@ -1883,6 +1976,133 @@ function shoot(s, p, cmd, now, events) {
   })
   if ((target && !target.hp) || heliDestroyed) checkSurvivors(s, now)
 }
+function meleeAttack(s, p, cmd, now, events, heavy = false) {
+  const range = heavy ? KNIFE_STATS.heavyRange : KNIFE_STATS.slashRange
+  const eye = [p.x, p.y + eyeHeight(p), p.z]
+  const centerDir = lookVector(p.yaw, p.pitch)
+  // Primary center ray + tight melee sweep cone (every ray respects solid walls!)
+  const sweepOffsets = heavy
+    ? [
+        [0, 0],
+        [0, -0.06],
+        [-0.08, 0],
+        [0.08, 0],
+        [0, 0.05]
+      ]
+    : [
+        [0, 0],
+        [-0.12, -0.02],
+        [0.12, -0.02],
+        [-0.06, -0.07],
+        [0.06, 0.05]
+      ]
+  const allowFriendly = !!s.rules?.friendlyFire
+  let hit = null
+  let impact = null
+  let bestDist = range
+  let end = eye.map((v, i) => v + centerDir[i] * range)
+  const centerHit = trace(s, p, eye, centerDir, range)
+  end = centerHit.end
+  if (centerHit.hit && (centerHit.hit.team !== p.team || allowFriendly)) {
+    hit = centerHit.hit
+    impact = centerHit.impact
+    bestDist = centerHit.dist
+  } else {
+    for (let i = 1; i < sweepOffsets.length; i++) {
+      const [dyaw, dpitch] = sweepOffsets[i]
+      const rDir = lookVector(p.yaw + dyaw, clamp(p.pitch + dpitch, -1.36, 1.36))
+      const res = trace(s, p, eye, rDir, bestDist)
+      if (res.hit && (res.hit.team !== p.team || allowFriendly) && res.dist <= bestDist) {
+        hit = res.hit
+        impact = res.impact
+        bestDist = res.dist
+        end = res.end
+      }
+    }
+  }
+  let boatHit = false
+  let boatDamage = 0
+  let boatSunk = false
+  let heliHit = false
+  let heliDamage = 0
+  let heliDestroyed = false
+  let wallSurface = null
+  if (!hit) {
+    if (!p.riding || !isBreakwaterRaider(s, p)) {
+      const bDist = boatImpact(s, eye, centerDir, Math.min(range, centerHit.dist))
+      if (Number.isFinite(bDist) && bDist <= range) {
+        boatHit = true
+        boatDamage = heavy ? 28 : 16
+        boatSunk = damageBoat(s, boatDamage, now)
+        end = eye.map((v, i) => v + centerDir[i] * bDist)
+      }
+    }
+    if (!boatHit && !p.inHeli && s.map === blacktop.id) {
+      const hDist = heliImpact(s, eye, centerDir, Math.min(range, centerHit.dist))
+      if (Number.isFinite(hDist) && hDist <= range) {
+        heliHit = true
+        heliDamage = heavy ? 28 : 16
+        heliDestroyed = damageHeli(s, heliDamage, now)
+        end = eye.map((v, i) => v + centerDir[i] * hDist)
+      }
+    }
+    if (!boatHit && !heliHit) {
+      const sh = wallSurfaceHit(eye, centerDir, s.map)
+      if (sh.hit && sh.distance <= range) {
+        wallSurface = sh.surface
+        end = [...sh.point]
+      }
+    }
+  }
+  p.shotAt = now
+  p.shotWeapon = KNIFE_GUN_INDEX
+  p.meleeAt = now
+  p.meleeHeavy = !!heavy
+  p.meleeSeq = ((p.meleeSeq || 0) + 1) % 1024
+  p.nextShot = now + (heavy ? KNIFE_STATS.heavyDelay : KNIFE_STATS.slashDelay)
+  const target = hit && (hit.team !== p.team || allowFriendly) ? hit : null
+  let backstab = false
+  if (target && deployed(s, target, now)) {
+    backstab = impact.side === 'back'
+    const head = impact.zone === 'head'
+    const rawDamage = heavy
+      ? backstab
+        ? KNIFE_STATS.heavyBackDamage
+        : head
+          ? KNIFE_STATS.heavyHeadDamage
+          : KNIFE_STATS.heavyDamage
+      : backstab
+        ? KNIFE_STATS.slashBackDamage
+        : head
+          ? KNIFE_STATS.slashHeadDamage
+          : KNIFE_STATS.slashDamage
+    const armorScale = target.inHeli ? 0.55 : 1
+    const damage = Math.max(1, Math.round(rawDamage * armorScale))
+    impact.damage = Math.min(target.hp, damage)
+    target.hp -= impact.damage
+    if (!target.hp) {
+      recordElimination(s, p, target)
+    }
+  }
+  events.push({
+    id: p.id,
+    gun: KNIFE_SLOT,
+    weapon: KNIFE_GUN_INDEX,
+    melee: true,
+    heavy: !!heavy,
+    knife: p.knife || DEFAULT_KNIFE_ID,
+    origin: eye,
+    end,
+    hit: impact?.damage ? target.id : null,
+    impact: target ? impact : null,
+    backstab: !!(target && impact?.damage && backstab),
+    surface: wallSurface,
+    out: !!target && !target.hp,
+    ...(boatHit ? { boatHit: true, boatDamage, boatHp: s.boat?.hp ?? 0, boatSunk } : {}),
+    ...(heliHit ? { heliHit: true, heliDamage, heliHp: s.heli?.hp ?? 0, heliDestroyed } : {})
+  })
+  if ((target && !target.hp) || heliDestroyed) checkSurvivors(s, now)
+}
 export function applyInput(s, p, cmd, now, events) {
   if (cmd.round !== s.round || !p.hp || !['live', 'countdown'].includes(s.phase)) return
   if (!deployed(s, p, now)) return
@@ -1900,34 +2120,52 @@ export function applyInput(s, p, cmd, now, events) {
   ) {
     p.reloadAt = 0
     p.trigger = false
+    p.altTrigger = false
     return
   }
   const wantGun =
-    s.rules?.weapons === 'sidearm'
-      ? 1
-      : s.rules?.weapons === 'carbine'
-        ? 0
-        : cmd.gun
-  if ((wantGun === 1 || (wantGun === 0 && !p.primaryLost)) && wantGun !== p.gun) {
+    cmd.gun === KNIFE_SLOT
+      ? KNIFE_SLOT
+      : s.rules?.weapons === 'sidearm'
+        ? 1
+        : s.rules?.weapons === 'carbine'
+          ? 0
+          : cmd.gun
+  if (
+    (wantGun === KNIFE_SLOT || wantGun === 1 || (wantGun === 0 && !p.primaryLost)) &&
+    wantGun !== p.gun
+  ) {
     p.gun = wantGun
     p.reloadAt = 0
-    p.nextShot = Math.max(p.nextShot, now + 180)
+    p.nextShot = Math.max(p.nextShot, now + (wantGun === KNIFE_SLOT ? KNIFE_STATS.drawMs : 180))
     p.trigger = false
+    p.altTrigger = false
   }
   if (!canWalk(s) || p.driving || p.piloting || p.swimming) {
     if (p.swimming) {
       p.reloadAt = 0
       p.trigger = false
+      p.altTrigger = false
     }
     return
   }
   if (cmd.throwNade && validGrenadeType(cmd.throwNade)) {
     if (throwGrenade(s, p, cmd.throwNade, !!cmd.lob, now, nadeContext, events)) {
       p.trigger = false
+      p.altTrigger = false
       return
     }
   }
   const gear = guns[equipped(p)]
+  if (gear.melee) {
+    const wantHeavy = !!cmd.focus && !cmd.fire
+    if ((cmd.fire || wantHeavy) && now >= p.nextShot) {
+      meleeAttack(s, p, cmd, now, events, wantHeavy)
+    }
+    p.trigger = !!cmd.fire
+    p.altTrigger = !!cmd.focus
+    return
+  }
   if (
     (cmd.reload || (cmd.fire && !p.mags[p.gun])) &&
     !p.reloadAt &&

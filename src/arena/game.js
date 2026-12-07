@@ -1,6 +1,9 @@
 import './arena.css'
 import {
   STEP,
+  KNIFE_GUN_INDEX,
+  KNIFE_SLOT,
+  KNIFE_STATS,
   addFighter,
   configureSquads,
   arenaMap,
@@ -10,8 +13,11 @@ import {
   advanceMatch,
   applyInput,
   forceStart,
+  knifeById,
   lookVector,
   newMatch,
+  sanitizeKnife,
+  selectKnife,
   selectPrimary,
   heatAt,
   isAirborne,
@@ -84,6 +90,7 @@ import {
   inspectMarketWeapon,
   showMapLoading,
   updateCreatorCalculator,
+  updateLoadoutKnifePreview,
   updateSeasonCountdown
 } from './screen.js'
 
@@ -188,6 +195,12 @@ class ArenaGame {
     this.localThrowUntil = 0
     this.localNextShot = 0
     this.localTrigger = false
+    this.marketTab = 'weapons'
+    this.marketInspectKnife = null
+    this.marketHoverKnife = null
+    this.marketInspectKitKnife = false
+    this.loadoutHoverKnife = null
+    this.loadoutKnifeThumbDirty = false
     const flashEl = byId('flash')
     if (flashEl) flashEl.style.opacity = '0'
     const smokeEl = byId('smoke-veil')
@@ -313,10 +326,20 @@ class ArenaGame {
       })
       mktOverlay.addEventListener('pointerleave', () => {
         this.lastMarketHoverBtn = null
+        let changed = false
         if (this.marketHoverFinish) {
           this.marketHoverFinish = null
-          this.refreshMarketInspector()
+          changed = true
         }
+        if (this.marketHoverKnife) {
+          this.marketHoverKnife = null
+          changed = true
+        }
+        if (this.marketInspectKitKnife) {
+          this.marketInspectKitKnife = false
+          changed = true
+        }
+        if (changed) this.refreshMarketInspector()
       })
       mktOverlay.addEventListener('focusin', (e) => {
         if (!this.marketOpen) return
@@ -370,7 +393,85 @@ class ArenaGame {
       stage.addEventListener('pointercancel', endDrag)
     }
 
+    const lkStage = byId('loadout-knife-stage')
+    if (lkStage) {
+      let dragId = null,
+        lastX = 0,
+        lastY = 0
+      lkStage.addEventListener('pointerdown', (e) => {
+        if (byId('rewards-modal')?.hidden) return
+        dragId = e.pointerId
+        lastX = e.clientX
+        lastY = e.clientY
+        lkStage.setPointerCapture(e.pointerId)
+        lkStage.classList.add('is-dragging')
+        this.ensureView()?.studio().setDragging(true)
+      })
+      lkStage.addEventListener('pointermove', (e) => {
+        if (byId('rewards-modal')?.hidden) {
+          dragId = null
+          lkStage.classList.remove('is-dragging')
+          return
+        }
+        if (e.pointerId !== dragId) return
+        const dx = e.clientX - lastX
+        const dy = e.clientY - lastY
+        lastX = e.clientX
+        lastY = e.clientY
+        this.view?.studio().nudgeDrag(dx, dy)
+      })
+      const endLkDrag = (e) => {
+        if (e.pointerId !== dragId) return
+        dragId = null
+        lkStage.classList.remove('is-dragging')
+        this.view?.marketStudio?.setDragging(false)
+      }
+      lkStage.addEventListener('pointerup', endLkDrag)
+      lkStage.addEventListener('pointercancel', endLkDrag)
+    }
+
+    const knifeGrid = byId('knife-grid')
+    if (knifeGrid) {
+      knifeGrid.addEventListener('pointerover', (e) => {
+        if (byId('rewards-modal')?.hidden) return
+        const btn = e.target.closest('[data-preview-knife]')
+        if (!btn) return
+        const kid = sanitizeKnife(btn.dataset.previewKnife)
+        if (kid !== this.loadoutHoverKnife) {
+          this.loadoutHoverKnife = kid
+          this.audio.play('market-hover')
+          updateLoadoutKnifePreview(kid, this.profile.loadout.knife)
+        }
+      })
+      knifeGrid.addEventListener('pointerleave', () => {
+        if (this.loadoutHoverKnife) {
+          this.loadoutHoverKnife = null
+          updateLoadoutKnifePreview(this.profile.loadout.knife, this.profile.loadout.knife)
+        }
+      })
+    }
+
     root.addEventListener('click', (e) => {
+      const mktTabBtn = e.target.closest('[data-market-tab]')
+      if (mktTabBtn && this.match && this.marketOpen) {
+        this.setMarketTab(mktTabBtn.dataset.marketTab)
+        return
+      }
+      const inspectKnifeBtn = e.target.closest('[data-inspect-knife]')
+      if (inspectKnifeBtn && this.match && this.marketOpen) {
+        this.setMarketTab('knives')
+        return
+      }
+      const mktKnifeBtn = e.target.closest('[data-market-knife]')
+      if (mktKnifeBtn && this.match && this.marketOpen) {
+        this.selectMarketKnife(mktKnifeBtn.dataset.marketKnife)
+        return
+      }
+      const equipKnifeCta = e.target.closest('[data-equip-knife]')
+      if (equipKnifeCta && !equipKnifeCta.disabled && this.match && this.marketOpen) {
+        this.selectMarketKnife(equipKnifeCta.dataset.equipKnife)
+        return
+      }
       const equip = e.target.closest('[data-equip]')?.dataset.equip
       if (equip) {
         const [kind, id] = equip.split(':')
@@ -573,6 +674,7 @@ class ArenaGame {
     this.view = new ArenaView(byId('world'), this.selectedMap, { deferMap: true })
     if (this.qualityPref && this.view.quality !== this.qualityPref) this.view.setQuality(this.qualityPref)
     this.view.setFinish(this.profile.loadout.finish)
+    this.view.setKnife(this.profile.loadout.knife)
     return this.view
   }
   mergedRoomList() {
@@ -594,10 +696,15 @@ class ArenaGame {
     setTelemetryIdentity({ playerKey: this.profile.key, playerName: this.activeCallsign })
     renderProfileCard(this.profile, this.auth?.account || null)
     const fin = this.profile.loadout.finish
+    const knife = sanitizeKnife(this.profile.loadout.knife)
     this.view?.setFinish(fin)
+    this.view?.setKnife(knife)
     if (this.marketThumbsFinish && this.marketThumbsFinish !== fin) this.marketThumbDirty = true
-    if (this.marketOpen) this.refreshMarketInspector()
-    if (!byId('rewards-modal').hidden) renderRewardsModal(this.profile, this.presence)
+    if (this.marketOpen) this.refreshMarket()
+    if (!byId('rewards-modal').hidden) {
+      renderRewardsModal(this.profile, this.presence, Date.now(), this.loadoutHoverKnife || knife)
+      this.loadoutKnifeThumbDirty = true
+    }
     if (!byId('auth-modal').hidden) {
       renderAccountModal(this.profile, this.auth?.account || null, {
         tab: this.authTab,
@@ -1535,10 +1642,29 @@ class ArenaGame {
     this.connectHub()
   }
   async equipReward(kind, id) {
-    trackEvent('cosmetic_equipped', { meta: { kind, id } })
-    const patch = { [kind]: id }
+    const cleanId = kind === 'knife' ? sanitizeKnife(id) : id
+    trackEvent('cosmetic_equipped', { meta: { kind, id: cleanId } })
+    const patch = { [kind]: cleanId }
     this.profile = { ...this.profile, loadout: { ...this.profile.loadout, ...patch } }
     saveLocalProfile(this.profile)
+    if (kind === 'knife') {
+      this.audio.unlock()
+      this.audio.play('market-equip')
+      this.audio.play('knife-draw', false)
+      this.marketThumbDirty = true
+      this.loadoutKnifeThumbDirty = true
+      this.view?.setKnife(cleanId)
+      if (this.match && this.player) {
+        if (this.practice) {
+          selectKnife(this.match, this.player, cleanId)
+        } else {
+          if (this.predicted) this.predicted.knife = cleanId
+          if (this.socket?.readyState === WebSocket.OPEN) {
+            this.socket.send(JSON.stringify({ t: 'loadout', knife: cleanId, round: this.match.round }))
+          }
+        }
+      }
+    }
     this.refreshProfileUi()
     if (location.protocol !== 'file:') {
       try {
@@ -1670,6 +1796,8 @@ class ArenaGame {
   releaseMarketFocus() {
     this.marketHoverFinish = null
     this.marketPreviewFinish = null
+    this.marketHoverKnife = null
+    this.marketInspectKitKnife = false
     this.lastMarketHoverBtn = null
     byId('inspect-stage')?.classList.remove('is-dragging')
     this.view?.marketStudio?.setDragging?.(false)
@@ -1683,8 +1811,39 @@ class ArenaGame {
   matchModeLabel() {
     return this.practice ? (this.match?.rivals ? 'rivals' : 'practice') : this.match?.mode || 'friendly'
   }
+  setMarketTab(tab) {
+    const next = tab === 'knives' ? 'knives' : 'weapons'
+    this.marketTab = next
+    this.marketInspectKitKnife = false
+    this.marketHoverKnife = null
+    if (next === 'knives') {
+      this.marketInspectKnife = sanitizeKnife(this.profile?.loadout?.knife ?? this.player?.knife)
+      this.marketThumbDirty = true
+    }
+    this.audio.unlock()
+    this.audio.play('market-hover')
+    this.view?.marketStudio?.resetDrag?.()
+    this.refreshMarket()
+  }
+  selectMarketKnife(knifeId) {
+    if (!this.match || !this.player || !this.marketOpen) return false
+    const clean = sanitizeKnife(knifeId)
+    this.marketInspectKnife = clean
+    this.marketHoverKnife = null
+    this.marketThumbDirty = true
+    this.equipReward('knife', clean)
+    return true
+  }
+  inspectKnife() {
+    if (!this.playing || this.overlay || this.marketOpen) return
+    const me = this.practice ? this.player : this.predicted || this.player
+    if (!me?.hp || me.gun !== KNIFE_SLOT) return
+    this.view?.triggerKnifeInspect?.()
+    this.audio.play('knife-inspect', false)
+  }
   selectMarketPrimary(primary) {
     if (!this.match || !this.player || !this.marketOpen || !Number.isFinite(primary)) return false
+    if (this.marketTab === 'knives') return false
     const card = this.root.querySelector('.ar-gun-card[data-primary="' + primary + '"]')
     if (card?.disabled) return false
     this.audio.unlock()
@@ -1706,7 +1865,11 @@ class ArenaGame {
     this.marketOpen = open
     this.controls.clear()
     if (open) {
+      this.marketTab = 'weapons'
       this.marketInspectGun = this.player?.nextPrimary ?? this.player?.primary ?? 0
+      this.marketInspectKnife = sanitizeKnife(this.profile?.loadout?.knife ?? this.player?.knife)
+      this.marketHoverKnife = null
+      this.marketInspectKitKnife = false
       this.marketPreviewFinish = null
       this.marketHoverFinish = null
       this.lastMarketHoverBtn = null
@@ -1725,8 +1888,37 @@ class ArenaGame {
   onMenuHover(button) {
     if (!this.marketOpen || !this.match || !this.player) return
     if (!button) {
+      let changed = false
       if (this.marketHoverFinish) {
         this.marketHoverFinish = null
+        changed = true
+      }
+      if (this.marketHoverKnife) {
+        this.marketHoverKnife = null
+        changed = true
+      }
+      if (this.marketInspectKitKnife) {
+        this.marketInspectKitKnife = false
+        changed = true
+      }
+      if (changed) this.refreshMarketInspector()
+      return
+    }
+    if (button.dataset.marketKnife) {
+      const kid = sanitizeKnife(button.dataset.marketKnife)
+      if (kid !== this.marketHoverKnife || kid !== this.marketInspectKnife) {
+        this.marketHoverKnife = kid
+        this.marketInspectKnife = kid
+        this.audio.play('market-hover')
+        this.refreshMarketInspector()
+      }
+      return
+    }
+    if (button.dataset.inspectKnife) {
+      if (!this.marketInspectKitKnife) {
+        this.marketInspectKitKnife = true
+        this.marketHoverFinish = null
+        this.audio.play('market-hover')
         this.refreshMarketInspector()
       }
       return
@@ -1734,6 +1926,7 @@ class ArenaGame {
     if (button.dataset.marketFinish) {
       const fin = button.dataset.marketFinish
       if (fin !== this.marketHoverFinish) {
+        this.marketInspectKitKnife = false
         this.marketHoverFinish = fin
         this.audio.play('market-hover')
         this.refreshMarketInspector()
@@ -1750,17 +1943,29 @@ class ArenaGame {
         : null
     if (rawGun != null) {
       const idx = Number(rawGun)
-      if (Number.isFinite(idx) && idx !== this.marketInspectGun) {
+      if (Number.isFinite(idx) && (idx !== this.marketInspectGun || this.marketInspectKitKnife)) {
+        this.marketInspectKitKnife = false
         this.marketInspectGun = idx
         this.audio.play('market-hover')
         this.refreshMarketInspector()
       }
     }
   }
+  activeMarketKnifePreview() {
+    if (this.marketTab === 'knives') {
+      return sanitizeKnife(this.marketHoverKnife || this.marketInspectKnife || this.profile?.loadout?.knife || this.player?.knife)
+    }
+    if (this.marketInspectKitKnife) {
+      return sanitizeKnife(this.profile?.loadout?.knife ?? this.player?.knife)
+    }
+    return null
+  }
   refreshMarketInspector() {
     if (!this.match || !this.player || !this.marketOpen) return
     inspectMarketWeapon(this.match, this.player, {
+      marketTab: this.marketTab,
       inspectGun: this.marketInspectGun,
+      inspectKnife: this.activeMarketKnifePreview(),
       previewFinish: this.marketHoverFinish || this.marketPreviewFinish || this.profile?.loadout?.finish,
       profile: this.profile
     })
@@ -1776,7 +1981,9 @@ class ArenaGame {
       return
     }
     loadoutHud(this.match, this.player, this.marketOpen, {
+      marketTab: this.marketTab,
       inspectGun: this.marketInspectGun,
+      inspectKnife: this.activeMarketKnifePreview(),
       previewFinish: this.marketHoverFinish || this.marketPreviewFinish || this.profile?.loadout?.finish,
       profile: this.profile
     })
@@ -1923,11 +2130,21 @@ class ArenaGame {
       )
       return
     }
-    if (key === 'rewards') {
+    if (key === 'rewards' || key === 'rewards-knives') {
       byId('auth-modal').hidden = true
       byId('creator-modal').hidden = true
-      renderRewardsModal(this.profile, this.presence)
+      this.loadoutHoverKnife = null
+      this.loadoutKnifeThumbDirty = true
+      try {
+        this.ensureView()?.marketStudio?.resetDrag?.()
+      } catch {}
+      renderRewardsModal(this.profile, this.presence, Date.now(), this.profile.loadout.knife)
       byId('rewards-modal').hidden = false
+      if (key === 'rewards-knives') {
+        requestAnimationFrame(() => {
+          byId('knives-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        })
+      }
       return
     }
     if (key === 'close-rewards') {
@@ -1949,7 +2166,16 @@ class ArenaGame {
     if (key === 'leave') this.home()
     if (key === 'menu' || key === 'board') this.menu(key === 'board' ? 'board' : 'pause')
     if (key === 'resume') this.resume(true)
-    if (key === 'swap') this.controls.gun = 1 - this.controls.gun
+    if (key === 'knife') this.controls.equipKnife(true)
+    if (key === 'swap') {
+      if (this.controls.gun === KNIFE_SLOT) {
+        const me = this.practice ? this.player : this.predicted || this.player
+        this.controls.gun = me?.primaryLost ? 1 : this.controls.lastGun === 1 ? 1 : 0
+      } else {
+        this.controls.gun = 1 - this.controls.gun
+        this.controls.lastGun = this.controls.gun
+      }
+    }
     if (key === 'reload') this.controls.reload = true
     if (key === 'jump') this.controls.jump = true
     if (key === 'drive') this.controls.drive = true
@@ -2013,6 +2239,12 @@ class ArenaGame {
     this.localThrowUntil = 0
     this.localNextShot = 0
     this.localTrigger = false
+    this.marketTab = 'weapons'
+    this.marketInspectKnife = null
+    this.marketHoverKnife = null
+    this.marketInspectKitKnife = false
+    this.loadoutHoverKnife = null
+    this.loadoutKnifeThumbDirty = false
     this.view?.clearGrenadeVisuals()
     this.spectator.reset()
     this.specSnapshot = null
@@ -2072,6 +2304,7 @@ class ArenaGame {
       key: this.profile.key,
       rp: this.profile.rp,
       finish: this.profile.loadout.finish,
+      knife: this.profile.loadout.knife,
       title: this.profile.loadout.title
     })
     this.bots = new ArenaBots()
@@ -2100,12 +2333,14 @@ class ArenaGame {
       key: this.profile.key,
       rp: this.profile.rp,
       finish: this.profile.loadout.finish,
+      knife: this.profile.loadout.knife,
       title: this.profile.loadout.title
     })
     for (const r of rivals) {
       const botFighter = addFighter(this.match, r.id, 0, r.name, r.team, {
         rp: r.rp,
         finish: r.finish,
+        knife: r.knife,
         title: r.title
       })
       if (botFighter) botFighter.bot = r.level || botLevelForRp(r.rp)
@@ -2285,6 +2520,17 @@ class ArenaGame {
               : this.match
           for (const cmd of this.pending) {
             walk(this.predicted, cmd, predMatch, Math.max(m.now, cmd.at))
+            const wg =
+              cmd.gun === KNIFE_SLOT
+                ? KNIFE_SLOT
+                : this.match.rules?.weapons === 'sidearm'
+                  ? 1
+                  : this.match.rules?.weapons === 'carbine'
+                    ? 0
+                    : cmd.gun
+            if (wg === KNIFE_SLOT || wg === 1 || (wg === 0 && !this.predicted.primaryLost)) {
+              this.predicted.gun = wg
+            }
             if (cmd.throwNade && this.predicted.nades?.[cmd.throwNade] > 0) {
               this.predicted.nades[cmd.throwNade]--
             }
@@ -2656,13 +2902,22 @@ class ArenaGame {
         this.localShotCredits--
         predictedAlready = true
       }
+      const watchedPov = !!(
+        this.specSnapshot?.active &&
+        this.specSnapshot.target?.id === e.id
+      )
       if (!predictedAlready) {
-        const watchedPov = !!(
-          this.specSnapshot?.active &&
-          this.specSnapshot.target?.id === e.id
-        )
         this.view.shot(e, local || watchedPov)
-        this.audio.play(guns[e.weapon ?? e.gun].family, !(local || watchedPov))
+        if (e.melee) {
+          this.audio.play(e.heavy ? 'knife-heavy' : 'knife-slash', !(local || watchedPov))
+        } else {
+          this.audio.play(guns[e.weapon ?? e.gun].family, !(local || watchedPov))
+        }
+      } else if (e.melee && (e.hit || e.surface || e.boatHit || e.heliHit)) {
+        this.view.emitMeleeImpact(e)
+      }
+      if (e.melee && !e.hit && (e.surface || e.boatHit || e.heliHit)) {
+        this.audio.play('knife-wall', !(local || watchedPov))
       }
       if (e.boatHit && local) {
         this.hitUntil = performance.now() + (e.boatSunk ? 900 : 390)
@@ -2684,23 +2939,37 @@ class ArenaGame {
       }
       if (e.hit && local) {
         const head = e.impact?.zone === 'head'
+        const backstab = !!(e.melee && e.backstab)
         if (e.out) {
-          const wName = guns[e.weapon ?? e.gun]?.name || ''
+          const wName = e.melee ? knifeById(e.knife).name : guns[e.weapon ?? e.gun]?.name || ''
           trackEvent('weapon_kill', {
             map: this.match?.map || this.selectedMap,
             mode: this.matchModeLabel(),
             value: e.weapon ?? e.gun ?? 0,
-            meta: { weapon: wName, head }
+            meta: { weapon: wName, head, backstab, melee: !!e.melee }
           })
         }
         this.hitUntil = performance.now() + (e.out ? 620 : 390)
-        const feedback = head ? 'Headshot' : 'Body hit'
+        const feedback = e.melee
+          ? backstab
+            ? 'Backstab'
+            : e.heavy
+              ? 'Heavy stab'
+              : head
+                ? 'Head slash'
+                : 'Slash'
+          : head
+            ? 'Headshot'
+            : 'Body hit'
+        const crit = backstab || head
         byId('hit-feedback').textContent = [feedback, e.impact?.damage, e.out ? 'Elimination' : '']
           .filter(Boolean)
           .join('  ·  ')
-        byId('hit-feedback').classList.toggle('head', head)
-        byId('hitmark').classList.toggle('head', head)
-        this.audio.play(head ? 'head' : 'hit')
+        byId('hit-feedback').classList.toggle('head', crit)
+        byId('hitmark').classList.toggle('head', crit)
+        this.audio.play(
+          e.melee ? (backstab ? 'knife-backstab' : 'knife-hit') : head ? 'head' : 'hit'
+        )
       }
       if (e.hit === this.id && e.impact) {
         this.hurtUntil = performance.now() + 440
@@ -2720,7 +2989,7 @@ class ArenaGame {
             this.match.players.find((p) => p.id === e.id)?.name || 'Opponent'
           )
       }
-      if (e.out) pushFeed(e.id, e.hit, e.gun ? 'pulse' : 'ion')
+      if (e.out) pushFeed(e.id, e.hit, e.melee ? 'knife' : e.gun ? 'pulse' : 'ion')
     }
   }
   step() {
@@ -2728,7 +2997,7 @@ class ArenaGame {
     const s = this.match,
       p = this.player
     if (!p) return
-    if (p.primaryLost) this.controls.gun = 1
+    if (p.primaryLost && this.controls.gun === 0) this.controls.gun = 1
     const cmd = this.controls.command(s.round, ++this.seq)
     if (this.marketOpen || !p.hp)
       Object.assign(cmd, {
@@ -2780,15 +3049,23 @@ class ArenaGame {
         walk(this.predicted, cmd, predMatch, cmd.at)
         const pr = this.predicted
         const wantGun =
-          s.rules?.weapons === 'sidearm'
-            ? 1
-            : s.rules?.weapons === 'carbine'
-              ? 0
-              : cmd.gun
-        if ((wantGun === 1 || (wantGun === 0 && !pr.primaryLost)) && wantGun !== pr.gun) {
+          cmd.gun === KNIFE_SLOT
+            ? KNIFE_SLOT
+            : s.rules?.weapons === 'sidearm'
+              ? 1
+              : s.rules?.weapons === 'carbine'
+                ? 0
+                : cmd.gun
+        if (
+          (wantGun === KNIFE_SLOT || wantGun === 1 || (wantGun === 0 && !pr.primaryLost)) &&
+          wantGun !== pr.gun
+        ) {
           pr.gun = wantGun
           pr.reloadAt = 0
-          pr.nextShot = Math.max(pr.nextShot || 0, cmd.at + 180)
+          pr.nextShot = Math.max(
+            pr.nextShot || 0,
+            cmd.at + (wantGun === KNIFE_SLOT ? KNIFE_STATS.drawMs : 180)
+          )
           this.localNextShot = Math.max(this.localNextShot, pr.nextShot)
           this.localTrigger = false
         }
@@ -2818,6 +3095,44 @@ class ArenaGame {
         const index = equipped(pr),
           gear = guns[index]
         if (
+          gear.melee &&
+          !cmd.throwNade &&
+          !pr.driving &&
+          !pr.piloting &&
+          !pr.swimming &&
+          !(predMatch.bomb && (predMatch.bomb.planterId === pr.id || predMatch.bomb.defuserId === pr.id)) &&
+          deployed(s, pr, cmd.at)
+        ) {
+          const wantHeavy = !!cmd.focus && !cmd.fire
+          if ((cmd.fire || wantHeavy) && cmd.at >= Math.max(pr.nextShot || 0, this.localNextShot)) {
+            firedNow = true
+            const eye = [pr.x, pr.y + eyeHeight(pr), pr.z]
+            this.view.shot(
+              {
+                id: this.id,
+                gun: KNIFE_SLOT,
+                weapon: KNIFE_GUN_INDEX,
+                melee: true,
+                heavy: wantHeavy,
+                knife: pr.knife,
+                origin: eye,
+                end: eye,
+                hit: null
+              },
+              true
+            )
+            this.audio.play(wantHeavy ? 'knife-heavy' : 'knife-slash', false)
+            pr.shotAt = cmd.at
+            pr.shotWeapon = KNIFE_GUN_INDEX
+            pr.meleeAt = cmd.at
+            pr.meleeHeavy = wantHeavy
+            pr.nextShot = cmd.at + (wantHeavy ? KNIFE_STATS.heavyDelay : KNIFE_STATS.slashDelay)
+            this.localNextShot = pr.nextShot
+            this.localShotCredits++
+            this.localShotUntil = performance.now() + 1200
+          }
+        } else if (
+          !gear.melee &&
           !cmd.throwNade &&
           !pr.driving &&
           !pr.piloting &&
@@ -3259,20 +3574,30 @@ class ArenaGame {
             : this.view.specSpeed || 0
         const focusNow = ownAim ? this.controls.focus : false
         const isSniper = gear.family === 'Sniper'
-        const spread = spreadAt(gear, heat, focusNow, aimSubj.crouch, airborne, moving)
-        const radius = Math.min(
-          90,
-          (Math.tan(spread) * innerHeight) / (2 * Math.tan((this.view.eye.fov * Math.PI) / 360))
-        )
-        const rounded = Math.round(radius * 2) / 2
-        if (rounded !== this.lastReticleGap) {
-          this.lastReticleGap = rounded
-          byId('reticle').style.setProperty('--gap', rounded + 'px')
-        }
+        const isMelee = !!gear.melee
         const reticle = byId('reticle')
-        reticle.classList.toggle('ar-ads', !isSniper && focusNow && !airborne && moving <= 0.05)
-        reticle.classList.toggle('bloom', heat > 0.02 || airborne || moving > 0.05)
-        this.scopeUnsteady = !!(airborne || moving > 0.08)
+        if (isMelee) {
+          if (this.lastReticleGap !== 0) {
+            this.lastReticleGap = 0
+            reticle.style.setProperty('--gap', '0px')
+          }
+          reticle.classList.remove('ar-ads', 'bloom')
+          this.scopeUnsteady = false
+        } else {
+          const spread = spreadAt(gear, heat, focusNow, aimSubj.crouch, airborne, moving)
+          const radius = Math.min(
+            90,
+            (Math.tan(spread) * innerHeight) / (2 * Math.tan((this.view.eye.fov * Math.PI) / 360))
+          )
+          const rounded = Math.round(radius * 2) / 2
+          if (rounded !== this.lastReticleGap) {
+            this.lastReticleGap = rounded
+            reticle.style.setProperty('--gap', rounded + 'px')
+          }
+          reticle.classList.toggle('ar-ads', !isSniper && focusNow && !airborne && moving <= 0.05)
+          reticle.classList.toggle('bloom', heat > 0.02 || airborne || moving > 0.05)
+          this.scopeUnsteady = !!(airborne || moving > 0.08)
+        }
       }
     }
     const hitHidden = t >= this.hitUntil
@@ -3305,13 +3630,32 @@ class ArenaGame {
         this.marketThumbDirty = false
         this.marketThumbsFinish = activeFinish
       }
+      const previewKnife = this.activeMarketKnifePreview()
+      marketPreview = previewKnife
+        ? {
+            canvas: byId('inspect-3d'),
+            knife: previewKnife,
+            paintThumbs: needThumbs,
+            thumbContainer: byId('loadout'),
+            thumbFinish: activeFinish
+          }
+        : {
+            canvas: byId('inspect-3d'),
+            gun: this.marketInspectGun ?? (this.player.nextPrimary ?? this.player.primary ?? 0),
+            finish: previewFinish,
+            paintThumbs: needThumbs,
+            thumbContainer: byId('loadout'),
+            thumbFinish: activeFinish
+          }
+    } else if (!byId('rewards-modal')?.hidden) {
+      const needLkThumbs = !!this.loadoutKnifeThumbDirty
+      if (needLkThumbs) this.loadoutKnifeThumbDirty = false
       marketPreview = {
-        canvas: byId('inspect-3d'),
-        gun: this.marketInspectGun ?? (this.player.nextPrimary ?? this.player.primary ?? 0),
-        finish: previewFinish,
-        paintThumbs: needThumbs,
-        thumbContainer: byId('loadout'),
-        thumbFinish: activeFinish
+        canvas: byId('loadout-knife-3d'),
+        knife: sanitizeKnife(this.loadoutHoverKnife || this.profile?.loadout?.knife),
+        paintThumbs: needLkThumbs,
+        thumbContainer: byId('knife-grid'),
+        knifeOnlyThumbs: true
       }
     }
     this.view.draw({

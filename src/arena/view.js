@@ -12,6 +12,10 @@ import {
   spawnHeading,
   guns,
   GRENADES,
+  KNIFE_GUN_INDEX,
+  KNIFE_SLOT,
+  knifeById,
+  sanitizeKnife,
   flashIntensity,
   insideSmokeAmount,
   smokeOpacityAt,
@@ -61,6 +65,7 @@ import { buildAlpine } from './alpine-yard.js'
 import { buildBlackwater } from './blackwater-yard.js'
 import { buildYard } from './yard.js'
 import { grenadeModel, weapon, weaponPose } from './weapon-models.js'
+import { knifeModel, setKnifeEnvMap } from './knife-models.js'
 import { buildAvatarBombProp, buildBombViewModel } from './bomb-models.js'
 import { applyRankFinish, prewarmWeaponSurface, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
 import { MarketStudio } from './market-studio.js'
@@ -784,6 +789,7 @@ function avatar(scene, team) {
     }
   })
   const props = []
+  const knifeProps = new Map()
   const bombProp = buildAvatarBombProp(figure)
   const shade = new T.Mesh(
     new T.PlaneGeometry(1.18, 1.18),
@@ -804,9 +810,12 @@ function avatar(scene, team) {
     shoulders,
     legs,
     props,
+    knifeProps,
     bombProp,
     shade,
     kick: 0,
+    meleeSwing: 0,
+    meleeHeavy: false,
     stride: 0,
     speed: 0,
     motion: new T.Vector3()
@@ -917,6 +926,7 @@ export class ArenaView {
     this.rig = group(this.handScene)
     this.rig.rotation.order = 'YXZ'
     this.weapons = []
+    this.knifeModels = new Map()
     this.nadeModels = {}
     this.worldNades = new Map()
     this.worldSmokes = new Map()
@@ -1016,6 +1026,16 @@ export class ArenaView {
     this.handWarmed = false
     this.smoothEyeH = null
     this.finishId = 'steel'
+    this.knifeId = 'tactical'
+    this.knifeDrawAge = 9
+    this.knifeSwingAge = 9
+    this.knifeSwingDur = 0.34
+    this.knifeSwingHeavy = false
+    this.knifeSwingSide = 1
+    this.knifeInspectAge = 9
+    this.knifeInspectDur = 1.55
+    this.lastRigGunSlot = -1
+    this.lastRigKnifeId = null
     this.marketStudio = null
     this.previewToken = 0
     this.idlePrewarmStarted = false
@@ -1088,6 +1108,7 @@ export class ArenaView {
     if (hdrEnv) {
       this.handScene.environment = hdrEnv
       setWeaponEnvMap(hdrEnv)
+      setKnifeEnvMap(hdrEnv)
     }
     const preset = (this.currentPreset = SKY_PRESETS[envPreset] || SKY_PRESETS.drydock)
     this.handSun.color.set(preset.sunColor || '#ffddb3')
@@ -1199,6 +1220,39 @@ export class ArenaView {
   setFinish(id) {
     this.finishId = id || 'steel'
     applyRankFinish(this.finishId)
+  }
+  setKnife(id) {
+    const next = sanitizeKnife(id)
+    if (next !== this.knifeId) {
+      this.knifeId = next
+      if (this.lastRigGunSlot === KNIFE_SLOT) this.triggerKnifeDraw()
+    }
+  }
+  triggerKnifeDraw() {
+    this.knifeDrawAge = 0
+    this.knifeInspectAge = 9
+    this.knifeSwingAge = 9
+  }
+  triggerKnifeSwing(heavy = false) {
+    this.knifeSwingAge = 0
+    this.knifeSwingHeavy = !!heavy
+    this.knifeSwingDur = heavy ? 0.5 : 0.34
+    if (!heavy) this.knifeSwingSide = -this.knifeSwingSide
+    this.knifeInspectAge = 9
+  }
+  triggerKnifeInspect() {
+    if (this.knifeSwingAge < this.knifeSwingDur * 0.7) return
+    this.knifeInspectAge = 0
+  }
+  ensureKnifeViewModel(rawId) {
+    const id = sanitizeKnife(rawId)
+    let model = this.knifeModels.get(id)
+    if (!model) {
+      model = knifeModel(this.rig, id, true)
+      model.visible = false
+      this.knifeModels.set(id, model)
+    }
+    return model
   }
   studio() {
     if (!this.marketStudio) this.marketStudio = new MarketStudio(this.gl)
@@ -1856,6 +1910,23 @@ export class ArenaView {
     slot.sz = 18 + Math.random() * 14
   }
   shot(e, local) {
+    if (e.melee) {
+      if (local) {
+        this.triggerKnifeSwing(!!e.heavy)
+      } else {
+        for (const a of this.avatars.values()) {
+          if (a.owner === e.id && a.root.visible) {
+            a.meleeSwing = 1
+            a.meleeHeavy = !!e.heavy
+            break
+          }
+        }
+      }
+      if (e.hit || e.surface || e.boatHit || e.heliHit) {
+        this.emitMeleeImpact(e)
+      }
+      return
+    }
     this.pendingShots.push({ e, local })
     if (local) {
       this.kick = 1
@@ -1863,6 +1934,62 @@ export class ArenaView {
       this.smokeAge = 0
       this.ejectShell(e.weapon ?? e.gun)
     }
+  }
+  emitMeleeImpact(e) {
+    const pool = this.vfxPool
+    if (!pool || !e.end) return
+    const end = _tmpV2.set(e.end[0], e.end[1], e.end[2])
+    const start = _tmpV1.set(e.origin[0], e.origin[1], e.origin[2])
+    const delta = _tmpV3.copy(end).sub(start)
+    const dist = delta.length()
+    if (dist > 1e-4) delta.divideScalar(dist)
+    else delta.set(0, 0, -1)
+
+    const slot = pool.traceSlots[pool.traceCursor]
+    pool.traceCursor = (pool.traceCursor + 1) % MAX_TRACERS
+    if (slot.puff) slot.puff.visible = false
+    slot.active = true
+    slot.hit = !!e.hit
+    slot.start.copy(end)
+    slot.end.copy(end)
+    slot.delta.copy(delta)
+    slot.quat.identity()
+    slot.distance = 0
+    // Start immediately at impact phase (no bullet tracer streak!)
+    slot.flight = 0
+    slot.age = 0
+
+    const sparkCol = e.hit
+      ? _sparkHitColor
+      : e.surface === 'metal' || e.boatHit || e.heliHit
+        ? _sparkMetalColor
+        : e.surface === 'wood'
+          ? _sparkWoodColor
+          : _sparkWallColor
+    const baseIdx = slot.idx * SPARKS_PER_SHOT
+    for (let i = 0; i < SPARKS_PER_SHOT; i++) {
+      const sp = slot.sparks[i]
+      sp.px = end.x
+      sp.py = end.y
+      sp.pz = end.z
+      sp.vx = (Math.random() - 0.5) * 3.2 - delta.x * 1.4
+      sp.vy = (0.25 + Math.random() * 0.8) * 2.8 - delta.y * 1.2
+      sp.vz = (Math.random() - 0.5) * 3.2 - delta.z * 1.4
+      pool.impactSparkMesh.setColorAt(baseIdx + i, sparkCol)
+    }
+    if (pool.impactSparkMesh.instanceColor) pool.impactSparkMesh.instanceColor.needsUpdate = true
+
+    let puff = null
+    if (pool.hitPuffs?.length) {
+      puff = pool.hitPuffs[pool.hitPuffCursor]
+      pool.hitPuffCursor = (pool.hitPuffCursor + 1) % pool.hitPuffs.length
+      puff.material.color.set(e.hit ? '#c45b44' : e.surface === 'metal' ? '#a6b2b8' : '#cfc8ba')
+      puff.material.opacity = e.hit ? 0.48 : 0.36
+      puff.position.copy(end).addScaledVector(delta, -0.06)
+      puff.scale.setScalar(0.12)
+      puff.visible = true
+    }
+    slot.puff = puff
   }
   emitTracer(e, local) {
     const pool = this.vfxPool
@@ -2340,8 +2467,18 @@ export class ArenaView {
           }
         } else {
           const armStroke = stroke + i * Math.PI
-          joint.rotation.x = p.swimming ? -1.1 + 1.22 * Math.sin(armStroke) : 0
-          joint.rotation.z = p.swimming ? (i === 0 ? -1 : 1) * (0.42 + 0.3 * Math.cos(armStroke)) : 0
+          if (p.swimming) {
+            joint.rotation.x = -1.1 + 1.22 * Math.sin(armStroke)
+            joint.rotation.z = (i === 0 ? -1 : 1) * (0.42 + 0.3 * Math.cos(armStroke))
+          } else if (i === 1 && a.meleeSwing > 0.01) {
+            // 3rd-person animated right-arm melee slash/stab swing
+            const sw = Math.sin(a.meleeSwing * Math.PI)
+            joint.rotation.x = a.meleeHeavy ? -1.45 * sw : -0.95 * sw
+            joint.rotation.z = a.meleeHeavy ? 0.18 * sw : -0.78 * sw
+          } else {
+            joint.rotation.x = 0
+            joint.rotation.z = 0
+          }
         }
       }
       const bend = Math.acos(a.root.scale.y)
@@ -2362,11 +2499,39 @@ export class ArenaView {
         shin.rotation.x = -2 * bend
       })
       a.kick = snap ? 0 : a.kick * Math.exp(-dt * 20)
+      a.meleeSwing = snap ? 0 : Math.max(0, a.meleeSwing - dt * (a.meleeHeavy ? 2.4 : 3.4))
       const active = equipped(p)
-      const prop = modelFor(a.props, a.figure, active)
-      a.props.forEach(
-        (mesh, i) => (mesh.visible = !p.driving && !p.piloting && !p.swimming && !pBombBusy && i === active)
-      )
+      const hideHeld = p.driving || p.piloting || p.swimming || pBombBusy
+      if (active === KNIFE_GUN_INDEX) {
+        a.props.forEach((mesh) => {
+          if (mesh) mesh.visible = false
+        })
+        const kId = sanitizeKnife(p.knife)
+        let kProp = a.knifeProps.get(kId)
+        if (!kProp) {
+          kProp = knifeModel(a.figure, kId, false)
+          kProp.position.set(0.125, 1.24, -0.25)
+          a.knifeProps.set(kId, kProp)
+        }
+        for (const [kid, km] of a.knifeProps) km.visible = !hideHeld && kid === kId
+        const sw = Math.sin(a.meleeSwing * Math.PI)
+        kProp.rotation.set(
+          Math.max(-0.8, Math.min(0.8, p.pitch)) - (a.meleeHeavy ? 0.55 : 0.35) * sw,
+          0.16 - (a.meleeHeavy ? 0.15 : 0.72) * sw,
+          -0.25 - (a.meleeHeavy ? 0.1 : 0.55) * sw
+        )
+        kProp.scale.y = 1 / a.root.scale.y
+      } else {
+        for (const km of a.knifeProps.values()) km.visible = false
+        const prop = modelFor(a.props, a.figure, active)
+        a.props.forEach((mesh, i) => {
+          if (mesh) mesh.visible = !hideHeld && i === active
+        })
+        prop.rotation.x +=
+          (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
+        prop.scale.y = 1 / a.root.scale.y
+        animateAction(prop, p, a.kick, now)
+      }
       if (pBombBusy) {
         if (!a.bombProp) a.bombProp = buildAvatarBombProp(a.figure)
         const invY = 1 / Math.max(0.55, a.root.scale.y)
@@ -2383,10 +2548,6 @@ export class ArenaView {
         a.bombProp.plantProp.visible = false
         a.bombProp.defuseProp.visible = false
       }
-      prop.rotation.x +=
-        (Math.max(-0.8, Math.min(0.8, p.pitch)) + 0.07 * a.kick - prop.rotation.x) * (snap ? 1 : k)
-      prop.scale.y = 1 / a.root.scale.y
-      animateAction(prop, p, a.kick, now)
       a.shade.visible = !p.swimming && !climbing && !p.inHeli && !p.inCableCar && !p.inApc
       a.shade.rotation.set(
         -Math.PI / 2 + (riding ? hull.pitch : 0),
@@ -2440,6 +2601,9 @@ export class ArenaView {
     this.kick *= Math.exp(-dt * 20)
     this.shake *= Math.exp(-dt * 7.5)
     this.nadeThrowAge += dt
+    this.knifeDrawAge = Math.min(9, this.knifeDrawAge + dt)
+    this.knifeSwingAge = Math.min(9, this.knifeSwingAge + dt)
+    this.knifeInspectAge = Math.min(9, this.knifeInspectAge + dt)
     const subjectBombBusy = !!(
       subject &&
       match?.bomb &&
@@ -2460,10 +2624,12 @@ export class ArenaView {
       !bwCinematic &&
       (match.phase === 'live' || match.phase === 'countdown')
     )
+    const holdingKnifeMe = !!(me && equipped(me) === KNIFE_GUN_INDEX)
     const adsFocus = !!(
       vision &&
       inHand &&
       !heldNade &&
+      !holdingKnifeMe &&
       !subjectBombBusy &&
       focus &&
       (!sniperEquipped || canScopeNow)
@@ -2749,6 +2915,7 @@ export class ArenaView {
     if (showBombKit) {
       const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
       for (const w of this.weapons) if (w) w.visible = false
+      for (const km of this.knifeModels.values()) km.visible = false
       for (const nMesh of Object.values(this.nadeModels)) nMesh.visible = false
       if (!this.bombRig) this.bombRig = buildBombViewModel(this.rig)
       if (rigPlanting) {
@@ -2785,6 +2952,7 @@ export class ArenaView {
         0.08 + Math.sin(this.bob) * 0.025 * strideSway
       )
       for (const w of this.weapons) if (w) w.visible = false
+      for (const km of this.knifeModels.values()) km.visible = false
       if (!this.nadeModels[activeNadeType]) {
         this.nadeModels[activeNadeType] = grenadeModel(this.rig, activeNadeType, true)
       }
@@ -2811,124 +2979,327 @@ export class ArenaView {
       const bombRecover = this.bombRecoverAge < 0.24 ? 1 - this.bombRecoverAge / 0.24 : 0
       const recoverT = Math.max(nadeRecover, bombRecover)
       const rigGunIdx = equipped(rigHolder)
-      const g = guns[rigGunIdx],
-        reload = rigHolder.reloadAt ? Math.max(0, Math.min(1, (rigHolder.reloadAt - now) / g.reload)) : 0
-      const dip = Math.sin(Math.PI * reload),
-        rigFocus = g.family === 'Sniper' ? 0 : this.focus,
-        weight = 1 - rigFocus
-      const { carry, sight, muzzle, yaw: carryYaw, pitch: carryPitch = 0 } = weaponPose[rigGunIdx]
-      const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
-      this.rig.position.set(
-        carry[0] * weight * aspectScale,
-        carry[1] * weight - sight * rigFocus - dip * 0.13 - recoverT * 0.18,
-        carry[2] + this.kick * 0.047
-      )
-      const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
-      const strideSway = this.moveSway * (rigHolder.crouch ? 0.45 : 1) * (0.35 + 0.65 * weight)
-      // Tactile spring-damped first-person weapon inertia reacting to mouse turn velocity
-      if (this.lastCamYaw != null) {
-        const dYaw = angleDelta(this.lastCamYaw, this.eye.rotation.y)
-        const dPitch = this.eye.rotation.x - this.lastCamPitch
-        this.aimLagX = Math.max(-0.045, Math.min(0.045, this.aimLagX + dYaw * 0.14))
-        this.aimLagY = Math.max(-0.032, Math.min(0.032, this.aimLagY + dPitch * 0.12))
-      }
-      this.lastCamYaw = this.eye.rotation.y
-      this.lastCamPitch = this.eye.rotation.x
-      const lagDecay = Math.exp(-dt * 14)
-      this.aimLagX *= lagDecay
-      this.aimLagY *= lagDecay
-      const lagAmt = 0.22 + 0.78 * weight
-      this.rig.position.x += Math.cos(this.bob) * 0.011 * strideSway - this.aimLagX * 0.34 * lagAmt
-      this.rig.position.y +=
-        Math.sin(time * 1.6) * 0.0018 -
-        (1 - raiseEase) * 0.24 +
-        Math.abs(Math.sin(this.bob)) * 0.006 * strideSway -
-        this.aimLagY * 0.28 * lagAmt
-      this.rig.rotation.set(
-        carryPitch * weight + this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42 - recoverT * 0.38 - this.aimLagY * 0.7 * lagAmt,
-        carryYaw * weight * aspectScale + dip * 0.35 - this.aimLagX * 0.95 * lagAmt,
-        -0.04 * weight - dip * 0.59 + this.aimLagX * 0.85 * lagAmt
-      )
-      if (strideSway > 0.002) {
-        this.rig.rotation.x += Math.sin(this.bob * 2) * 0.011 * strideSway
-        this.rig.rotation.y += Math.cos(this.bob) * 0.016 * strideSway
-        this.rig.rotation.z += Math.sin(this.bob) * 0.022 * strideSway
-      }
-      if (this.airborne > 0.002) {
-        const airAmt = this.airborne * (0.55 + 0.45 * weight)
-        const airVy = Math.max(-1, Math.min(1, (rigHolder.vy || 0) / 5.4))
-        this.rig.position.x += Math.sin(time * 9.2) * 0.014 * airAmt
-        this.rig.position.y += (-0.018 * airVy + Math.cos(time * 11.4) * 0.012) * airAmt
-        this.rig.rotation.x += (-0.055 * airVy + Math.sin(time * 8.6) * 0.032) * airAmt
-        this.rig.rotation.y += Math.cos(time * 7.8) * 0.038 * airAmt
-        this.rig.rotation.z += (-0.07 + Math.sin(time * 6.5) * 0.045) * airAmt
-      }
-      const wasMissing = !this.weapons[rigGunIdx]
-      const model = modelFor(this.weapons, this.rig, rigGunIdx, true)
-      if (wasMissing) applyRankFinish(this.finishId)
-      this.weapons.forEach((w, i) => (w.visible = rigGunIdx === i))
-      const support = model.userData.support
-      if (support) {
-        const stroke = sea * 5.4,
-          pull = rigHolder.swimming ? 1 - this.focus : 0
-        support.position.set(
-          -(0.32 + 0.1 * Math.cos(stroke)) * pull,
-          (-0.064 + 0.1 * Math.sin(stroke)) * pull,
-          (-0.08 - 0.18 * Math.cos(stroke)) * pull
-        )
-        support.rotation.set(-0.62 * pull, 0.58 * pull, 0.44 * pull)
-        this.rig.position.y -= 0.045 * pull
-      }
-      animateAction(model, rigHolder, this.kick, now)
-      this.flash.visible = this.kick > 0.32
-      this.flash.position.fromArray(muzzle)
-      this.flash.scale.setScalar(this.kick * (rigHolder.gun ? 0.84 : 1.05))
-      this.muzzleLight.position.set(muzzle[0], muzzle[1] + 0.03, muzzle[2] + 0.08)
-      this.muzzleLight.intensity = this.kick > 0.16 ? 5.2 * this.kick * this.kick : 0
-      // Rising translucent gunsmoke puff from the barrel
-      this.smokeAge += dt
-      if (this.smokeAge < 0.42) {
-        const s = this.smokeAge / 0.42
-        this.muzzleSmoke.visible = true
-        this.muzzleSmoke.position.set(
-          muzzle[0] + s * 0.015,
-          muzzle[1] + 0.02 + s * 0.11,
-          muzzle[2] - s * 0.06
-        )
-        this.muzzleSmoke.scale.setScalar(0.06 + s * 0.24)
-        this.muzzleSmoke.material.opacity = 0.24 * (1 - s) * (1 - s)
-      } else {
-        this.muzzleSmoke.visible = false
-      }
-      // Update zero-allocation pooled InstancedMesh brass shell casings (1 draw call!)
-      let anyShell = false
-      let dirtyShell = false
-      for (let i = 0; i < MAX_SHELLS; i++) {
-        const sh = this.shellSlots[i]
-        if (!sh.active) continue
-        dirtyShell = true
-        sh.age += dt
-        if (sh.age > 0.48) {
-          sh.active = false
-          this.shellInst.setMatrixAt(i, _zeroMat)
-          continue
+      if (rigGunIdx === KNIFE_GUN_INDEX) {
+        const activeKnifeId = sanitizeKnife(vision ? rigHolder.knife || this.knifeId : rigHolder.knife)
+        const kInfo = knifeById(activeKnifeId)
+        if (this.lastRigGunSlot !== KNIFE_SLOT || this.lastRigKnifeId !== activeKnifeId) {
+          this.triggerKnifeDraw()
+          this.lastRigGunSlot = KNIFE_SLOT
+          this.lastRigKnifeId = activeKnifeId
         }
-        anyShell = true
-        sh.vy -= 5.8 * dt
-        sh.px += sh.vx * dt
-        sh.py += sh.vy * dt
-        sh.pz += sh.vz * dt
-        sh.rx += sh.sx * dt
-        sh.ry += sh.sy * dt
-        sh.rz += sh.sz * dt
-        sparkDummy.position.set(sh.px, sh.py, sh.pz)
-        sparkDummy.rotation.set(sh.rx, sh.ry, sh.rz)
-        sparkDummy.scale.setScalar(1)
-        sparkDummy.updateMatrix()
-        this.shellInst.setMatrixAt(i, sparkDummy.matrix)
+        for (const w of this.weapons) if (w) w.visible = false
+        const kModel = this.ensureKnifeViewModel(activeKnifeId)
+        for (const [kid, km] of this.knifeModels) km.visible = kid === activeKnifeId
+
+        const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
+        const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
+        const strideSway = this.moveSway * (rigHolder.crouch ? 0.45 : 1)
+        if (this.lastCamYaw != null) {
+          const dYaw = angleDelta(this.lastCamYaw, this.eye.rotation.y)
+          const dPitch = this.eye.rotation.x - this.lastCamPitch
+          this.aimLagX = Math.max(-0.055, Math.min(0.055, this.aimLagX + dYaw * 0.16))
+          this.aimLagY = Math.max(-0.04, Math.min(0.04, this.aimLagY + dPitch * 0.14))
+        }
+        this.lastCamYaw = this.eye.rotation.y
+        this.lastCamPitch = this.eye.rotation.x
+        const lagDecay = Math.exp(-dt * 14)
+        this.aimLagX *= lagDecay
+        this.aimLagY *= lagDecay
+
+        // Base knife carry pose: angled cleanly inward so blade silhouette & metallic skin gleam in light
+        let px = 0.215 * aspectScale + Math.cos(this.bob) * 0.018 * strideSway - this.aimLagX * 0.42
+        let py =
+          -0.168 +
+          Math.sin(time * 2.1) * 0.0032 -
+          (1 - raiseEase) * 0.22 -
+          recoverT * 0.18 +
+          Math.abs(Math.sin(this.bob)) * 0.012 * strideSway -
+          this.aimLagY * 0.34
+        let pz = -0.375 - strideSway * 0.024
+        let rx = 0.09 - (1 - raiseEase) * 0.44 - recoverT * 0.38 - this.aimLagY * 0.85
+        let ry = 0.34 - this.aimLagX * 1.15
+        let rz = 0.14 + this.aimLagX * 0.95
+
+        if (strideSway > 0.002) {
+          rx += Math.sin(this.bob * 2) * 0.022 * strideSway - 0.05 * strideSway
+          ry += Math.cos(this.bob) * 0.036 * strideSway
+          rz += Math.sin(this.bob) * 0.048 * strideSway
+        }
+        if (this.airborne > 0.002) {
+          const airVy = Math.max(-1, Math.min(1, (rigHolder.vy || 0) / 5.4))
+          py += -0.022 * airVy * this.airborne
+          rx += -0.065 * airVy * this.airborne
+          rz += -0.085 * this.airborne
+        }
+
+        // Signature per-knife animated sub-parts (blade spin pivot, butterfly split handles, off-hand)
+        const bladePivot = kModel.getObjectByName('KnifeBladePivot')
+        const safeH = kModel.getObjectByName('SafeHandle')
+        const biteH = kModel.getObjectByName('BiteHandle')
+        const leftHand = kModel.getObjectByName('KnifeLeftHand')
+        const baseBladeRx = kInfo.gripStyle === 'reverse' ? 0.08 : 0.14
+        const baseBladeRy = kInfo.gripStyle === 'reverse' ? 0.12 : 0.1
+        const baseBladeRz = kInfo.gripStyle === 'reverse' ? -0.16 : -0.18
+        let bRx = baseBladeRx
+        let bRy = baseBladeRy
+        let bRz = baseBladeRz
+        let sFan = 0.015
+        let bFan = -0.015
+        let lOx = 0,
+          lOy = 0,
+          lOz = 0
+
+        // 1. Draw / Unsheathe Flourish (0..0.44s)
+        const drawDur = 0.44
+        if (this.knifeDrawAge < drawDur) {
+          const u = this.knifeDrawAge / drawDur
+          const ease = 1 - Math.pow(1 - u, 3)
+          const inv = 1 - ease
+          py -= inv * 0.24
+          pz += inv * 0.11
+          rx -= inv * 0.62
+          rz -= inv * 0.48
+          if (kInfo.inspectStyle === 'karambit') {
+            // Iconic 360-degree Karambit finger-ring spin on draw!
+            bRx += inv * Math.PI * 2
+          } else if (kInfo.inspectStyle === 'butterfly') {
+            // Iconic Balisong butterfly handle fan open & snap shut!
+            const fan = Math.sin(u * Math.PI)
+            sFan = 0.015 + fan * 1.48
+            bFan = -0.015 - fan * 1.48
+            bRy += Math.sin(u * Math.PI * 2) * 0.52 * inv
+          } else if (kInfo.inspectStyle === 'kunai') {
+            bRz += inv * Math.PI * 2
+          } else if (kInfo.inspectStyle === 'stiletto') {
+            // Rapid switchblade snap flick!
+            const snap = u < 0.35 ? 0 : Math.min(1, (u - 0.35) / 0.25)
+            bRx += (1 - snap) * -1.4
+          } else {
+            bRy += Math.sin(u * Math.PI) * 0.45
+          }
+        }
+
+        // 2. Quick Slash (alternating diagonal sweeps) & Heavy Stab (windup -> lunge plunge!)
+        if (this.knifeSwingAge < this.knifeSwingDur) {
+          const u = this.knifeSwingAge / this.knifeSwingDur
+          if (this.knifeSwingHeavy) {
+            if (u < 0.28) {
+              // Dramatic coil pullback
+              const w = Math.sin((u / 0.28) * Math.PI * 0.5)
+              px += 0.055 * w
+              py += 0.068 * w
+              pz += 0.095 * w
+              rx += 0.46 * w
+              ry -= 0.26 * w
+              rz -= 0.22 * w
+              lOx -= 0.03 * w
+              lOz += 0.04 * w
+            } else if (u < 0.58) {
+              // Explosive forward thrust plunge!
+              const t = (u - 0.28) / 0.3
+              const lunge = Math.sin(t * Math.PI * 0.5)
+              px += 0.055 * (1 - lunge) - 0.125 * lunge
+              py += 0.068 * (1 - lunge) - 0.025 * lunge
+              pz += 0.095 * (1 - lunge) - 0.23 * lunge
+              rx += 0.46 * (1 - lunge) - 0.58 * lunge
+              ry += -0.26 * (1 - lunge) + 0.42 * lunge
+              rz += -0.22 * (1 - lunge) + 0.62 * lunge
+              lOx += 0.05 * lunge
+              lOz += 0.06 * lunge
+            } else {
+              // Smooth recovery back to combat ready
+              const rec = 1 - (u - 0.58) / 0.42
+              const e = rec * rec
+              px -= 0.125 * e
+              py -= 0.025 * e
+              pz -= 0.23 * e
+              rx -= 0.58 * e
+              ry += 0.42 * e
+              rz += 0.62 * e
+            }
+          } else {
+            // Crisp alternating diagonal slash sweep
+            const s = this.knifeSwingSide
+            const arc = Math.sin(u * Math.PI)
+            const sweep = Math.sin((u - 0.12) * Math.PI * 1.15)
+            px -= (0.19 * arc + 0.05 * sweep) * (s > 0 ? 1 : 0.65)
+            py += (0.045 - 0.095 * u) * arc * s
+            pz -= 0.145 * arc
+            rx -= 0.34 * arc
+            ry += (0.78 * s) * arc
+            rz += (0.95 * s) * arc
+            bRz += (0.38 * s) * arc
+            lOx -= 0.03 * arc
+          }
+        } else if (this.knifeInspectAge < this.knifeInspectDur) {
+          // 3. Signature Inspect Flourish (admire both sides of the blade & skin up close!)
+          const u = this.knifeInspectAge / this.knifeInspectDur
+          const env = u < 0.18 ? u / 0.18 : u > 0.8 ? (1 - u) / 0.2 : 1
+          const ease = env * env * (3 - 2 * env)
+          px -= 0.14 * ease
+          py += 0.068 * ease
+          pz += 0.062 * ease
+          rx += 0.18 * ease + Math.sin(u * Math.PI * 2) * 0.12 * ease
+          ry += 0.88 * ease + Math.sin(u * Math.PI * 2) * 0.42 * ease
+          rz += -0.35 * ease + Math.cos(u * Math.PI * 2) * 0.22 * ease
+          lOx += 0.06 * ease
+          lOy += 0.035 * ease
+          if (kInfo.inspectStyle === 'karambit') {
+            bRx += u * Math.PI * 4 * ease
+          } else if (kInfo.inspectStyle === 'butterfly') {
+            const flip = Math.abs(Math.sin(u * Math.PI * 3))
+            sFan = 0.015 + flip * 1.55 * ease
+            bFan = -0.015 - flip * 1.55 * ease
+            bRy += Math.sin(u * Math.PI * 3) * 0.72 * ease
+          } else if (kInfo.inspectStyle === 'kunai') {
+            bRz += u * Math.PI * 4 * ease
+          } else if (kInfo.inspectStyle === 'tanto') {
+            bRy += Math.sin(u * Math.PI * 2) * 0.55 * ease
+          } else {
+            bRz += Math.sin(u * Math.PI * 2) * 0.52 * ease
+          }
+        }
+
+        this.rig.position.set(px, py, pz)
+        this.rig.rotation.set(rx, ry, rz)
+        if (bladePivot) bladePivot.rotation.set(bRx, bRy, bRz)
+        if (safeH) safeH.rotation.x = sFan
+        if (biteH) biteH.rotation.x = bFan
+        if (leftHand) {
+          leftHand.position.set(
+            -0.34 + lOx - Math.cos(this.bob) * 0.014 * strideSway,
+            -0.115 + lOy + Math.abs(Math.sin(this.bob)) * 0.012 * strideSway,
+            0.055 + lOz
+          )
+        }
+        this.flash.visible = false
+        this.muzzleSmoke.visible = false
+        this.muzzleLight.intensity = 0
+        this.shellInst.visible = false
+      } else {
+        this.lastRigGunSlot = rigHolder.gun
+        for (const km of this.knifeModels.values()) km.visible = false
+        const g = guns[rigGunIdx],
+          reload = rigHolder.reloadAt ? Math.max(0, Math.min(1, (rigHolder.reloadAt - now) / g.reload)) : 0
+        const dip = Math.sin(Math.PI * reload),
+          rigFocus = g.family === 'Sniper' ? 0 : this.focus,
+          weight = 1 - rigFocus
+        const { carry, sight, muzzle, yaw: carryYaw, pitch: carryPitch = 0 } = weaponPose[rigGunIdx]
+        const aspectScale = Math.min(1, this.handEye.aspect / 1.4)
+        this.rig.position.set(
+          carry[0] * weight * aspectScale,
+          carry[1] * weight - sight * rigFocus - dip * 0.13 - recoverT * 0.18,
+          carry[2] + this.kick * 0.047
+        )
+        const raiseEase = alpineWeaponRaise < 1 ? 1 - Math.pow(1 - alpineWeaponRaise, 3) : 1
+        const strideSway = this.moveSway * (rigHolder.crouch ? 0.45 : 1) * (0.35 + 0.65 * weight)
+        // Tactile spring-damped first-person weapon inertia reacting to mouse turn velocity
+        if (this.lastCamYaw != null) {
+          const dYaw = angleDelta(this.lastCamYaw, this.eye.rotation.y)
+          const dPitch = this.eye.rotation.x - this.lastCamPitch
+          this.aimLagX = Math.max(-0.045, Math.min(0.045, this.aimLagX + dYaw * 0.14))
+          this.aimLagY = Math.max(-0.032, Math.min(0.032, this.aimLagY + dPitch * 0.12))
+        }
+        this.lastCamYaw = this.eye.rotation.y
+        this.lastCamPitch = this.eye.rotation.x
+        const lagDecay = Math.exp(-dt * 14)
+        this.aimLagX *= lagDecay
+        this.aimLagY *= lagDecay
+        const lagAmt = 0.22 + 0.78 * weight
+        this.rig.position.x += Math.cos(this.bob) * 0.011 * strideSway - this.aimLagX * 0.34 * lagAmt
+        this.rig.position.y +=
+          Math.sin(time * 1.6) * 0.0018 -
+          (1 - raiseEase) * 0.24 +
+          Math.abs(Math.sin(this.bob)) * 0.006 * strideSway -
+          this.aimLagY * 0.28 * lagAmt
+        this.rig.rotation.set(
+          carryPitch * weight + this.kick * 0.077 - dip * 0.45 - (1 - raiseEase) * 0.42 - recoverT * 0.38 - this.aimLagY * 0.7 * lagAmt,
+          carryYaw * weight * aspectScale + dip * 0.35 - this.aimLagX * 0.95 * lagAmt,
+          -0.04 * weight - dip * 0.59 + this.aimLagX * 0.85 * lagAmt
+        )
+        if (strideSway > 0.002) {
+          this.rig.rotation.x += Math.sin(this.bob * 2) * 0.011 * strideSway
+          this.rig.rotation.y += Math.cos(this.bob) * 0.016 * strideSway
+          this.rig.rotation.z += Math.sin(this.bob) * 0.022 * strideSway
+        }
+        if (this.airborne > 0.002) {
+          const airAmt = this.airborne * (0.55 + 0.45 * weight)
+          const airVy = Math.max(-1, Math.min(1, (rigHolder.vy || 0) / 5.4))
+          this.rig.position.x += Math.sin(time * 9.2) * 0.014 * airAmt
+          this.rig.position.y += (-0.018 * airVy + Math.cos(time * 11.4) * 0.012) * airAmt
+          this.rig.rotation.x += (-0.055 * airVy + Math.sin(time * 8.6) * 0.032) * airAmt
+          this.rig.rotation.y += Math.cos(time * 7.8) * 0.038 * airAmt
+          this.rig.rotation.z += (-0.07 + Math.sin(time * 6.5) * 0.045) * airAmt
+        }
+        const wasMissing = !this.weapons[rigGunIdx]
+        const model = modelFor(this.weapons, this.rig, rigGunIdx, true)
+        if (wasMissing) applyRankFinish(this.finishId)
+        this.weapons.forEach((w, i) => {
+          if (w) w.visible = rigGunIdx === i
+        })
+        const support = model.userData.support
+        if (support) {
+          const stroke = sea * 5.4,
+            pull = rigHolder.swimming ? 1 - this.focus : 0
+          support.position.set(
+            -(0.32 + 0.1 * Math.cos(stroke)) * pull,
+            (-0.064 + 0.1 * Math.sin(stroke)) * pull,
+            (-0.08 - 0.18 * Math.cos(stroke)) * pull
+          )
+          support.rotation.set(-0.62 * pull, 0.58 * pull, 0.44 * pull)
+          this.rig.position.y -= 0.045 * pull
+        }
+        animateAction(model, rigHolder, this.kick, now)
+        this.flash.visible = this.kick > 0.32
+        this.flash.position.fromArray(muzzle)
+        this.flash.scale.setScalar(this.kick * (rigHolder.gun ? 0.84 : 1.05))
+        this.muzzleLight.position.set(muzzle[0], muzzle[1] + 0.03, muzzle[2] + 0.08)
+        this.muzzleLight.intensity = this.kick > 0.16 ? 5.2 * this.kick * this.kick : 0
+        // Rising translucent gunsmoke puff from the barrel
+        this.smokeAge += dt
+        if (this.smokeAge < 0.42) {
+          const s = this.smokeAge / 0.42
+          this.muzzleSmoke.visible = true
+          this.muzzleSmoke.position.set(
+            muzzle[0] + s * 0.015,
+            muzzle[1] + 0.02 + s * 0.11,
+            muzzle[2] - s * 0.06
+          )
+          this.muzzleSmoke.scale.setScalar(0.06 + s * 0.24)
+          this.muzzleSmoke.material.opacity = 0.24 * (1 - s) * (1 - s)
+        } else {
+          this.muzzleSmoke.visible = false
+        }
+        // Update zero-allocation pooled InstancedMesh brass shell casings (1 draw call!)
+        let anyShell = false
+        let dirtyShell = false
+        for (let i = 0; i < MAX_SHELLS; i++) {
+          const sh = this.shellSlots[i]
+          if (!sh.active) continue
+          dirtyShell = true
+          sh.age += dt
+          if (sh.age > 0.48) {
+            sh.active = false
+            this.shellInst.setMatrixAt(i, _zeroMat)
+            continue
+          }
+          anyShell = true
+          sh.vy -= 5.8 * dt
+          sh.px += sh.vx * dt
+          sh.py += sh.vy * dt
+          sh.pz += sh.vz * dt
+          sh.rx += sh.sx * dt
+          sh.ry += sh.sy * dt
+          sh.rz += sh.sz * dt
+          sparkDummy.position.set(sh.px, sh.py, sh.pz)
+          sparkDummy.rotation.set(sh.rx, sh.ry, sh.rz)
+          sparkDummy.scale.setScalar(1)
+          sparkDummy.updateMatrix()
+          this.shellInst.setMatrixAt(i, sparkDummy.matrix)
+        }
+        this.shellInst.visible = anyShell
+        if (dirtyShell) this.shellInst.instanceMatrix.needsUpdate = true
       }
-      this.shellInst.visible = anyShell
-      if (dirtyShell) this.shellInst.instanceMatrix.needsUpdate = true
     } else {
       if (this.bombRig) this.bombRig.update(null, 0, time)
       this.muzzleLight.intensity = 0
@@ -3139,20 +3510,28 @@ export class ArenaView {
     if (marketPreview?.canvas) {
       const studio = this.studio()
       if (marketPreview.paintThumbs && marketPreview.thumbContainer) {
-        studio.paintThumbnails(
-          marketPreview.thumbContainer,
-          marketPreview.thumbFinish || this.finishId,
-          this.finishId
+        if (marketPreview.knifeOnlyThumbs) {
+          studio.paintKnifeThumbnails(marketPreview.thumbContainer)
+        } else {
+          studio.paintThumbnails(
+            marketPreview.thumbContainer,
+            marketPreview.thumbFinish || this.finishId,
+            this.finishId
+          )
+        }
+      }
+      if (marketPreview.knife) {
+        studio.renderKnifeStage(marketPreview.canvas, marketPreview.knife, time, dt)
+      } else {
+        studio.renderStage(
+          marketPreview.canvas,
+          marketPreview.gun,
+          marketPreview.finish || this.finishId,
+          this.finishId,
+          time,
+          dt
         )
       }
-      studio.renderStage(
-        marketPreview.canvas,
-        marketPreview.gun,
-        marketPreview.finish || this.finishId,
-        this.finishId,
-        time,
-        dt
-      )
     }
 
     this.postQuad.material = this.finishMat

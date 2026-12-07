@@ -13,7 +13,8 @@ export const weaponPose = [
   { yaw: 0.02, pitch: 0.014, muzzle: [0, 0.019, -0.595], sight: 0.116, carry: [0.224, -0.174, -0.58] },
   { yaw: 0.018, pitch: 0.012, muzzle: [0, 0.019, -0.526], sight: 0.067, carry: [0.207, -0.153, -0.56] },
   { yaw: 0.019, pitch: 0.011, muzzle: [0, 0.025, -0.66], sight: 0.121, carry: [0.213, -0.155, -0.57] },
-  { yaw: 0.02, pitch: 0.013, muzzle: [0, 0.025, -0.79], sight: 0.135, carry: [0.225, -0.174, -0.58] }
+  { yaw: 0.02, pitch: 0.013, muzzle: [0, 0.025, -0.79], sight: 0.135, carry: [0.225, -0.174, -0.58] },
+  { yaw: -0.06, pitch: 0.04, muzzle: [0, 0.03, -0.28], sight: 0.06, carry: [0.205, -0.165, -0.44] }
 ]
 
 function mesh(parent, geometry, finish, x = 0, y = 0, z = 0) {

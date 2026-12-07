@@ -200,6 +200,9 @@ function dockReflections() {
 }
 
 function opticGlass() {
+  if (typeof document === 'undefined') {
+    return new T.MeshBasicMaterial({ color: 0x409ea2, transparent: true, opacity: 0.25, depthWrite: false })
+  }
   const c = document.createElement('canvas')
   c.width = c.height = 128
   const ctx = c.getContext('2d')
