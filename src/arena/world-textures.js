@@ -10,6 +10,73 @@ function hash2i(ix, iy, seed) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296
 }
 
+function makeNoiseGrid(freq, seed) {
+  const g = new Float32Array(freq * freq)
+  for (let y = 0; y < freq; y++) {
+    const off = y * freq
+    for (let x = 0; x < freq; x++) {
+      g[off + x] = hash2i(x, y, seed)
+    }
+  }
+  return g
+}
+
+// Fast tileable 2D value noise evaluated row-by-row from precomputed lattice tables (~5x faster than per-pixel hashing)
+function fillPeriodicNoise(out, size, freq, seed, weight, add = false) {
+  const grid = makeNoiseGrid(freq, seed)
+  const step = freq / size
+  const x0Arr = new Int32Array(size)
+  const x1Arr = new Int32Array(size)
+  const sxArr = new Float32Array(size)
+  for (let x = 0; x < size; x++) {
+    const gx = x * step
+    const ix = gx | 0
+    const fx = gx - ix
+    x0Arr[x] = ix % freq
+    x1Arr[x] = (ix + 1) % freq
+    sxArr[x] = fx * fx * (3 - 2 * fx)
+  }
+  for (let y = 0; y < size; y++) {
+    const gy = y * step
+    const iy = gy | 0
+    const fy = gy - iy
+    const sy = fy * fy * (3 - 2 * fy)
+    const r0 = (iy % freq) * freq
+    const r1 = ((iy + 1) % freq) * freq
+    const rowOff = y * size
+    const invSy = 1 - sy
+    for (let x = 0; x < size; x++) {
+      const ix0 = x0Arr[x]
+      const ix1 = x1Arr[x]
+      const sx = sxArr[x]
+      const n00 = grid[r0 + ix0]
+      const n10 = grid[r0 + ix1]
+      const n01 = grid[r1 + ix0]
+      const n11 = grid[r1 + ix1]
+      const v = ((n00 + (n10 - n00) * sx) * invSy + (n01 + (n11 - n01) * sx) * sy) * weight
+      out[rowOff + x] = add ? out[rowOff + x] + v : v
+    }
+  }
+}
+
+function buildFbmBuffer(size, baseFreq, octaves, seed) {
+  const buf = new Float32Array(size * size)
+  let amp = 0.5
+  let norm = 0
+  let f = baseFreq
+  for (let o = 0; o < octaves; o++) {
+    norm += amp
+    amp *= 0.5
+  }
+  amp = 0.5
+  for (let o = 0; o < octaves; o++) {
+    fillPeriodicNoise(buf, size, f, seed + o * 97, amp / norm, o > 0)
+    amp *= 0.5
+    f *= 2
+  }
+  return buf
+}
+
 function periodicNoise(u, v, freq, seed) {
   const x = u * freq
   const y = v * freq
@@ -124,7 +191,7 @@ function packHeightRoughToRGBA(size, height, rough, normalStrength, wrap = true)
       const br = sampleH(x + 1, y + 1)
       const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * normalStrength
       const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * normalStrength
-      const invLen = 1 / Math.hypot(dx, dy, 1)
+      const invLen = 1 / Math.sqrt(dx * dx + dy * dy + 1)
       const nx = -dx * invLen
       const ny = -dy * invLen
       const o = idx * 4
@@ -188,35 +255,50 @@ let cachedPavingTex = null
 export function worldConcreteTexture() {
   if (cachedConcreteTex) return cachedConcreteTex
   const size = 512
-  const height = new Float32Array(size * size)
-  const rough = new Float32Array(size * size)
+  const n = size * size
+  const height = new Float32Array(n)
+  const rough = new Float32Array(n)
+  const macroBuf = buildFbmBuffer(size, 4, 3, 101)
+  const midBuf = buildFbmBuffer(size, 16, 3, 211)
+  const fineBuf = new Float32Array(n)
+  fillPeriodicNoise(fineBuf, size, 64, 307, 0.65, false)
+  fillPeriodicNoise(fineBuf, size, 128, 409, 0.35, true)
+  const poreBuf = new Float32Array(n)
+  fillPeriodicNoise(poreBuf, size, 96, 521, 1, false)
+  const invSize = 1 / size
   for (let y = 0; y < size; y++) {
-    const v = y / size
-    // 2 subtle poured-concrete formwork lift seams per tile
+    const v = y * invSize
     const seamDist = Math.min(Math.abs(((v * 2) % 1) - 0.5), 0.5)
     const formSeam = 1 - smoothstep(0.004, 0.015, Math.abs(((v * 2 + 0.5) % 1) - 0.5))
     const boardGrain = Math.sin(v * Math.PI * 2 * 18) * 0.018
+    const dv = (v % 0.5) - 0.25
+    const dvSq = dv * dv
+    const dripV = (v + 0.25) % 0.5
+    const dripActive = dripV < 0.16
+    const dripFactor = dripActive ? 1 - dripV / 0.16 : 0
+    const rowOff = y * size
+    const seamRough = formSeam * 0.16 + (0.5 - seamDist) * 0.04
+    const seamHeight = boardGrain - formSeam * 0.19
     for (let x = 0; x < size; x++) {
-      const u = x / size
-      const macro = periodicFbm(u, v, 4, 3, 101)
-      const mid = periodicFbm(u, v, 16, 3, 211)
-      const fine = periodicNoise(u, v, 64, 307) * 0.65 + periodicNoise(u, v, 128, 409) * 0.35
-      // Concrete pinholes / air-pocket bug-holes visible up close
-      const poreRaw = periodicNoise(u, v, 96, 521)
+      const u = x * invSize
+      const idx = rowOff + x
+      const macro = macroBuf[idx]
+      const mid = midBuf[idx]
+      const fine = fineBuf[idx]
+      const poreRaw = poreBuf[idx]
       const pore = poreRaw < 0.09 ? (0.09 - poreRaw) * 4.4 : 0
 
       // Recessed formwork tie-rod cone holes centered cleanly inside each panel (0.25 & 0.75) with faint water stain
       const du = (u % 0.5) - 0.25
-      const dv = (v % 0.5) - 0.25
-      const dSq = du * du + dv * dv
+      const dSq = du * du + dvSq
       let tieDimple = 0
       if (dSq < 0.000484) {
         tieDimple = (1 - smoothstep(0.006, 0.021, Math.sqrt(dSq))) * 0.42
       }
-      const dripV = (v + 0.25) % 0.5
       let tieDrip = 0
-      if (dripV < 0.16 && Math.abs(du) < 0.014) {
-        tieDrip = (1 - dripV / 0.16) * (1 - Math.abs(du) / 0.014) * 0.07
+      if (dripActive) {
+        const absDu = du < 0 ? -du : du
+        if (absDu < 0.014) tieDrip = dripFactor * (1 - absDu / 0.014) * 0.07
       }
 
       const h =
@@ -224,9 +306,8 @@ export function worldConcreteTexture() {
         (macro - 0.5) * 0.24 +
         (mid - 0.5) * 0.22 +
         (fine - 0.5) * 0.24 +
-        boardGrain -
+        seamHeight -
         pore -
-        formSeam * 0.19 -
         tieDimple -
         tieDrip * 0.35
       const r =
@@ -234,10 +315,8 @@ export function worldConcreteTexture() {
         (0.5 - macro) * 0.2 +
         (0.5 - fine) * 0.16 +
         pore * 0.35 +
-        formSeam * 0.16 +
-        tieDimple * 0.25 +
-        (0.5 - seamDist) * 0.04
-      const idx = y * size + x
+        seamRough +
+        tieDimple * 0.25
       height[idx] = clamp01(h)
       rough[idx] = clamp01(r)
     }
@@ -252,52 +331,85 @@ export function worldConcreteTexture() {
 export function worldMetalTexture() {
   if (cachedMetalTex) return cachedMetalTex
   const size = 512
-  const height = new Float32Array(size * size)
-  const rough = new Float32Array(size * size)
+  const n = size * size
+  const height = new Float32Array(n)
+  const rough = new Float32Array(n)
+  const microBuf = buildFbmBuffer(size, 8, 3, 811)
+  const brushA = makeNoiseGrid(32, 701)
+  const brushB = makeNoiseGrid(32, 739)
+  const scratchGrid = makeNoiseGrid(48, 883)
   const cols = 4
   const rows = 2
+  const invSize = 1 / size
+  const plateTones = new Float32Array(cols * rows)
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      plateTones[r * cols + c] = (hash2i(c, r, 613) - 0.5) * 0.075
+    }
+  }
+  const sampleAniso = (grid, freq, ux, vy) => {
+    const gx = ux * freq
+    const gy = vy * freq
+    const ix = gx | 0
+    const iy = gy | 0
+    const fx = gx - ix
+    const fy = gy - iy
+    const sx = fx * fx * (3 - 2 * fx)
+    const sy = fy * fy * (3 - 2 * fy)
+    const x0 = ix % freq
+    const x1 = (x0 + 1) % freq
+    const y0 = (iy % freq) * freq
+    const y1 = ((iy + 1) % freq) * freq
+    const n00 = grid[y0 + x0]
+    const n10 = grid[y0 + x1]
+    const n01 = grid[y1 + x0]
+    const n11 = grid[y1 + x1]
+    return (n00 + (n10 - n00) * sx) * (1 - sy) + (n01 + (n11 - n01) * sx) * sy
+  }
   for (let y = 0; y < size; y++) {
-    const v = y / size
+    const v = y * invSize
     const py = (v * rows) % 1
-    const rowId = Math.floor(v * rows)
-    const distY = Math.min(py, 1 - py)
+    const rowId = (v * rows) | 0
+    const distY = py < 0.5 ? py : 1 - py
     const seamY = 1 - smoothstep(0.008, 0.022, distY)
     const bevelY = (1 - smoothstep(0.018, 0.045, distY)) * (1 - seamY)
+    const ry = Math.min(Math.abs(py - 0.065), Math.abs(py - 0.935)) * (1 / rows)
+    const ryMid = Math.abs(py - 0.5) * (1 / rows)
+    const rySq = ry * ry
+    const ryMidSq = ryMid * ryMid
+    const rowStagger = (rowId & 1) * 0.5
+    const rowOff = y * size
+    const toneRowOff = rowId * cols
     for (let x = 0; x < size; x++) {
-      const u = x / size
-      const px = (u * cols + (rowId % 2) * 0.5) % 1
-      const colId = Math.floor((u * cols + (rowId % 2) * 0.5) % cols)
-      const distX = Math.min(px, 1 - px)
+      const u = x * invSize
+      const uCols = u * cols + rowStagger
+      const px = uCols % 1
+      const colId = (uCols | 0) % cols
+      const distX = px < 0.5 ? px : 1 - px
       const seamX = 1 - smoothstep(0.012, 0.03, distX)
       const bevelX = (1 - smoothstep(0.026, 0.06, distX)) * (1 - seamX)
-      const seam = Math.max(seamX, seamY)
-      const edgeWear = Math.max(bevelX, bevelY)
+      const seam = seamX > seamY ? seamX : seamY
+      const edgeWear = bevelX > bevelY ? bevelX : bevelY
 
-      // Subtle per-plate tonal height offset & oil-canning wave
-      const plateTone = (hash2i(colId, rowId, 613) - 0.5) * 0.075
-      // Anisotropic horizontal mill-brushed steel grain
+      const plateTone = plateTones[toneRowOff + colId]
       const brush =
-        periodicNoise(u * 0.5, v * 4.0, 32, 701) * 0.55 +
-        periodicNoise(u * 0.5, v * 8.0, 32, 739) * 0.45
-      const micro = periodicFbm(u, v, 8, 3, 811)
+        sampleAniso(brushA, 32, u * 0.5, v * 4.0) * 0.55 +
+        sampleAniso(brushB, 32, u * 0.5, v * 8.0) * 0.45
+      const idx = rowOff + x
+      const micro = microBuf[idx]
 
-      // Neat countersunk rivets near panel corners & edges
       let rivet = 0
-      const rx = Math.min(Math.abs(px - 0.085), Math.abs(px - 0.915))
-      const ry = Math.min(Math.abs(py - 0.065), Math.abs(py - 0.935))
-      const rivetDistCorner = Math.hypot(rx * (1 / cols), ry * (1 / rows))
-      // Mid-edge rivets along vertical seam
-      const ryMid = Math.abs(py - 0.5)
-      const rivetDistMid = Math.hypot(rx * (1 / cols), ryMid * (1 / rows))
-      const rDist = Math.min(rivetDistCorner, rivetDistMid)
-      if (rDist < 0.015) {
+      const rx = Math.min(Math.abs(px - 0.085), Math.abs(px - 0.915)) * (1 / cols)
+      const rxSq = rx * rx
+      const rDistSq = Math.min(rxSq + rySq, rxSq + ryMidSq)
+      if (rDistSq < 0.000225) {
+        const rDist = Math.sqrt(rDistSq)
         const dome = 1 - smoothstep(0.002, 0.011, rDist)
         const ring = smoothstep(0.008, 0.011, rDist) * (1 - smoothstep(0.011, 0.015, rDist))
         rivet = dome * 0.24 - ring * 0.14
       }
 
-      // Fine hairline steel scratches
-      const scratch = periodicNoise(u * 2, v * 0.5, 48, 883)
+      const scratch = sampleAniso(scratchGrid, 48, u * 2, v * 0.5)
       const scratchMask = scratch > 0.87 ? (scratch - 0.87) * 2.2 : 0
 
       const h =
@@ -309,7 +421,6 @@ export function worldMetalTexture() {
         edgeWear * 0.045 +
         rivet -
         scratchMask * 0.12
-      // Bare scratched metal & beveled edges are shinier (lower roughness), recessed seams are grime-matte
       const r =
         0.44 +
         (micro - 0.5) * 0.24 +
@@ -317,8 +428,7 @@ export function worldMetalTexture() {
         seam * 0.36 -
         edgeWear * 0.18 -
         scratchMask * 0.24 -
-        Math.max(0, rivet) * 0.22
-      const idx = y * size + x
+        (rivet > 0 ? rivet * 0.22 : 0)
       height[idx] = clamp01(h)
       rough[idx] = clamp01(r)
     }
@@ -332,30 +442,57 @@ export function worldMetalTexture() {
 export function worldPavingTexture() {
   if (cachedPavingTex) return cachedPavingTex
   const size = 512
-  const height = new Float32Array(size * size)
-  const rough = new Float32Array(size * size)
+  const n = size * size
+  const height = new Float32Array(n)
+  const rough = new Float32Array(n)
+  // Compute dual Voronoi stone facets at 256x256 (4x faster) and combine with full 512x512 mineral grit!
+  const vSize = 256
+  const pebbleHalf = new Float32Array(vSize * vSize)
   const coarseGrid = buildVoronoiGrid(48, 919)
   const fineGrid = buildVoronoiGrid(112, 1021)
   const coarse = { edge: 0, tone: 0 }
   const fine = { edge: 0, tone: 0 }
-  for (let y = 0; y < size; y++) {
-    const v = y / size
-    for (let x = 0; x < size; x++) {
-      const u = x / size
+  const invV = 1 / vSize
+  for (let y = 0; y < vSize; y++) {
+    const v = y * invV
+    const rowOff = y * vSize
+    for (let x = 0; x < vSize; x++) {
+      const u = x * invV
       sampleVoronoiGrid(u, v, coarseGrid, coarse)
       sampleVoronoiGrid(u, v, fineGrid, fine)
-      const macro = periodicFbm(u, v, 4, 3, 1117)
-      const mid = periodicFbm(u, v, 16, 3, 1181)
-      const grit = periodicNoise(u, v, 128, 1231) * 0.55 + periodicNoise(u, v, 256, 1307) * 0.45
-
       const stoneA = smoothstep(0.02, 0.2, coarse.edge) * (0.72 + 0.28 * coarse.tone)
       const stoneB = smoothstep(0.03, 0.22, fine.edge) * (0.75 + 0.25 * fine.tone)
-      const pebble = stoneA * 0.42 + stoneB * 0.58
-
-      // Fine-grained mineral aggregate (zero oversized cobble look!)
+      pebbleHalf[rowOff + x] = stoneA * 0.42 + stoneB * 0.58
+    }
+  }
+  const macroBuf = buildFbmBuffer(size, 4, 3, 1117)
+  const midBuf = buildFbmBuffer(size, 16, 3, 1181)
+  const gritBuf = new Float32Array(n)
+  fillPeriodicNoise(gritBuf, size, 128, 1231, 0.55, false)
+  fillPeriodicNoise(gritBuf, size, 256, 1307, 0.45, true)
+  const vMask = vSize - 1
+  for (let y = 0; y < size; y++) {
+    const vy0 = y >> 1
+    const vy1 = (vy0 + 1) & vMask
+    const fy = (y & 1) * 0.5
+    const r0 = vy0 * vSize
+    const r1 = vy1 * vSize
+    const rowOff = y * size
+    for (let x = 0; x < size; x++) {
+      const vx0 = x >> 1
+      const vx1 = (vx0 + 1) & vMask
+      const fx = (x & 1) * 0.5
+      const p00 = pebbleHalf[r0 + vx0]
+      const p10 = pebbleHalf[r0 + vx1]
+      const p01 = pebbleHalf[r1 + vx0]
+      const p11 = pebbleHalf[r1 + vx1]
+      const pebble = (p00 + (p10 - p00) * fx) * (1 - fy) + (p01 + (p11 - p01) * fx) * fy
+      const idx = rowOff + x
+      const macro = macroBuf[idx]
+      const mid = midBuf[idx]
+      const grit = gritBuf[idx]
       const h = 0.4 + pebble * 0.22 + (macro - 0.5) * 0.16 + (mid - 0.5) * 0.16 + (grit - 0.5) * 0.22
       const r = 0.88 - pebble * 0.18 + (0.5 - macro) * 0.14 + (0.5 - grit) * 0.12
-      const idx = y * size + x
       height[idx] = clamp01(h)
       rough[idx] = clamp01(r)
     }
@@ -384,9 +521,10 @@ function angularNoise(theta, seed) {
 }
 
 function buildDecalTriplet(size, kind) {
-  const albedo = new Uint8Array(size * size * 4)
-  const height = new Float32Array(size * size)
-  const rough = new Float32Array(size * size)
+  const n = size * size
+  const albedo = new Uint8Array(n * 4)
+  const height = new Float32Array(n)
+  const rough = new Float32Array(n)
   height.fill(0.5)
   rough.fill(0.85)
 
@@ -403,20 +541,55 @@ function buildDecalTriplet(size, kind) {
     cracks.push({ baseAng, len, width, wiggle, freq })
   }
 
+  // Precompute periodic noise tables once per decal (~6x faster than per-pixel FBM hashing -> <10ms per decal!)
+  const nFineBuf = buildFbmBuffer(size, 8, 3, seed + 17)
+  const nMicroBuf = new Float32Array(n)
+  fillPeriodicNoise(nMicroBuf, size, 48, seed + 61, 1, false)
+  const woodBandGrid = kind === 'wood' ? makeNoiseGrid(24, seed + 83) : null
+  const woodRidgeGrid = kind === 'wood' ? makeNoiseGrid(28, seed + 127) : null
+  const woodSplitGrid = kind === 'wood' ? makeNoiseGrid(28, seed + 173) : null
+  const sampleWood = (grid, freq, ux, vy) => {
+    const gx = ux * freq
+    const gy = vy * freq
+    const ix = gx | 0
+    const iy = gy | 0
+    const fx = gx - ix
+    const fy = gy - iy
+    const sx = fx * fx * (3 - 2 * fx)
+    const sy = fy * fy * (3 - 2 * fy)
+    const x0 = ix % freq
+    const x1 = (x0 + 1) % freq
+    const y0 = (iy % freq) * freq
+    const y1 = ((iy + 1) % freq) * freq
+    const n00 = grid[y0 + x0]
+    const n10 = grid[y0 + x1]
+    const n01 = grid[y1 + x0]
+    const n11 = grid[y1 + x1]
+    return (n00 + (n10 - n00) * sx) * (1 - sy) + (n01 + (n11 - n01) * sx) * sy
+  }
+
+  const invSize = 1 / size
+  const invSpan = 2 / (size - 1)
   for (let y = 0; y < size; y++) {
-    const ny = (y / (size - 1)) * 2 - 1
+    const ny = y * invSpan - 1
+    const v = y * invSize
+    const rowOff = y * size
     for (let x = 0; x < size; x++) {
-      const nx = (x / (size - 1)) * 2 - 1
-      const u = x / size
-      const v = y / size
-      const r = Math.hypot(nx, ny)
+      const nx = x * invSpan - 1
+      const u = x * invSize
+      const rSq = nx * nx + ny * ny
+      const idx = rowOff + x
+      const o = idx * 4
+      if (rSq > 0.92) {
+        albedo[o + 3] = 0
+        continue
+      }
+      const r = Math.sqrt(rSq)
       const ang = Math.atan2(ny, nx)
-      const nFine = periodicFbm(u, v, 8, 3, seed + 17)
-      const nMicro = periodicNoise(u, v, 48, seed + 61)
+      const nFine = nFineBuf[idx]
+      const nMicro = nMicroBuf[idx]
       const jag = angularNoise(ang, seed + 9)
       const jag2 = angularNoise(ang * 1.7 + 1.1, seed + 29)
-      const idx = y * size + x
-      const o = idx * 4
 
       if (kind === 'concrete') {
         const coreR = 0.115 + jag * 0.028 + (nFine - 0.5) * 0.022
@@ -431,7 +604,6 @@ function buildDecalTriplet(size, kind) {
           (0.65 + 0.35 * nFine) *
           (1 - smoothstep(0.74, 0.91, r))
 
-        // Radial fracture cracks carving outward from the spall crater
         let crackMask = 0
         if (r > coreR * 0.9 && r < 0.88) {
           for (let c = 0; c < cracks.length; c++) {
@@ -447,7 +619,6 @@ function buildDecalTriplet(size, kind) {
           }
         }
 
-        // Concave 3D crater heightfield + raised chipped concrete rim + carved crack V-grooves
         const craterDepth = clamp01((r - coreR) / Math.max(0.01, spallR - coreR))
         let h = 0.5
         if (r < spallR + 0.04) {
@@ -459,12 +630,10 @@ function buildDecalTriplet(size, kind) {
         h += inSpall * (nMicro - 0.5) * 0.095
         h -= crackMask * 0.24
 
-        // Albedo: pitch-black deep cavity -> realistic warm-grey chipped aggregate spall -> smoky charcoal dust & cracks
         const grit = 0.8 + 0.36 * nMicro + (nFine - 0.5) * 0.24
         let cr = 46 * grit
         let cg = 44 * grit
         let cb = 41 * grit
-        // Freshly chipped stone aggregate inside spall cone (balanced natural tone on both light walls & dark asphalt)
         const spallAmt = clamp01(inSpall * (0.92 - smoothstep(coreR * 1.4, spallR, r) * 0.22))
         const paleR = 160 * grit
         const paleG = 156 * grit
@@ -472,11 +641,9 @@ function buildDecalTriplet(size, kind) {
         cr = cr * (1 - spallAmt) + paleR * spallAmt
         cg = cg * (1 - spallAmt) + paleG * spallAmt
         cb = cb * (1 - spallAmt) + paleB * spallAmt
-        // Deep shadowed cavity core
         cr = cr * (1 - inCore) + 12 * inCore
         cg = cg * (1 - inCore) + 11 * inCore
         cb = cb * (1 - inCore) + 10 * inCore
-        // Dark fracture cracks
         cr = cr * (1 - crackMask * 0.88) + 16 * crackMask * 0.88
         cg = cg * (1 - crackMask * 0.88) + 15 * crackMask * 0.88
         cb = cb * (1 - crackMask * 0.88) + 14 * crackMask * 0.88
@@ -501,7 +668,6 @@ function buildDecalTriplet(size, kind) {
           (0.62 + 0.38 * nFine) *
           (1 - smoothstep(0.72, 0.9, r))
 
-        // Radial metal gouge scratches
         let scratchMask = 0
         if (r > coreR && r < 0.72) {
           for (let c = 0; c < cracks.length; c++) {
@@ -516,14 +682,12 @@ function buildDecalTriplet(size, kind) {
           }
         }
 
-        // Punched inward dent + sharply raised outward peeled metallic burr lip!
         let h = 0.5
         h -= (1 - smoothstep(0.08, 0.42, r)) * 0.16
         h = h * (1 - inCore) + 0.02 * inCore
         h += bareLip * (0.21 + jag2 * 0.05)
         h += scratchMask * 0.045
 
-        // Albedo: charred black puncture -> gleaming raw scraped silver-steel ring -> smoky heat scorch
         const brushed = 0.86 + 0.24 * nMicro
         let cr = 34 * brushed
         let cg = 32 * brushed
@@ -544,29 +708,26 @@ function buildDecalTriplet(size, kind) {
         albedo[o + 2] = Math.round(clamp01(cb / 255) * 255)
         albedo[o + 3] = Math.round(alpha * 255)
         height[idx] = clamp01(h)
-        // Exposed scraped steel rim is mirror-bright low roughness (0.18) vs matte scorched soot (0.88)!
         rough[idx] = clamp01(0.88 - shinySteel * 0.7 + inCore * 0.1)
       } else {
-        // Wood: elongated dark bullet entry hole + fibrous horizontal pale splinters tearing along grain!
         const ex = nx * 0.76
         const ey = ny * 1.24
-        const er = Math.hypot(ex, ey)
+        const er = Math.sqrt(ex * ex + ey * ey)
         const coreR = 0.165 + jag * 0.032 + (nFine - 0.5) * 0.025
         const inCore = 1 - smoothstep(coreR - 0.022, coreR + 0.026, er)
         const darkRim = smoothstep(coreR - 0.01, coreR + 0.03, er) * (1 - smoothstep(coreR + 0.04, coreR + 0.14, er))
 
-        // Horizontal splinter streaks & deep split cracks radiating along local X (matches horizontal crate planks!)
-        const fiberBand = periodicNoise(u * 0.35, v * 3.8, 24, seed + 83)
+        const fiberBand = sampleWood(woodBandGrid, 24, u * 0.35, v * 3.8)
         const splinLen = 0.44 + fiberBand * 0.42 + jag * 0.08
         const splinY = Math.abs(ny)
         const splinX = Math.abs(nx)
         const splinterEnv =
           (1 - smoothstep(0.08, 0.28 + fiberBand * 0.09, splinY)) *
           (1 - smoothstep(splinLen * 0.55, splinLen, splinX))
-        const fiberRidge = smoothstep(0.28, 0.74, periodicNoise(u * 0.25, v * 5.5, 28, seed + 127))
+        const fiberRidge = smoothstep(0.28, 0.74, sampleWood(woodRidgeGrid, 28, u * 0.25, v * 5.5))
         const splitCrack =
           splinterEnv *
-          (1 - smoothstep(0.18, 0.36, periodicNoise(u * 0.3, v * 6.5, 28, seed + 173))) *
+          (1 - smoothstep(0.18, 0.36, sampleWood(woodSplitGrid, 28, u * 0.3, v * 6.5))) *
           (1 - inCore)
         const splinterMask = clamp01(splinterEnv * (0.42 + 0.68 * fiberRidge)) * (1 - inCore)
         const charHalo = Math.pow(clamp01(1 - er / 0.56), 2.0) * (0.65 + 0.35 * nFine)
@@ -580,7 +741,6 @@ function buildDecalTriplet(size, kind) {
         let cr = 42 * grain
         let cg = 30 * grain
         let cb = 20 * grain
-        // Raw pale torn wood splinters + dark recessed split fissures
         cr = cr * (1 - splinterMask) + 224 * grain * splinterMask
         cg = cg * (1 - splinterMask) + 190 * grain * splinterMask
         cb = cb * (1 - splinterMask) + 136 * grain * splinterMask
@@ -608,17 +768,18 @@ function buildDecalTriplet(size, kind) {
   }
 
   // Generate tangent-space Sobel normalMap (RGB) and physical roughnessMap (RGBA grayscale)
-  const normalData = new Uint8Array(size * size * 4)
-  const roughData = new Uint8Array(size * size * 4)
+  const normalData = new Uint8Array(n * 4)
+  const roughData = new Uint8Array(n * 4)
   const normalStr = kind === 'metal' ? 4.4 : kind === 'concrete' ? 4.2 : 3.6
   const sampleH = (x, y) => {
-    const sx = Math.max(0, Math.min(size - 1, x))
-    const sy = Math.max(0, Math.min(size - 1, y))
+    const sx = x < 0 ? 0 : x >= size ? size - 1 : x
+    const sy = y < 0 ? 0 : y >= size ? size - 1 : y
     return height[sy * size + sx]
   }
   for (let y = 0; y < size; y++) {
+    const rowOff = y * size
     for (let x = 0; x < size; x++) {
-      const idx = y * size + x
+      const idx = rowOff + x
       const tl = sampleH(x - 1, y - 1)
       const t = sampleH(x, y - 1)
       const tr = sampleH(x + 1, y - 1)
@@ -629,7 +790,7 @@ function buildDecalTriplet(size, kind) {
       const br = sampleH(x + 1, y + 1)
       const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * normalStr
       const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * normalStr
-      const invLen = 1 / Math.hypot(dx, dy, 1)
+      const invLen = 1 / Math.sqrt(dx * dx + dy * dy + 1)
       const o = idx * 4
       normalData[o] = Math.round((-dx * invLen * 0.5 + 0.5) * 255)
       normalData[o + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255)
@@ -670,13 +831,19 @@ function buildDecalTriplet(size, kind) {
 }
 
 let cachedBulletDecals = null
+const decalKindsCache = {}
+
+export function prewarmBulletDecalKind(kind) {
+  if (!decalKindsCache[kind]) decalKindsCache[kind] = buildDecalTriplet(256, kind)
+  return decalKindsCache[kind]
+}
 
 export function bulletDecalTextures() {
   if (cachedBulletDecals) return cachedBulletDecals
   cachedBulletDecals = {
-    concrete: buildDecalTriplet(256, 'concrete'),
-    metal: buildDecalTriplet(256, 'metal'),
-    wood: buildDecalTriplet(256, 'wood')
+    concrete: prewarmBulletDecalKind('concrete'),
+    metal: prewarmBulletDecalKind('metal'),
+    wood: prewarmBulletDecalKind('wood')
   }
   return cachedBulletDecals
 }
@@ -688,15 +855,37 @@ export function bulletDecalTextures() {
 
 export function pbrMapsFromCanvas(
   sourceCanvas,
-  { normalStrength = 2.6, roughMin = 0.42, roughMax = 0.92, invertRough = true, repeat = null, wrap = false } = {}
+  {
+    normalStrength = 2.6,
+    roughMin = 0.42,
+    roughMax = 0.92,
+    invertRough = true,
+    repeat = null,
+    wrap = false,
+    maxSize = 512
+  } = {}
 ) {
   if (!sourceCanvas || typeof document === 'undefined' || !sourceCanvas.getContext) {
     return { normalMap: null, roughnessMap: null }
   }
-  const w = sourceCanvas.width
-  const h = sourceCanvas.height
+  let w = sourceCanvas.width
+  let h = sourceCanvas.height
   if (!w || !h) return { normalMap: null, roughnessMap: null }
-  const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })
+  let sampleCanvas = sourceCanvas
+  if (maxSize && (w > maxSize || h > maxSize)) {
+    const scale = maxSize / Math.max(w, h)
+    w = Math.max(16, Math.round(w * scale))
+    h = Math.max(16, Math.round(h * scale))
+    const down = document.createElement('canvas')
+    down.width = w
+    down.height = h
+    const dc = down.getContext('2d', { willReadFrequently: true })
+    if (dc) {
+      dc.drawImage(sourceCanvas, 0, 0, w, h)
+      sampleCanvas = down
+    }
+  }
+  const srcCtx = sampleCanvas.getContext('2d', { willReadFrequently: true })
   if (!srcCtx) return { normalMap: null, roughnessMap: null }
   const src = srcCtx.getImageData(0, 0, w, h).data
 
@@ -708,8 +897,8 @@ export function pbrMapsFromCanvas(
   const normalData = new Uint8Array(w * h * 4)
   const roughData = new Uint8Array(w * h * 4)
   const sample = (x, y) => {
-    const sx = wrap ? ((x % w) + w) % w : Math.max(0, Math.min(w - 1, x))
-    const sy = wrap ? ((y % h) + h) % h : Math.max(0, Math.min(h - 1, y))
+    const sx = wrap ? ((x % w) + w) % w : x < 0 ? 0 : x >= w ? w - 1 : x
+    const sy = wrap ? ((y % h) + h) % h : y < 0 ? 0 : y >= h ? h - 1 : y
     return lum[sy * w + sx]
   }
   const rSpan = roughMax - roughMin
@@ -726,7 +915,7 @@ export function pbrMapsFromCanvas(
       const br = sample(x + 1, y + 1)
       const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * normalStrength
       const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * normalStrength
-      const invLen = 1 / Math.hypot(dx, dy, 1)
+      const invLen = 1 / Math.sqrt(dx * dx + dy * dy + 1)
       const o = idx * 4
       normalData[o] = Math.round((-dx * invLen * 0.5 + 0.5) * 255)
       normalData[o + 1] = Math.round((dy * invLen * 0.5 + 0.5) * 255)

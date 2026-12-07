@@ -122,25 +122,28 @@ function surfacePBR(kind, random) {
   // Convert heightfield into crisp seamless Sobel tangent-space Normal Map!
   const strength =
     kind === 'grip' ? 3.2 : kind === 'fabric' ? 2.2 : kind === 'walnut' ? 1.8 : kind === 'polymer' ? 1.4 : 1.5
-  const hAt = (x, y) => height[((y + size) % size) * size + ((x + size) % size)]
   for (let y = 0; y < size; y++) {
+    const ym1 = ((y === 0 ? size - 1 : y - 1)) * size
+    const y0 = y * size
+    const yp1 = ((y === size - 1 ? 0 : y + 1)) * size
     for (let x = 0; x < size; x++) {
-      const tl = hAt(x - 1, y - 1)
-      const t = hAt(x, y - 1)
-      const tr = hAt(x + 1, y - 1)
-      const l = hAt(x - 1, y)
-      const r = hAt(x + 1, y)
-      const bl = hAt(x - 1, y + 1)
-      const b = hAt(x, y + 1)
-      const br = hAt(x + 1, y + 1)
+      const xm1 = x === 0 ? size - 1 : x - 1
+      const xp1 = x === size - 1 ? 0 : x + 1
+      const tl = height[ym1 + xm1]
+      const t = height[ym1 + x]
+      const tr = height[ym1 + xp1]
+      const l = height[y0 + xm1]
+      const r = height[y0 + xp1]
+      const bl = height[yp1 + xm1]
+      const b = height[yp1 + x]
+      const br = height[yp1 + xp1]
       const gx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength
       const gy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength
-      const nz = 1.0
-      const invLen = 1 / Math.hypot(gx, gy, nz)
-      const p4 = (y * size + x) * 4
-      normalData[p4] = Math.round((-gx * invLen * 0.5 + 0.5) * 255)
-      normalData[p4 + 1] = Math.round((-gy * invLen * 0.5 + 0.5) * 255)
-      normalData[p4 + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255)
+      const invLen = 1 / Math.sqrt(gx * gx + gy * gy + 1.0)
+      const p4 = (y0 + x) * 4
+      normalData[p4] = (-gx * invLen * 0.5 + 0.5) * 255 + 0.5
+      normalData[p4 + 1] = (-gy * invLen * 0.5 + 0.5) * 255 + 0.5
+      normalData[p4 + 2] = (invLen * 0.5 + 0.5) * 255 + 0.5
       normalData[p4 + 3] = 255
     }
   }
@@ -233,13 +236,30 @@ export function setWeaponEnvMap(envMap) {
   }
 }
 
+const SURFACE_SEEDS = {
+  metal: 23981,
+  walnut: 31991,
+  grip: 48271,
+  fabric: 61543,
+  polymer: 79117
+}
+const cachedPbrSets = {}
+
+export function prewarmWeaponSurface(kind) {
+  if (!SURFACE_SEEDS[kind]) return null
+  if (!cachedPbrSets[kind]) {
+    let seed = SURFACE_SEEDS[kind]
+    const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
+    cachedPbrSets[kind] = surfacePBR(kind, random)
+  }
+  return cachedPbrSets[kind]
+}
+
 export function weaponFinishes() {
   if (palette) return palette
-  let seed = 23981
-  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
   const envMap = sharedEnv || dockReflections()
   const pbrSets = Object.fromEntries(
-    ['metal', 'walnut', 'grip', 'fabric', 'polymer'].map((k) => [k, surfacePBR(k, random)])
+    ['metal', 'walnut', 'grip', 'fabric', 'polymer'].map((k) => [k, prewarmWeaponSurface(k)])
   )
   function finish(color, metalness, roughness, grain, scale) {
     const set = pbrSets[grain]

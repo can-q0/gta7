@@ -32,16 +32,19 @@ const warm = solid('#e7b45f'),
   rail = solid('#566066'),
   dark = solid('#303b3d')
 const skins = new Map()
+const sharedContainerPbr = new Map()
 
 function skin(paint, end) {
   const key = paint + end
   if (skins.has(key)) return skins.get(key)
   const w = end ? 512 : 1024
   const h = 512
+  const pbrKey = end ? 'end' : 'side'
+  const needPbr = !sharedContainerPbr.has(pbrKey)
   let heightCanvas = null
   const map = canvasSurface(w, h, (c, cw, ch) => {
     const random = seeded(cw + paint.charCodeAt(0))
-    if (typeof document !== 'undefined') {
+    if (needPbr && typeof document !== 'undefined') {
       heightCanvas = document.createElement('canvas')
       heightCanvas.width = cw
       heightCanvas.height = ch
@@ -188,12 +191,18 @@ function skin(paint, end) {
     }
   })
   map.anisotropy = 8
-  const { normalMap, roughnessMap } = pbrMapsFromCanvas(heightCanvas || map.image, {
-    normalStrength: 2.2,
-    roughMin: 0.42,
-    roughMax: 0.88,
-    invertRough: true
-  })
+  let pbrMaps = sharedContainerPbr.get(pbrKey)
+  if (!pbrMaps) {
+    pbrMaps = pbrMapsFromCanvas(heightCanvas || map.image, {
+      normalStrength: 2.2,
+      roughMin: 0.42,
+      roughMax: 0.88,
+      invertRough: true,
+      maxSize: 512
+    })
+    sharedContainerPbr.set(pbrKey, pbrMaps)
+  }
+  const { normalMap, roughnessMap } = pbrMaps
   const mat = new T.MeshStandardMaterial({
     map,
     ...(normalMap

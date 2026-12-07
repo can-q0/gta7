@@ -116,27 +116,19 @@ void main() {
 }
 `
 
-function skyFragment({
-  zenith,
-  mid,
-  horizon,
-  ground,
-  sunTint,
-  fogHex,
-  cloudCover = 0.52,
-  overcast = false,
-  iblBoost = false
-}) {
-  const zc = new T.Color(zenith)
-  const mc = new T.Color(mid)
-  const hc = new T.Color(horizon)
-  const gc = new T.Color(ground)
-  const st = new T.Color(sunTint)
-  const fc = new T.Color(fogHex)
-  const vec3 = (c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`
-  return `
+// Single shared parameterized sky shader across all 5 maps & PMREM IBL bakes (1 program compile total!)
+const SKY_FRAG = `
 uniform float uTime;
 uniform sampler2D uCloudTex;
+uniform vec3 uZenith;
+uniform vec3 uMid;
+uniform vec3 uHorizon;
+uniform vec3 uGround;
+uniform vec3 uSunTint;
+uniform vec3 uFog;
+uniform float uCloudCover;
+uniform float uOvercast;
+uniform float uIblBoost;
 varying vec3 vDir;
 
 void main() {
@@ -146,8 +138,8 @@ void main() {
   float h = max(y, 0.0);
 
   // Physical Rayleigh vertical sky dome with subtle zenith deepening & horizon airmass scatter
-  vec3 col = mix(${vec3(hc)}, ${vec3(mc)}, pow(max(smoothstep(0.0, 0.32, h), 1e-4), 0.72));
-  col = mix(col, ${vec3(zc)}, smoothstep(0.16, 0.85, h));
+  vec3 col = mix(uHorizon, uMid, pow(max(smoothstep(0.0, 0.32, h), 1e-4), 0.72));
+  col = mix(col, uZenith, smoothstep(0.16, 0.85, h));
   // Subtle anti-solar Belt-of-Venus twilight tint on opposite horizon
   float sunCos = max(dot(d, s), 1e-4);
   float horizonBand = exp(-h * 5.0);
@@ -157,8 +149,8 @@ void main() {
   float azDot = dot(dHorizDir, normalize(s.xz));
   float sunAzimuth = pow(max(azDot, 1e-4), 2.2);
   float antiSun = pow(max(-azDot, 0.0), 1.8) * horizonBand;
-  col += ${vec3(st)} * (0.34 * horizonBand * sunAzimuth + 0.16 * pow(sunCos, 4.5));
-  col = mix(col, col * vec3(0.92, 0.94, 1.05), antiSun * ${overcast ? '0.10' : '0.26'});
+  col += uSunTint * (0.34 * horizonBand * sunAzimuth + 0.16 * pow(sunCos, 4.5));
+  col = mix(col, col * vec3(0.92, 0.94, 1.05), antiSun * mix(0.26, 0.10, uOvercast));
 
   // Fast 4-tap Perlin-Worley volumetric-style cumulus clouds with Beer-Lambert + Mie silver lining
   if (y > 0.006) {
@@ -166,57 +158,54 @@ void main() {
     vec2 warp = texture2D(uCloudTex, plane * 0.16 + vec2(0.13, 0.27)).rg;
     vec2 cp = plane * 0.34 + (warp - 0.5) * 0.16;
     vec4 cSamp = texture2D(uCloudTex, cp);
-    // Combine macro FBM + Worley cumulus puffs + fine edge erosion in a single sample!
     float baseShape = cSamp.r * 0.62 + cSamp.g * 0.38;
-    float eroded = baseShape - (1.0 - cSamp.b) * ${overcast ? '0.14' : '0.22'};
-    float density = smoothstep(${(0.92 - cloudCover).toFixed(3)}, ${(0.92 - cloudCover + 0.32).toFixed(3)}, eroded);
+    float eroded = baseShape - (1.0 - cSamp.b) * mix(0.22, 0.14, uOvercast);
+    float cEdge = 0.92 - uCloudCover;
+    float density = smoothstep(cEdge, cEdge + 0.32, eroded);
 
     // Directional optical thickness toward the sun for Beer-Lambert + powder rim lighting
     vec2 sunStep = normalize(s.xz) * 0.048;
     vec4 cLit = texture2D(uCloudTex, cp + sunStep);
     float litHeight = cLit.r * 0.62 + cLit.g * 0.38;
-    float transmittance = exp(-max(0.0, litHeight - baseShape + 0.18) * ${overcast ? '2.4' : '3.6'});
+    float transmittance = exp(-max(0.0, litHeight - baseShape + 0.18) * mix(3.6, 2.4, uOvercast));
     float powder = 1.0 - exp(-density * 2.2);
     float lightEnergy = clamp(transmittance * (0.55 + 0.65 * powder), 0.0, 1.15);
 
-    vec3 cloudShadow = ${
-      overcast
-        ? `mix(vec3(0.17, 0.22, 0.24), ${vec3(fc)} * 0.78, horizonBand * 0.65)`
-        : `mix(vec3(0.22, 0.30, 0.40), ${vec3(fc)} * 0.84, horizonBand * 0.68)`
-    };
-    vec3 cloudLit = ${
-      overcast
-        ? `vec3(0.72, 0.78, 0.80) + ${vec3(st)} * 0.16`
-        : `vec3(1.24, 1.13, 0.99) + ${vec3(st)} * 0.34`
-    };
+    vec3 cloudShadow = mix(
+      mix(vec3(0.22, 0.30, 0.40), uFog * 0.84, horizonBand * 0.68),
+      mix(vec3(0.17, 0.22, 0.24), uFog * 0.78, horizonBand * 0.65),
+      uOvercast
+    );
+    vec3 cloudLit = mix(
+      vec3(1.24, 1.13, 0.99) + uSunTint * 0.34,
+      vec3(0.72, 0.78, 0.80) + uSunTint * 0.16,
+      uOvercast
+    );
     vec3 cloudCol = mix(cloudShadow, cloudLit, smoothstep(0.08, 0.90, lightEnergy));
-    // Henyey-Greenstein Mie forward-scatter golden silver lining near the sun
     float hg = pow(sunCos, 8.0) * 0.65 + pow(sunCos, 28.0) * 0.75;
-    cloudCol += ${vec3(st)} * hg * (1.0 - density * 0.48) * ${overcast ? '0.32' : '0.95'};
+    cloudCol += uSunTint * hg * (1.0 - density * 0.48) * mix(0.95, 0.32, uOvercast);
 
     float fade = smoothstep(0.012, 0.16, h) * (1.0 - smoothstep(0.78, 0.99, h) * 0.20);
-    col = mix(col, cloudCol, density * fade * ${overcast ? '0.94' : '0.90'});
+    col = mix(col, cloudCol, density * fade * mix(0.90, 0.94, uOvercast));
 
     // High-altitude sunlit wispy ice-crystal cirrus layer
     vec2 cirrusUV = d.xz / (h + 0.30) * vec2(0.26, 0.58) + vec2(uTime * 0.0014, 0.0);
     float cirrusRaw = texture2D(uCloudTex, cirrusUV + warp * 0.08).a;
     float cirrus = smoothstep(0.56, 0.82, cirrusRaw) * smoothstep(0.07, 0.32, h) * (1.0 - density * 0.72);
-    col = mix(col, ${overcast ? 'vec3(0.76, 0.81, 0.82)' : 'vec3(1.12, 1.02, 0.90)'}, cirrus * 0.28);
+    col = mix(col, mix(vec3(1.12, 1.02, 0.90), vec3(0.76, 0.81, 0.82), uOvercast), cirrus * 0.28);
   }
 
   // Sun aureole and crisp HDR solar disc (boosted slightly in IBL bake for crisp metallic specular)
-  ${
-    overcast
-      ? `col += ${vec3(st)} * (${iblBoost ? '0.45' : '0.22'} * pow(sunCos, 10.0) + ${iblBoost ? '0.55' : '0.26'} * pow(sunCos, 45.0));`
-      : `col += ${vec3(st)} * (${iblBoost ? '0.68' : '0.52'} * pow(sunCos, 26.0) + ${iblBoost ? '2.2' : '1.45'} * pow(sunCos, 210.0));
-  col += vec3(${iblBoost ? '6.5, 5.4, 3.6' : '3.8, 3.1, 2.05'}) * smoothstep(0.9990, 0.99965, sunCos);`
-  }
+  vec3 clearSun = uSunTint * (mix(0.52, 0.68, uIblBoost) * pow(sunCos, 26.0) + mix(1.45, 2.20, uIblBoost) * pow(sunCos, 210.0))
+    + mix(vec3(3.8, 3.1, 2.05), vec3(6.5, 5.4, 3.6), uIblBoost) * smoothstep(0.9990, 0.99965, sunCos);
+  vec3 overcastSun = uSunTint * (mix(0.22, 0.45, uIblBoost) * pow(sunCos, 10.0) + mix(0.26, 0.55, uIblBoost) * pow(sunCos, 45.0));
+  col += mix(clearSun, overcastSun, uOvercast);
 
   // Seamless atmospheric fog horizon blend + natural ground hemisphere bounce below y=0
   float mist = exp(-abs(y) * 13.0);
-  col = mix(col, ${vec3(fc)} + ${vec3(st)} * sunAzimuth * ${overcast ? '0.04' : '0.14'}, mist * 0.64);
+  col = mix(col, uFog + uSunTint * sunAzimuth * mix(0.14, 0.04, uOvercast), mist * 0.64);
   if (y < 0.0) {
-    vec3 lower = mix(${vec3(fc)} * 0.88, ${vec3(gc)}, smoothstep(0.0, -0.25, y));
+    vec3 lower = mix(uFog * 0.88, uGround, smoothstep(0.0, -0.25, y));
     col = mix(col, lower, smoothstep(0.0, -0.055, y));
   }
 
@@ -225,6 +214,21 @@ void main() {
   #include <colorspace_fragment>
 }
 `
+
+function skyUniforms(preset, iblBoost = false) {
+  return {
+    uTime: { value: 0 },
+    uCloudTex: { value: cloudNoiseTexture() },
+    uZenith: { value: new T.Color(preset.zenith) },
+    uMid: { value: new T.Color(preset.mid) },
+    uHorizon: { value: new T.Color(preset.horizon) },
+    uGround: { value: new T.Color(preset.ground) },
+    uSunTint: { value: new T.Color(preset.sunTint) },
+    uFog: { value: new T.Color(preset.fogHex) },
+    uCloudCover: { value: preset.cloudCover ?? 0.52 },
+    uOvercast: { value: preset.overcast ? 1.0 : 0.0 },
+    uIblBoost: { value: iblBoost ? 1.0 : 0.0 }
+  }
 }
 
 export const SKY_PRESETS = {
@@ -321,12 +325,9 @@ export function createSkyDome(presetKey = 'drydock') {
   const mat = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
-    uniforms: {
-      uTime: { value: 0 },
-      uCloudTex: { value: cloudNoiseTexture() }
-    },
+    uniforms: skyUniforms(preset, false),
     vertexShader: SKY_VERT,
-    fragmentShader: skyFragment(preset)
+    fragmentShader: SKY_FRAG
   })
   const mesh = new T.Mesh(new T.SphereGeometry(420, 40, 26), mat)
   mesh.renderOrder = -10
@@ -335,7 +336,9 @@ export function createSkyDome(presetKey = 'drydock') {
 }
 
 // Generate a physically-matched crisp HDR PMREM environment map once per renderer for metallic & wet PBR reflections.
+// Reuses a single cached PMREMGenerator + sky shader across all 5 maps for near-instant map switches!
 const envCache = new WeakMap()
+const pmremCache = new WeakMap()
 export function arenaEnvMap(gl, presetKey = 'drydock') {
   if (!gl) return null
   let byPreset = envCache.get(gl)
@@ -345,21 +348,22 @@ export function arenaEnvMap(gl, presetKey = 'drydock') {
   }
   if (byPreset.has(presetKey)) return byPreset.get(presetKey)
 
-  const pmrem = new T.PMREMGenerator(gl)
-  pmrem.compileEquirectangularShader()
+  let pmrem = pmremCache.get(gl)
+  if (!pmrem) {
+    pmrem = new T.PMREMGenerator(gl)
+    pmremCache.set(gl, pmrem)
+  }
   const envScene = new T.Scene()
   const preset = SKY_PRESETS[presetKey] || SKY_PRESETS.drydock
   const dome = new T.Mesh(
-    new T.SphereGeometry(40, 32, 20),
+    new T.SphereGeometry(40, 24, 16),
     new T.ShaderMaterial({
       side: T.BackSide,
+      depthTest: false,
       depthWrite: false,
-      uniforms: {
-        uTime: { value: 0 },
-        uCloudTex: { value: cloudNoiseTexture() }
-      },
-      vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: skyFragment({ ...preset, iblBoost: true })
+      uniforms: skyUniforms(preset, true),
+      vertexShader: SKY_VERT,
+      fragmentShader: SKY_FRAG
     })
   )
   envScene.add(dome)
@@ -367,7 +371,6 @@ export function arenaEnvMap(gl, presetKey = 'drydock') {
   const target = pmrem.fromScene(envScene, 0.0)
   dome.geometry.dispose()
   dome.material.dispose()
-  pmrem.dispose()
   byPreset.set(presetKey, target.texture)
   return target.texture
 }

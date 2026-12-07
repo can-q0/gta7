@@ -47,7 +47,6 @@ import {
   setTelemetryPage,
   trackEvent
 } from '../analytics-client.js'
-import { loadSurfaceTextures } from '../surface-materials.js'
 import { icon } from '../icons.js'
 import { ArenaView, colors, drawPlan } from './view.js'
 import { ArenaControls } from './controls.js'
@@ -157,9 +156,13 @@ class ArenaGame {
     this.lastDoorRound = 0
     this.stepDist = 0
     this.lastStepPos = null
-    this.view = new ArenaView(byId('world'), this.selectedMap)
-    this.view.setFinish(this.profile.loadout.finish)
-    this.showMap(this.selectedMap)
+    this.qualityPref = 'high'
+    try {
+      const savedQ = localStorage.getItem('nightshift.arena.quality')
+      if (['low', 'medium', 'high'].includes(savedQ)) this.qualityPref = savedQ
+    } catch {}
+    this.view = null
+    this.showMap(this.selectedMap, { forMatch: false })
     this.audio = new ArenaAudio()
     this.root.addEventListener('pointerdown', (e) => {
       if (!e.target?.closest?.('[data-arena="sound"]')) this.audio.unlock()
@@ -185,7 +188,6 @@ class ArenaGame {
     this.localThrowUntil = 0
     this.localNextShot = 0
     this.localTrigger = false
-    this.view.clearGrenadeVisuals()
     const flashEl = byId('flash')
     if (flashEl) flashEl.style.opacity = '0'
     const smokeEl = byId('smoke-veil')
@@ -256,18 +258,23 @@ class ArenaGame {
       this.changeSquads({ t: 'botLevel', level: e.target.value })
     )
     const syncQuality = (level) => {
-      this.view.setQuality(level)
+      if (!['low', 'medium', 'high'].includes(level)) return
+      this.qualityPref = level
+      try {
+        localStorage.setItem('nightshift.arena.quality', level)
+      } catch {}
+      this.view?.setQuality(level)
       const qTop = byId('quality')
       const qPause = byId('pause-quality')
-      if (qTop) qTop.value = this.view.quality
-      if (qPause) qPause.value = this.view.quality
-      setTelemetryIdentity({ quality: this.view.quality })
-      trackEvent('settings_change', { meta: { setting: 'quality', value: this.view.quality } })
+      if (qTop) qTop.value = level
+      if (qPause) qPause.value = level
+      setTelemetryIdentity({ quality: level })
+      trackEvent('settings_change', { meta: { setting: 'quality', value: level } })
     }
     for (const qId of ['quality', 'pause-quality']) {
       const sel = byId(qId)
       if (sel) {
-        sel.value = this.view.quality
+        sel.value = this.qualityPref
         sel.addEventListener('change', (e) => syncQuality(e.target.value))
       }
     }
@@ -338,7 +345,7 @@ class ArenaGame {
         lastY = e.clientY
         stage.setPointerCapture(e.pointerId)
         stage.classList.add('is-dragging')
-        this.view.studio().setDragging(true)
+        this.view?.studio().setDragging(true)
       })
       stage.addEventListener('pointermove', (e) => {
         if (!this.marketOpen) {
@@ -351,13 +358,13 @@ class ArenaGame {
         const dy = e.clientY - lastY
         lastX = e.clientX
         lastY = e.clientY
-        this.view.studio().nudgeDrag(dx, dy)
+        this.view?.studio().nudgeDrag(dx, dy)
       })
       const endDrag = (e) => {
         if (e.pointerId !== dragId) return
         dragId = null
         stage.classList.remove('is-dragging')
-        this.view.marketStudio?.setDragging(false)
+        this.view?.marketStudio?.setDragging(false)
       }
       stage.addEventListener('pointerup', endDrag)
       stage.addEventListener('pointercancel', endDrag)
@@ -482,7 +489,7 @@ class ArenaGame {
       }
       this.join(raw)
     }
-    addEventListener('resize', () => this.view.resize())
+    addEventListener('resize', () => this.view?.resize())
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.audio.boatEngine(0)
@@ -504,13 +511,19 @@ class ArenaGame {
       onSignedIn: (token, user) => this.syncClerkSession(token, user),
       onSignedOut: () => this.handleClerkSignedOut()
     })
-    this.clerk.init()
+    // Defer third-party Clerk SDK download until idle so initial page load & MatchHub connect stay instant.
+    const scheduleClerk = () => this.clerk.init()
+    if (typeof requestIdleCallback === 'function') {
+      setTimeout(() => requestIdleCallback(scheduleClerk, { timeout: 1500 }), 700)
+    } else {
+      setTimeout(scheduleClerk, 800)
+    }
     this.connectHub()
     initTelemetry({
       entryMode: 'arena',
       playerKey: this.profile.key,
       playerName: this.activeCallsign,
-      quality: this.view.quality
+      quality: this.qualityPref
     })
     trackEvent('page_load', { map: this.selectedMap })
     trackEvent('arena_enter', { map: this.selectedMap })
@@ -534,7 +547,33 @@ class ArenaGame {
         this.notice('Sign in or join the room to play.')
       }
     }
-    requestAnimationFrame((t) => this.frame(t))
+    // Paint the interactive Home UI FIRST (~250ms), then yield past paint before WebGL2 & live 3D backdrop init!
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        try {
+          const view = this.ensureView()
+          if (!view.sceneReady) {
+            this.showMap(this.match?.map || this.selectedMap, {
+              forMatch: !!this.match && this.match.phase !== 'lobby'
+            })
+          }
+        } catch (error) {
+          console.error(error)
+          this.root.innerHTML =
+            '<section class="ar-unavailable"><h2>Port Calder arena</h2><p>Enable WebGL 2 and hardware acceleration, then reload to play.</p><button class="ar-btn ar-secondary">Back to city</button></section>'
+          this.root.querySelector('button').onclick = backToCity
+          return
+        }
+        requestAnimationFrame((t) => this.frame(t))
+      }, 0)
+    })
+  }
+  ensureView() {
+    if (this.view) return this.view
+    this.view = new ArenaView(byId('world'), this.selectedMap, { deferMap: true })
+    if (this.qualityPref && this.view.quality !== this.qualityPref) this.view.setQuality(this.qualityPref)
+    this.view.setFinish(this.profile.loadout.finish)
+    return this.view
   }
   mergedRoomList() {
     const byCode = new Map()
@@ -555,7 +594,7 @@ class ArenaGame {
     setTelemetryIdentity({ playerKey: this.profile.key, playerName: this.activeCallsign })
     renderProfileCard(this.profile, this.auth?.account || null)
     const fin = this.profile.loadout.finish
-    this.view.setFinish(fin)
+    this.view?.setFinish(fin)
     if (this.marketThumbsFinish && this.marketThumbsFinish !== fin) this.marketThumbDirty = true
     if (this.marketOpen) this.refreshMarketInspector()
     if (!byId('rewards-modal').hidden) renderRewardsModal(this.profile, this.presence)
@@ -1527,11 +1566,24 @@ class ArenaGame {
   get now() {
     return this.practice ? this.localTime : performance.now() + (this.offset || 0)
   }
-  showMap(id) {
+  showMap(id, { forMatch = false } = {}) {
     const map = arenaMap(id)
-    if (this.displayMap === map.id) return
+    const mapChanged = this.displayMap !== map.id
     this.displayMap = map.id
-    this.view.setMap(map.id)
+    this.root.dataset.map = map.id
+    const worldCanvas = byId('world')
+    if (forMatch) {
+      this.ensureView().setMap(map.id, { forMatch: true })
+      worldCanvas?.classList.add('is-ready')
+    } else if (this.view && (mapChanged || !this.view.sceneReady)) {
+      this.view.previewMapAsync(map.id).then((applied) => {
+        if (applied) {
+          worldCanvas?.classList.add('is-ready')
+          this.view.scheduleIdlePrewarm()
+        }
+      })
+    }
+    if (!mapChanged) return
     document.title = map.name + ' Arena — Nightshift'
     byId('world').setAttribute('aria-label', map.name + ' first-person arena')
     byId('map-title').textContent = map.name.toUpperCase()
@@ -1961,7 +2013,7 @@ class ArenaGame {
     this.localThrowUntil = 0
     this.localNextShot = 0
     this.localTrigger = false
-    this.view.clearGrenadeVisuals()
+    this.view?.clearGrenadeVisuals()
     this.spectator.reset()
     this.specSnapshot = null
     this.wasSpectating = false
@@ -2302,7 +2354,7 @@ class ArenaGame {
     const s = this.match,
       me = this.player
     const wasMarketOpen = this.marketOpen
-    this.showMap(s.map)
+    this.showMap(s.map, { forMatch: s.phase !== 'lobby' })
     if (s.round !== oldRound || (!oldPhase && this.playing)) {
       this.telemetryRoundStart = performance.now()
       this.controls.clear()
@@ -3320,11 +3372,9 @@ class ArenaGame {
 export async function startArena() {
   document.title = 'Port Calder Arena — Nightshift'
   const root = makeScreen()
-  byId('home').inert = true
   try {
-    await Promise.all([loadSurfaceTextures(), document.fonts.load('800 24px Condensed')])
+    // Surface tiles load on-demand per map (Drydock & Blackwater need 0 .webp tiles) so Home UI is instant!
     new ArenaGame(root)
-    byId('home').inert = false
   } catch (error) {
     console.error(error)
     root.innerHTML =

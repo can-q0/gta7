@@ -621,9 +621,12 @@ class Game {
     this.travelling = true
     this.clearKeys()
     get('transition').classList.add('flash')
-    setTimeout(() => {
+    setTimeout(async () => {
       if (this.driving && !parking) this.leaveCar(false)
-      if (area === 'street' && !this.city) this.city = createCity(this.club.art)
+      if (area === 'street' && !this.city) {
+        await loadSurfaceTextures(['asphalt', 'sand', 'wood'])
+        this.city = createCity(this.club.art)
+      }
       this.area = area
       const cam = this.display.camera
       cam.far = area === 'street' ? 1550 : 180
@@ -1267,13 +1270,10 @@ class Game {
 }
 async function start() {
   try {
-    await Promise.all([
-      loadSurfaceTextures(),
-      document.fonts.load('italic 800 24px Condensed'),
-      document.fonts.load('800 24px Condensed'),
-      document.fonts.load('600 15px Barlow')
-    ])
+    const startOutdoor = ['#coastal-drive', '#freeway-drive', '#neon-mile'].includes(location.hash)
+    await loadSurfaceTextures(startOutdoor ? null : ['felt', 'wear'])
     const game = new Game()
+    if (!startOutdoor) loadSurfaceTextures(['asphalt', 'sand', 'wood']).catch(() => {})
     initTelemetry({ entryMode: 'city' })
     trackEvent('page_load', { mode: 'city' })
     trackEvent('city_enter', { mode: 'city' })

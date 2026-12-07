@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { SKY_PRESETS, cloudNoiseTexture, createSkyDome } from '../src/arena/atmosphere.js'
 import {
   bulletDecalTextures,
+  prewarmBulletDecalKind,
   worldConcreteTexture,
   worldMetalTexture,
   worldPavingTexture
@@ -224,4 +225,53 @@ test('wallSurfaceHit returns exact hit distance, outward unit normal, and materi
   const bwFloor = wallSurfaceHit([0, 1.5, 0], [0, -1, 0], 'blackwater', scratch)
   assert.equal(bwFloor.hit, true)
   assert.deepEqual(bwFloor.normal, [0, 1, 0])
+})
+
+test('Home screen startup defers heavy combat VFX & uses async shader compilation, per-kind idle decal prewarm, and selective surface loading', () => {
+  // 1. Per-kind decal prewarm caches each kind incrementally and matches bulletDecalTextures()
+  const concreteSet = prewarmBulletDecalKind('concrete')
+  const metalSet = prewarmBulletDecalKind('metal')
+  const woodSet = prewarmBulletDecalKind('wood')
+  const allDecals = bulletDecalTextures()
+  assert.equal(concreteSet, allDecals.concrete)
+  assert.equal(metalSet, allDecals.metal)
+  assert.equal(woodSet, allDecals.wood)
+  assert.equal(prewarmBulletDecalKind('concrete'), concreteSet)
+
+  // 2. Surface tiles initialize safe placeholder textures immediately and load selectively per map/mode
+  const surfSrc = readFileSync(new URL('../src/surface-materials.js', import.meta.url), 'utf8')
+  assert.ok(
+    surfSrc.includes('function makePlaceholderTile(') && surfSrc.includes("typeof document.createElement === 'function'"),
+    'surface-materials safely creates placeholder textures without assuming full DOM'
+  )
+  assert.ok(
+    surfSrc.includes('export async function loadSurfaceTextures(names = null)'),
+    'loadSurfaceTextures supports selective per-map/per-mode tile loading'
+  )
+  assert.ok(
+    surfSrc.includes('tiles[name].dispose()') && surfSrc.includes('tiles[name].source = map.source'),
+    'surface-materials safely reallocates WebGL2 textures via dispose() + source swap'
+  )
+
+  // 3. ArenaGame mounts interactive Home UI immediately and initializes ArenaView asynchronously
+  const gameSrc = readFileSync(new URL('../src/arena/game.js', import.meta.url), 'utf8')
+  assert.ok(gameSrc.includes('{ deferMap: true }'), 'ArenaGame defers initial 3D map build off the first UI paint')
+  assert.ok(gameSrc.includes('previewMapAsync('), 'ArenaGame uses non-blocking async preview on Home map switches')
+  assert.ok(gameSrc.includes('scheduleIdlePrewarm()'), 'ArenaGame schedules idle combat prewarm after Home 3D ready')
+  assert.ok(!gameSrc.includes("byId('home').inert = true"), 'Home UI is never locked inert during startup')
+
+  // 4. ArenaView splits Home backdrop from match-only VFX warmup and uses WebGL2 compileAsync
+  const viewSrc = readFileSync(new URL('../src/arena/view.js', import.meta.url), 'utf8')
+  assert.ok(viewSrc.includes('async previewMapAsync('), 'ArenaView exposes async map preview')
+  assert.ok(viewSrc.includes('this.gl.compileAsync('), 'ArenaView uses WebGL2 parallel compileAsync for map previews')
+  assert.ok(viewSrc.includes('ensureCombatReady('), 'ArenaView defers combat VFX pool + warmup until match entry')
+  assert.ok(viewSrc.includes("prewarmBulletDecalKind('concrete')"), 'ArenaView prewarms decals one kind per idle slice')
+
+  // 5. Shipping container PBR shares heightfield Sobel maps across paint variants; atmosphere caches PMREM & sky shader
+  const yardSrc = readFileSync(new URL('../src/arena/yard.js', import.meta.url), 'utf8')
+  assert.ok(yardSrc.includes('sharedContainerPbr'), 'Drydock containers share Sobel normal & roughness maps across colors')
+  const atmoSrc = readFileSync(new URL('../src/arena/atmosphere.js', import.meta.url), 'utf8')
+  assert.ok(atmoSrc.includes('pmremCache') && atmoSrc.includes('const SKY_FRAG ='), 'Atmosphere shares parameterized sky shader and cached PMREMGenerator')
+  const finSrc = readFileSync(new URL('../src/arena/weapon-finishes.js', import.meta.url), 'utf8')
+  assert.ok(finSrc.includes('export function prewarmWeaponSurface('), 'Weapon finishes support per-surface idle prewarm')
 })

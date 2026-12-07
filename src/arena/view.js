@@ -62,10 +62,11 @@ import { buildBlackwater } from './blackwater-yard.js'
 import { buildYard } from './yard.js'
 import { grenadeModel, weapon, weaponPose } from './weapon-models.js'
 import { buildAvatarBombProp, buildBombViewModel } from './bomb-models.js'
-import { applyRankFinish, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
+import { applyRankFinish, prewarmWeaponSurface, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
 import { MarketStudio } from './market-studio.js'
 import { SKY_PRESETS, SUN_DIR, arenaEnvMap } from './atmosphere.js'
-import { bulletDecalTextures } from './world-textures.js'
+import { bulletDecalTextures, prewarmBulletDecalKind } from './world-textures.js'
+import { loadSurfaceTextures } from '../surface-materials.js'
 
 export const colors = ['#ffab68', '#75d9cd']
 const tracerShape = new T.CylinderGeometry(0.38, 1, 1, 6)
@@ -813,7 +814,7 @@ function avatar(scene, team) {
 }
 
 export class ArenaView {
-  constructor(canvas, initialMap) {
+  constructor(canvas, initialMap, { deferMap = false } = {}) {
     const gl = (this.gl = new T.WebGLRenderer({
       canvas,
       antialias: false,
@@ -929,7 +930,6 @@ export class ArenaView {
     this.shake = 0
     this.flashOverlay = 0
     this.smokeVeil = 0
-    smokeCloudTexture()
     // World-synced first-person viewmodel lighting (rotates dynamically with camera heading/pitch!)
     this.handHemi = new T.HemisphereLight('#d4e7f7', '#8f8470', 1.05)
     this.handScene.add(this.handHemi)
@@ -1010,15 +1010,161 @@ export class ArenaView {
     this.aimLagY = 0
     this.lastCamYaw = null
     this.lastCamPitch = null
-    this.bombRig = buildBombViewModel(this.rig)
+    this.bombRig = null
     this.bombRecoverAge = 9
     this.wasBombBusy = false
     this.handWarmed = false
     this.smoothEyeH = null
     this.finishId = 'steel'
     this.marketStudio = null
-    this.setMap(initialMap)
+    this.previewToken = 0
+    this.idlePrewarmStarted = false
+    this.sceneReady = false
     this.resize()
+    if (!deferMap) this.setMap(initialMap, { forMatch: true })
+  }
+  ensureBombRig() {
+    if (!this.bombRig) this.bombRig = buildBombViewModel(this.rig)
+    return this.bombRig
+  }
+  ensureEnvironment(name) {
+    let env = this.environments.get(name)
+    if (env) return env
+    const needed =
+      name === landing.id ? ['wood'] : name === blacktop.id || name === alpine.id ? ['sand'] : null
+    if (needed) loadSurfaceTextures(needed).catch(() => {})
+    const scene = new T.Scene()
+    let update
+    if (name === landing.id) update = buildLanding(scene, this.gl)
+    else if (name === blacktop.id) update = buildBlacktop(scene, this.gl)
+    else if (name === alpine.id) update = buildAlpine(scene, this.gl)
+    else if (name === blackwater.id) update = buildBlackwater(scene, this.gl)
+    else update = buildYard(scene, this.gl)
+    update?.setQuality?.(this.quality)
+    // Pre-mount one reusable pooled explosion PointLight per scene so detonations NEVER alter light count mid-fight.
+    const blastLight = new T.PointLight('#ff8c38', 0, 26, 1.5)
+    scene.add(blastLight)
+    env = { scene, update, blastLight, vfxPool: null, warmed: false, compiled: false }
+    this.environments.set(name, env)
+    return env
+  }
+  ensureCombatReady(env = this.environments.get(this.map)) {
+    if (!env) return
+    if (!env.vfxPool) {
+      smokeCloudTexture()
+      env.vfxPool = createVfxPool(env.scene)
+    }
+    this.vfxPool = env.vfxPool
+    this.ensureBombRig()
+    if (!env.warmed) {
+      env.warmed = true
+      this.warmupVfx(env.scene, env.vfxPool)
+    }
+    if (!this.handWarmed && this.bombRig) {
+      this.handWarmed = true
+      this.warmupHandBombRig()
+    }
+  }
+  applyEnvironment(name, env, { forMatch = false } = {}) {
+    this.map = name
+    this.scene = env.scene
+    this.blastLight = env.blastLight
+    this.blastLight.intensity = 0
+    this.blastLightAge = 9
+    this.vfxPool = env.vfxPool
+    this.updateEnvironment = env.update
+    this.updateEnvironment?.setQuality?.(this.quality)
+    const envPreset =
+      name === landing.id
+        ? 'breakwater'
+        : name === blacktop.id
+          ? 'blacktop'
+          : name === alpine.id
+            ? 'alpine'
+            : name === blackwater.id
+              ? 'blackwater'
+              : 'drydock'
+    const hdrEnv = arenaEnvMap(this.gl, envPreset)
+    if (hdrEnv) {
+      this.handScene.environment = hdrEnv
+      setWeaponEnvMap(hdrEnv)
+    }
+    const preset = (this.currentPreset = SKY_PRESETS[envPreset] || SKY_PRESETS.drydock)
+    this.handSun.color.set(preset.sunColor || '#ffddb3')
+    this.handSun.intensity = (preset.sunIntensity || 2.85) * 0.88
+    this.handRim.color.set(preset.skyRimColor || '#9bc3e2')
+    this.handRim.intensity = preset.skyRimIntensity || 1.12
+    this.handHemi.color.set(preset.mid || '#c4ddf2')
+    this.handHemi.groundColor.set(preset.ground || '#6b6a5f')
+    this.finishMat.uniforms.uSunColor.value.set(preset.sunTint || '#ffc478')
+    this.finishMat.uniforms.uGradeTint.value.set(...(preset.gradeTint || [1.02, 1.0, 0.97]))
+    this.finishMat.uniforms.uShadowTint.value.set(...(preset.shadowTint || [0.95, 0.98, 1.04]))
+    if (forMatch) this.ensureCombatReady(env)
+    for (const a of this.avatars?.values() || []) this.scene.add(a.root, a.shade)
+    this.pendingShots.length = 0
+    this.clearGrenadeVisuals()
+    this.sceneReady = true
+    this.frameIndex = 0
+    this.gl.shadowMap.needsUpdate = true
+  }
+  setMap(id, { forMatch = false } = {}) {
+    const name = arenaMap(id).id
+    this.previewToken++
+    if (this.map === name && this.scene) {
+      if (forMatch) this.ensureCombatReady(this.environments.get(name))
+      return
+    }
+    const env = this.ensureEnvironment(name)
+    this.applyEnvironment(name, env, { forMatch })
+  }
+  async previewMapAsync(id) {
+    const name = arenaMap(id).id
+    const token = ++this.previewToken
+    if (this.map === name && this.scene) return true
+    // Load only the specific .webp surface tile this map actually uses (Drydock & Blackwater need 0!).
+    const needed =
+      name === landing.id ? ['wood'] : name === blacktop.id || name === alpine.id ? ['sand'] : null
+    if (needed) await loadSurfaceTextures(needed)
+    if (token !== this.previewToken) return false
+    // When switching maps from an already-rendered Home screen, yield 1 frame so clicked buttons & title paint in <2ms.
+    if (this.sceneReady) {
+      await new Promise((r) => requestAnimationFrame(r))
+      if (token !== this.previewToken) return false
+    }
+    const env = this.ensureEnvironment(name)
+    if (token !== this.previewToken) return false
+    if (!env.compiled && typeof this.gl.compileAsync === 'function') {
+      try {
+        await this.gl.compileAsync(env.scene, this.eye)
+      } catch {}
+      env.compiled = true
+    }
+    if (token !== this.previewToken) return false
+    this.applyEnvironment(name, env, { forMatch: false })
+    return true
+  }
+  scheduleIdlePrewarm() {
+    if (this.idlePrewarmStarted) return
+    this.idlePrewarmStarted = true
+    const runIdle = (fn, delayMs) => {
+      if (typeof requestIdleCallback === 'function') {
+        setTimeout(() => requestIdleCallback(() => fn(), { timeout: 1500 }), delayMs)
+      } else {
+        setTimeout(fn, delayMs)
+      }
+    }
+    // Warm match-only combat assets in tiny <12ms idle slices so lobby stays locked at 60 FPS!
+    runIdle(() => { try { prewarmBulletDecalKind('concrete') } catch {} }, 550)
+    runIdle(() => { try { prewarmBulletDecalKind('metal') } catch {} }, 800)
+    runIdle(() => { try { prewarmBulletDecalKind('wood') } catch {} }, 1050)
+    runIdle(() => { try { smokeCloudTexture() } catch {} }, 1300)
+    runIdle(() => { try { prewarmWeaponSurface('metal') } catch {} }, 1500)
+    runIdle(() => { try { prewarmWeaponSurface('walnut') } catch {} }, 1700)
+    runIdle(() => { try { prewarmWeaponSurface('grip') } catch {} }, 1900)
+    runIdle(() => { try { prewarmWeaponSurface('fabric') } catch {} }, 2100)
+    runIdle(() => { try { prewarmWeaponSurface('polymer') } catch {} }, 2300)
+    runIdle(() => { try { this.ensureBombRig() } catch {} }, 2550)
+    runIdle(() => { loadSurfaceTextures(['sand', 'wood']).catch(() => {}) }, 2800)
   }
   desiredMsaaSamples() {
     if (this.quality === 'low') return 0
@@ -1057,72 +1203,6 @@ export class ArenaView {
   studio() {
     if (!this.marketStudio) this.marketStudio = new MarketStudio(this.gl)
     return this.marketStudio
-  }
-  setMap(id) {
-    const name = arenaMap(id).id
-    if (this.map === name) return
-    if (!this.environments.has(name)) {
-      const scene = new T.Scene()
-      let update
-      if (name === landing.id) update = buildLanding(scene, this.gl)
-      else if (name === blacktop.id) update = buildBlacktop(scene, this.gl)
-      else if (name === alpine.id) update = buildAlpine(scene, this.gl)
-      else if (name === blackwater.id) update = buildBlackwater(scene, this.gl)
-      else update = buildYard(scene, this.gl)
-      update?.setQuality?.(this.quality)
-      // Pre-mount one reusable pooled explosion PointLight + zero-allocation VFX pool per scene
-      // so detonations NEVER alter scene light count, NEVER allocate/dispose materials, and NEVER compile shaders mid-fight!
-      const blastLight = new T.PointLight('#ff8c38', 0, 26, 1.5)
-      scene.add(blastLight)
-      const vfxPool = createVfxPool(scene)
-      this.environments.set(name, { scene, update, blastLight, vfxPool, warmed: false })
-    }
-    this.map = name
-    const env = this.environments.get(name)
-    this.scene = env.scene
-    this.blastLight = env.blastLight
-    this.blastLight.intensity = 0
-    this.blastLightAge = 9
-    this.vfxPool = env.vfxPool
-    this.updateEnvironment = env.update
-    this.updateEnvironment?.setQuality?.(this.quality)
-    if (!env.warmed) {
-      env.warmed = true
-      this.warmupVfx(env.scene, env.vfxPool)
-    }
-    const envPreset =
-      name === landing.id
-        ? 'breakwater'
-        : name === blacktop.id
-          ? 'blacktop'
-          : name === alpine.id
-            ? 'alpine'
-            : name === blackwater.id
-              ? 'blackwater'
-              : 'drydock'
-    const hdrEnv = arenaEnvMap(this.gl, envPreset)
-    if (hdrEnv) {
-      this.handScene.environment = hdrEnv
-      setWeaponEnvMap(hdrEnv)
-    }
-    const preset = (this.currentPreset = SKY_PRESETS[envPreset] || SKY_PRESETS.drydock)
-    this.handSun.color.set(preset.sunColor || '#ffddb3')
-    this.handSun.intensity = (preset.sunIntensity || 2.85) * 0.88
-    this.handRim.color.set(preset.skyRimColor || '#9bc3e2')
-    this.handRim.intensity = preset.skyRimIntensity || 1.12
-    this.handHemi.color.set(preset.mid || '#c4ddf2')
-    this.handHemi.groundColor.set(preset.ground || '#6b6a5f')
-    this.finishMat.uniforms.uSunColor.value.set(preset.sunTint || '#ffc478')
-    this.finishMat.uniforms.uGradeTint.value.set(...(preset.gradeTint || [1.02, 1.0, 0.97]))
-    this.finishMat.uniforms.uShadowTint.value.set(...(preset.shadowTint || [0.95, 0.98, 1.04]))
-    if (!this.handWarmed && this.bombRig) {
-      this.handWarmed = true
-      this.warmupHandBombRig()
-    }
-    for (const a of this.avatars?.values() || []) this.scene.add(a.root, a.shade)
-    this.pendingShots.length = 0
-    this.clearGrenadeVisuals()
-    this.gl.shadowMap.needsUpdate = true
   }
   warmupVfx(scene, pool) {
     // Force WebGL2 / ANGLE-Metal to compile all RGBA16F + MSAA explosion & instanced combat PSOs & upload textures
@@ -1945,6 +2025,11 @@ export class ArenaView {
     slot.puff = puff
   }
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn, heldNade = null, spectator = null, marketPreview = null }) {
+    if (!this.scene) return
+    const overview = !match || ['lobby', 'finished'].includes(match.phase)
+    if (!overview && (!this.vfxPool || !this.handWarmed)) {
+      this.ensureCombatReady()
+    }
     if (match?.round != null && match.round !== this.decalRound) {
       if (this.decalRound !== null) clearBulletDecals(this.vfxPool)
       this.decalRound = match.round
@@ -2021,7 +2106,6 @@ export class ArenaView {
       this.renderHeli = null
       this.renderHeliRound = null
     }
-    const overview = !match || ['lobby', 'finished'].includes(match.phase)
     // On Blacktop's home/lobby backdrop, showcase the idling armored helicopter parked on the open South apron.
     const showcaseHeli =
       heliMap && overview && !heli
@@ -2978,10 +3062,13 @@ export class ArenaView {
     // Adaptive Dynamic Resolution Scaling governor keeps FPS rock-steady under heavy GPU loads
     this.stepDynamicResolution(dt, overview)
 
-    // Smart dynamic shadow cadence (saves ~30% depth-pass GPU work while staying smooth & crisp)
+    // Smart dynamic shadow cadence (saves ~30% depth-pass GPU work in-match, and skips idle shadow rebuilds on home overview!)
     const frameIdx = this.frameIndex++
     const shadowInterval = this.quality === 'low' ? 6 : this.quality === 'medium' ? 4 : 3
-    if ((!overview && frameIdx % shadowInterval === 0) || (overview && frameIdx % 12 === 0)) {
+    if (
+      (!overview && frameIdx % shadowInterval === 0) ||
+      (overview && (frameIdx === 0 || ((raid || heliMap) && frameIdx % 30 === 0)))
+    ) {
       this.gl.shadowMap.needsUpdate = true
     }
 
@@ -2996,7 +3083,7 @@ export class ArenaView {
       this.gl.render(this.handScene, this.handEye)
     }
 
-    // Dual-scale optical bloom pyramid: High = 1/4 + 1/8 wide cinema glow; Med = 1/4; Low = bypassed completely!
+    // Dual-scale optical bloom pyramid: High = 1/4 + 1/8 wide cinema glow (1/4 single-tier in overview behind frosted glass); Med = 1/4; Low = bypassed!
     if (this.quality !== 'low') {
       this.postQuad.material = this.blurMat
       this.blurMat.uniforms.extract.value = 1
@@ -3011,7 +3098,7 @@ export class ArenaView {
       this.gl.setRenderTarget(this.glowB)
       this.gl.render(this.postScene, this.postEye)
 
-      if (this.quality === 'high') {
+      if (this.quality === 'high' && !overview) {
         this.blurMat.uniforms.image.value = this.glowB.texture
         this.blurMat.uniforms.direction.value.set(2.1 / this.glowC.width, 0)
         this.gl.setRenderTarget(this.glowC)

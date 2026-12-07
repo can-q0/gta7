@@ -7,30 +7,79 @@ import wearUrl from './assets/surfaces/floor-wear.webp'
 
 export const tiles = {}
 
-export async function loadSurfaceTextures() {
-  const loader = new T.TextureLoader()
-  const sources = {
-    asphalt: asphaltUrl,
-    sand: sandUrl,
-    wood: woodUrl,
-    felt: feltUrl,
-    wear: wearUrl,
+const surfaceSources = {
+  asphalt: asphaltUrl,
+  sand: sandUrl,
+  wood: woodUrl,
+  felt: feltUrl,
+  wear: wearUrl,
+}
+const surfaceLoaded = new Set()
+const surfacePending = new Map()
+
+function makePlaceholderTile(name) {
+  const grey = name === 'wear' ? 26 : name === 'felt' ? 170 : 128
+  let map
+  const c =
+    typeof document !== 'undefined' && typeof document.createElement === 'function'
+      ? document.createElement('canvas')
+      : null
+  if (c && typeof c.getContext === 'function') {
+    c.width = c.height = 2
+    const ctx = c.getContext('2d')
+    if (ctx) {
+      ctx.fillStyle = `rgb(${grey},${grey},${grey})`
+      ctx.fillRect(0, 0, 2, 2)
+    }
+    map = new T.Texture(c)
+  } else {
+    map = new T.DataTexture(new Uint8Array([grey, grey, grey, 255]), 1, 1)
   }
+  map.name = name
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.anisotropy = 8
+  if (name === 'felt') map.repeat.set(5.5, 3.2)
+  map.needsUpdate = true
+  return map
+}
+
+for (const name of Object.keys(surfaceSources)) {
+  tiles[name] = makePlaceholderTile(name)
+}
+
+export async function loadSurfaceTextures(names = null) {
+  const keys = Array.isArray(names) && names.length ? names : Object.keys(surfaceSources)
+  const loader = new T.TextureLoader()
   await Promise.all(
-    Object.entries(sources).map(async ([name, url]) => {
-      let map
-      try {
-        map = await loader.loadAsync(url)
-      } catch {
-        const grey = name === 'wear' ? 26 : name === 'felt' ? 170 : 128
-        map = new T.DataTexture(new Uint8Array([grey, grey, grey, 255]), 1, 1)
-        map.needsUpdate = true
-      }
-      map.name = name
-      map.wrapS = map.wrapT = T.RepeatWrapping
-      map.anisotropy = 8
-      if (name === 'felt') map.repeat.set(5.5, 3.2)
-      tiles[name] = map
+    keys.map((name) => {
+      if (surfaceLoaded.has(name)) return Promise.resolve(tiles[name])
+      if (surfacePending.has(name)) return surfacePending.get(name)
+      const url = surfaceSources[name]
+      if (!url) return Promise.resolve(null)
+      const p = (async () => {
+        try {
+          const map = await loader.loadAsync(url)
+          if (tiles[name] && !tiles[name].isDataTexture) {
+            // Reallocate cleanly via fresh THREE.Source so WebGL2 immutable texStorage2D never overflows
+            // when upgrading from the 2x2 placeholder to the full decoded .webp dimensions.
+            tiles[name].dispose()
+            tiles[name].source = map.source
+            tiles[name].needsUpdate = true
+          } else {
+            map.name = name
+            map.wrapS = map.wrapT = T.RepeatWrapping
+            map.anisotropy = 8
+            if (name === 'felt') map.repeat.set(5.5, 3.2)
+            tiles[name] = map
+          }
+        } catch {
+          // Retain neutral placeholder tile safely
+        }
+        surfaceLoaded.add(name)
+        return tiles[name]
+      })()
+      surfacePending.set(name, p)
+      return p
     })
   )
 }
