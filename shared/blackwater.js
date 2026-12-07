@@ -1069,14 +1069,16 @@ export function blackwaterRayBoxes() {
     b.z - b.d / 2,
     b.x + b.w / 2,
     b.y1,
-    b.z + b.d / 2
+    b.z + b.d / 2,
+    b.mat === 'steel' ? 'metal' : b.mat === 'crate' ? 'wood' : 'concrete'
   ])
   // Solid ground bedrock slab below L1 (y = 0)
-  boxes.push([-46, -4, -42, 46, BLACKWATER_Y_GROUND, 48])
+  boxes.push([-46, -4, -42, 46, BLACKWATER_Y_GROUND, 48, 'concrete'])
   // Stepped underside boxes along each main staircase for realistic cover & LOS blocking
   for (const r of blackwater.ramps) {
     if (r.vehicleRamp) continue
     const steps = 5
+    const rampSurf = r.surface === 'steel' ? 'metal' : 'concrete'
     for (let i = 0; i < steps; i++) {
       const f0 = i / steps
       const f1 = (i + 1) / steps
@@ -1090,7 +1092,8 @@ export function blackwaterRayBoxes() {
         Math.min(z0, z1),
         r.x + r.w / 2,
         top,
-        Math.max(z0, z1)
+        Math.max(z0, z1),
+        rampSurf
       ])
     }
   }

@@ -2,6 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { SKY_PRESETS, cloudNoiseTexture, createSkyDome } from '../src/arena/atmosphere.js'
+import {
+  bulletDecalTextures,
+  worldConcreteTexture,
+  worldMetalTexture,
+  worldPavingTexture
+} from '../src/arena/world-textures.js'
+import { wallDistance, wallSurfaceHit } from '../shared/arena.js'
 
 test('Precomputed 256x256 tileable cloud noise DataTexture covers all 4 channels and replaces expensive sky FBM loops', () => {
   const texA = cloudNoiseTexture()
@@ -111,4 +118,110 @@ test('ArenaView & Display implement dual-scale bloom, CAS sharpening, dithering,
     assert.ok(mSrc.includes('update.setQuality ='), `${mapFile} exposes update.setQuality for shadow map scaling`)
     assert.ok(mSrc.includes('skyDome.material.uniforms?.uTime'), `${mapFile} animates drifting sky clouds`)
   }
+})
+
+test('Procedural 512x512 world PBR textures and 256x256 close-up bullet decal maps have full dynamic range', () => {
+  for (const [label, fn] of [
+    ['concrete', worldConcreteTexture],
+    ['metal', worldMetalTexture],
+    ['paving', worldPavingTexture]
+  ]) {
+    const a = fn()
+    const b = fn()
+    assert.equal(a, b, `${label} world texture returns cached singleton`)
+    assert.equal(a.image.width, 512)
+    assert.equal(a.image.height, 512)
+    const data = a.image.data
+    assert.equal(data.length, 512 * 512 * 4)
+    for (let ch = 0; ch < 4; ch++) {
+      let min = 255
+      let max = 0
+      for (let i = ch; i < data.length; i += 4) {
+        if (data[i] < min) min = data[i]
+        if (data[i] > max) max = data[i]
+      }
+      assert.ok(max - min > 70, `${label} world texture channel ${ch} has wide relief range (${min}..${max})`)
+    }
+  }
+
+  const decals = bulletDecalTextures()
+  assert.equal(decals, bulletDecalTextures(), 'bulletDecalTextures returns cached singleton')
+  for (const kind of ['concrete', 'metal', 'wood']) {
+    const set = decals[kind]
+    assert.ok(set?.map && set?.normalMap && set?.roughnessMap, `${kind} decal has map, normalMap & roughnessMap`)
+    assert.equal(set.map.image.width, 256)
+    assert.equal(set.normalMap.image.width, 256)
+    assert.equal(set.roughnessMap.image.width, 256)
+    // Center core must be opaque and corner pixels must be fully transparent (zero square quad border)
+    const d = set.map.image.data
+    const centerAlpha = d[(128 * 256 + 128) * 4 + 3]
+    const cornerAlpha = d[3]
+    assert.ok(centerAlpha >= 240, `${kind} bullet core alpha is opaque (${centerAlpha})`)
+    assert.equal(cornerAlpha, 0, `${kind} bullet quad corner is fully transparent`)
+    // Normal map must contain genuine non-flat 3D crater slopes
+    const nd = set.normalMap.image.data
+    let nMin = 255
+    let nMax = 0
+    for (let i = 0; i < nd.length; i += 4) {
+      if (nd[i] < nMin) nMin = nd[i]
+      if (nd[i] > nMax) nMax = nd[i]
+    }
+    assert.ok(nMax - nMin > 120, `${kind} bullet decal normalMap has strong 3D relief (${nMin}..${nMax})`)
+  }
+
+  // Verify ArenaView mounts pooled InstancedMesh bullet decals and warms them up in warmupVfx
+  const viewSrc = readFileSync(new URL('../src/arena/view.js', import.meta.url), 'utf8')
+  assert.ok(viewSrc.includes('bulletDecalTextures()'), 'ArenaView loads PBR bullet decal textures')
+  assert.ok(viewSrc.includes('new T.InstancedMesh(decalGeo, mat, cap)'), 'Bullet decals use pooled InstancedMesh')
+  assert.ok(viewSrc.includes('pool.decals.concrete.mesh'), 'Bullet decal pools are pre-warmed in warmupVfx')
+  assert.ok(viewSrc.includes('clearBulletDecals(this.vfxPool)'), 'Bullet decals clear cleanly on round/map reset')
+})
+
+test('wallSurfaceHit returns exact hit distance, outward unit normal, and material class across all 5 maps', () => {
+  // 1. Drydock: shooting Dispatch Cabin (concrete), Container (metal), Crate (wood), Floor (concrete), and Sky (no mark)
+  const dispatchHit = wallSurfaceHit([0, 1.5, 6], [0, 0, -1], 'drydock')
+  assert.equal(dispatchHit.hit, true)
+  assert.equal(dispatchHit.surface, 'concrete')
+  assert.deepEqual(dispatchHit.normal, [0, 0, 1])
+  assert.ok(Math.abs(dispatchHit.distance - wallDistance([0, 1.5, 6], [0, 0, -1], 'drydock')) < 1e-5)
+
+  // Shipping container at (-9.2, 4.2), w=3.3, d=9.4 -> east face at x = -7.55
+  const containerHit = wallSurfaceHit([-4, 1.5, 4.2], [-1, 0, 0], 'drydock')
+  assert.equal(containerHit.hit, true)
+  assert.equal(containerHit.surface, 'metal')
+  assert.deepEqual(containerHit.normal, [1, 0, 0])
+  assert.ok(Math.abs(containerHit.point[0] - -7.55) < 1e-4)
+
+  // Wooden crate at (-3.1, -8.1), w=2.4, d=2.4, h=1.45
+  const crateHit = wallSurfaceHit([-3.1, 0.8, -4], [0, 0, -1], 'drydock')
+  assert.equal(crateHit.hit, true)
+  assert.equal(crateHit.surface, 'wood')
+  assert.deepEqual(crateHit.normal, [0, 0, 1])
+
+  // Shooting high into open sky over Drydock north perimeter wall (y > 2.74) must NOT leave a floating decal
+  const skyHit = wallSurfaceHit([0, 2.0, 0], [0, 0.35, -0.93675], 'drydock')
+  assert.equal(skyHit.hit, false)
+  assert.equal(skyHit.surface, 'sky')
+
+  // 2. Breakwater: open sea water classifies as 'water' (no bullet decals on water!)
+  const waterHit = wallSurfaceHit([0, 2.0, 50], [0, -0.5, 0.866025], 'breakwater')
+  assert.equal(waterHit.surface, 'water')
+  assert.deepEqual(waterHit.normal, [0, 1, 0])
+
+  // 3. Blacktop: Hangar building at (-18, -39) classifies as metal, Fuel Tank skips box-corner floating decals
+  const hangarHit = wallSurfaceHit([-18, 2.0, -30], [0, 0, -1], 'blacktop')
+  assert.equal(hangarHit.hit, true)
+  assert.equal(hangarHit.surface, 'metal')
+  assert.deepEqual(hangarHit.normal, [0, 0, 1])
+
+  // 4. Alpine & Blackwater: indoor building walls & floors return valid outward unit normals and zero-alloc scratch reuse
+  const scratch = { hit: false, distance: 0, point: [0, 0, 0], normal: [0, 1, 0], surface: 'none' }
+  const alpineFloor = wallSurfaceHit([0, 1.5, 0], [0, -1, 0], 'alpine', scratch)
+  assert.equal(alpineFloor, scratch, 'wallSurfaceHit reuses caller scratch object with zero allocations')
+  assert.equal(alpineFloor.hit, true)
+  assert.deepEqual(alpineFloor.normal, [0, 1, 0])
+
+  const bwFloor = wallSurfaceHit([0, 1.5, 0], [0, -1, 0], 'blackwater', scratch)
+  assert.equal(bwFloor.hit, true)
+  assert.deepEqual(bwFloor.normal, [0, 1, 0])
 })

@@ -3,6 +3,7 @@ import * as T from 'three'
 import { box, cylinder, group, neon, panel, rod, sign, solid } from '../geometry.js'
 import { canvasSurface } from '../art.js'
 import { dockGlass } from './quay-materials.js'
+import { pbrMapsFromCanvas } from './world-textures.js'
 import { SKY_PRESETS, SUN_DIR_GLSL, cloudNoiseTexture } from './atmosphere.js'
 import { seeded } from '../random.js'
 
@@ -20,56 +21,122 @@ let brick, shutter
 function wallFinish(kind) {
   const masonry = kind === 'brick',
     rand = seeded(masonry ? 8104 : 995)
+  const repeat = masonry ? [5, 1.4] : null
+  let heightCanvas = null
   const tex = canvasSurface(512, 512, (c, w, h) => {
-    c.fillStyle = masonry ? '#978a79' : '#677672'
+    if (typeof document !== 'undefined') {
+      heightCanvas = document.createElement('canvas')
+      heightCanvas.width = w
+      heightCanvas.height = h
+    }
+    const hc = heightCanvas ? heightCanvas.getContext('2d') : null
+    c.fillStyle = masonry ? '#968b7c' : '#63736f'
     c.fillRect(0, 0, w, h)
+    if (hc) {
+      hc.fillStyle = masonry ? '#363636' : '#585858'
+      hc.fillRect(0, 0, w, h)
+    }
     if (masonry) {
       for (let row = 0; row < 32; row++)
         for (let col = -1; col < 9; col++) {
           const x = col * 64 + (row % 2) * 32,
             y = row * 16,
-            shade = Math.round(rand() * 25)
-          c.fillStyle = 'rgb(' + [129 + shade, 77 + shade, 57 + shade].join(',') + ')'
-          c.fillRect(x + 1, y + 1, 61, 14)
-          c.fillStyle = '#422b273b'
-          c.fillRect(x + 1, y + 13, 61, 2)
+            shade = Math.round(rand() * 34),
+            warmShift = Math.round((rand() - 0.5) * 16)
+          // Occasional dark kiln-fired clinker header bricks for rich close-up variation
+          const clinker = rand() > 0.88 ? -26 : 0
+          c.fillStyle =
+            'rgb(' +
+            [
+              Math.max(48, 126 + shade + warmShift + clinker),
+              Math.max(38, 74 + Math.round(shade * 0.82) + clinker),
+              Math.max(32, 56 + Math.round(shade * 0.65) + clinker)
+            ].join(',') +
+            ')'
+          c.fillRect(x + 2, y + 1.5, 60, 13)
+          c.fillStyle = '#3c252044'
+          c.fillRect(x + 2, y + 12.5, 60, 2)
+          c.fillStyle = '#f2dec322'
+          c.fillRect(x + 2, y + 1.5, 60, 1.5)
+          if (hc) {
+            const bh = 188 + Math.round(rand() * 44)
+            hc.fillStyle = `rgb(${bh},${bh},${bh})`
+            hc.fillRect(x + 2, y + 2, 60, 12)
+          }
         }
     } else {
-      for (let y = 0; y < h; y += 12) {
-        const band = c.createLinearGradient(0, y, 0, y + 12)
-        band.addColorStop(0, '#46534f')
-        band.addColorStop(0.21, '#86918a')
-        band.addColorStop(0.7, '#77837d')
-        band.addColorStop(1, '#4c5954')
+      // Deeply profiled interlocking galvanized roll-up steel shutter slats
+      for (let y = 0; y < h; y += 16) {
+        const band = c.createLinearGradient(0, y, 0, y + 16)
+        band.addColorStop(0, '#3a4643')
+        band.addColorStop(0.18, '#8b9791')
+        band.addColorStop(0.55, '#798680')
+        band.addColorStop(0.84, '#66736e')
+        band.addColorStop(1, '#3b4744')
         c.fillStyle = band
-        c.fillRect(0, y, w, 12)
+        c.fillRect(0, y, w, 16)
+        if (hc) {
+          const hb = hc.createLinearGradient(0, y, 0, y + 16)
+          hb.addColorStop(0, '#343434')
+          hb.addColorStop(0.24, '#e4e4e4')
+          hb.addColorStop(0.68, '#d4d4d4')
+          hb.addColorStop(1, '#343434')
+          hc.fillStyle = hb
+          hc.fillRect(0, y, w, 16)
+        }
+      }
+      // Vertical steel guide seams & lower threshold handle plate
+      c.fillStyle = '#252e2c64'
+      c.fillRect(0, 0, 10, h)
+      c.fillRect(w - 10, 0, 10, h)
+    }
+    for (let i = 0; i < 18000; i++) {
+      const gx = rand() * w,
+        gy = rand() * h,
+        gw = rand() * 3.2 + 0.5,
+        gh = rand() * 1.8 + 0.5
+      c.fillStyle = i % 2 ? '#f2e6cf1c' : '#241a1422'
+      c.fillRect(gx, gy, gw, gh)
+      if (hc && i % 3 === 0) {
+        hc.fillStyle = i % 2 ? '#ffffff14' : '#00000018'
+        hc.fillRect(gx, gy, gw, gh)
       }
     }
-    for (let i = 0; i < 16000; i++) {
-      c.fillStyle = i % 2 ? '#f2e6cf18' : '#271d171e'
-      c.fillRect(rand() * w, rand() * h, rand() * 3 + 0.4, rand() * 1.7 + 0.4)
-    }
-    for (let i = 0; i < 40; i++) {
+    // Rain streaks, mortar efflorescence & lower oil grime
+    for (let i = 0; i < 48; i++) {
       const x = rand() * w,
         y = rand() * h,
-        len = 6 + rand() ** 2 * 125
+        len = 8 + rand() ** 2 * 145
       const g = c.createLinearGradient(0, y, 0, y + len)
-      g.addColorStop(0, '#3b291921')
-      g.addColorStop(1, '#3b291900')
+      g.addColorStop(0, masonry && i % 4 === 0 ? '#e8e0cf24' : '#3523152a')
+      g.addColorStop(1, '#35231500')
       c.fillStyle = g
-      c.fillRect(x, y, 1 + rand() * 4, len)
+      c.fillRect(x, y, 1.2 + rand() * 4.5, len)
     }
   })
   tex.wrapS = tex.wrapT = T.RepeatWrapping
   tex.anisotropy = 8
   if (masonry) tex.repeat.set(5, 1.4)
+  const { normalMap, roughnessMap } = pbrMapsFromCanvas(heightCanvas || tex.image, {
+    normalStrength: masonry ? 4.2 : 3.4,
+    roughMin: masonry ? 0.74 : 0.34,
+    roughMax: masonry ? 0.97 : 0.86,
+    invertRough: true,
+    repeat,
+    wrap: true
+  })
   return new T.MeshStandardMaterial({
     map: tex,
-    bumpMap: tex,
-    bumpScale: masonry ? 0.036 : 0.024,
-    roughness: masonry ? 0.90 : 0.62,
-    metalness: masonry ? 0.02 : 0.28,
-    envMapIntensity: masonry ? 0.65 : 0.88
+    ...(normalMap
+      ? {
+          normalMap,
+          normalScale: new T.Vector2(masonry ? 1.35 : 1.15, masonry ? 1.35 : 1.15),
+          roughnessMap,
+          roughness: 1.0
+        }
+      : { bumpMap: tex, bumpScale: masonry ? 0.036 : 0.024, roughness: masonry ? 0.9 : 0.62 }),
+    metalness: masonry ? 0.02 : 0.44,
+    envMapIntensity: masonry ? 0.7 : 0.96
   })
 }
 

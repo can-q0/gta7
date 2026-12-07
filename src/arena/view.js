@@ -16,7 +16,8 @@ import {
   insideSmokeAmount,
   smokeOpacityAt,
   smokeRadiusAt,
-  wallDistance
+  wallDistance,
+  wallSurfaceHit
 } from '../../shared/arena.js'
 import {
   BOAT_DRIVER_SEAT,
@@ -64,6 +65,7 @@ import { buildAvatarBombProp, buildBombViewModel } from './bomb-models.js'
 import { applyRankFinish, setWeaponEnvMap, weaponFinishes } from './weapon-finishes.js'
 import { MarketStudio } from './market-studio.js'
 import { SKY_PRESETS, SUN_DIR, arenaEnvMap } from './atmosphere.js'
+import { bulletDecalTextures } from './world-textures.js'
 
 export const colors = ['#ffab68', '#75d9cd']
 const tracerShape = new T.CylinderGeometry(0.38, 1, 1, 6)
@@ -90,6 +92,16 @@ const _tracerColorA = new T.Color('#ff9d47')
 const _tracerColorB = new T.Color('#ffc578')
 const _sparkHitColor = new T.Color('#ff8d5c')
 const _sparkWallColor = new T.Color('#ffe09e')
+const _sparkMetalColor = new T.Color('#fff2c4')
+const _sparkWoodColor = new T.Color('#e0b376')
+const _forwardZ = new T.Vector3(0, 0, 1)
+const _decalOrigin = [0, 0, 0]
+const _decalDir = [0, 0, 0]
+const _decalHitScratch = { hit: false, distance: 0, point: [0, 0, 0], normal: [0, 1, 0], surface: 'none' }
+const decalGeo = new T.PlaneGeometry(1, 1)
+const MAX_DECALS_CONCRETE = 96
+const MAX_DECALS_METAL = 64
+const MAX_DECALS_WOOD = 32
 const MAX_TRACERS = 32
 const SPARKS_PER_SHOT = 6
 const MAX_IMPACT_SPARKS = MAX_TRACERS * SPARKS_PER_SHOT
@@ -393,6 +405,58 @@ function createVfxPool(scene) {
     }))
   }))
 
+  // Pooled InstancedMesh close-up 3D PBR bullet impact marks (concrete craters, bare-steel metal dents, wood splinters).
+  // 3 batched draw calls max for up to 192 persistent bullet holes per round; zero runtime allocations!
+  const decalTex = bulletDecalTextures()
+  const makeDecalPool = (texSet, cap, { metalness, roughness, normalScale, envMapIntensity }) => {
+    const mat = new T.MeshStandardMaterial({
+      map: texSet.map,
+      normalMap: texSet.normalMap,
+      normalScale: new T.Vector2(normalScale, normalScale),
+      roughnessMap: texSet.roughnessMap,
+      roughness,
+      metalness,
+      envMapIntensity,
+      transparent: true,
+      alphaTest: 0.02,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    })
+    const mesh = new T.InstancedMesh(decalGeo, mat, cap)
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    mesh.frustumCulled = false
+    mesh.castShadow = false
+    mesh.receiveShadow = true
+    mesh.renderOrder = 2
+    mesh.visible = false
+    for (let i = 0; i < cap; i++) mesh.setMatrixAt(i, _zeroMat)
+    mesh.instanceMatrix.needsUpdate = true
+    scene.add(mesh)
+    return { mesh, cursor: 0, count: 0, cap }
+  }
+  const decals = {
+    concrete: makeDecalPool(decalTex.concrete, MAX_DECALS_CONCRETE, {
+      metalness: 0.04,
+      roughness: 0.96,
+      normalScale: 1.7,
+      envMapIntensity: 0.72
+    }),
+    metal: makeDecalPool(decalTex.metal, MAX_DECALS_METAL, {
+      metalness: 0.86,
+      roughness: 0.92,
+      normalScale: 1.9,
+      envMapIntensity: 1.6
+    }),
+    wood: makeDecalPool(decalTex.wood, MAX_DECALS_WOOD, {
+      metalness: 0.02,
+      roughness: 0.94,
+      normalScale: 1.55,
+      envMapIntensity: 0.65
+    })
+  }
+
   return {
     frags,
     fragCursor: 0,
@@ -406,7 +470,23 @@ function createVfxPool(scene) {
     tracerGlowMesh,
     impactSparkMesh,
     traceSlots,
-    traceCursor: 0
+    traceCursor: 0,
+    decals
+  }
+}
+
+function clearBulletDecals(pool) {
+  if (!pool?.decals) return
+  for (const key of ['concrete', 'metal', 'wood']) {
+    const dp = pool.decals[key]
+    if (!dp) continue
+    if (dp.count > 0 || dp.mesh.visible) {
+      for (let i = 0; i < dp.cap; i++) dp.mesh.setMatrixAt(i, _zeroMat)
+      dp.mesh.instanceMatrix.needsUpdate = true
+      dp.mesh.visible = false
+    }
+    dp.cursor = 0
+    dp.count = 0
   }
 }
 
@@ -774,6 +854,7 @@ export class ArenaView {
     this.drsLowTime = 0
     this.drsHighTime = 0
     this.drsCooldown = 0
+    this.decalRound = null
     this.currentPreset = SKY_PRESETS.drydock
 
     this.frame = new T.WebGLRenderTarget(1, 1, { ...rtOpts, samples: this.desiredMsaaSamples() })
@@ -1066,6 +1147,7 @@ export class ArenaView {
         pool.tracerCoreMesh,
         pool.tracerGlowMesh,
         pool.impactSparkMesh,
+        ...(pool.decals ? [pool.decals.concrete.mesh, pool.decals.metal.mesh, pool.decals.wood.mesh] : []),
         ...(scene.userData?.warmupMeshes || [])
       ]
       const saved = warmList.map((obj) => ({
@@ -1094,13 +1176,22 @@ export class ArenaView {
       pool.tracerCoreMesh.instanceMatrix.needsUpdate = true
       pool.tracerGlowMesh.instanceMatrix.needsUpdate = true
       pool.impactSparkMesh.instanceMatrix.needsUpdate = true
+      if (pool.decals) {
+        for (const dp of [pool.decals.concrete, pool.decals.metal, pool.decals.wood]) {
+          dp.mesh.setMatrixAt(0, sparkDummy.matrix)
+          dp.mesh.instanceMatrix.needsUpdate = true
+        }
+      }
       for (const item of saved) {
         item.obj.visible = true
         if (
           item.obj.parent === scene &&
           item.obj !== pool.tracerCoreMesh &&
           item.obj !== pool.tracerGlowMesh &&
-          item.obj !== pool.impactSparkMesh
+          item.obj !== pool.impactSparkMesh &&
+          item.obj !== pool.decals?.concrete?.mesh &&
+          item.obj !== pool.decals?.metal?.mesh &&
+          item.obj !== pool.decals?.wood?.mesh
         ) {
           item.obj.position.set(0, 6, -2.5)
           item.obj.scale.setScalar(0.001)
@@ -1120,6 +1211,12 @@ export class ArenaView {
       pool.tracerCoreMesh.instanceMatrix.needsUpdate = true
       pool.tracerGlowMesh.instanceMatrix.needsUpdate = true
       pool.impactSparkMesh.instanceMatrix.needsUpdate = true
+      if (pool.decals) {
+        for (const dp of [pool.decals.concrete, pool.decals.metal, pool.decals.wood]) {
+          dp.mesh.setMatrixAt(0, _zeroMat)
+          dp.mesh.instanceMatrix.needsUpdate = true
+        }
+      }
       for (const item of saved) {
         item.obj.visible = item.vis
         item.obj.position.set(item.px, item.py, item.pz)
@@ -1210,9 +1307,11 @@ export class ArenaView {
       this.vfxPool.tracerCoreMesh.visible = false
       this.vfxPool.tracerGlowMesh.visible = false
       this.vfxPool.impactSparkMesh.visible = false
+      clearBulletDecals(this.vfxPool)
     }
     if (this.blastLight) this.blastLight.intensity = 0
     this.blastLightAge = 9
+    this.decalRound = null
   }
   triggerThrow(type) {
     this.nadeThrowAge = 0
@@ -1742,16 +1841,85 @@ export class ArenaView {
     pool.tracerGlowMesh.setColorAt(slot.idx, e.gun ? _tracerColorB : _tracerColorA)
     if (pool.tracerGlowMesh.instanceColor) pool.tracerGlowMesh.instanceColor.needsUpdate = true
 
-    const sparkCol = e.hit ? _sparkHitColor : _sparkWallColor
+    // Stamp a close-up 3D normal-mapped bullet impact mark on static walls, buildings, containers, crates & floors
+    let hitSurface = null
+    let hitNx = -delta.x
+    let hitNy = -delta.y
+    let hitNz = -delta.z
+    if (!e.hit && pool.decals) {
+      const rx = e.end[0] - e.origin[0]
+      const ry = e.end[1] - e.origin[1]
+      const rz = e.end[2] - e.origin[2]
+      const rayLen = Math.hypot(rx, ry, rz)
+      if (rayLen > 0.05) {
+        _decalOrigin[0] = e.origin[0]
+        _decalOrigin[1] = e.origin[1]
+        _decalOrigin[2] = e.origin[2]
+        _decalDir[0] = rx / rayLen
+        _decalDir[1] = ry / rayLen
+        _decalDir[2] = rz / rayLen
+        const sh = wallSurfaceHit(_decalOrigin, _decalDir, this.map, _decalHitScratch)
+        if (sh.hit && Math.abs(sh.distance - rayLen) < 0.48) {
+          hitSurface = sh.surface
+          hitNx = sh.normal[0]
+          hitNy = sh.normal[1]
+          hitNz = sh.normal[2]
+          const dp = pool.decals[hitSurface]
+          if (dp) {
+            const idx = dp.cursor
+            dp.cursor = (dp.cursor + 1) % dp.cap
+            if (dp.count < dp.cap) dp.count++
+            const fam = guns[model]?.family
+            const baseSize =
+              fam === 'Sniper'
+                ? 0.36
+                : fam === 'SMG' || fam === 'Sidearm'
+                  ? 0.24
+                  : 0.29
+            const sz = baseSize * (0.88 + Math.random() * 0.26)
+            // Micro-stagger normal offset prevents overlapping shots from z-fighting even 15cm away
+            const lift = 0.009 + (idx % 9) * 0.00055
+            _tmpV1.set(
+              sh.point[0] + hitNx * lift,
+              sh.point[1] + hitNy * lift,
+              sh.point[2] + hitNz * lift
+            )
+            _tmpV4.set(hitNx, hitNy, hitNz)
+            _tmpQ.setFromUnitVectors(_forwardZ, _tmpV4)
+            // Keep wood splinters aligned along horizontal crate planks on vertical walls
+            const roll =
+              hitSurface === 'wood' && Math.abs(hitNy) < 0.5
+                ? (Math.random() - 0.5) * 0.36
+                : Math.random() * Math.PI * 2
+            _tmpQ2.setFromAxisAngle(_forwardZ, roll)
+            _tmpQ.multiply(_tmpQ2)
+            _tmpV2.set(sz, sz, sz)
+            _tmpM4.compose(_tmpV1, _tmpQ, _tmpV2)
+            dp.mesh.setMatrixAt(idx, _tmpM4)
+            dp.mesh.instanceMatrix.needsUpdate = true
+            dp.mesh.visible = true
+          }
+        }
+      }
+    }
+
+    const sparkCol = e.hit
+      ? _sparkHitColor
+      : hitSurface === 'metal'
+        ? _sparkMetalColor
+        : hitSurface === 'wood'
+          ? _sparkWoodColor
+          : _sparkWallColor
+    const sparkBounce = hitSurface === 'metal' ? 2.6 : 1.7
     const baseIdx = slot.idx * SPARKS_PER_SHOT
     for (let i = 0; i < SPARKS_PER_SHOT; i++) {
       const sp = slot.sparks[i]
       sp.px = end.x
       sp.py = end.y
       sp.pz = end.z
-      sp.vx = (Math.random() - 0.5) * 3.8 - delta.x * 1.4
-      sp.vy = (0.28 + Math.random() * 0.92) * 3.6 - delta.y * 1.1
-      sp.vz = (Math.random() - 0.5) * 3.8 - delta.z * 1.4
+      sp.vx = (Math.random() - 0.5) * 3.6 + hitNx * sparkBounce
+      sp.vy = (0.28 + Math.random() * 0.92) * 3.4 + hitNy * sparkBounce
+      sp.vz = (Math.random() - 0.5) * 3.6 + hitNz * sparkBounce
       pool.impactSparkMesh.setColorAt(baseIdx + i, sparkCol)
     }
     if (pool.impactSparkMesh.instanceColor) pool.impactSparkMesh.instanceColor.needsUpdate = true
@@ -1760,8 +1928,16 @@ export class ArenaView {
     if (pool.hitPuffs?.length) {
       puff = pool.hitPuffs[pool.hitPuffCursor]
       pool.hitPuffCursor = (pool.hitPuffCursor + 1) % pool.hitPuffs.length
-      puff.material.color.set(e.hit ? '#b35c46' : '#c6bfb0')
-      puff.material.opacity = e.hit ? 0.52 : 0.44
+      puff.material.color.set(
+        e.hit
+          ? '#b35c46'
+          : hitSurface === 'metal'
+            ? '#9aa3a8'
+            : hitSurface === 'wood'
+              ? '#b89a6e'
+              : '#cfc8ba'
+      )
+      puff.material.opacity = e.hit ? 0.52 : hitSurface === 'metal' ? 0.34 : 0.46
       puff.position.copy(end).addScaledVector(delta, -0.08)
       puff.scale.setScalar(0.14)
       puff.visible = false
@@ -1769,6 +1945,10 @@ export class ArenaView {
     slot.puff = puff
   }
   draw({ match, id, me, yaw, pitch, time, dt, move, focus, now, onBoatTurn, heldNade = null, spectator = null, marketPreview = null }) {
+    if (match?.round != null && match.round !== this.decalRound) {
+      if (this.decalRound !== null) clearBulletDecals(this.vfxPool)
+      this.decalRound = match.round
+    }
     const raid = this.map === landing.id
     const heliMap = this.map === blacktop.id
     const alpineMap = this.map === alpine.id

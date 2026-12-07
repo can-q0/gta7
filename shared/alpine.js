@@ -917,13 +917,15 @@ export function alpineRayBoxes() {
     b.z - b.d / 2,
     b.x + b.w / 2,
     b.y1,
-    b.z + b.d / 2
+    b.z + b.d / 2,
+    b.mat === 'steel' || b.kind === 'console' ? 'metal' : b.mat === 'crate' || b.kind === 'crate' ? 'wood' : 'concrete'
   ])
   // Add ground bedrock floor below Maintenance Level (y = -3.6) and solid stair stringer wedges (stepped boxes)
-  boxes.push([-36, -6, -34, 36, ALPINE_Y_LOW, 36])
+  boxes.push([-36, -6, -34, 36, ALPINE_Y_LOW, 36, 'concrete'])
   for (const r of alpine.ramps) {
     // 5 stepped sub-boxes approximate each concrete/steel staircase underside for realistic LOS blocking
     const steps = 5
+    const rampSurf = r.surface === 'grate' || r.surface === 'steel' ? 'metal' : 'concrete'
     for (let i = 0; i < steps; i++) {
       const f0 = i / steps
       const f1 = (i + 1) / steps
@@ -937,7 +939,8 @@ export function alpineRayBoxes() {
         Math.min(z0, z1),
         r.x + r.w / 2,
         top,
-        Math.max(z0, z1)
+        Math.max(z0, z1),
+        rampSurf
       ])
     }
   }

@@ -1417,6 +1417,22 @@ function rayBox(o, d, low, high) {
   return rayBoxScalar(o[0], o[1], o[2], d[0], d[1], d[2], low[0], low[1], low[2], high[0], high[1], high[2])
 }
 const mapBoxCache = new Map()
+function coverSurfaceType(b) {
+  if (b.landmark === 'fuelTank' || b.landmark === 'blastWall') return 'none'
+  if (b.landmark === 'power' || b.landmark === 'bay' || b.landmark === 'hangar' || b.landmark === 'radarShelter' || b.landmark === 'truck')
+    return 'metal'
+  if (
+    b.landmark === 'dispatch' ||
+    b.landmark === 'watchtower' ||
+    b.landmark === 'substation' ||
+    b.landmark === 'command' ||
+    b.landmark === 'guardHouse'
+  )
+    return 'concrete'
+  if (b.paint === 'crate') return 'wood'
+  if (b.paint === 'barrier' || b.paint === 'concrete') return 'concrete'
+  return 'metal'
+}
 function mapBoxes(map) {
   let boxes = mapBoxCache.get(map.id)
   if (boxes) return boxes
@@ -1430,13 +1446,210 @@ function mapBoxes(map) {
     mapBoxCache.set(map.id, boxes)
     return boxes
   }
-  boxes = map.covers.map((b) => [b.x - b.w / 2, 0, b.z - b.d / 2, b.x + b.w / 2, b.h, b.z + b.d / 2])
+  boxes = map.covers.map((b) => [
+    b.x - b.w / 2,
+    0,
+    b.z - b.d / 2,
+    b.x + b.w / 2,
+    b.h,
+    b.z + b.d / 2,
+    coverSurfaceType(b)
+  ])
   if (map === landing) {
     for (const b of landRects)
-      boxes.push([b.x - b.w / 2, -4, b.z - b.d / 2, b.x + b.w / 2, 0, b.z + b.d / 2])
+      boxes.push([b.x - b.w / 2, -4, b.z - b.d / 2, b.x + b.w / 2, 0, b.z + b.d / 2, 'concrete'])
   }
   mapBoxCache.set(map.id, boxes)
   return boxes
+}
+const _boxNormScratch = [0, 0, 0]
+function rayBoxNormalScalar(ox, oy, oz, dx, dy, dz, lx, ly, lz, hx, hy, hz, outN) {
+  let min = 0,
+    max = Infinity,
+    axis = -1,
+    sign = 0
+  if (Math.abs(dx) < 1e-8) {
+    if (ox < lx || ox > hx) return Infinity
+  } else {
+    const inv = 1 / dx,
+      a = (lx - ox) * inv,
+      b = (hx - ox) * inv,
+      near = a < b ? a : b,
+      far = a > b ? a : b
+    if (near > min) {
+      min = near
+      axis = 0
+      sign = dx > 0 ? -1 : 1
+    }
+    if (far < max) max = far
+    if (max < min) return Infinity
+  }
+  if (Math.abs(dy) < 1e-8) {
+    if (oy < ly || oy > hy) return Infinity
+  } else {
+    const inv = 1 / dy,
+      a = (ly - oy) * inv,
+      b = (hy - oy) * inv,
+      near = a < b ? a : b,
+      far = a > b ? a : b
+    if (near > min) {
+      min = near
+      axis = 1
+      sign = dy > 0 ? -1 : 1
+    }
+    if (far < max) max = far
+    if (max < min) return Infinity
+  }
+  if (Math.abs(dz) < 1e-8) {
+    if (oz < lz || oz > hz) return Infinity
+  } else {
+    const inv = 1 / dz,
+      a = (lz - oz) * inv,
+      b = (hz - oz) * inv,
+      near = a < b ? a : b,
+      far = a > b ? a : b
+    if (near > min) {
+      min = near
+      axis = 2
+      sign = dz > 0 ? -1 : 1
+    }
+    if (far < max) max = far
+    if (max < min) return Infinity
+  }
+  if (axis < 0) return Infinity
+  outN[0] = axis === 0 ? sign : 0
+  outN[1] = axis === 1 ? sign : 0
+  outN[2] = axis === 2 ? sign : 0
+  return min
+}
+export function wallSurfaceHit(origin, dir, id, out = null) {
+  const map = arenaMap(id)
+  const ox = origin[0],
+    oy = origin[1],
+    oz = origin[2],
+    dx = dir[0],
+    dy = dir[1],
+    dz = dir[2]
+  const maxRange =
+    map === alpine || map === blackwater
+      ? 320
+      : map === landing || map === blacktop
+        ? 260
+        : 90
+  let distance = maxRange
+  let hit = false
+  let nx = 0,
+    ny = 1,
+    nz = 0
+  let surface = 'sky'
+  const boxes = mapBoxes(map)
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i]
+    const t = rayBoxNormalScalar(ox, oy, oz, dx, dy, dz, b[0], b[1], b[2], b[3], b[4], b[5], _boxNormScratch)
+    if (t < distance) {
+      distance = t
+      hit = true
+      nx = _boxNormScratch[0]
+      ny = _boxNormScratch[1]
+      nz = _boxNormScratch[2]
+      surface = b[6] || 'concrete'
+    }
+  }
+  const minX = map.minX ?? -map.x,
+    maxX = map.maxX ?? map.x,
+    minZ = map.minZ ?? -map.z,
+    maxZ = map.maxZ ?? map.z
+  if (Math.abs(dx) > 1e-8) {
+    const d = ((dx > 0 ? maxX : minX) - ox) / dx
+    if (d > 0 && d < distance) {
+      distance = d
+      hit = true
+      nx = dx > 0 ? -1 : 1
+      ny = 0
+      nz = 0
+      const hy = oy + dy * d
+      if (map === drydock) {
+        const parapetH = dx > 0 ? 1.16 : 0.42
+        surface = hy >= 0 && hy <= parapetH ? 'concrete' : 'sky'
+      } else {
+        surface = 'sky'
+      }
+    }
+  }
+  if (Math.abs(dz) > 1e-8) {
+    const d = ((dz > 0 ? maxZ : minZ) - oz) / dz
+    if (d > 0 && d < distance) {
+      distance = d
+      hit = true
+      nx = 0
+      ny = 0
+      nz = dz > 0 ? -1 : 1
+      const hy = oy + dy * d
+      if (map === drydock) {
+        surface = hy >= 0 && hy <= 2.74 ? 'concrete' : 'sky'
+      } else {
+        surface = 'sky'
+      }
+    }
+  }
+  if (map === landing) {
+    if (dy < 0 && oy > landing.water) {
+      const d = (landing.water - oy) / dy
+      if (d < distance) {
+        distance = d
+        hit = true
+        nx = 0
+        ny = 1
+        nz = 0
+        surface = 'water'
+      }
+    }
+  } else if (map === alpine) {
+    if (dy < 0 && oy > ALPINE_Y_LOW) {
+      const d = (ALPINE_Y_LOW - oy) / dy
+      if (d < distance) {
+        distance = d
+        hit = true
+        nx = 0
+        ny = 1
+        nz = 0
+        surface = 'concrete'
+      }
+    }
+  } else if (map === blackwater) {
+    if (dy < 0 && oy > BLACKWATER_Y_GROUND) {
+      const d = (BLACKWATER_Y_GROUND - oy) / dy
+      if (d < distance) {
+        distance = d
+        hit = true
+        nx = 0
+        ny = 1
+        nz = 0
+        surface = 'concrete'
+      }
+    }
+  } else if (dy < 0 && oy > 0) {
+    const d = -oy / dy
+    if (d < distance) {
+      distance = d
+      hit = true
+      nx = 0
+      ny = 1
+      nz = 0
+      surface = 'concrete'
+    }
+  }
+  const res = out || { hit: false, distance: maxRange, point: [0, 0, 0], normal: [0, 1, 0], surface: 'sky' }
+  res.hit = hit && surface !== 'sky' && surface !== 'none'
+  res.distance = distance
+  res.point[0] = ox + dx * distance
+  res.point[1] = oy + dy * distance
+  res.point[2] = oz + dz * distance
+  res.normal[0] = nx
+  res.normal[1] = ny
+  res.normal[2] = nz
+  res.surface = surface
+  return res
 }
 export function wallDistance(origin, dir, id) {
   const map = arenaMap(id)
@@ -1485,7 +1698,7 @@ export function wallDistance(origin, dir, id) {
       const d = (BLACKWATER_Y_GROUND - oy) / dy
       if (d < distance) distance = d
     }
-  } else if (dy < 0) {
+  } else if (dy < 0 && oy > 0) {
     const d = -oy / dy
     if (d < distance) distance = d
   }

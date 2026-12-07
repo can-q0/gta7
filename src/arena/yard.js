@@ -3,6 +3,7 @@ import { bake, box, group, neon, panel, rod, sign, solid } from '../geometry.js'
 import { canvasSurface } from '../art.js'
 import { seeded } from '../random.js'
 import { quayPaving, weatheredPaint } from './quay-materials.js'
+import { pbrMapsFromCanvas } from './world-textures.js'
 import {
   SKY_PRESETS,
   SUN_DIR,
@@ -35,87 +36,171 @@ const skins = new Map()
 function skin(paint, end) {
   const key = paint + end
   if (skins.has(key)) return skins.get(key)
-  const map = canvasSurface(end ? 384 : 1024, 384, (c, w, h) => {
-    const random = seeded(w + paint.charCodeAt(0))
-    c.fillStyle = paints[paint]
-    c.fillRect(0, 0, w, h)
-    const grain = c.createLinearGradient(0, 0, 0, h)
-    grain.addColorStop(0, '#ffebc31c')
-    grain.addColorStop(0.18, '#321c1400')
-    grain.addColorStop(1, '#27231d54')
-    c.fillStyle = grain
-    c.fillRect(0, 0, w, h)
-    const spacing = end ? 42 : 33
-    for (let x = 9; x < w; x += spacing) {
-      c.fillStyle = '#0e1d2224'
-      c.fillRect(x, 12, spacing * 0.32, h - 24)
-      c.fillStyle = '#fff3cb1c'
-      c.fillRect(x + spacing * 0.32, 13, 2, h - 26)
+  const w = end ? 512 : 1024
+  const h = 512
+  let heightCanvas = null
+  const map = canvasSurface(w, h, (c, cw, ch) => {
+    const random = seeded(cw + paint.charCodeAt(0))
+    if (typeof document !== 'undefined') {
+      heightCanvas = document.createElement('canvas')
+      heightCanvas.width = cw
+      heightCanvas.height = ch
     }
-    c.fillStyle = paint === 'bone' ? '#404f4d' : '#e8dfc6'
+    const hc = heightCanvas ? heightCanvas.getContext('2d') : null
+    if (hc) {
+      hc.fillStyle = '#808080'
+      hc.fillRect(0, 0, cw, ch)
+    }
+    c.fillStyle = paints[paint]
+    c.fillRect(0, 0, cw, ch)
+    const grain = c.createLinearGradient(0, 0, 0, ch)
+    grain.addColorStop(0, '#ffebc320')
+    grain.addColorStop(0.16, '#321c1400')
+    grain.addColorStop(0.75, '#1e191418')
+    grain.addColorStop(1, '#201c1668')
+    c.fillStyle = grain
+    c.fillRect(0, 0, cw, ch)
+    const spacing = end ? 52 : 34
+    for (let x = 9; x < cw; x += spacing) {
+      c.fillStyle = '#0c181d2c'
+      c.fillRect(x, 16, spacing * 0.34, ch - 32)
+      c.fillStyle = '#fff3cb24'
+      c.fillRect(x + spacing * 0.34, 17, 2.5, ch - 34)
+      c.fillStyle = '#0912161e'
+      c.fillRect(x - 1, 17, 1.5, ch - 34)
+      if (hc) {
+        hc.fillStyle = '#626262'
+        hc.fillRect(x, 16, spacing * 0.34, ch - 32)
+      }
+    }
+    // Welded steel top & bottom structural rails with recessed weld seams & rivets
+    c.fillStyle = '#18212442'
+    c.fillRect(0, 0, cw, 16)
+    c.fillRect(0, ch - 18, cw, 18)
+    c.fillStyle = '#ffffff1c'
+    c.fillRect(0, 16, cw, 2)
+    c.fillRect(0, ch - 20, cw, 2)
+    if (hc) {
+      hc.fillStyle = '#a4a4a4'
+      hc.fillRect(0, 0, cw, 16)
+      hc.fillRect(0, ch - 18, cw, 18)
+      hc.fillStyle = '#383838'
+      hc.fillRect(0, 16, cw, 2)
+      hc.fillRect(0, ch - 20, cw, 2)
+    }
+    for (let x = 14; x < cw; x += 28) {
+      c.fillStyle = '#141c1f66'
+      c.fillRect(x, 6, 4, 4)
+      c.fillRect(x, ch - 12, 4, 4)
+      c.fillStyle = '#ffffff2a'
+      c.fillRect(x, 5, 3, 1.5)
+      if (hc) {
+        hc.fillStyle = '#d4d4d4'
+        hc.beginPath()
+        hc.arc(x + 2, 8, 2.5, 0, Math.PI * 2)
+        hc.arc(x + 2, ch - 10, 2.5, 0, Math.PI * 2)
+        hc.fill()
+      }
+    }
+    // Flat painted markings (never embossed into heightCanvas!)
+    c.fillStyle = paint === 'bone' ? '#364644' : '#ede4cb'
     c.textAlign = 'left'
     if (end) {
-      c.font = '800 27px Condensed, sans-serif'
-      c.fillText('PCDU  042 619', 202, 65)
-      c.font = '600 13px Barlow, sans-serif'
-      c.fillText('CALDER  /  PORT AUTHORITY', 202, 85)
+      c.font = '800 34px Condensed, sans-serif'
+      c.fillText('PCDU  042 619', 268, 86)
+      c.font = '600 17px Barlow, sans-serif'
+      c.fillText('CALDER  /  PORT AUTHORITY', 268, 112)
       c.fillStyle = '#162a2c'
-      c.fillRect(83, 240, 37, 25)
+      c.fillRect(108, 318, 52, 34)
       c.fillStyle = '#e4b650'
-      c.fillRect(86, 243, 31, 19)
-      c.fillStyle = '#25313280'
-      c.fillRect(w / 2 - 2, 0, 5, h)
+      c.fillRect(112, 322, 44, 26)
+      // Vertical twin cargo door gasket seam
+      c.fillStyle = '#151e2096'
+      c.fillRect(cw / 2 - 4, 0, 8, ch)
+      c.fillStyle = '#ffffff22'
+      c.fillRect(cw / 2 + 4, 0, 2, ch)
+      if (hc) {
+        hc.fillStyle = '#242424'
+        hc.fillRect(cw / 2 - 4, 0, 8, ch)
+      }
     } else {
-      c.font = 'italic 800 74px Condensed, sans-serif'
+      c.font = 'italic 800 92px Condensed, sans-serif'
       c.fillText(
         paint === 'bone' ? 'NORTH LINE' : paint === 'teal' ? 'CALDER' : 'MERIDIAN',
         74,
-        192
+        248
       )
-      c.font = '600 19px Barlow, sans-serif'
+      c.font = '600 24px Barlow, sans-serif'
       c.fillText(
         paint === 'oxide' ? 'M A R I N E    F R E I G H T' : 'P O R T   A U T H O R I T Y',
         80,
-        221
+        286
       )
-      c.font = '800 29px Condensed, sans-serif'
-      c.fillText('PCDU', w - 180, 65)
-      c.fillText(paint === 'teal' ? '287106' : '042619', w - 180, 100)
-      for (let i = 0; i < 3; i++) c.fillRect(w - 176 + i * 26, h - 69, 15, 21)
+      c.font = '800 36px Condensed, sans-serif'
+      c.fillText('PCDU', cw - 190, 82)
+      c.fillText(paint === 'teal' ? '287106' : '042619', cw - 190, 126)
+      for (let i = 0; i < 3; i++) c.fillRect(cw - 186 + i * 28, ch - 88, 16, 26)
+      c.font = '600 13px Barlow, sans-serif'
+      c.fillText('MAX GROSS 30,480 KG · TARE 2,320 KG', 82, 322)
     }
-    for (let i = 0; i < w * 4; i++) {
-      c.fillStyle = i % 3 ? '#352e2726' : '#ffe8b93b'
-      c.fillRect(random() * w, random() * h, 0.5 + random() * 5, 0.6 + random() * 2)
+    // Fine rolled-steel paint micro-grain (subtle height variation without lumpy bumps)
+    for (let i = 0; i < cw * 6; i++) {
+      const gx = random() * cw,
+        gy = random() * ch
+      c.fillStyle = i % 3 ? '#2c251f24' : '#ffe8b930'
+      c.fillRect(gx, gy, 0.8 + random() * 3.5, 0.8 + random() * 1.8)
+      if (hc && i % 4 === 0) {
+        hc.fillStyle = i % 2 ? '#8e8e8e26' : '#70707026'
+        hc.fillRect(gx, gy, 1.5, 1.5)
+      }
     }
     // Realistic rust streaks dripping from top rail & corner castings, plus lower road-spray grime
-    for (let i = 0; i < w / 6; i++) {
-      const rx = random() * w
-      const rlen = 14 + random() ** 2.4 * 140
+    for (let i = 0; i < cw / 5; i++) {
+      const rx = random() * cw
+      const rlen = 18 + random() ** 2.3 * 185
       const rg = c.createLinearGradient(0, 0, 0, rlen)
-      rg.addColorStop(0, '#5a2d1b58')
-      rg.addColorStop(1, '#5a2d1b00')
+      rg.addColorStop(0, '#5a2a1768')
+      rg.addColorStop(1, '#5a2a1700')
       c.fillStyle = rg
-      c.fillRect(rx, 0, 1.2 + random() * 3.2, rlen)
+      c.fillRect(rx, 0, 1.4 + random() * 3.8, rlen)
+      if (hc && rlen > 55) {
+        hc.fillStyle = '#6c6c6c44'
+        hc.fillRect(rx, 0, 2.2, rlen * 0.45)
+      }
     }
-    const grime = c.createLinearGradient(0, h * 0.72, 0, h)
+    const grime = c.createLinearGradient(0, ch * 0.7, 0, ch)
     grime.addColorStop(0, '#1e1b1600')
-    grime.addColorStop(1, '#1a17126e')
+    grime.addColorStop(1, '#18151078')
     c.fillStyle = grime
-    c.fillRect(0, h * 0.72, w, h * 0.28)
-    // Edge paint scuffs revealing primer & steel
-    for (let i = 0; i < (end ? 32 : 85); i++) {
-      c.fillStyle = i % 2 ? '#6f422b38' : '#b7b9b232'
-      c.fillRect(random() * w, random() * h, 3 + random() * 14, 1 + random() * 2.4)
+    c.fillRect(0, ch * 0.7, cw, ch * 0.3)
+    // Forklift & crane paint scratches revealing dark oxide primer + bare steel
+    for (let i = 0; i < (end ? 38 : 95); i++) {
+      const sx = random() * cw
+      const sy = random() * ch
+      const sw = 4 + random() * 16
+      const sh = 1.0 + random() * 2.2
+      c.fillStyle = i % 2 ? '#61331e4d' : '#c6cbc745'
+      c.fillRect(sx, sy, sw, sh)
+      if (hc) {
+        hc.fillStyle = '#64646455'
+        hc.fillRect(sx, sy, sw, sh)
+      }
     }
   })
   map.anisotropy = 8
+  const { normalMap, roughnessMap } = pbrMapsFromCanvas(heightCanvas || map.image, {
+    normalStrength: 2.2,
+    roughMin: 0.42,
+    roughMax: 0.88,
+    invertRough: true
+  })
   const mat = new T.MeshStandardMaterial({
     map,
-    bumpMap: map,
-    bumpScale: 0.022,
-    roughness: 0.72,
-    metalness: 0.16,
-    envMapIntensity: 0.85
+    ...(normalMap
+      ? { normalMap, normalScale: new T.Vector2(0.7, 0.7), roughnessMap, roughness: 1.0 }
+      : { bumpMap: map, bumpScale: 0.022, roughness: 0.72 }),
+    metalness: 0.24,
+    envMapIntensity: 0.92
   })
   skins.set(key, mat)
   return mat
@@ -209,58 +294,219 @@ export function container(parent, x, y, z, w, d, h, paint, distant = false) {
   for (let xx = 0.36 - w / 2; !distant && xx < w / 2; xx += 0.44)
     box(p, xx, h + 0.012, 0, 0.065, 0.035, d * 0.94, body)
 }
+const coverPaints = new Map()
 export function coverPaint(crate) {
+  const key = crate ? 'crate' : 'barrier'
+  if (coverPaints.has(key)) return coverPaints.get(key)
   const random = seeded(crate ? 281 : 911)
-  const map = canvasSurface(512, 256, (c, w, h) => {
-    c.fillStyle = crate ? '#a28a65' : '#b0b0a1'
+  const cw = crate ? 512 : 1024
+  const ch = crate ? 512 : 384
+  let heightCanvas = null
+  const map = canvasSurface(cw, ch, (c, w, h) => {
+    if (typeof document !== 'undefined') {
+      heightCanvas = document.createElement('canvas')
+      heightCanvas.width = w
+      heightCanvas.height = h
+    }
+    const hc = heightCanvas ? heightCanvas.getContext('2d') : null
+    if (hc) {
+      hc.fillStyle = '#848484'
+      hc.fillRect(0, 0, w, h)
+    }
+    c.fillStyle = crate ? '#a08660' : '#aba99b'
     c.fillRect(0, 0, w, h)
     if (crate) {
-      for (let y = 0; y < h; y += 42.5) {
-        c.fillStyle = '#3d332e'
-        c.fillRect(0, y, w, 2.5)
-        c.fillStyle = '#e2c39b'
-        c.fillRect(0, y + 3, w, 1)
+      const planks = 7
+      const ph = h / planks
+      for (let p = 0; p < planks; p++) {
+        const y0 = p * ph
+        const tone = Math.round((random() - 0.5) * 24)
+        c.fillStyle = `rgb(${158 + tone},${133 + Math.round(tone * 0.85)},${95 + Math.round(tone * 0.7)})`
+        c.fillRect(0, y0, w, ph)
+        if (hc) {
+          const hp = 132 + Math.round((random() - 0.5) * 18)
+          hc.fillStyle = `rgb(${hp},${hp},${hp})`
+          hc.fillRect(0, y0, w, ph)
+        }
+        // Individual organic wood grain fibers & knots along each board
+        for (let g = 0; g < 22; g++) {
+          const gy = y0 + 2 + random() * (ph - 4)
+          const cy1 = gy + (random() - 0.5) * 8
+          const cy2 = gy + (random() - 0.5) * 8
+          c.strokeStyle = g % 3 === 0 ? '#5c452c34' : '#e6ca9c26'
+          c.lineWidth = 0.8 + random() * 1.8
+          c.beginPath()
+          c.moveTo(0, gy)
+          c.bezierCurveTo(w * 0.33, cy1, w * 0.66, cy2, w, gy)
+          c.stroke()
+          if (hc) {
+            hc.strokeStyle = g % 3 === 0 ? '#6868683a' : '#a4a4a428'
+            hc.lineWidth = 1.2
+            hc.beginPath()
+            hc.moveTo(0, gy)
+            hc.bezierCurveTo(w * 0.33, cy1, w * 0.66, cy2, w, gy)
+            hc.stroke()
+          }
+        }
+        if (random() > 0.45) {
+          const kx = 120 + random() * (w - 240)
+          const ky = y0 + ph * (0.28 + random() * 0.44)
+          const kr = 5 + random() * 8
+          c.fillStyle = '#4c382452'
+          c.beginPath()
+          c.ellipse(kx, ky, kr * 1.7, kr * 0.75, (random() - 0.5) * 0.2, 0, Math.PI * 2)
+          c.fill()
+        }
+        // Deep dark recessed bevel groove & lit upper plank edge
+        c.fillStyle = '#2d231b'
+        c.fillRect(0, y0, w, 3.5)
+        c.fillStyle = '#ead0a888'
+        c.fillRect(0, y0 + 4, w, 1.8)
+        if (hc) {
+          hc.fillStyle = '#202020'
+          hc.fillRect(0, y0, w, 4)
+          hc.fillStyle = '#bdbdbd'
+          hc.fillRect(0, y0 + 4, w, 2)
+        }
+        // Galvanized nail heads near board ends
+        for (const nx of [20, 36, w - 36, w - 20]) {
+          c.fillStyle = '#2b2824b8'
+          c.beginPath()
+          c.arc(nx, y0 + ph * 0.3, 2.4, 0, Math.PI * 2)
+          c.arc(nx, y0 + ph * 0.7, 2.4, 0, Math.PI * 2)
+          c.fill()
+          if (hc) {
+            hc.fillStyle = '#505050'
+            hc.beginPath()
+            hc.arc(nx, y0 + ph * 0.3, 2.6, 0, Math.PI * 2)
+            hc.arc(nx, y0 + ph * 0.7, 2.6, 0, Math.PI * 2)
+            hc.fill()
+          }
+        }
       }
+      // Centered tactical cargo stencil placed cleanly between vertical wooden frame battens
+      c.fillStyle = '#2f251b9e'
+      c.textAlign = 'center'
+      c.font = '800 22px Condensed, sans-serif'
+      c.fillText('PORT AUTH · 420KG', w * 0.5, 198)
+      c.font = '700 14px Barlow, sans-serif'
+      c.fillText('SECTOR 04 / DRY CARGO', w * 0.5, 224)
+      c.textAlign = 'left'
     } else {
-      c.fillStyle = '#c39250'
-      c.fillRect(0, 16, w, 43)
+      // Landscape 1024x384 precast concrete barrier (square world-space pixels, zero stretch!)
+      for (let i = 0; i < 14000; i++) {
+        const gx = random() * w,
+          gy = random() * h,
+          sz = 1.0 + random() * 2.8
+        c.fillStyle = i % 3 === 0 ? '#6e6d6338' : i % 3 === 1 ? '#dad6c634' : '#3a393228'
+        c.fillRect(gx, gy, sz, sz)
+        if (hc && i % 2 === 0) {
+          hc.fillStyle = i % 3 === 0 ? '#66666642' : '#9e9e9e38'
+          hc.fillRect(gx, gy, sz, sz)
+        }
+      }
+      // Subtle precast concrete formwork seams & recessed forklift lifting slots
+      c.fillStyle = '#4c4b4458'
+      c.fillRect(0, 128, w, 2.5)
+      c.fillRect(0, 266, w, 2.5)
+      if (hc) {
+        hc.fillStyle = '#3c3c3c'
+        hc.fillRect(0, 128, w, 3)
+        hc.fillRect(0, 266, w, 3)
+      }
+      for (const sx of [175, w - 255]) {
+        c.fillStyle = '#2e2f2c92'
+        c.fillRect(sx, 206, 80, 18)
+        if (hc) {
+          hc.fillStyle = '#242424'
+          hc.fillRect(sx, 206, 80, 18)
+        }
+      }
+      // Fine realistic hairline concrete weathering cracks (organic short segments, carved into height!)
+      c.strokeStyle = '#33343062'
+      c.lineWidth = 1.3
+      if (hc) {
+        hc.strokeStyle = '#40404096'
+        hc.lineWidth = 1.6
+      }
+      for (let k = 0; k < 4; k++) {
+        let cx = 70 + random() * (w - 140)
+        let cy = 96 + random() * 190
+        let ang = Math.PI * 0.5 + (random() - 0.5) * 0.8
+        c.beginPath()
+        c.moveTo(cx, cy)
+        if (hc) {
+          hc.beginPath()
+          hc.moveTo(cx, cy)
+        }
+        for (let s = 0; s < 14; s++) {
+          ang += (random() - 0.5) * 0.65
+          cx += Math.cos(ang) * 7
+          cy += Math.sin(ang) * 7
+          c.lineTo(cx, cy)
+          if (hc) hc.lineTo(cx, cy)
+        }
+        c.stroke()
+        if (hc) hc.stroke()
+      }
+      // Flat painted hazard stripe & stencil (never embossed into heightCanvas!)
+      c.fillStyle = '#c49048'
+      c.fillRect(0, 20, w, 66)
       c.save()
       c.beginPath()
-      c.rect(0, 16, w, 43)
+      c.rect(0, 20, w, 66)
       c.clip()
-      c.fillStyle = '#373e3b'
-      for (let x = -50; x < w; x += 86) {
+      c.fillStyle = '#2e3532'
+      for (let x = -80; x < w + 60; x += 112) {
         c.beginPath()
-        c.moveTo(x, 59)
-        c.lineTo(x + 36, 59)
-        c.lineTo(x + 80, 16)
-        c.lineTo(x + 44, 16)
+        c.moveTo(x, 86)
+        c.lineTo(x + 48, 86)
+        c.lineTo(x + 114, 20)
+        c.lineTo(x + 66, 20)
         c.fill()
       }
       c.restore()
-      c.font = '800 23px Condensed,sans-serif'
-      c.fillStyle = '#555e57'
-      c.fillText('PC  /  QUAY', 35, 182)
+      // Flaking paint chips exposing raw concrete along hazard stripe
+      for (let i = 0; i < 85; i++) {
+        c.fillStyle = '#aba99b9c'
+        c.fillRect(random() * w, 18 + random() * 70, 2 + random() * 12, 1.5 + random() * 4.5)
+      }
+      c.font = '800 38px Condensed,sans-serif'
+      c.fillStyle = '#474f49cc'
+      c.fillText('PC  /  QUAY', 72, 260)
     }
     for (let i = 0; i < 4500; i++) {
-      c.fillStyle = i % 2 ? '#503e2d24' : '#f9ead130'
-      c.fillRect(random() * w, random() * h, random() * (crate ? 48 : 4), 0.5 + random() * 2)
+      c.fillStyle = i % 2 ? '#45352522' : '#f9ead124'
+      c.fillRect(random() * w, random() * h, random() * (crate ? 38 : 3.5), 0.5 + random() * 2)
     }
-    const baseDirt = c.createLinearGradient(0, h * 0.74, 0, h)
+    const baseDirt = c.createLinearGradient(0, h * 0.72, 0, h)
     baseDirt.addColorStop(0, '#221c1500')
-    baseDirt.addColorStop(1, '#221c155e')
+    baseDirt.addColorStop(1, '#1d181270')
     c.fillStyle = baseDirt
-    c.fillRect(0, h * 0.74, w, h * 0.26)
+    c.fillRect(0, h * 0.72, w, h * 0.28)
   })
   map.anisotropy = 8
-  return new T.MeshStandardMaterial({
-    map,
-    bumpMap: map,
-    bumpScale: crate ? 0.028 : 0.02,
-    roughness: crate ? 0.84 : 0.88,
-    metalness: 0.02,
-    envMapIntensity: 0.72
+  const { normalMap, roughnessMap } = pbrMapsFromCanvas(heightCanvas || map.image, {
+    normalStrength: crate ? 3.0 : 2.6,
+    roughMin: crate ? 0.66 : 0.72,
+    roughMax: 0.96,
+    invertRough: true
   })
+  const mat = new T.MeshStandardMaterial({
+    map,
+    ...(normalMap
+      ? {
+          normalMap,
+          normalScale: new T.Vector2(crate ? 1.0 : 0.9, crate ? 1.0 : 0.9),
+          roughnessMap,
+          roughness: 1.0
+        }
+      : { bumpMap: map, bumpScale: crate ? 0.028 : 0.02, roughness: crate ? 0.84 : 0.88 }),
+    metalness: 0.02,
+    envMapIntensity: 0.76
+  })
+  coverPaints.set(key, mat)
+  return mat
 }
 export function crane(parent, x, z, scale, yaw) {
   const c = group(parent, x, 0, z)

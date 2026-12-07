@@ -3,19 +3,21 @@ import { canvasSurface } from '../art.js'
 import { tiles } from '../surface-materials.js'
 import { covers, yard } from '../../shared/arena.js'
 import { SUN_DIR_GLSL } from './atmosphere.js'
+import { worldConcreteTexture, worldMetalTexture, worldPavingTexture } from './world-textures.js'
 
 // Shared PBR world-space surface compiler with:
 // 1. Single-pass cached texture sampling across color -> roughness -> normal (cuts fragment fetches by 45-60%!)
-// 2. Physical indirect diffuse + specular occlusion (dockAO -> computeSpecularOcclusion)
-// 3. Directional Mie sun-inscattering aerial perspective fog
+// 2. High-detail 512x512 procedural RGBA PBR surface maps (R=height/AO, GB=Sobel normal, A=physical roughness)
+// 3. Physical indirect diffuse + specular occlusion (dockAO -> computeSpecularOcclusion)
+// 4. Directional Mie sun-inscattering aerial perspective fog
 function dockPBR(
   material,
   name,
-  { uniforms = {}, pigment = '', roughness = '', normal = '', aerialWarm = 0.22 } = {}
+  { uniforms = {}, pigment = '', roughness = '', normal = '', aerialWarm = 0.22, surfaceTex = null } = {}
 ) {
   material.name = name
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.aggregate = { value: tiles.asphalt }
+    shader.uniforms.aggregate = { value: surfaceTex || worldPavingTexture() }
     for (const [k, v] of Object.entries(uniforms)) shader.uniforms[k] = v
     shader.vertexShader =
       'varying vec3 dockPoint; varying vec3 dockNormal;\n' +
@@ -112,11 +114,12 @@ export function weatheredPaint(material, localSpace = false) {
     flatShading: false
   })
   pbr.userData.batch = material.userData?.batch
-  const key = (localSpace ? 'VehiclePBRv2' : 'MarinePBRv2') + (isMetal ? 'Metal' : 'Matte')
+  const key = (localSpace ? 'VehiclePBRv3' : 'MarinePBRv3') + (isMetal ? 'Metal' : 'Matte')
+  const surfTex = isMetal ? worldMetalTexture() : worldConcreteTexture()
   if (localSpace) {
     pbr.name = key
     pbr.onBeforeCompile = (shader) => {
-      shader.uniforms.aggregate = { value: tiles.asphalt }
+      shader.uniforms.aggregate = { value: surfTex }
       shader.vertexShader =
         'varying vec3 hullPoint; varying vec3 hullNormal;\n' +
         shader.vertexShader.replace(
@@ -135,19 +138,19 @@ export function weatheredPaint(material, localSpace = false) {
             vec2 _vhTile = _vhAxis.y > 0.64
               ? hullPoint.xz
               : vec2(_vhAxis.x > _vhAxis.z ? hullPoint.z : hullPoint.x, hullPoint.y);
-            vec3 _vhFine = texture2D(aggregate, _vhTile * 1.15).rgb;
-            float _vhWear = texture2D(aggregate, _vhTile * 0.24 + vec2(0.13, 0.29)).r - 0.5;
-            diffuseColor.rgb *= clamp(1.0 + (_vhFine.r - 0.5) * 0.36 + _vhWear * 0.34, 0.72, 1.24);`
+            vec4 _vhFine = texture2D(aggregate, _vhTile * ${isMetal ? '0.68' : '0.62'});
+            float _vhWear = texture2D(aggregate, _vhTile * 0.16 + vec2(0.13, 0.29)).r - 0.5;
+            diffuseColor.rgb *= clamp(1.0 + (_vhFine.r - 0.5) * ${isMetal ? '0.40' : '0.44'} + _vhWear * 0.28, 0.68, 1.24);`
           )
           .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
-            roughnessFactor = clamp(roughnessFactor + (_vhFine.r - 0.5) * ${isMetal ? '0.24' : '0.18'} - _vhWear * 0.14, 0.14, 0.92);`
+            roughnessFactor = clamp(mix(roughnessFactor, _vhFine.a, 0.62) - _vhWear * 0.12, 0.14, 0.94);`
           )
           .replace(
             '#include <normal_fragment_maps>',
             `#include <normal_fragment_maps>
-            vec2 _vhSlope = (_vhFine.gb * 2.0 - 1.0) * ${isMetal ? '0.065' : '0.10'};
+            vec2 _vhSlope = (_vhFine.gb * 2.0 - 1.0) * ${isMetal ? '0.16' : '0.20'};
             vec3 _vhWorldN = _vhAxis.y > 0.64
               ? vec3(_vhSlope.x, 0.0, _vhSlope.y)
               : (_vhAxis.x > _vhAxis.z ? vec3(0.0, _vhSlope.y, _vhSlope.x) : vec3(_vhSlope.x, _vhSlope.y, 0.0));
@@ -158,31 +161,33 @@ export function weatheredPaint(material, localSpace = false) {
     return pbr
   }
   return dockPBR(pbr, key, {
+    surfaceTex: surfTex,
     pigment: `
       vec3 _wpN = normalize(dockNormal);
       vec3 _wpAxis = abs(_wpN);
       vec2 _wpTile = _wpAxis.y > 0.64
         ? dockPoint.xz
         : vec2(_wpAxis.x > _wpAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
-      vec3 _wpFine = texture2D(aggregate, _wpTile * 0.72).rgb;
-      float _wpSalt = texture2D(aggregate, _wpTile * 0.11 + vec2(0.17, 0.31)).r - 0.5;
-      float _wpStreak = texture2D(aggregate, _wpTile * vec2(0.58, 0.068)).r - 0.5;
-      float _wpBaseAO = 1.0 - smoothstep(-0.04, 0.72 + 1.6 * _wpSalt, dockPoint.y);
+      float _wpDist = length(cameraPosition - dockPoint);
+      vec4 _wpFine = texture2D(aggregate, _wpTile * ${isMetal ? '0.46' : '0.44'});
+      float _wpSalt = texture2D(aggregate, _wpTile * 0.095 + vec2(0.17, 0.31)).r - 0.5;
+      float _wpStreak = texture2D(aggregate, _wpTile * vec2(0.48, 0.062)).r - 0.5;
+      float _wpBaseAO = 1.0 - smoothstep(-0.04, 0.72 + 1.4 * _wpSalt, dockPoint.y);
       float _wpTide = (1.0 - smoothstep(-1.6, -0.05, dockPoint.y)) * step(-2.8, dockPoint.y);
-      float _wpCavity = clamp(0.84 + (_wpFine.r - 0.5) * 0.45, 0.62, 1.0);
-      dockAO = clamp((1.0 - _wpBaseAO * 0.42) * _wpCavity, 0.48, 1.0);
-      diffuseColor.rgb *= clamp(1.0 + (_wpFine.r - 0.5) * 0.72 + _wpSalt * 0.60 + _wpStreak * 0.42 - _wpBaseAO * 0.24, 0.52, 1.32);
+      float _wpCavity = clamp(0.76 + _wpFine.r * 0.42, 0.54, 1.0);
+      dockAO = clamp((1.0 - _wpBaseAO * 0.42) * _wpCavity, 0.44, 1.0);
+      diffuseColor.rgb *= clamp(1.0 + (_wpFine.r - 0.52) * ${isMetal ? '0.58' : '0.72'} + _wpSalt * 0.48 + _wpStreak * 0.34 - _wpBaseAO * 0.24, 0.50, 1.30);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.095, 0.072, 0.048), 0.13 * _wpBaseAO);
       // Damp marine tide darkening & algae tint below quay waterline
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.46, 0.52, 0.44), _wpTide * 0.68);
     `,
     roughness: `
-      roughnessFactor = clamp(roughnessFactor + (_wpFine.r - 0.5) * ${isMetal ? '0.26' : '0.22'} - _wpSalt * 0.16, 0.12, 0.96);
-      roughnessFactor = mix(roughnessFactor, 0.16, _wpTide * 0.80);
+      roughnessFactor = clamp(mix(roughnessFactor, _wpFine.a, ${isMetal ? '0.72' : '0.58'}) - _wpSalt * 0.12, 0.12, 0.96);
+      roughnessFactor = mix(roughnessFactor, 0.15, _wpTide * 0.80);
     `,
     normal: `
-      float _wnFade = 1.0 - smoothstep(26.0, 78.0, length(cameraPosition - dockPoint));
-      vec2 _wnSlope = (_wpFine.gb * 2.0 - 1.0) * ${isMetal ? '0.085' : '0.155'} * _wnFade;
+      float _wnFade = 1.0 - smoothstep(20.0, 68.0, _wpDist);
+      vec2 _wnSlope = (_wpFine.gb * 2.0 - 1.0) * ${isMetal ? '0.19' : '0.26'} * _wnFade;
       vec3 _wnWorld = _wpAxis.y > 0.64
         ? vec3(_wnSlope.x, 0.0, _wnSlope.y)
         : (_wpAxis.x > _wpAxis.z ? vec3(0.0, _wnSlope.y, _wnSlope.x) : vec3(_wnSlope.x, _wnSlope.y, 0.0));
@@ -250,14 +255,15 @@ export function quayPaving() {
       metalness: 0.04,
       envMapIntensity: 1.15
     }),
-    'QuaySlabsPBRv2',
+    'QuaySlabsPBRv3',
     {
+      surfaceTex: worldPavingTexture(),
       uniforms: { contactMap: { value: contact } },
       pigment: `
         vec2 _qp = dockPoint.xz;
-        vec3 _qFine = texture2D(aggregate, _qp * 0.54).rgb;
-        float _qNoise = texture2D(aggregate, _qp * 0.095).r - 0.5;
-        float qRelief = clamp(1.0 + (_qFine.r - 0.50) * 2.45 + dot(_qFine.gb - 0.5, vec2(-0.74, 0.48)), 0.54, 1.50);
+        vec4 _qFine = texture2D(aggregate, _qp * 0.52);
+        float _qNoise = texture2D(aggregate, _qp * 0.092).r - 0.5;
+        float qRelief = clamp(0.76 + _qFine.r * 0.52 + dot(_qFine.gb - 0.5, vec2(-0.55, 0.36)), 0.54, 1.44);
         vec2 qSlabs = _qp + vec2(0.68, 1.9);
         vec2 qGrid = abs(fract(qSlabs / vec2(4.9, 6.1) + 0.5) - 0.5) * vec2(4.9, 6.1);
         vec2 qFw = max(fwidth(_qp), vec2(0.01));
@@ -271,14 +277,14 @@ export function quayPaving() {
         qGround *= 0.95 + 0.095 * fract(sin(dot(qSlabID, vec2(71.3, 35.7))) * 1432.0);
         float qTrack = abs(length((_qp - vec2(-5.0, 5.0)) * vec2(0.9, 1.12)) - 9.2);
         float qTire = (1.0 - smoothstep(0.08, 0.27, abs(qTrack - 0.68))) * smoothstep(-14.0, -4.0, _qp.x) * (1.0 - smoothstep(9.0, 14.0, _qp.y));
-        qGround *= qRelief * (1.0 + _qNoise * 0.85) * (1.0 - qExp * 0.52) * (1.0 - qTire * 0.34);
+        qGround *= qRelief * (1.0 + _qNoise * 0.72) * (1.0 - qExp * 0.52) * (1.0 - qTire * 0.34);
 
         // Weathered painted bay lines & safety hatching
         float qLane = min(abs(abs(_qp.x) - 15.5), abs(abs(_qp.y) - 15.05));
         float qHatch = (1.0 - smoothstep(0.07, 0.14, abs(fract((_qp.x + _qp.y) * 0.58) - 0.5)))
           * step(16.0, abs(_qp.y)) * step(abs(_qp.y), 16.8) * step(abs(_qp.x), 11.3);
         float qPaint = max(1.0 - smoothstep(0.036, 0.076, qLane), qHatch);
-        qGround = mix(qGround, vec3(0.56, 0.40, 0.155), qPaint * clamp((_qFine.r - 0.35) * 4.0 + _qNoise, 0.12, 0.90));
+        qGround = mix(qGround, vec3(0.56, 0.40, 0.155), qPaint * clamp((_qFine.r - 0.28) * 2.4 + _qNoise, 0.18, 0.90));
 
         // Rainwater puddles with darkened capillary damp rings & crisp mirror basin
         float qPoolDist = min(
@@ -291,16 +297,16 @@ export function quayPaving() {
         qGround = mix(qGround, qGround * 0.44 + vec3(0.022, 0.034, 0.042), _qPool * 0.78);
 
         float qAO = texture2D(contactMap, vec2(0.5 + _qp.x / 64.0, 0.5 - _qp.y / 64.0)).r;
-        dockAO = clamp(mix(0.46, 1.0, qAO) * (1.0 - qExp * 0.38), 0.36, 1.0);
+        dockAO = clamp(mix(0.46, 1.0, qAO) * (1.0 - qExp * 0.38) * (0.82 + 0.24 * _qFine.r), 0.36, 1.0);
         diffuseColor.rgb = qGround * mix(0.66, 1.0, qAO);
       `,
       roughness: `
-        roughnessFactor = clamp(0.84 + (_qFine.r - 0.5) * 0.24 - _qDamp * 0.28, 0.32, 0.96);
+        roughnessFactor = clamp(mix(0.84, _qFine.a, 0.72) - _qDamp * 0.28, 0.30, 0.96);
         roughnessFactor = mix(roughnessFactor, 0.035, _qPool * 0.97);
       `,
       normal: `
-        float _qnFade = 1.0 - smoothstep(26.0, 74.0, length(cameraPosition - dockPoint));
-        vec2 qSlope = (_qFine.gb * 2.0 - 1.0) * 0.27 * (1.0 - _qPool * 0.95) * _qnFade;
+        float _qnFade = 1.0 - smoothstep(22.0, 68.0, length(cameraPosition - dockPoint));
+        vec2 qSlope = (_qFine.gb * 2.0 - 1.0) * 0.22 * (1.0 - _qPool * 0.95) * _qnFade;
         normal = normalize(normal + mat3(viewMatrix) * vec3(qSlope.x, 0.0, qSlope.y));
       `
     }
@@ -320,8 +326,9 @@ export function breakwaterPaving(coverList, quayRect) {
       metalness: 0.04,
       envMapIntensity: 1.05
     }),
-    'BreakwaterQuayPBRv2',
+    'BreakwaterQuayPBRv3',
     {
+      surfaceTex: worldPavingTexture(),
       uniforms: {
         contactMap: { value: contact },
         quayMin: { value: new T.Vector2(minX, minZ) },
@@ -329,9 +336,9 @@ export function breakwaterPaving(coverList, quayRect) {
       },
       pigment: `
         vec2 _bp = dockPoint.xz;
-        vec3 _bFine = texture2D(aggregate, _bp * 0.48).rgb;
+        vec4 _bFine = texture2D(aggregate, _bp * 0.48);
         float _bMacro = texture2D(aggregate, _bp * 0.075 + vec2(0.11, 0.28)).r - 0.5;
-        float bRelief = clamp(1.0 + (_bFine.r - 0.5) * 2.6 + dot(_bFine.gb - 0.5, vec2(-0.70, 0.42)), 0.52, 1.50);
+        float bRelief = clamp(0.74 + _bFine.r * 0.54 + dot(_bFine.gb - 0.5, vec2(-0.52, 0.34)), 0.52, 1.44);
         float bPatch = 0.5 + 0.5 * sin(_bp.x * 0.19 + _bp.y * 0.14 + 1.3 * sin(_bp.y * 0.21));
         vec3 bSurf = mix(vec3(0.088, 0.096, 0.102), vec3(0.134, 0.135, 0.130), bPatch * 0.72);
 
@@ -344,20 +351,20 @@ export function breakwaterPaving(coverList, quayRect) {
         // Tar crack seams & sea-spray wet rim at the waterfront
         float bJoint = 1.0 - smoothstep(0.015, 0.048, abs(fract(_bp.x / 7.5 + 0.5) - 0.5) * 7.5);
         float _bSpray = clamp(max(smoothstep(8.2, 10.0, _bp.y), smoothstep(36.0, 38.0, _bp.x)), 0.0, 1.0);
-        bSurf *= bRelief * (1.0 + _bMacro * 0.78) * (1.0 - bJoint * 0.28);
+        bSurf *= bRelief * (1.0 + _bMacro * 0.68) * (1.0 - bJoint * 0.28);
         bSurf *= mix(1.0, 0.62, _bSpray * (0.55 + 0.45 * _bFine.r));
 
         vec2 bUV = vec2((_bp.x - quayMin.x) / quaySpan.x, 1.0 - (_bp.y - quayMin.y) / quaySpan.y);
         float bAO = texture2D(contactMap, clamp(bUV, 0.0, 1.0)).r;
-        dockAO = clamp(mix(0.48, 1.0, bAO) * (1.0 - bJoint * 0.24), 0.38, 1.0);
+        dockAO = clamp(mix(0.48, 1.0, bAO) * (1.0 - bJoint * 0.24) * (0.82 + 0.24 * _bFine.r), 0.36, 1.0);
         diffuseColor.rgb = bSurf * mix(0.64, 1.0, bAO);
       `,
       roughness: `
-        roughnessFactor = clamp(0.84 + (_bFine.r - 0.5) * 0.26 - _bSpray * 0.52, 0.16, 0.96);
+        roughnessFactor = clamp(mix(0.84, _bFine.a, 0.72) - _bSpray * 0.52, 0.16, 0.96);
       `,
       normal: `
-        float _bnFade = 1.0 - smoothstep(26.0, 74.0, length(cameraPosition - dockPoint));
-        vec2 bSlope = (_bFine.gb * 2.0 - 1.0) * 0.27 * (1.0 - _bSpray * 0.42) * _bnFade;
+        float _bnFade = 1.0 - smoothstep(22.0, 68.0, length(cameraPosition - dockPoint));
+        vec2 bSlope = (_bFine.gb * 2.0 - 1.0) * 0.22 * (1.0 - _bSpray * 0.42) * _bnFade;
         normal = normalize(normal + mat3(viewMatrix) * vec3(bSlope.x, 0.0, bSlope.y));
       `
     }
@@ -380,18 +387,19 @@ export function blacktopPaving(coverList, compoundHalf = 52) {
       metalness: 0.04,
       envMapIntensity: 0.96
     }),
-    'BlacktopTarmacPBRv2',
+    'BlacktopTarmacPBRv3',
     {
+      surfaceTex: worldPavingTexture(),
       uniforms: {
         contactMap: { value: contact },
         halfSpan: { value: compoundHalf }
       },
       pigment: `
         vec2 _tp = dockPoint.xz;
-        vec3 _tFine = texture2D(aggregate, _tp * 0.46).rgb;
+        vec4 _tFine = texture2D(aggregate, _tp * 0.46);
         float _tMacro = texture2D(aggregate, _tp * 0.068 + vec2(0.19, 0.37)).r - 0.5;
         float _tOil = smoothstep(0.66, 0.82, texture2D(aggregate, _tp * 0.045 + vec2(0.41, 0.13)).r);
-        float tRelief = clamp(1.0 + (_tFine.r - 0.5) * 2.6 + dot(_tFine.gb - 0.5, vec2(-0.68, 0.40)), 0.52, 1.48);
+        float tRelief = clamp(0.74 + _tFine.r * 0.54 + dot(_tFine.gb - 0.5, vec2(-0.52, 0.34)), 0.52, 1.44);
 
         // Airfield tarmac with aggregate variation, tar expansion joints & desert grit drift
         float tPatch = 0.5 + 0.5 * sin(_tp.x * 0.14 + _tp.y * 0.11 + 1.4 * sin(_tp.y * 0.17));
@@ -406,20 +414,20 @@ export function blacktopPaving(coverList, compoundHalf = 52) {
           + exp(-pow((_tp.y - 22.0) / 3.4, 2.0)) * 0.18;
         float dustEdge = smoothstep(38.0, 52.0, max(abs(_tp.x), abs(_tp.y)));
         tSurf = mix(tSurf, vec3(0.22, 0.20, 0.165), dustEdge * (0.28 + 0.22 * _tFine.r));
-        tSurf *= tRelief * (1.0 + _tMacro * 0.75) * (1.0 - tSeam * 0.44) * (1.0 - laneTrack) * (1.0 - _tOil * 0.26);
+        tSurf *= tRelief * (1.0 + _tMacro * 0.65) * (1.0 - tSeam * 0.44) * (1.0 - laneTrack) * (1.0 - _tOil * 0.26);
 
         float inBox = step(abs(_tp.x), halfSpan) * step(abs(_tp.y), halfSpan);
         vec2 tUV = vec2(0.5 + _tp.x / (halfSpan * 2.0), 0.5 - _tp.y / (halfSpan * 2.0));
         float tAO = mix(1.0, texture2D(contactMap, clamp(tUV, 0.0, 1.0)).r, inBox);
-        dockAO = clamp(mix(0.46, 1.0, tAO) * (1.0 - tSeam * 0.30), 0.36, 1.0);
+        dockAO = clamp(mix(0.46, 1.0, tAO) * (1.0 - tSeam * 0.30) * (0.82 + 0.24 * _tFine.r), 0.36, 1.0);
         diffuseColor.rgb = tSurf * mix(0.62, 1.0, tAO);
       `,
       roughness: `
-        roughnessFactor = clamp(0.86 + (_tFine.r - 0.5) * 0.24 - _tOil * 0.42, 0.22, 0.96);
+        roughnessFactor = clamp(mix(0.86, _tFine.a, 0.72) - _tOil * 0.42, 0.20, 0.96);
       `,
       normal: `
-        float _tnFade = 1.0 - smoothstep(26.0, 74.0, length(cameraPosition - dockPoint));
-        vec2 tSlope = (_tFine.gb * 2.0 - 1.0) * 0.28 * _tnFade;
+        float _tnFade = 1.0 - smoothstep(22.0, 68.0, length(cameraPosition - dockPoint));
+        vec2 tSlope = (_tFine.gb * 2.0 - 1.0) * 0.22 * _tnFade;
         normal = normalize(normal + mat3(viewMatrix) * vec3(tSlope.x, 0.0, tSlope.y));
       `
     }
@@ -580,11 +588,12 @@ export function alpineArchitecturalPBR(material, { snowCap = true, localSpace = 
     flatShading: false
   })
   pbr.userData.batch = material.userData?.batch
-  const key = `AlpineArchPBRv2_${isMetal ? 'M' : 'C'}_${snowCap ? 'S' : 'N'}_${localSpace ? 'L' : 'W'}`
+  const key = `AlpineArchPBRv3_${isMetal ? 'M' : 'C'}_${snowCap ? 'S' : 'N'}_${localSpace ? 'L' : 'W'}`
+  const surfTex = isMetal ? worldMetalTexture() : worldConcreteTexture()
   if (localSpace) {
     pbr.name = key
     pbr.onBeforeCompile = (shader) => {
-      shader.uniforms.aggregate = { value: tiles.asphalt }
+      shader.uniforms.aggregate = { value: surfTex }
       shader.vertexShader =
         'varying vec3 alPoint; varying vec3 alNormal;\n' +
         shader.vertexShader.replace(
@@ -602,22 +611,32 @@ export function alpineArchitecturalPBR(material, { snowCap = true, localSpace = 
             vec3 _laN = normalize(alNormal);
             vec3 _laAxis = abs(_laN);
             vec2 _laTile = _laAxis.y > 0.64 ? alPoint.xz : vec2(_laAxis.x > _laAxis.z ? alPoint.z : alPoint.x, alPoint.y);
-            vec3 _laFine = texture2D(aggregate, _laTile * 1.1).rgb;
-            float _laW = texture2D(aggregate, _laTile * 0.22 + vec2(0.14, 0.28)).r - 0.5;
-            diffuseColor.rgb *= clamp(1.0 + (_laFine.r - 0.5) * 0.30 + _laW * 0.26, 0.76, 1.22);
+            vec4 _laFine = texture2D(aggregate, _laTile * 0.62);
+            float _laW = texture2D(aggregate, _laTile * 0.16 + vec2(0.14, 0.28)).r - 0.5;
+            diffuseColor.rgb *= clamp(1.0 + (_laFine.r - 0.52) * 0.40 + _laW * 0.24, 0.72, 1.22);
             float frost = smoothstep(0.62, 0.88, _laN.y) * smoothstep(-0.2, 0.4, _laW + 0.15);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.90, 0.95), frost * 0.42);`
           )
           .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
-            roughnessFactor = clamp(roughnessFactor + (_laFine.r - 0.5) * 0.22 - _laW * 0.12, 0.16, 0.92);`
+            roughnessFactor = clamp(mix(roughnessFactor, _laFine.a, 0.60) - _laW * 0.10, 0.16, 0.94);`
+          )
+          .replace(
+            '#include <normal_fragment_maps>',
+            `#include <normal_fragment_maps>
+            vec2 _laSlope = (_laFine.gb * 2.0 - 1.0) * ${isMetal ? '0.16' : '0.20'};
+            vec3 _laWorldN = _laAxis.y > 0.64
+              ? vec3(_laSlope.x, 0.0, _laSlope.y)
+              : (_laAxis.x > _laAxis.z ? vec3(0.0, _laSlope.y, _laSlope.x) : vec3(_laSlope.x, _laSlope.y, 0.0));
+            normal = normalize(normal + mat3(viewMatrix) * _laWorldN);`
           )
     }
     pbr.customProgramCacheKey = () => key
     return pbr
   }
   return dockPBR(pbr, key, {
+    surfaceTex: surfTex,
     aerialWarm: 0.16,
     pigment: `
       vec3 _apN = normalize(dockNormal);
@@ -625,16 +644,17 @@ export function alpineArchitecturalPBR(material, { snowCap = true, localSpace = 
       vec2 _apTile = _apAxis.y > 0.64
         ? dockPoint.xz
         : vec2(_apAxis.x > _apAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
-      vec3 _apFine = texture2D(aggregate, _apTile * 0.68).rgb;
-      float _apMacro = texture2D(aggregate, _apTile * 0.12 + vec2(0.23, 0.41)).r - 0.5;
-      float _apStreak = texture2D(aggregate, _apTile * vec2(0.52, 0.075)).r - 0.5;
+      vec4 _apFine = texture2D(aggregate, _apTile * ${isMetal ? '0.46' : '0.42'});
+      float _apMacro = texture2D(aggregate, _apTile * 0.10 + vec2(0.23, 0.41)).r - 0.5;
+      float _apStreak = texture2D(aggregate, _apTile * vec2(0.45, 0.068)).r - 0.5;
       float _apDist = length(cameraPosition - dockPoint);
       float apFormFw = max(fwidth(dockPoint.y), 0.01);
       float apForm = ${isMetal ? '0.0' : 'step(_apAxis.y, 0.5) * (1.0 - smoothstep(0.018, 0.036 + apFormFw * 1.5, abs(fract(dockPoint.y / 1.45) - 0.5) * 1.45)) * (1.0 - smoothstep(14.0, 42.0, _apDist)) * 0.15'};
       float dTier = min(abs(dockPoint.y + 3.6), min(abs(dockPoint.y), abs(dockPoint.y - 4.0)));
       float apBaseAO = (1.0 - smoothstep(0.0, 0.62, dTier)) * step(_apAxis.y, 0.6);
-      dockAO = clamp(1.0 - apBaseAO * 0.42 - apForm * 1.4, 0.48, 1.0);
-      diffuseColor.rgb *= clamp(1.0 + (_apFine.r - 0.5) * 0.52 + _apMacro * 0.44 + _apStreak * 0.28 - apBaseAO * 0.22 - apForm, 0.58, 1.26);
+      float apCavity = clamp(0.76 + _apFine.r * 0.42, 0.56, 1.0);
+      dockAO = clamp((1.0 - apBaseAO * 0.42 - apForm * 1.35) * apCavity, 0.44, 1.0);
+      diffuseColor.rgb *= clamp(1.0 + (_apFine.r - 0.52) * ${isMetal ? '0.52' : '0.62'} + _apMacro * 0.36 + _apStreak * 0.24 - apBaseAO * 0.22 - apForm, 0.54, 1.26);
       ${
         snowCap
           ? `
@@ -646,11 +666,11 @@ export function alpineArchitecturalPBR(material, { snowCap = true, localSpace = 
       }
     `,
     roughness: `
-      roughnessFactor = clamp(roughnessFactor + (_apFine.r - 0.5) * ${isMetal ? '0.24' : '0.20'} - _apMacro * 0.14, 0.14, 0.95);
+      roughnessFactor = clamp(mix(roughnessFactor, _apFine.a, ${isMetal ? '0.72' : '0.58'}) - _apMacro * 0.12, 0.14, 0.96);
     `,
     normal: `
-      float anFade = 1.0 - smoothstep(24.0, 72.0, _apDist);
-      vec2 anSlope = (_apFine.gb * 2.0 - 1.0) * ${isMetal ? '0.08' : '0.145'} * anFade;
+      float anFade = 1.0 - smoothstep(20.0, 66.0, _apDist);
+      vec2 anSlope = (_apFine.gb * 2.0 - 1.0) * ${isMetal ? '0.19' : '0.25'} * anFade;
       vec3 anWorld = _apAxis.y > 0.64
         ? vec3(anSlope.x, 0.0, anSlope.y)
         : (_apAxis.x > _apAxis.z ? vec3(0.0, anSlope.y, anSlope.x) : vec3(anSlope.x, anSlope.y, 0.0));
@@ -667,8 +687,9 @@ export function alpineGrateFloor() {
       metalness: 0.72,
       envMapIntensity: 1.22
     }),
-    'AlpineGrateFloorPBRv2',
+    'AlpineGrateFloorPBRv3',
     {
+      surfaceTex: worldMetalTexture(),
       aerialWarm: 0.14,
       pigment: `
         vec2 _gp = dockPoint.xz;
@@ -722,7 +743,7 @@ export function alpineWindowGlass() {
 // ============================================================================
 
 export function blackwaterWetPaving(asphalt = false) {
-  const key = asphalt ? 'BlackwaterWetAsphaltPBRv2' : 'BlackwaterWetConcretePBRv2'
+  const key = asphalt ? 'BlackwaterWetAsphaltPBRv3' : 'BlackwaterWetConcretePBRv3'
   const uTime = { value: 0 }
   const mat = dockPBR(
     new T.MeshStandardMaterial({
@@ -733,15 +754,16 @@ export function blackwaterWetPaving(asphalt = false) {
     }),
     key,
     {
+      surfaceTex: worldPavingTexture(),
       uniforms: { uTime },
       aerialWarm: 0.04,
       pigment: `
         vec2 _bp = dockPoint.xz;
         float _bDist = length(cameraPosition - dockPoint);
-        vec3 _bFine = texture2D(aggregate, _bp * 0.52).rgb;
+        vec4 _bFine = texture2D(aggregate, _bp * 0.50);
         float _bMacro = texture2D(aggregate, _bp * 0.072 + vec2(0.19, 0.37)).r;
         float _bPudN = texture2D(aggregate, _bp * 0.042 + vec2(0.41, 0.13)).r;
-        float bRelief = clamp(1.0 + (_bFine.r - 0.5) * 1.9 + dot(_bFine.gb - 0.5, vec2(-0.65, 0.42)), 0.58, 1.38);
+        float bRelief = clamp(0.76 + _bFine.r * 0.50 + dot(_bFine.gb - 0.5, vec2(-0.52, 0.34)), 0.56, 1.38);
 
         vec2 bGrid = abs(fract(_bp / ${asphalt ? '8.5' : '4.5'} + 0.5) - 0.5) * ${asphalt ? '8.5' : '4.5'};
         vec2 bFw = max(fwidth(_bp), vec2(0.012));
@@ -765,11 +787,11 @@ export function blackwaterWetPaving(asphalt = false) {
         float _bDamp = smoothstep(0.44, 0.59, _bPudMix);
         baseCol *= mix(1.0, 0.58, _bDamp * 0.68);
         baseCol = mix(baseCol, baseCol * 0.46 + vec3(0.032, 0.048, 0.054), _bPudMask * 0.80);
-        dockAO = clamp(1.0 - bSeam * 0.34, 0.58, 1.0);
+        dockAO = clamp((1.0 - bSeam * 0.34) * (0.82 + 0.24 * _bFine.r), 0.52, 1.0);
         diffuseColor.rgb = baseCol;
       `,
       roughness: `
-        roughnessFactor = clamp(0.56 + (_bFine.r - 0.5) * 0.22 - _bDamp * 0.24, 0.18, 0.88);
+        roughnessFactor = clamp(mix(0.56, _bFine.a * 0.76, 0.68) - _bDamp * 0.24, 0.16, 0.88);
         roughnessFactor = mix(roughnessFactor, 0.032, _bPudMask * 0.97);
       `,
       normal: `
@@ -788,7 +810,7 @@ export function blackwaterWetPaving(asphalt = false) {
         float ringB = sin((dB - phB * 0.46) * 44.0) * exp(-abs(dB - phB * 0.46) * 18.0) * (1.0 - phB);
 
         vec2 ripGrad = (normalize(rCellA + 1e-4) * ringA + normalize(rCellB + 1e-4) * ringB) * 0.075 * _bPudMask;
-        vec2 bSlope = ((_bFine.gb * 2.0 - 1.0) * 0.22 * (1.0 - _bPudMask * 0.94) + ripGrad) * bnFade;
+        vec2 bSlope = ((_bFine.gb * 2.0 - 1.0) * 0.20 * (1.0 - _bPudMask * 0.94) + ripGrad) * bnFade;
         normal = normalize(normal + mat3(viewMatrix) * vec3(bSlope.x, 0.0, bSlope.y));
       `
     }
@@ -812,11 +834,12 @@ export function blackwaterArchitecturalPBR(material, { wetWall = true, localSpac
     flatShading: false
   })
   pbr.userData.batch = material.userData?.batch
-  const key = `BlackwaterArchPBRv2_${isMetal ? 'M' : 'C'}_${wetWall ? 'W' : 'D'}_${localSpace ? 'L' : 'G'}`
+  const key = `BlackwaterArchPBRv3_${isMetal ? 'M' : 'C'}_${wetWall ? 'W' : 'D'}_${localSpace ? 'L' : 'G'}`
+  const surfTex = isMetal ? worldMetalTexture() : worldConcreteTexture()
   if (localSpace) {
     pbr.name = key
     pbr.onBeforeCompile = (shader) => {
-      shader.uniforms.aggregate = { value: tiles.asphalt }
+      shader.uniforms.aggregate = { value: surfTex }
       shader.vertexShader =
         'varying vec3 bwPoint; varying vec3 bwNormal;\n' +
         shader.vertexShader.replace(
@@ -834,23 +857,33 @@ export function blackwaterArchitecturalPBR(material, { wetWall = true, localSpac
             vec3 _bN = normalize(bwNormal);
             vec3 _bAxis = abs(_bN);
             vec2 _bTile = _bAxis.y > 0.64 ? bwPoint.xz : vec2(_bAxis.x > _bAxis.z ? bwPoint.z : bwPoint.x, bwPoint.y);
-            vec3 _bFine = texture2D(aggregate, _bTile * 1.15).rgb;
-            float _bW = texture2D(aggregate, _bTile * 0.24 + vec2(0.18, 0.33)).r - 0.5;
+            vec4 _bFine = texture2D(aggregate, _bTile * 0.64);
+            float _bW = texture2D(aggregate, _bTile * 0.16 + vec2(0.18, 0.33)).r - 0.5;
             float mud = (1.0 - smoothstep(0.15, 0.85, bwPoint.y)) * smoothstep(-0.15, 0.35, _bW);
-            diffuseColor.rgb *= clamp(1.0 + (_bFine.r - 0.5) * 0.30 + _bW * 0.24, 0.72, 1.22);
+            diffuseColor.rgb *= clamp(1.0 + (_bFine.r - 0.52) * 0.42 + _bW * 0.22, 0.70, 1.22);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.085, 0.072), mud * 0.36);`
           )
           .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
             float topWet = smoothstep(0.65, 0.92, _bN.y);
-            roughnessFactor = clamp(roughnessFactor + (_bFine.r - 0.5) * 0.20 - topWet * 0.20, 0.12, 0.88);`
+            roughnessFactor = clamp(mix(roughnessFactor, _bFine.a, 0.62) - topWet * 0.20, 0.12, 0.90);`
+          )
+          .replace(
+            '#include <normal_fragment_maps>',
+            `#include <normal_fragment_maps>
+            vec2 _bSlope = (_bFine.gb * 2.0 - 1.0) * ${isMetal ? '0.16' : '0.20'};
+            vec3 _bWorldN = _bAxis.y > 0.64
+              ? vec3(_bSlope.x, 0.0, _bSlope.y)
+              : (_bAxis.x > _bAxis.z ? vec3(0.0, _bSlope.y, _bSlope.x) : vec3(_bSlope.x, _bSlope.y, 0.0));
+            normal = normalize(normal + mat3(viewMatrix) * _bWorldN);`
           )
     }
     pbr.customProgramCacheKey = () => key
     return pbr
   }
   return dockPBR(pbr, key, {
+    surfaceTex: surfTex,
     aerialWarm: 0.04,
     pigment: `
       vec3 _bwN = normalize(dockNormal);
@@ -858,9 +891,9 @@ export function blackwaterArchitecturalPBR(material, { wetWall = true, localSpac
       vec2 _bwTile = _bwAxis.y > 0.64
         ? dockPoint.xz
         : vec2(_bwAxis.x > _bwAxis.z ? dockPoint.z : dockPoint.x, dockPoint.y);
-      vec3 _bwFine = texture2D(aggregate, _bwTile * 0.65).rgb;
-      float _bwMacro = texture2D(aggregate, _bwTile * 0.10 + vec2(0.27, 0.39)).r - 0.5;
-      float _bwStreakRaw = texture2D(aggregate, _bwTile * vec2(0.62, 0.055)).r;
+      vec4 _bwFine = texture2D(aggregate, _bwTile * ${isMetal ? '0.46' : '0.42'});
+      float _bwMacro = texture2D(aggregate, _bwTile * 0.095 + vec2(0.27, 0.39)).r - 0.5;
+      float _bwStreakRaw = texture2D(aggregate, _bwTile * vec2(0.50, 0.052)).r;
       float _bwStreak = _bwStreakRaw - 0.5;
       float _bwDist = length(cameraPosition - dockPoint);
       float bwFw = max(fwidth(dockPoint.y), 0.01);
@@ -871,18 +904,19 @@ export function blackwaterArchitecturalPBR(material, { wetWall = true, localSpac
       };
       float dLvl = min(abs(dockPoint.y), abs(dockPoint.y - 4.2));
       float bwBaseAO = (1.0 - smoothstep(0.0, 0.72, dLvl)) * step(_bwAxis.y, 0.6);
-      dockAO = clamp(1.0 - bwBaseAO * 0.44 - bwForm * 1.35, 0.46, 1.0);
-      diffuseColor.rgb *= clamp(1.0 + (_bwFine.r - 0.5) * 0.52 + _bwMacro * 0.44 + _bwStreak * ${wetWall ? '0.42' : '0.20'} - bwBaseAO * 0.24 - bwForm, 0.50, 1.24);
+      float bwCavity = clamp(0.76 + _bwFine.r * 0.42, 0.54, 1.0);
+      dockAO = clamp((1.0 - bwBaseAO * 0.44 - bwForm * 1.35) * bwCavity, 0.42, 1.0);
+      diffuseColor.rgb *= clamp(1.0 + (_bwFine.r - 0.52) * ${isMetal ? '0.52' : '0.64'} + _bwMacro * 0.38 + _bwStreak * ${wetWall ? '0.36' : '0.18'} - bwBaseAO * 0.24 - bwForm, 0.48, 1.24);
       float dampFoot = (1.0 - smoothstep(-0.1, 0.95, dockPoint.y)) * step(_bwAxis.y, 0.6) * smoothstep(-0.15, 0.35, _bwMacro);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.115, 0.092), dampFoot * ${wetWall ? '0.26' : '0.08'});
     `,
     roughness: `
       float topWet = smoothstep(0.7, 0.95, _bwN.y);
-      roughnessFactor = clamp(roughnessFactor + (_bwFine.r - 0.5) * 0.22 - ${wetWall ? '_bwStreakRaw * 0.20 - topWet * 0.24' : '0.0'}, 0.14, 0.94);
+      roughnessFactor = clamp(mix(roughnessFactor, _bwFine.a, ${isMetal ? '0.72' : '0.58'}) - ${wetWall ? '_bwStreakRaw * 0.20 - topWet * 0.24' : '0.0'}, 0.14, 0.96);
     `,
     normal: `
-      float wnFade = 1.0 - smoothstep(24.0, 72.0, _bwDist);
-      vec2 wnSlope = (_bwFine.gb * 2.0 - 1.0) * ${isMetal ? '0.08' : '0.155'} * wnFade;
+      float wnFade = 1.0 - smoothstep(20.0, 68.0, _bwDist);
+      vec2 wnSlope = (_bwFine.gb * 2.0 - 1.0) * ${isMetal ? '0.19' : '0.26'} * wnFade;
       vec3 wnWorld = _bwAxis.y > 0.64
         ? vec3(wnSlope.x, 0.0, wnSlope.y)
         : (_bwAxis.x > _bwAxis.z ? vec3(0.0, wnSlope.y, wnSlope.x) : vec3(wnSlope.x, wnSlope.y, 0.0));
@@ -899,8 +933,9 @@ export function blackwaterOfficeFloor() {
       metalness: 0.08,
       envMapIntensity: 1.18
     }),
-    'BlackwaterOfficeFloorPBRv2',
+    'BlackwaterOfficeFloorPBRv3',
     {
+      surfaceTex: worldConcreteTexture(),
       aerialWarm: 0.04,
       pigment: `
         vec2 op = dockPoint.xz;
@@ -914,13 +949,18 @@ export function blackwaterOfficeFloor() {
         ) * oFade;
         vec2 oId = floor(op / 2.0);
         float oVar = 0.94 + 0.11 * fract(sin(dot(oId, vec2(43.1, 91.7))) * 912.3);
-        float _oMicro = texture2D(aggregate, op * 0.45).r;
-        vec3 col = vec3(0.32, 0.345, 0.355) * oVar * (0.92 + 0.16 * _oMicro);
+        vec4 _oMicro = texture2D(aggregate, op * 0.45);
+        vec3 col = vec3(0.32, 0.345, 0.355) * oVar * (0.88 + 0.24 * _oMicro.r);
         dockAO = clamp(1.0 - oSeam * 0.32, 0.65, 1.0);
         diffuseColor.rgb = col * (1.0 - oSeam * 0.24);
       `,
       roughness: `
-        roughnessFactor = clamp(0.32 + (_oMicro - 0.5) * 0.18, 0.18, 0.56);
+        roughnessFactor = clamp(0.30 + (_oMicro.a - 0.5) * 0.22, 0.16, 0.54);
+      `,
+      normal: `
+        float oNFade = 1.0 - smoothstep(14.0, 42.0, oDist);
+        vec2 oSlope = (_oMicro.gb * 2.0 - 1.0) * 0.09 * oNFade;
+        normal = normalize(normal + mat3(viewMatrix) * vec3(oSlope.x, 0.0, oSlope.y));
       `
     }
   )
