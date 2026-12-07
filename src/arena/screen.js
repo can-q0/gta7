@@ -60,6 +60,7 @@ import {
   teamDisplayName,
   canWalk,
   deployed,
+  weaponComponents,
   weaponMetrics,
   nextRoundPurchase,
   WIN_SCORE,
@@ -721,6 +722,7 @@ export function makeScreen() {
             gun.family === 'Sniper'
               ? `${(gun.delay / 1000).toFixed(2)}s bolt`
               : `${Math.round(60000 / gun.delay)} RPM`
+          const opticTag = weaponComponents(i)?.[0]?.name || ''
           const accessCls = gun.access ? ` is-access-${gun.access}` : ''
           return `<button type="button" class="ar-gun-card is-${meta.cls}${accessCls}" data-primary="${i}" aria-pressed="false">
             <div class="ar-gun-card-top">
@@ -733,6 +735,7 @@ export function makeScreen() {
             <div class="ar-gun-card-foot">
               <b>${gun.name}</b>
               <span class="ar-gun-meta">${gun.damage} DMG · ${cadence}</span>
+              <span class="ar-gun-optic">${esc(opticTag)}</span>
               <span class="ar-gun-lock-req" hidden></span>
             </div>
           </button>`
@@ -774,6 +777,17 @@ export function makeScreen() {
     </button>`
   }).join('')
 
+  const quickKnivesHtml = KNIVES.map((k) => {
+    const rar = knifeRarity(k)
+    const grad = `linear-gradient(90deg, ${k.swatch.join(', ')})`
+    return `<button type="button" class="ar-qk-chip is-rar-${k.rarity}" data-market-knife="${k.id}" data-quick-knife="${k.id}" style="--knife-accent:${k.accent};--rar-color:${rar.color}" aria-pressed="false" title="${esc(k.name)} · ${esc(k.design)}">
+      <span class="ar-qk-bar" style="background:${grad}"></span>
+      <canvas class="ar-qk-thumb" data-knife-thumb="${k.id}" width="160" height="60" aria-hidden="true"></canvas>
+      <span class="ar-qk-name">${esc(k.shortName || k.name)}</span>
+      <em class="ar-qk-status"></em>
+    </button>`
+  }).join('')
+
   const picker = document.createElement('section')
   picker.id = 'ar-loadout'
   picker.className = 'ar-market'
@@ -783,6 +797,7 @@ export function makeScreen() {
   picker.innerHTML = `
     <header class="ar-mkt-head">
       <div class="ar-mkt-heading">
+        <span class="ar-mkt-brand">ARMORY</span>
         <h2 id="ar-market-title">Market</h2>
         <div class="ar-mkt-tabs" role="tablist" aria-label="Market category">
           <button type="button" role="tab" data-market-tab="weapons" class="ar-mkt-tab is-active" aria-selected="true">Weapons</button>
@@ -792,35 +807,67 @@ export function makeScreen() {
         <span id="ar-mkt-map" class="ar-mkt-map">DRYDOCK</span>
         <span id="ar-mkt-rule-note" class="ar-mkt-rule-note" hidden></span>
       </div>
-      <button type="button" data-arena="finish-market" class="ar-icon-btn ar-mkt-close" aria-label="Close market">${icon('close')}</button>
+      <div class="ar-mkt-head-actions">
+        <button type="button" data-arena="finish-market" class="ar-btn ar-mkt-done">Done · B</button>
+        <button type="button" data-arena="finish-market" class="ar-icon-btn ar-mkt-close" aria-label="Close market">${icon('close')}</button>
+      </div>
     </header>
     <div id="ar-market-body" class="ar-mkt-body">
       <div class="ar-mkt-grid-pane">
         <div id="ar-mkt-weapons-pane" class="ar-mkt-weapons-pane">
           <div class="ar-mkt-columns">${columnsHtml}</div>
-          <div class="ar-mkt-kit">
-            <div class="ar-mkt-kit-left">
-              <button type="button" class="ar-kit-sidearm" data-inspect-gun="1" aria-pressed="false">
-                <canvas class="ar-gun-thumb" data-gun-thumb="1" width="320" height="120" aria-hidden="true"></canvas>
-                <span><b>${sidearm.name}</b><small>Key 2 · Backup</small></span>
-              </button>
-              <button type="button" id="ar-kit-knife-btn" class="ar-kit-sidearm ar-kit-knife" data-inspect-knife="1" aria-pressed="false">
-                <canvas id="ar-kit-knife-thumb" class="ar-gun-thumb" data-knife-thumb="tactical" width="320" height="120" aria-hidden="true"></canvas>
-                <span><b id="ar-kit-knife-name">K-09 Field Knife</b><small>Key Q · ${KNIVES.length} Designs ›</small></span>
-              </button>
+          <div class="ar-mkt-dock">
+            <div class="ar-mkt-knife-dock" aria-label="Quick melee knife selector">
+              <div class="ar-mkt-knife-dock-head">
+                <div class="ar-mkt-knife-dock-title">
+                  <span class="ar-mkt-dock-tag">${icon('knife')} MELEE · KEY Q</span>
+                  <button type="button" id="ar-kit-knife-btn" class="ar-kit-knife-active" data-inspect-knife="1" aria-pressed="false">
+                    <canvas id="ar-kit-knife-thumb" class="ar-gun-thumb" data-knife-thumb="tactical" width="160" height="60" aria-hidden="true"></canvas>
+                    <b id="ar-kit-knife-name">K-09 Field Knife</b>
+                  </button>
+                </div>
+                <div class="ar-mkt-knife-dock-ctrl">
+                  <button type="button" class="ar-qk-arrow" data-knife-cycle="-1" title="Previous unlocked knife" aria-label="Previous unlocked knife">‹</button>
+                  <span id="ar-qk-count" class="ar-qk-count">1 / ${KNIVES.length}</span>
+                  <button type="button" class="ar-qk-arrow" data-knife-cycle="1" title="Next unlocked knife" aria-label="Next unlocked knife">›</button>
+                  <button type="button" class="ar-qk-all" data-market-tab="knives">All ${KNIVES.length} ›</button>
+                </div>
+              </div>
+              <div id="ar-mkt-knife-rail" class="ar-mkt-knife-rail">${quickKnivesHtml}</div>
             </div>
-            <div class="ar-kit-nades" aria-label="Included tactical utility">${nadesKitHtml}</div>
+            <div class="ar-mkt-kit">
+              <div class="ar-mkt-kit-left">
+                <button type="button" id="ar-kit-primary-btn" class="ar-kit-sidearm ar-kit-primary" data-inspect-gun="${DEFAULT_PRIMARY}" aria-pressed="false">
+                  <canvas id="ar-kit-primary-thumb" class="ar-gun-thumb" data-gun-thumb="${DEFAULT_PRIMARY}" width="320" height="120" aria-hidden="true"></canvas>
+                  <span><b id="ar-kit-primary-name">${guns[DEFAULT_PRIMARY].name}</b><small id="ar-kit-primary-sub">Key 1 · Primary</small></span>
+                </button>
+                <button type="button" class="ar-kit-sidearm" data-inspect-gun="1" aria-pressed="false">
+                  <canvas class="ar-gun-thumb" data-gun-thumb="1" width="320" height="120" aria-hidden="true"></canvas>
+                  <span><b>${sidearm.name}</b><small>Key 2 · Backup</small></span>
+                </button>
+              </div>
+              <div class="ar-kit-nades" aria-label="Included tactical utility">${nadesKitHtml}</div>
+            </div>
           </div>
         </div>
         <div id="ar-mkt-knives-pane" class="ar-mkt-knives-pane" hidden>
           <div class="ar-mkt-knife-banner">
-            <span><strong>MELEE ARSENAL</strong> · <span id="ar-mkt-knife-count">1 / ${KNIVES.length} unlocked</span> · Earn blades via games played, rank tiers, Premium, or Admin Special</span>
-            <small>Hover or click locked blades to spin 3D preview · Key Q to draw</small>
+            <div class="ar-mkt-knife-banner-copy">
+              <strong>MELEE ARSENAL</strong> · <span id="ar-mkt-knife-count">1 / ${KNIVES.length} unlocked</span>
+              <small>Click any unlocked blade to equip · Click locked blades to spin 3D preview</small>
+            </div>
+            <div class="ar-mkt-knife-filters" role="group" aria-label="Filter knives">
+              <button type="button" class="ar-kf-pill is-active" data-knife-filter="all">All · ${KNIVES.length}</button>
+              <button type="button" class="ar-kf-pill" data-knife-filter="unlocked">Unlocked</button>
+              <button type="button" class="ar-kf-pill" data-knife-filter="locked">Locked</button>
+              <button type="button" class="ar-qk-arrow" data-knife-cycle="-1" title="Previous unlocked knife" aria-label="Previous unlocked knife">‹</button>
+              <button type="button" class="ar-qk-arrow" data-knife-cycle="1" title="Next unlocked knife" aria-label="Next unlocked knife">›</button>
+            </div>
           </div>
           <div class="ar-mkt-knife-grid">${knifeCardsHtml}</div>
         </div>
       </div>
-      <aside class="ar-mkt-inspector" aria-label="Weapon inspector">
+      <aside id="ar-mkt-inspector" class="ar-mkt-inspector" aria-label="Weapon inspector">
         <div id="ar-inspect-stage" class="ar-inspect-stage" title="Drag to spin 3D model">
           <canvas id="ar-inspect-3d" width="560" height="260" aria-label="3D weapon preview"></canvas>
           <div class="ar-inspect-top">
@@ -833,8 +880,10 @@ export function makeScreen() {
           </div>
           <div class="ar-inspect-bottom">
             <span id="ar-inspect-finish-tag" class="ar-inspect-finish-tag">Field Steel</span>
+            <span class="ar-inspect-drag-hint">DRAG 360°</span>
           </div>
         </div>
+        <div id="ar-inspect-components" class="ar-inspect-components" aria-label="Weapon components"></div>
         <div id="ar-mkt-finishes" class="ar-mkt-finishes">
           <div class="ar-mkt-finishes-head">
             <small>FINISH</small>
@@ -849,7 +898,7 @@ export function makeScreen() {
         </div>
         <div id="ar-inspect-stats" class="ar-inspect-stats"></div>
         <div id="ar-inspect-range" class="ar-inspect-range"></div>
-        <button id="ar-inspect-equip" type="button" class="ar-btn ar-primary ar-inspect-cta" data-primary="0">Equip primary</button>
+        <button id="ar-inspect-equip" type="button" class="ar-btn ar-primary ar-inspect-cta" data-primary="${DEFAULT_PRIMARY}">Equip primary</button>
       </aside>
     </div>`
 
@@ -879,16 +928,38 @@ export function inspectMarketWeapon(match, me, opts = {}) {
   const equippedKnifeId = sanitizeKnife(profile?.loadout?.knife ?? me.knife)
   const inspectingKnife = opts.marketTab === 'knives' || Boolean(opts.inspectKnife)
   const finishesBox = byId('mkt-finishes')
+  const inspectorEl = byId('mkt-inspector')
   const stage = byId('inspect-stage')
   const clsEl = byId('inspect-class')
   const nameEl = byId('inspect-name')
   const traitEl = byId('inspect-trait')
   const pillEl = byId('inspect-pill')
   const finTag = byId('inspect-finish-tag')
+  const compEl = byId('inspect-components')
   const statsEl = byId('inspect-stats')
   const rangeEl = byId('inspect-range')
   const cta = byId('inspect-equip')
   const picker = byId('loadout')
+
+  const renderComponents = (compKey, items) => {
+    if (!compEl) return
+    const changed = compEl.dataset.compKey !== compKey
+    compEl.dataset.compKey = compKey
+    compEl.innerHTML = items
+      .map(
+        (c) => `<div class="ar-comp-card">
+        <span class="ar-comp-slot">${esc(c.slot)}</span>
+        <strong class="ar-comp-name">${esc(c.name)}</strong>
+        <small class="ar-comp-detail">${esc(c.detail)}</small>
+      </div>`
+      )
+      .join('')
+    if (changed) {
+      compEl.classList.remove('is-swap')
+      void compEl.offsetWidth
+      compEl.classList.add('is-swap')
+    }
+  }
 
   if (inspectingKnife) {
     const kId = sanitizeKnife(opts.inspectKnife || equippedKnifeId)
@@ -896,10 +967,16 @@ export function inspectMarketWeapon(match, me, opts = {}) {
     const rar = knifeRarity(kObj)
     const unlock = knifeUnlockState(kObj, profile || {})
     const isEquipped = kId === equippedKnifeId && unlock.unlocked
+    const accent = kObj.accent || rar.color
     if (stage) {
       stage.dataset.gunClass = 'melee'
-      stage.style.setProperty('--cls-accent', kObj.accent || rar.color)
+      stage.style.setProperty('--cls-accent', accent)
     }
+    if (inspectorEl) {
+      inspectorEl.dataset.gunClass = 'melee'
+      inspectorEl.style.setProperty('--cls-accent', accent)
+    }
+    if (picker) picker.style.setProperty('--mkt-accent', accent)
     if (clsEl) clsEl.textContent = `${kObj.isDefault ? 'DEFAULT MELEE' : rar.label} · ${kObj.design.toUpperCase()}`
     if (nameEl) nameEl.textContent = kObj.name
     if (traitEl) traitEl.textContent = kObj.tagline
@@ -915,11 +992,12 @@ export function inspectMarketWeapon(match, me, opts = {}) {
     }
     if (finTag) {
       finTag.textContent = unlock.unlocked
-        ? `Skin · ${kObj.skin} · Drag to spin 360°`
-        : `Locked · ${unlock.requirement} · Drag to spin 360°`
+        ? `Skin · ${kObj.skin}`
+        : `Locked · ${unlock.requirement}`
       finTag.classList.toggle('is-locked', !unlock.unlocked)
     }
     if (finishesBox) finishesBox.hidden = true
+    renderComponents(`knife:${kId}`, weaponComponents(KNIFE_GUN_INDEX, kObj))
     if (picker) {
       for (const btn of picker.querySelectorAll('[data-primary],[data-inspect-gun]')) {
         btn.classList.remove('is-inspecting')
@@ -939,6 +1017,15 @@ export function inspectMarketWeapon(match, me, opts = {}) {
               : bst.unlocked
                 ? 'UNLOCKED'
                 : `LOCKED · ${bst.shortReq}`
+        }
+        const qkSt = btn.querySelector('.ar-qk-status')
+        if (qkSt) {
+          qkSt.textContent =
+            bid === equippedKnifeId && bst.unlocked
+              ? 'ACTIVE'
+              : bst.unlocked
+                ? 'READY'
+                : bst.shortReq
         }
         const reqEl = btn.querySelector('.ar-knife-lock-req')
         if (reqEl) {
@@ -974,25 +1061,40 @@ export function inspectMarketWeapon(match, me, opts = {}) {
         <div><small>QUICK SLASH</small><b>${KNIFE_STATS.slashDamage} · <em>${KNIFE_STATS.slashBackDamage} BACK</em></b></div>
         <div><small>HEAVY STAB</small><b>${KNIFE_STATS.heavyDamage} · <em>${KNIFE_STATS.heavyBackDamage} BACK</em></b></div>
         <div><small>UNLOCK</small><b>${esc(unlock.shortReq)}</b></div>
-        <span class="ar-range-callout">${unlock.unlocked ? 'LMB Slash · RMB Heavy Stab · R Inspect Flourish' : esc(unlock.requirement)}</span>`
+        <span class="ar-range-callout">${unlock.unlocked ? 'LMB Slash · RMB Heavy Stab · T Inspect Flourish' : esc(unlock.requirement)}</span>`
     }
     if (cta) {
       cta.removeAttribute('data-primary')
-      cta.dataset.equipKnife = kId
-      cta.disabled = !unlock.unlocked || isEquipped
-      cta.textContent = !unlock.unlocked
-        ? `Locked · ${unlock.requirement}`
-        : isEquipped
-          ? 'Currently equipped (Key Q)'
-          : `Equip ${kObj.shortName}`
+      cta.removeAttribute('data-arena')
+      cta.removeAttribute('data-close-on-equip')
+      cta.classList.toggle('is-locked', !unlock.unlocked)
+      if (!unlock.unlocked) {
+        cta.dataset.equipKnife = kId
+        cta.disabled = true
+        cta.textContent = `Locked · ${unlock.requirement}`
+      } else if (isEquipped) {
+        cta.removeAttribute('data-equip-knife')
+        cta.dataset.arena = 'finish-market'
+        cta.disabled = false
+        cta.textContent = 'Equipped · Return to Match (Q)'
+      } else {
+        cta.dataset.equipKnife = kId
+        cta.disabled = false
+        cta.textContent = `Equip ${kObj.shortName}`
+      }
     }
     return
   }
 
   if (finishesBox) finishesBox.hidden = false
   if (stage) stage.style.removeProperty('--cls-accent')
+  if (inspectorEl) inspectorEl.style.removeProperty('--cls-accent')
   byId('kit-knife-btn')?.classList.remove('is-inspecting')
-  if (cta) cta.removeAttribute('data-equip-knife')
+  if (cta) {
+    cta.removeAttribute('data-equip-knife')
+    cta.removeAttribute('data-arena')
+    cta.removeAttribute('data-close-on-equip')
+  }
 
   const currentPrimary = me.primary ?? DEFAULT_PRIMARY
   const queuedPrimary = me.nextPrimary
@@ -1007,11 +1109,26 @@ export function inspectMarketWeapon(match, me, opts = {}) {
   const isNextRound = nextRoundPurchase(match, me)
   const cls = CLASS_STYLE[g.family] || 'rifle'
   const unlock = inspectIdx === 1 ? { unlocked: true, access: 'free', badge: '' } : primaryUnlockState(inspectIdx, profile || {})
+  const gunAccent =
+    unlock.access === 'admin'
+      ? '#ffe066'
+      : unlock.access === 'premium'
+        ? '#f3a6ff'
+        : { smg: '#4ee2cc', semi: '#7ecbff', rifle: '#ffb464', sniper: '#ff6f61', sidearm: '#d2dcc8' }[cls] || '#ffb464'
 
-  if (stage) stage.dataset.gunClass = cls
+  if (stage) {
+    stage.dataset.gunClass = cls
+    stage.style.setProperty('--cls-accent', gunAccent)
+  }
+  if (inspectorEl) {
+    inspectorEl.dataset.gunClass = cls
+    inspectorEl.style.setProperty('--cls-accent', gunAccent)
+  }
+  if (picker) picker.style.setProperty('--mkt-accent', gunAccent)
   if (clsEl) clsEl.textContent = unlock.badge ? `${g.family.toUpperCase()} · ${unlock.badge}` : g.family.toUpperCase()
   if (nameEl) nameEl.textContent = g.name
   if (traitEl) traitEl.textContent = unlock.unlocked ? g.trait : `${g.trait} · ${unlock.requirement}`
+  renderComponents(`gun:${inspectIdx}`, weaponComponents(inspectIdx))
 
   if (pillEl) {
     if (inspectIdx === 1) {
@@ -1116,8 +1233,10 @@ export function inspectMarketWeapon(match, me, opts = {}) {
       .join('')
   }
 
-  // Clean inline ballistics summary (Close / Long / Mag & Reload)
+  // Clean inline ballistics summary + live visual range sweet-spot meter
   if (rangeEl) {
+    const nearPct = Math.min(82, Math.max(12, Math.round((g.near / 50) * 100)))
+    const farPct = Math.min(100, Math.max(nearPct + 14, Math.round((g.far / 50) * 100)))
     const callout =
       g.damage >= 100
         ? `1-shot body ≤ ${g.near}m`
@@ -1128,33 +1247,50 @@ export function inspectMarketWeapon(match, me, opts = {}) {
       <div><small>CLOSE ≤ ${g.near}m</small><b>${g.damage} · <em>${g.headDamage} HS</em></b></div>
       <div><small>LONG ${g.far}m+</small><b>${g.farDamage}</b></div>
       <div><small>MAG / RELOAD</small><b>${g.mag}/${g.reserve} · ${(g.reload / 1000).toFixed(1)}s</b></div>
+      <div class="ar-range-profile">
+        <span class="ar-rp-track">
+          <i class="ar-rp-sweet" style="width:${nearPct}%"></i>
+          <i class="ar-rp-taper" style="left:${nearPct}%;width:${farPct - nearPct}%"></i>
+        </span>
+        <small>0m — Full DMG ${g.near}m — Falloff ${g.far}m</small>
+      </div>
       ${callout ? `<span class="ar-range-callout">${callout}</span>` : ''}`
   }
 
   if (cta) {
     if (inspectIdx === 1) {
       cta.removeAttribute('data-primary')
-      cta.disabled = true
+      cta.dataset.arena = 'finish-market'
+      cta.disabled = false
       cta.classList.remove('is-locked')
-      cta.textContent = 'Always equipped (Key 2)'
+      cta.textContent = 'Backup Sidearm (Key 2) · Return to Match'
     } else if (!unlock.unlocked) {
       cta.dataset.primary = String(inspectIdx)
+      cta.removeAttribute('data-arena')
       cta.disabled = true
       cta.classList.add('is-locked')
       cta.textContent =
         unlock.access === 'admin' ? 'Locked · Admin only' : 'Locked · Requires Premium'
     } else {
-      cta.dataset.primary = String(inspectIdx)
       const already = inspectIdx === selected
-      cta.disabled = already
       cta.classList.remove('is-locked')
-      cta.textContent = already
-        ? queuedPrimary != null && inspectIdx === queuedPrimary
-          ? 'Queued for next round'
-          : 'Currently equipped'
-        : isNextRound
+      if (already) {
+        cta.removeAttribute('data-primary')
+        cta.dataset.arena = 'finish-market'
+        cta.disabled = false
+        cta.textContent =
+          queuedPrimary != null && inspectIdx === queuedPrimary
+            ? 'Queued Next Round · Return to Match (B)'
+            : 'Equipped · Return to Match (B)'
+      } else {
+        cta.removeAttribute('data-arena')
+        cta.dataset.primary = String(inspectIdx)
+        cta.dataset.closeOnEquip = '1'
+        cta.disabled = false
+        cta.textContent = isNextRound
           ? `Queue ${g.name} · Next round`
           : `Equip ${g.name}`
+      }
     }
   }
 }
@@ -1241,15 +1377,38 @@ export function loadoutHud(match, me, open, opts = {}) {
     tabBtn.classList.toggle('is-active', active)
     tabBtn.setAttribute('aria-selected', String(active))
   }
+  const kitPrimaryBtn = byId('kit-primary-btn')
+  if (kitPrimaryBtn) {
+    kitPrimaryBtn.dataset.inspectGun = String(selected)
+    const pThumb = byId('kit-primary-thumb')
+    if (pThumb) pThumb.dataset.gunThumb = String(selected)
+    const pName = byId('kit-primary-name')
+    if (pName) pName.textContent = guns[selected]?.name || guns[DEFAULT_PRIMARY].name
+    const pSub = byId('kit-primary-sub')
+    if (pSub) {
+      pSub.textContent =
+        queuedPrimary != null ? 'Key 1 · Queued Next Rd' : `Key 1 · ${guns[selected]?.family || 'Primary'}`
+    }
+  }
+
   const eqKnifeId = sanitizeUnlockedKnife(opts.profile?.loadout?.knife ?? me.knife, opts.profile || {})
   const eqKnife = knifeById(eqKnifeId)
   const unlockedList = unlockedKnives(opts.profile || {})
   const mktCount = byId('mkt-knife-count')
   if (mktCount) mktCount.textContent = `${unlockedList.length} / ${KNIVES.length} unlocked`
+  const qkCount = byId('qk-count')
+  if (qkCount) qkCount.textContent = `${unlockedList.length}/${KNIVES.length}`
   const kitKnifeThumb = byId('kit-knife-thumb')
   if (kitKnifeThumb) kitKnifeThumb.dataset.knifeThumb = eqKnifeId
   const kitKnifeName = byId('kit-knife-name')
   if (kitKnifeName) kitKnifeName.textContent = eqKnife.name
+  const knifeFilter = opts.knifeFilter || 'all'
+  for (const fBtn of picker.querySelectorAll('[data-knife-filter]')) {
+    const fVal = fBtn.dataset.knifeFilter
+    fBtn.classList.toggle('is-active', fVal === knifeFilter)
+    if (fVal === 'unlocked') fBtn.textContent = `Unlocked · ${unlockedList.length}`
+    else if (fVal === 'locked') fBtn.textContent = `Locked · ${KNIVES.length - unlockedList.length}`
+  }
   for (const btn of picker.querySelectorAll('[data-market-knife]')) {
     const bid = btn.dataset.marketKnife
     const bst = knifeUnlockState(bid, opts.profile || {})
@@ -1257,8 +1416,14 @@ export function loadoutHud(match, me, open, opts = {}) {
     btn.classList.toggle('is-equipped', isEq)
     btn.classList.toggle('is-locked', !bst.unlocked)
     btn.setAttribute('aria-pressed', String(isEq))
+    if (btn.classList.contains('ar-knife-card')) {
+      btn.hidden =
+        (knifeFilter === 'unlocked' && !bst.unlocked) || (knifeFilter === 'locked' && bst.unlocked)
+    }
     const st = btn.querySelector('.ar-knife-state')
     if (st) st.textContent = isEq ? 'EQUIPPED' : bst.unlocked ? 'UNLOCKED' : `LOCKED · ${bst.shortReq}`
+    const qkSt = btn.querySelector('.ar-qk-status')
+    if (qkSt) qkSt.textContent = isEq ? 'ACTIVE' : bst.unlocked ? 'READY' : bst.shortReq
     const reqEl = btn.querySelector('.ar-knife-lock-req')
     if (reqEl) {
       reqEl.hidden = bst.unlocked

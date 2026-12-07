@@ -588,6 +588,91 @@ export function weaponMetrics(g) {
   ]
 }
 
+export const WEAPON_COMPONENTS = Object.freeze({
+  0: Object.freeze([
+    Object.freeze({ slot: 'Optic', name: 'EXPS3 Open Holo', detail: '1.25× Parallax-Free Reflex' }),
+    Object.freeze({ slot: 'Barrel', name: 'Fluted Match · 3-Port Brake', detail: 'CNC M-LOK Free-Float + PEQ' }),
+    Object.freeze({ slot: 'Action', name: 'Gas-Piston Full-Auto', detail: '444 RPM · Reciprocating Bolt' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '24-Rd Brass Window Mag', detail: 'Angled Foregrip · Collapsible Stock' })
+  ]),
+  1: Object.freeze([
+    Object.freeze({ slot: 'Optic', name: 'Tritium 3-Dot Irons', detail: 'High-Contrast Backup Sight' }),
+    Object.freeze({ slot: 'Barrel', name: '4.5" Match Steel Crown', detail: 'Compact Sidearm Slide' }),
+    Object.freeze({ slot: 'Action', name: 'Crisp Single-Action', detail: '250 RPM · 80 Headshot' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '12-Rd Flush Magazine', detail: '1.05s Swap · Stippled Grip' })
+  ]),
+  2: Object.freeze([
+    Object.freeze({ slot: 'Optic', name: 'Micro Reflex Dot', detail: '1.15× Fast Target Acquire' }),
+    Object.freeze({ slot: 'Barrel', name: 'Shrouded CQB Barrel', detail: 'Ported Muzzle Compensator' }),
+    Object.freeze({ slot: 'Action', name: 'High-Cyclic Blowback', detail: '706 RPM · Fastest Fire Rate' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '32-Rd Extended Stick', detail: '1.38s Reload · Folding Stock' })
+  ]),
+  3: Object.freeze([
+    Object.freeze({ slot: 'Optic', name: 'ACOG 2.4× Prism', detail: 'Long-Range Etched Reticle' }),
+    Object.freeze({ slot: 'Barrel', name: '20" Heavy Marksman', detail: 'Linear Precision Brake' }),
+    Object.freeze({ slot: 'Action', name: 'Match Semi-Auto Trigger', detail: '167 RPM · 92 Headshot' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '10-Rd Precision Box', detail: 'Cheek-Riser Marksman Stock' })
+  ]),
+  4: Object.freeze([
+    Object.freeze({ slot: 'Optic', name: 'Low-Pro CQB Dot', detail: '1.1× Wide-FOV Snap Sight' }),
+    Object.freeze({ slot: 'Barrel', name: 'Ultralight PDW Barrel', detail: 'Minimal Cone Flash Hider' }),
+    Object.freeze({ slot: 'Action', name: 'Featherweight Blowback', detail: '577 RPM · Ultra Low Bloom' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '20-Rd Quick-Drop Mag', detail: '0.92s Reload · 114% Strafe Pace' })
+  ]),
+  5: Object.freeze([
+    Object.freeze({ slot: 'Optic', name: 'Tactical 1.35× Holo', detail: 'Reinforced Armored Hood' }),
+    Object.freeze({ slot: 'Barrel', name: 'Heavy Free-Float Barrel', detail: 'Dual-Baffle Recoil Brake' }),
+    Object.freeze({ slot: 'Action', name: 'Heavy Automatic Bolt', detail: '343 RPM · 37 High Impact' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '20-Rd Steel Battle Mag', detail: 'Polymer Battle Rifle Chassis' })
+  ]),
+  6: Object.freeze([
+    Object.freeze({ slot: 'Optic', name: '1.5× Recon Reflex', detail: 'Clean Mid-Range Tracking' }),
+    Object.freeze({ slot: 'Barrel', name: '16" Fluted Carbine', detail: 'Low-Climb Compensator' }),
+    Object.freeze({ slot: 'Action', name: 'Rapid-Tap Semi-Auto', detail: '324 RPM · Tight Reset' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '18-Rd Compact Mag', detail: '1.28s Reload · 105% Mobility' })
+  ]),
+  7: Object.freeze([
+    Object.freeze({ slot: 'Optic', name: 'Scout 4.5× Variable', detail: 'Fast-ADS Ballistic Glass' }),
+    Object.freeze({ slot: 'Barrel', name: 'Carbon-Wrapped Fluted', detail: 'Titanium Thread Brake' }),
+    Object.freeze({ slot: 'Action', name: 'Straight-Pull Fast Bolt', detail: '0.78s Cycle · 142 Headshot' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '7-Rd Lightweight Mag', detail: 'Skeleton Carbon Chassis' })
+  ]),
+  8: Object.freeze([
+    Object.freeze({ slot: 'Optic', name: 'Long-Range 8× Scope', detail: 'Anti-Materiel Precision Glass' }),
+    Object.freeze({ slot: 'Barrel', name: '28" .50 Heavy Barrel', detail: 'Twin-Chamber Tank Brake' }),
+    Object.freeze({ slot: 'Action', name: 'Magnum Heavy Bolt', detail: '1.45s Cycle · 1-Hit ≤ 25m' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '5-Rd .50 Match Box', detail: 'Heavy Bipod Recoil Chassis' })
+  ])
+})
+
+const KNIFE_GRIP_LABELS = Object.freeze({
+  karambit: 'Reverse Ring · Spinning Trick',
+  butterfly: 'Dual-Channel Latch · Balisong Fan',
+  kunai: 'Pommel Ring · Wrist Spin',
+  stiletto: 'Switchblade Bolster · Flick Open',
+  tanto: 'Wrapped Tsuka · Edge Roll',
+  heavy: 'Full-Tang Kukri · Heavy Cleave',
+  sovereign: 'Orbital Core · Gravity Flourish',
+  tactical: 'Ribbed G10 Tang · Tactical Flip'
+})
+
+export function weaponComponents(index, knifeObj = null) {
+  if (knifeObj) {
+    const gripLabel = KNIFE_GRIP_LABELS[knifeObj.inspectStyle] || KNIFE_GRIP_LABELS.tactical
+    return [
+      { slot: 'Blade Profile', name: knifeObj.design, detail: knifeObj.shortName || knifeObj.name },
+      { slot: 'Finish / Alloy', name: knifeObj.skin, detail: `${knifeObj.rarity?.toUpperCase() || 'STANDARD'} Coating` },
+      { slot: 'Grip & Flourish', name: gripLabel, detail: 'Key T Inspect · 3-Hit Combo' },
+      {
+        slot: 'Combat Specs',
+        name: `${KNIFE_STATS.slashDamage} Slash · ${KNIFE_STATS.heavyBackDamage} Backstab`,
+        detail: `${KNIFE_STATS.slashRange.toFixed(1)}–${KNIFE_STATS.heavyRange.toFixed(1)}m Reach · 122% Sprint`
+      }
+    ]
+  }
+  return WEAPON_COMPONENTS[index] || WEAPON_COMPONENTS[DEFAULT_PRIMARY]
+}
+
 const cover = (x, z, w, d, h, paint, landmark) => ({ x, z, w, d, h, paint, landmark })
 export const covers = [
   ...[-1, 1].flatMap((side) =>

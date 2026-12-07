@@ -413,3 +413,33 @@ test('pointer-locked market supports 3D inspector drag and scrim click close wit
   }
 })
 
+test('Pressing Q inside open market toggles cleanly between Weapons and Knives tabs', async () => {
+  const env = setupControlsEnv()
+  try {
+    const { ArenaControls } = await import('../src/arena/controls.js')
+    const tabCalls = []
+    const game = {
+      playing: true,
+      practice: true,
+      overlay: '',
+      marketOpen: true,
+      marketTab: 'weapons',
+      watchingMatch: false,
+      match: { phase: 'countdown', map: 'drydock' },
+      player: { id: 'p1', hp: 100 },
+      root: makeTarget('arena'),
+      audio: { unlock() {} },
+      setMarketTab(next) {
+        this.marketTab = next
+        tabCalls.push(next)
+      }
+    }
+    new ArenaControls(game)
+    env.win.dispatch('keydown', { code: 'KeyQ', repeat: false, preventDefault() {} })
+    env.win.dispatch('keydown', { code: 'KeyQ', repeat: false, preventDefault() {} })
+    assert.deepEqual(tabCalls, ['knives', 'weapons'])
+  } finally {
+    env.restore()
+  }
+})
+

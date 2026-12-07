@@ -24,7 +24,9 @@ import {
   primaryUnlockState,
   sanitizeUnlockedPrimary,
   selectPrimary,
-  unlockedPrimaries
+  unlockedPrimaries,
+  weaponComponents,
+  KNIVES
 } from '../shared/arena.js'
 import { localRooms } from '../scripts/rooms-local.mjs'
 
@@ -299,4 +301,32 @@ test('MatchHub persists Admin & Premium rifle entitlements and ArenaRoom enforce
   client.ws.send(JSON.stringify({ t: 'loadout', primary: 3, round: client.match.round }))
   await waitMatch((m) => m.players.find((p) => p.id === client.id)?.primary === 3)
   assert.equal(me().primary, 3, 'revoked Admin cannot re-equip Vector carbine')
+})
+
+test('Every firearm and knife exposes distinct Market hardware components and quick knife controls exist', () => {
+  const signatures = new Set()
+  for (let i = 0; i <= 8; i++) {
+    const comps = weaponComponents(i)
+    assert.equal(comps.length, 4, `gun ${i} has 4 tactical component modules`)
+    for (const c of comps) {
+      assert.ok(c.slot && c.name && c.detail, `gun ${i} component ${c.slot} is populated`)
+    }
+    const sig = comps.map((c) => c.name).join('|')
+    assert.ok(!signatures.has(sig), `gun ${i} components are distinct from other guns (${sig})`)
+    signatures.add(sig)
+  }
+
+  for (const k of KNIVES) {
+    const kComps = weaponComponents(9, k)
+    assert.equal(kComps.length, 4, `knife ${k.id} has 4 melee component modules`)
+    assert.equal(kComps[0].name, k.design)
+    assert.equal(kComps[1].name, k.skin)
+  }
+
+  const screenSrc = readFileSync(new URL('../src/arena/screen.js', import.meta.url), 'utf8')
+  assert.ok(screenSrc.includes('id="ar-inspect-components"'), 'Market Inspector renders dynamic components grid')
+  assert.ok(screenSrc.includes('id="ar-mkt-knife-rail"'), 'Market main Weapons view includes quick-pick Knife rail')
+  assert.ok(screenSrc.includes('data-knife-cycle="-1"'), 'Quick Knife dock includes prev/next cycle controls')
+  assert.ok(screenSrc.includes('data-knife-filter="unlocked"'), 'Knives gallery includes Unlocked/Locked filter pills')
+  assert.ok(screenSrc.includes('id="ar-kit-primary-btn"'), 'Loadout dock includes live active Primary indicator')
 })

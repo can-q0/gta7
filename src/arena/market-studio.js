@@ -73,15 +73,15 @@ export class MarketStudio {
     this.cam.position.set(1.58, 0.14, 0)
     this.cam.lookAt(0, -0.01, 0)
 
-    // Illuminated tactical armory bay lighting
-    this.scene.add(new T.HemisphereLight('#d6ebfa', '#26343b', 1.25))
-    const key = new T.DirectionalLight('#ffe4c2', 2.85)
-    key.position.set(3.2, 2.8, 2.2)
+    // Illuminated tactical armory bay lighting (rim dynamically shifts to match selected weapon class/rarity!)
+    this.scene.add(new T.HemisphereLight('#d6ebfa', '#202d34', 1.28))
+    const key = new T.DirectionalLight('#ffebd0', 3.0)
+    key.position.set(3.2, 2.9, 2.2)
     this.scene.add(key)
-    const rim = new T.DirectionalLight('#7be2f6', 2.1)
-    rim.position.set(-2.6, 1.9, -2.5)
-    this.scene.add(rim)
-    const fill = new T.DirectionalLight('#d79d65', 0.9)
+    this.rimLight = new T.DirectionalLight('#7be2f6', 2.35)
+    this.rimLight.position.set(-2.6, 1.9, -2.5)
+    this.scene.add(this.rimLight)
+    const fill = new T.DirectionalLight('#d79d65', 0.95)
     fill.position.set(1.4, -1.8, -1.6)
     this.scene.add(fill)
 
@@ -89,11 +89,11 @@ export class MarketStudio {
     this.plinth = new T.Group()
     this.plinth.position.set(0, -0.22, 0)
     const outerRing = new T.Mesh(
-      new T.RingGeometry(0.42, 0.438, 64),
+      new T.RingGeometry(0.42, 0.442, 64),
       new T.MeshBasicMaterial({
         color: '#ffb464',
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.56,
         side: T.DoubleSide
       })
     )
@@ -104,9 +104,9 @@ export class MarketStudio {
     const innerDisc = new T.Mesh(
       new T.CircleGeometry(0.415, 48),
       new T.MeshBasicMaterial({
-        color: '#192a30',
+        color: '#122027',
         transparent: true,
-        opacity: 0.52,
+        opacity: 0.62,
         side: T.DoubleSide
       })
     )
@@ -115,17 +115,18 @@ export class MarketStudio {
     this.plinth.add(innerDisc)
 
     const tickRing = new T.Mesh(
-      new T.RingGeometry(0.28, 0.286, 48),
+      new T.RingGeometry(0.28, 0.288, 48),
       new T.MeshBasicMaterial({
         color: '#7ed8e8',
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.34,
         side: T.DoubleSide
       })
     )
     tickRing.rotation.x = -Math.PI / 2
     tickRing.position.y = 0.001
     this.plinth.add(tickRing)
+    this.tickMat = tickRing.material
     this.scene.add(this.plinth)
 
     this.stageTilt = new T.Group()
@@ -275,6 +276,8 @@ export class MarketStudio {
     const thumbs = new Map()
     for (let i = 0; i < guns.length; i++) {
       if (guns[i]?.melee) continue
+      const glow = CLASS_GLOW[guns[i]?.family] || '#7be2f6'
+      this.rimLight.color.set(glow)
       const m = this.showOnly(i)
       m.position.set(0, 0, 0)
       this.stageTilt.rotation.set(0.045, 0, -0.09)
@@ -284,7 +287,7 @@ export class MarketStudio {
       const c = document.createElement('canvas')
       c.width = this.thumbW
       c.height = this.thumbH
-      this.blitToCanvas(this.thumbTarget, c, '#132025')
+      this.blitToCanvas(this.thumbTarget, c, '#0d171d')
       thumbs.set(i, c)
     }
 
@@ -304,6 +307,7 @@ export class MarketStudio {
 
     const thumbs = new Map()
     for (const k of KNIVES) {
+      this.rimLight.color.set(k.accent || '#7cead6')
       const m = this.showOnlyKnife(k.id)
       const frame = knifeStudioFraming(k.id)
       m.position.set(0, 0, 0)
@@ -314,7 +318,7 @@ export class MarketStudio {
       const c = document.createElement('canvas')
       c.width = this.thumbW
       c.height = this.thumbH
-      this.blitToCanvas(this.thumbTarget, c, '#132025')
+      this.blitToCanvas(this.thumbTarget, c, '#0c151b')
       thumbs.set(k.id, c)
     }
     this.knifeThumbCache = thumbs
@@ -389,10 +393,17 @@ export class MarketStudio {
     applyRankFinish(fin)
 
     const g = guns[gunIndex]
-    const glow = CLASS_GLOW[g?.family] || '#ffb464'
+    const glow =
+      g?.access === 'admin'
+        ? '#ffe066'
+        : g?.access === 'premium'
+          ? '#f3a6ff'
+          : CLASS_GLOW[g?.family] || '#ffb464'
     this.ringMat.color.set(glow)
+    this.tickMat.color.set(glow)
+    this.rimLight.color.set(glow)
     this.plinth.visible = true
-    this.plinth.rotation.y = time * 0.28
+    this.plinth.rotation.y = time * 0.3
 
     this.showOnly(gunIndex)
     this.cam.aspect = this.stageW / this.stageH
@@ -404,15 +415,23 @@ export class MarketStudio {
     const autoYaw = this.dragging ? 0 : Math.sin(time * 0.62) * 0.38 - 0.16
     const autoTilt = this.dragging ? 0 : Math.sin(time * 0.44) * 0.05 - 0.12
     this.stageTilt.rotation.set(0.05, 0, autoTilt - this.dragPitch)
-    this.stageTilt.position.set(0, Math.sin(time * 1.45) * 0.012 + (1 - ease) * -0.028, 0)
-    this.stageTilt.scale.setScalar(0.88 + 0.12 * ease)
-    this.turntable.rotation.set(0, autoYaw + this.dragYaw + (1 - ease) * 0.42, 0)
+    this.stageTilt.position.set(0, Math.sin(time * 1.45) * 0.012 + (1 - ease) * -0.032, 0)
+    this.stageTilt.scale.setScalar(0.86 + 0.14 * ease)
+    this.turntable.rotation.set(0, autoYaw + this.dragYaw + (1 - ease) * 0.54, 0)
 
-    this.blitToCanvas(this.stageTarget, dstCanvas, '#0f1a1f', (ctx, w, h) => {
-      // Subtle top-down studio vignette & scanline micro-framing
-      const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, h * 0.22, w * 0.5, h * 0.5, w * 0.64)
+    this.blitToCanvas(this.stageTarget, dstCanvas, '#0b141a', (ctx, w, h) => {
+      // Class-reactive top spotlight + subtle corner vignette
+      ctx.save()
+      ctx.globalCompositeOperation = 'screen'
+      const spot = ctx.createRadialGradient(w * 0.5, h * 0.52, h * 0.04, w * 0.5, h * 0.52, w * 0.46)
+      spot.addColorStop(0, glow + '24')
+      spot.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = spot
+      ctx.fillRect(0, 0, w, h)
+      ctx.restore()
+      const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, h * 0.22, w * 0.5, h * 0.5, w * 0.65)
       vig.addColorStop(0, 'rgba(0,0,0,0)')
-      vig.addColorStop(1, 'rgba(6,11,14,0.52)')
+      vig.addColorStop(1, 'rgba(4,9,13,0.58)')
       ctx.fillStyle = vig
       ctx.fillRect(0, 0, w, h)
     })
@@ -442,9 +461,12 @@ export class MarketStudio {
     const info = knifeById(id)
     const rarity = knifeRarity(info)
     const frame = knifeStudioFraming(id)
-    this.ringMat.color.set(info.accent || rarity.glow || '#ffb464')
+    const accent = info.accent || rarity.glow || '#ffb464'
+    this.ringMat.color.set(accent)
+    this.tickMat.color.set(accent)
+    this.rimLight.color.set(accent)
     this.plinth.visible = true
-    this.plinth.rotation.y = time * 0.36
+    this.plinth.rotation.y = time * 0.38
 
     const model = this.showOnlyKnife(id)
     // Gentle signature butterfly channel breathing on Balisong turntable!
@@ -474,10 +496,18 @@ export class MarketStudio {
     this.stageTilt.scale.setScalar(0.88 + 0.12 * ease)
     this.turntable.rotation.set(0, autoYaw + this.dragYaw + (1 - ease) * 0.65, 0)
 
-    this.blitToCanvas(this.stageTarget, dstCanvas, '#0e171c', (ctx, w, h) => {
+    this.blitToCanvas(this.stageTarget, dstCanvas, '#0a1218', (ctx, w, h) => {
+      ctx.save()
+      ctx.globalCompositeOperation = 'screen'
+      const spot = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.04, w * 0.5, h * 0.5, w * 0.48)
+      spot.addColorStop(0, accent + '2a')
+      spot.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = spot
+      ctx.fillRect(0, 0, w, h)
+      ctx.restore()
       const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, h * 0.2, w * 0.5, h * 0.5, w * 0.66)
       vig.addColorStop(0, 'rgba(0,0,0,0)')
-      vig.addColorStop(1, 'rgba(5,9,12,0.56)')
+      vig.addColorStop(1, 'rgba(4,8,12,0.6)')
       ctx.fillStyle = vig
       ctx.fillRect(0, 0, w, h)
     })

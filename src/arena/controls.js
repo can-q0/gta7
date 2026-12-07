@@ -457,6 +457,7 @@ export class ArenaControls {
     this.drag = null
     this.stickId = null
     this.crouchToggle = false
+    this.jumpBufferedUntil = 0
     this.forward = this.side = 0
     this.pendingThrow = null
     this.fireDown =
@@ -499,12 +500,19 @@ export class ArenaControls {
       }
       return
     }
+    if (this.game.marketOpen && !this.game.overlay && e.code === 'KeyQ') {
+      e.preventDefault()
+      if (down && !e.repeat) {
+        this.game.setMarketTab?.(this.game.marketTab === 'knives' ? 'weapons' : 'knives')
+      }
+      return
+    }
     if (this.game.marketOpen && !this.game.overlay && /^Digit[1-8]$/.test(e.code)) {
       e.preventDefault()
       if (down && !e.repeat) {
         const primary = primaries[Number(e.code.slice(-1)) - 1]
         if (typeof this.game.selectMarketPrimary === 'function')
-          this.game.selectMarketPrimary(primary)
+          this.game.selectMarketPrimary(primary, { close: true })
         else
           this.game.root
             .querySelector('.ar-gun-card[data-primary="' + primary + '"]')
@@ -587,7 +595,10 @@ export class ArenaControls {
       }
     }
     if (e.code === 'KeyE') this.drive = true
-    if (e.code === 'Space') this.jump = true
+    if (e.code === 'Space') {
+      this.jump = true
+      this.jumpBufferedUntil = performance.now() + 130
+    }
     if (e.code === 'Digit1' || e.code === 'Digit2') {
       this.nade = null
       this.gun = Number(e.code.slice(-1)) - 1
@@ -672,7 +683,7 @@ export class ArenaControls {
             ? !!(this.focus || this.altTap)
             : this.focus,
       crouch: this.crouchToggle || this.keys.has('KeyC'),
-      jump: this.jump,
+      jump: this.jump || (this.jumpBufferedUntil > performance.now()),
       fire: holdingNade || busyBomb ? false : this.fireDown || this.tap || !!key('KeyF'),
       reload: holdingNade || busyBomb ? false : this.reload,
       drive: this.drive,
