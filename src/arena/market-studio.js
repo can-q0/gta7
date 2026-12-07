@@ -85,15 +85,15 @@ export class MarketStudio {
     fill.position.set(1.4, -1.8, -1.6)
     this.scene.add(fill)
 
-    // Subtle glowing studio plinth ring beneath the weapon on the live turntable
+    // Subtle studio plinth ring beneath the weapon on the live turntable
     this.plinth = new T.Group()
     this.plinth.position.set(0, -0.22, 0)
     const outerRing = new T.Mesh(
-      new T.RingGeometry(0.42, 0.442, 64),
+      new T.RingGeometry(0.42, 0.438, 64),
       new T.MeshBasicMaterial({
         color: '#ffb464',
         transparent: true,
-        opacity: 0.56,
+        opacity: 0.42,
         side: T.DoubleSide
       })
     )
@@ -104,9 +104,9 @@ export class MarketStudio {
     const innerDisc = new T.Mesh(
       new T.CircleGeometry(0.415, 48),
       new T.MeshBasicMaterial({
-        color: '#122027',
+        color: '#0e161d',
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.48,
         side: T.DoubleSide
       })
     )
@@ -115,11 +115,11 @@ export class MarketStudio {
     this.plinth.add(innerDisc)
 
     const tickRing = new T.Mesh(
-      new T.RingGeometry(0.28, 0.288, 48),
+      new T.RingGeometry(0.28, 0.286, 48),
       new T.MeshBasicMaterial({
         color: '#7ed8e8',
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.22,
         side: T.DoubleSide
       })
     )
@@ -287,7 +287,7 @@ export class MarketStudio {
       const c = document.createElement('canvas')
       c.width = this.thumbW
       c.height = this.thumbH
-      this.blitToCanvas(this.thumbTarget, c, '#0d171d')
+      this.blitToCanvas(this.thumbTarget, c, '#0b1015')
       thumbs.set(i, c)
     }
 
@@ -318,7 +318,7 @@ export class MarketStudio {
       const c = document.createElement('canvas')
       c.width = this.thumbW
       c.height = this.thumbH
-      this.blitToCanvas(this.thumbTarget, c, '#0c151b')
+      this.blitToCanvas(this.thumbTarget, c, '#0b1015')
       thumbs.set(k.id, c)
     }
     this.knifeThumbCache = thumbs
@@ -419,19 +419,19 @@ export class MarketStudio {
     this.stageTilt.scale.setScalar(0.86 + 0.14 * ease)
     this.turntable.rotation.set(0, autoYaw + this.dragYaw + (1 - ease) * 0.54, 0)
 
-    this.blitToCanvas(this.stageTarget, dstCanvas, '#0b141a', (ctx, w, h) => {
-      // Class-reactive top spotlight + subtle corner vignette
+    this.blitToCanvas(this.stageTarget, dstCanvas, '#090e13', (ctx, w, h) => {
+      // Subtle class-reactive studio key wash + clean vignette matching matte stage
       ctx.save()
       ctx.globalCompositeOperation = 'screen'
       const spot = ctx.createRadialGradient(w * 0.5, h * 0.52, h * 0.04, w * 0.5, h * 0.52, w * 0.46)
-      spot.addColorStop(0, glow + '24')
+      spot.addColorStop(0, glow + '1a')
       spot.addColorStop(1, 'rgba(0,0,0,0)')
       ctx.fillStyle = spot
       ctx.fillRect(0, 0, w, h)
       ctx.restore()
-      const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, h * 0.22, w * 0.5, h * 0.5, w * 0.65)
+      const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, h * 0.24, w * 0.5, h * 0.5, w * 0.65)
       vig.addColorStop(0, 'rgba(0,0,0,0)')
-      vig.addColorStop(1, 'rgba(4,9,13,0.58)')
+      vig.addColorStop(1, 'rgba(5,9,13,0.52)')
       ctx.fillStyle = vig
       ctx.fillRect(0, 0, w, h)
     })
@@ -496,18 +496,18 @@ export class MarketStudio {
     this.stageTilt.scale.setScalar(0.88 + 0.12 * ease)
     this.turntable.rotation.set(0, autoYaw + this.dragYaw + (1 - ease) * 0.65, 0)
 
-    this.blitToCanvas(this.stageTarget, dstCanvas, '#0a1218', (ctx, w, h) => {
+    this.blitToCanvas(this.stageTarget, dstCanvas, '#090e13', (ctx, w, h) => {
       ctx.save()
       ctx.globalCompositeOperation = 'screen'
       const spot = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.04, w * 0.5, h * 0.5, w * 0.48)
-      spot.addColorStop(0, accent + '2a')
+      spot.addColorStop(0, accent + '1e')
       spot.addColorStop(1, 'rgba(0,0,0,0)')
       ctx.fillStyle = spot
       ctx.fillRect(0, 0, w, h)
       ctx.restore()
-      const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, h * 0.2, w * 0.5, h * 0.5, w * 0.66)
+      const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, h * 0.22, w * 0.5, h * 0.5, w * 0.66)
       vig.addColorStop(0, 'rgba(0,0,0,0)')
-      vig.addColorStop(1, 'rgba(4,8,12,0.6)')
+      vig.addColorStop(1, 'rgba(5,9,13,0.54)')
       ctx.fillStyle = vig
       ctx.fillRect(0, 0, w, h)
     })

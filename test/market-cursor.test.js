@@ -443,3 +443,66 @@ test('Pressing Q inside open market toggles cleanly between Weapons and Knives t
   }
 })
 
+test('clearMenuHover strips stale .ar-hover when switching Weapons/Knives tabs and gap crossing stays clean', async () => {
+  const env = setupControlsEnv()
+  try {
+    const { ArenaControls } = await import('../src/arena/controls.js')
+    const { readFileSync } = await import('node:fs')
+    const hoverLog = []
+    const knifeBtn = makeTarget('knife-btn')
+    knifeBtn.closest = (sel) => (sel === 'button' ? knifeBtn : null)
+    const gunBtn = makeTarget('gun-btn')
+    gunBtn.closest = (sel) => (sel === 'button' ? gunBtn : null)
+
+    const game = {
+      playing: true,
+      practice: true,
+      overlay: '',
+      marketOpen: true,
+      marketTab: 'knives',
+      watchingMatch: false,
+      match: { phase: 'countdown', map: 'drydock' },
+      player: { id: 'p1', hp: 100 },
+      root: makeTarget('arena'),
+      audio: { unlock() {} },
+      onMenuHover(btn) {
+        hoverLog.push(btn ? btn.id : null)
+      }
+    }
+    const controls = new ArenaControls(game)
+    env.setPointerLock(true)
+
+    // Hover a knife card in pointer-locked Market
+    env.setHit(knifeBtn)
+    controls.syncCursor()
+    assert.equal(knifeBtn.classList.contains('ar-hover'), true)
+    assert.equal(controls.hovered, knifeBtn)
+
+    // Switching back to Weapons tab calls clearMenuHover() -> no ghost .ar-hover stays stuck
+    controls.clearMenuHover()
+    assert.equal(knifeBtn.classList.contains('ar-hover'), false)
+    assert.equal(controls.hovered, null)
+
+    // Next cursor sync over a gun card cleanly hovers the gun card
+    env.setHit(gunBtn)
+    controls.syncCursor()
+    assert.equal(gunBtn.classList.contains('ar-hover'), true)
+
+    // Crossing an empty gap removes .ar-hover and sends null without crashing
+    env.setHit({ id: 'gap', closest: () => null })
+    controls.syncCursor()
+    assert.equal(gunBtn.classList.contains('ar-hover'), false)
+    assert.deepEqual(hoverLog, ['knife-btn', 'gun-btn', null])
+
+    // Verify fixed-height meta slot + hidden display guards in CSS/DOM prevent vertical jumps
+    const cssSrc = readFileSync(new URL('../src/arena/arena.css', import.meta.url), 'utf8')
+    const screenSrc = readFileSync(new URL('../src/arena/screen.js', import.meta.url), 'utf8')
+    assert.ok(screenSrc.includes('class="ar-mkt-meta-slot"'), 'inspector uses fixed-height meta slot')
+    assert.ok(screenSrc.includes('class="ar-qk-pill'), 'Weapons dock uses slim melee pill strip')
+    assert.ok(cssSrc.includes('.ar-mkt-finishes[hidden] { display: none; }'))
+    assert.ok(cssSrc.includes('.ar-mkt-knife-meta[hidden] { display: none; }'))
+  } finally {
+    env.restore()
+  }
+})
+

@@ -2635,7 +2635,7 @@ html.ar-cursor-hidden #ar-hud *,
 }
 
 /* ============================================================================
-   TACTICAL MARKET: BUY GRID + LIVE 3D INSPECTOR + INLINE FINISH SWATCHES
+   TACTICAL MARKET: MATTE ARMORY + LIVE 3D INSPECTOR + ZERO-JUMP KNIFE SWITCHING
    ============================================================================ */
 .ar-market-overlay {
   position: fixed;
@@ -2643,41 +2643,31 @@ html.ar-cursor-hidden #ar-hud *,
   z-index: 38;
   display: grid;
   place-items: center;
-  padding: 18px;
-  background: radial-gradient(ellipse at 50% 38%, rgba(8, 16, 22, 0.72), rgba(3, 7, 11, 0.92));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  padding: 14px;
+  background: rgba(5, 8, 12, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   pointer-events: auto;
 }
 .ar-market-overlay[hidden] { display: none; pointer-events: none; }
 
 .ar-market {
   position: relative;
-  width: min(1240px, calc(100vw - 28px));
-  max-height: calc(100dvh - 30px);
+  width: min(1220px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--mkt-accent, #ffb464) 11%, transparent) 0%, transparent 115px),
-    repeating-linear-gradient(
-      -45deg,
-      rgba(255, 255, 255, 0.012) 0 1px,
-      transparent 1px 16px
-    ),
-    linear-gradient(180deg, rgba(13, 22, 28, 0.97), rgba(8, 14, 19, 0.99));
-  border: 1px solid rgba(215, 228, 232, 0.14);
+  background: #0c1116;
+  border: 1px solid rgba(255, 255, 255, 0.085);
   border-top: 2px solid var(--mkt-accent, var(--amber));
   border-radius: 8px;
-  box-shadow:
-    0 34px 90px rgba(2, 6, 10, 0.86),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 1px 28px color-mix(in srgb, var(--mkt-accent, #ffb464) 16%, transparent);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
   overflow: hidden;
-  transition: border-top-color 220ms ease, box-shadow 220ms ease;
-  animation: ar-mkt-in 145ms cubic-bezier(.22, .61, .36, 1) both;
+  transition: border-top-color 180ms ease;
+  animation: ar-mkt-in 130ms cubic-bezier(.22, .61, .36, 1) both;
 }
 @keyframes ar-mkt-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.986); }
+  from { opacity: 0; transform: translateY(6px) scale(0.99); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2688,64 +2678,54 @@ html.ar-cursor-hidden #ar-hud *,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 13px 22px 12px;
-  background: linear-gradient(180deg, rgba(22, 36, 44, 0.52), rgba(12, 21, 26, 0.2));
-  border-bottom: 1px solid rgba(215, 228, 232, 0.1);
+  gap: 12px;
+  padding: 10px 18px;
+  background: #10171e;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   flex: none;
 }
 .ar-mkt-heading {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 11px;
-}
-.ar-mkt-brand {
-  font: 800 9.5px/1 Barlow, sans-serif;
-  letter-spacing: .18em;
-  padding: 4px 7px;
-  border-radius: 3px;
-  color: var(--mkt-accent, var(--amber));
-  background: color-mix(in srgb, var(--mkt-accent, #ffb464) 14%, rgba(8, 14, 18, 0.85));
-  border: 1px solid color-mix(in srgb, var(--mkt-accent, #ffb464) 36%, transparent);
+  gap: 12px;
 }
 #arena .ar-mkt-heading h2 {
   margin: 0;
-  font: 800 26px/1 Condensed, sans-serif;
+  font: 800 22px/1 Condensed, sans-serif;
   letter-spacing: .05em;
   text-transform: uppercase;
   color: var(--ivory);
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
 }
 .ar-mkt-badge {
-  font: 800 10px/1 Barlow, sans-serif;
+  font: 700 9.5px/1 Barlow, sans-serif;
   letter-spacing: .12em;
   text-transform: uppercase;
-  padding: 5px 10px;
+  padding: 4px 8px;
   border-radius: 3px;
-  color: #8af0de;
-  background: rgba(78, 226, 204, 0.14);
-  border: 1px solid rgba(78, 226, 204, 0.28);
+  color: #79e8d6;
+  background: rgba(78, 226, 204, 0.11);
+  border: 1px solid rgba(78, 226, 204, 0.24);
 }
 .ar-mkt-badge.is-queued {
   color: #ffd39b;
-  background: rgba(255, 184, 117, 0.15);
-  border-color: rgba(255, 184, 117, 0.3);
+  background: rgba(255, 184, 117, 0.12);
+  border-color: rgba(255, 184, 117, 0.28);
 }
 .ar-mkt-map {
-  font: 700 10.5px/1 Barlow, sans-serif;
-  letter-spacing: .14em;
+  font: 600 10.5px/1 Barlow, sans-serif;
+  letter-spacing: .12em;
   text-transform: uppercase;
-  color: rgba(206, 218, 212, 0.56);
+  color: rgba(206, 218, 224, 0.5);
 }
 .ar-mkt-rule-note {
-  font: 700 10.5px/1 Barlow, sans-serif;
+  font: 700 10px/1 Barlow, sans-serif;
   letter-spacing: .06em;
   padding: 4px 8px;
   border-radius: 3px;
   color: #ffada4;
-  background: rgba(255, 111, 97, 0.14);
-  border: 1px solid rgba(255, 111, 97, 0.28);
+  background: rgba(255, 111, 97, 0.12);
+  border: 1px solid rgba(255, 111, 97, 0.26);
 }
 .ar-mkt-head-actions {
   display: inline-flex;
@@ -2754,33 +2734,34 @@ html.ar-cursor-hidden #ar-hud *,
   flex: none;
 }
 .ar-mkt-done {
-  min-height: 32px;
-  padding: 6px 13px;
-  font: 800 11.5px/1 Condensed, sans-serif;
+  min-height: 30px;
+  padding: 5px 12px;
+  font: 800 11px/1 Condensed, sans-serif;
   letter-spacing: .1em;
   text-transform: uppercase;
   border-radius: 4px;
-  background: linear-gradient(135deg, rgba(255, 204, 134, 0.2), rgba(255, 180, 100, 0.1));
-  border: 1px solid rgba(255, 198, 128, 0.42);
-  color: #ffdfa8;
+  background: rgba(255, 180, 100, 0.12);
+  border: 1px solid rgba(255, 196, 128, 0.36);
+  color: #ffe0b0;
+  transition: background 110ms, color 110ms, border-color 110ms;
 }
 .ar-mkt-done:hover,
 .ar-mkt-done.ar-hover {
-  background: linear-gradient(135deg, #ffd194, #ffb464);
-  color: #141c1f;
-  border-color: #ffe3b8;
+  background: #ffb464;
+  color: #11181e;
+  border-color: #ffd79e;
 }
 .ar-mkt-close {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 4px;
 }
 
 .ar-mkt-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.46fr) minmax(355px, 1fr);
-  gap: 20px;
-  padding: 16px 22px 18px;
+  grid-template-columns: minmax(0, 1.54fr) minmax(360px, 1fr);
+  gap: 18px;
+  padding: 14px 18px 16px;
   overflow: auto;
   min-height: 0;
 }
@@ -2790,18 +2771,18 @@ html.ar-cursor-hidden #ar-hud *,
 .is-semi, [data-gun-class="semi"] { --cls-accent: #7ecbff; }
 .is-rifle, [data-gun-class="rifle"] { --cls-accent: #ffb464; }
 .is-sniper, [data-gun-class="sniper"] { --cls-accent: #ff6f61; }
-.is-sidearm, [data-gun-class="sidearm"] { --cls-accent: #d2dcc8; }
+.is-sidearm, [data-gun-class="sidearm"] { --cls-accent: #c8d4dc; }
 .is-melee, [data-gun-class="melee"] { --cls-accent: #ffb875; }
 
 /* Market category tabs (Weapons | Knives) */
 .ar-mkt-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 4px;
-  background: rgba(11, 19, 23, 0.76);
-  border: 1px solid rgba(215, 226, 218, 0.12);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 5px;
+  background: #090e13;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .ar-mkt-tab {
   display: inline-flex;
@@ -2811,80 +2792,76 @@ html.ar-cursor-hidden #ar-hud *,
   border: 1px solid transparent;
   border-radius: 3px;
   background: transparent;
-  color: rgba(214, 226, 220, 0.74);
+  color: rgba(214, 224, 232, 0.68);
   font: 800 11.5px/1 Condensed, sans-serif;
   letter-spacing: .09em;
   text-transform: uppercase;
   cursor: pointer;
-  transition: background 120ms, color 120ms, border-color 120ms;
+  transition: background 110ms, color 110ms;
 }
-.ar-mkt-tab .icon { width: 14px; height: 14px; }
+.ar-mkt-tab .icon { width: 13px; height: 13px; }
+.ar-mkt-tab-count {
+  font: 700 9.5px/1 Barlow, sans-serif;
+  padding: 2px 5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
 .ar-mkt-tab:hover,
 .ar-mkt-tab.ar-hover {
   color: var(--ivory);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.05);
 }
 .ar-mkt-tab.is-active {
-  color: #141c1f;
-  background: linear-gradient(135deg, #ffd194, #ffb464);
-  border-color: rgba(255, 234, 196, 0.45);
+  color: #10161c;
+  background: #ffb464;
+  border-color: rgba(255, 236, 200, 0.35);
+}
+.ar-mkt-tab.is-active .ar-mkt-tab-count {
+  background: rgba(16, 22, 28, 0.18);
+  color: #10161c;
 }
 
+.ar-mkt-grid-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 .ar-mkt-weapons-pane,
 .ar-mkt-knives-pane {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   flex: 1 1 auto;
   min-width: 0;
 }
 .ar-mkt-weapons-pane[hidden],
 .ar-mkt-knives-pane[hidden] { display: none; }
 
-.ar-mkt-kit-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.ar-kit-knife {
-  border-color: rgba(124, 234, 214, 0.24);
-}
-.ar-kit-knife:hover,
-.ar-kit-knife.ar-hover,
-.ar-kit-knife.is-inspecting {
-  border-color: #7cead6;
-  background: rgba(22, 46, 52, 0.92);
-}
-
-/* Market Knives 3x3 Gallery + Quick Filter Pills */
+/* Market Knives Gallery + Filter Header */
 .ar-mkt-knife-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 13px;
-  border-radius: 6px;
-  background: linear-gradient(90deg, rgba(20, 36, 44, 0.92), rgba(12, 22, 28, 0.78));
-  border: 1px solid rgba(124, 234, 214, 0.2);
-  font: 600 11.5px/1.25 Barlow, sans-serif;
-  color: rgba(224, 234, 228, 0.85);
+  padding: 8px 12px;
+  border-radius: 5px;
+  background: #10171e;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font: 600 11px/1.2 Barlow, sans-serif;
+  color: rgba(214, 224, 232, 0.72);
 }
 .ar-mkt-knife-banner-copy {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  gap: 6px;
 }
 .ar-mkt-knife-banner strong {
-  font: 800 12.5px/1 Condensed, sans-serif;
+  font: 800 12px/1 Condensed, sans-serif;
   letter-spacing: .12em;
-  color: #7cead6;
-}
-.ar-mkt-knife-banner small {
-  font: 600 10.5px/1.1 Barlow, sans-serif;
-  letter-spacing: .03em;
-  color: rgba(210, 224, 222, 0.68);
+  color: var(--ivory);
 }
 .ar-mkt-knife-filters {
   display: inline-flex;
@@ -2895,30 +2872,31 @@ html.ar-cursor-hidden #ar-hud *,
 .ar-kf-pill {
   padding: 5px 9px;
   border-radius: 4px;
-  border: 1px solid rgba(214, 228, 228, 0.14);
-  background: rgba(11, 19, 24, 0.76);
-  color: rgba(214, 226, 222, 0.76);
-  font: 700 10.5px/1 Barlow, sans-serif;
-  letter-spacing: .06em;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #0b1015;
+  color: rgba(214, 224, 232, 0.72);
+  font: 700 10px/1 Barlow, sans-serif;
+  letter-spacing: .07em;
   text-transform: uppercase;
   cursor: pointer;
-  transition: background 110ms, color 110ms, border-color 110ms;
+  transition: background 100ms, color 100ms, border-color 100ms;
 }
 .ar-kf-pill:hover,
 .ar-kf-pill.ar-hover {
   color: var(--ivory);
-  border-color: rgba(124, 234, 214, 0.45);
+  background: #16202a;
+  border-color: rgba(255, 255, 255, 0.22);
 }
 .ar-kf-pill.is-active {
-  background: linear-gradient(135deg, rgba(124, 234, 214, 0.22), rgba(78, 226, 204, 0.12));
-  border-color: rgba(124, 234, 214, 0.62);
-  color: #a6fff0;
+  background: rgba(255, 180, 100, 0.14);
+  border-color: rgba(255, 180, 100, 0.55);
+  color: #ffe0b0;
 }
 .ar-knife-card[hidden] { display: none; }
 .ar-mkt-knife-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 11px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
 }
 .ar-knife-card,
 .ar-knife-item {
@@ -2926,74 +2904,90 @@ html.ar-cursor-hidden #ar-hud *,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 7px;
-  padding: 9px 10px 10px;
-  background: rgba(19, 31, 36, 0.82);
-  border: 1px solid color-mix(in srgb, var(--rar-color, #9cb0b8) 28%, rgba(214, 226, 220, 0.1));
+  gap: 6px;
+  padding: 8px 9px 9px;
+  background: #11181f;
+  border: 1px solid rgba(255, 255, 255, 0.075);
   border-radius: 5px;
   color: var(--ivory);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
-  transition: border-color 120ms, background 120ms, transform 120ms, box-shadow 120ms;
+  transition: border-color 100ms, background 100ms;
+}
+.ar-knife-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--knife-accent, var(--rar-color, #ffb875));
+  opacity: 0;
+  transition: opacity 100ms;
 }
 .ar-knife-card:hover,
 .ar-knife-card.ar-hover,
 .ar-knife-card.is-inspecting,
 .ar-knife-item:hover,
 .ar-knife-item.is-previewing {
-  border-color: color-mix(in srgb, var(--knife-accent, var(--rar-color, #ffb875)) 80%, #fff);
-  background: rgba(25, 41, 48, 0.96);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34), 0 0 0 1px color-mix(in srgb, var(--knife-accent, #ffb875) 28%, transparent);
+  border-color: color-mix(in srgb, var(--knife-accent, var(--rar-color, #ffb875)) 72%, rgba(255, 255, 255, 0.22));
+  background: #16202a;
+}
+.ar-knife-card:hover::before,
+.ar-knife-card.ar-hover::before,
+.ar-knife-card.is-inspecting::before,
+.ar-knife-card.is-equipped::before {
+  opacity: 1;
 }
 .ar-knife-card.is-equipped,
 .ar-knife-item.is-equipped {
-  border-color: var(--amber);
-  background: linear-gradient(180deg, rgba(66, 52, 34, 0.56), rgba(20, 29, 33, 0.96));
-  box-shadow: inset 0 2px 0 var(--amber), 0 4px 16px rgba(0, 0, 0, 0.3);
+  border-color: rgba(255, 180, 100, 0.78);
+  background: linear-gradient(180deg, rgba(255, 180, 100, 0.12), #11181f 65%);
 }
 .ar-knife-card.is-locked,
 .ar-knife-item.is-locked {
-  background: rgba(14, 22, 27, 0.72);
-  border-color: rgba(188, 204, 210, 0.14);
+  background: #0e141a;
+  border-color: rgba(255, 255, 255, 0.055);
+}
+.ar-knife-card.is-locked:hover,
+.ar-knife-card.is-locked.ar-hover,
+.ar-knife-card.is-locked.is-inspecting,
+.ar-knife-item.is-locked:hover,
+.ar-knife-item.is-locked.is-previewing {
+  background: #151e27;
+  border-color: color-mix(in srgb, var(--knife-accent, var(--rar-color, #ffb875)) 62%, rgba(255, 255, 255, 0.16));
 }
 .ar-knife-card.is-locked .ar-knife-thumb,
 .ar-knife-item.is-locked .ar-knife-thumb {
-  opacity: 0.62;
-  filter: saturate(0.75);
-  transition: opacity 140ms, filter 140ms;
+  opacity: 0.64;
+  filter: saturate(0.76);
+  transition: opacity 120ms, filter 120ms;
 }
 .ar-knife-card.is-locked:hover .ar-knife-thumb,
+.ar-knife-card.is-locked.ar-hover .ar-knife-thumb,
 .ar-knife-card.is-locked.is-inspecting .ar-knife-thumb,
 .ar-knife-item.is-locked:hover .ar-knife-thumb,
 .ar-knife-item.is-locked.is-previewing .ar-knife-thumb {
-  opacity: 0.94;
+  opacity: 0.96;
   filter: saturate(1);
 }
 .ar-knife-card.is-locked .ar-knife-state,
 .ar-knife-item.is-locked .ar-knife-item-top em {
-  color: rgba(214, 226, 228, 0.78);
-  padding: 2px 5px;
-  border-radius: 2px;
-  background: rgba(8, 14, 18, 0.74);
-  border: 1px solid rgba(214, 226, 228, 0.16);
+  color: rgba(214, 224, 232, 0.72);
 }
 .ar-knife-card.is-rar-premium,
 .ar-knife-item.is-rar-premium {
-  border-color: rgba(236, 152, 255, 0.38);
+  border-color: rgba(236, 152, 255, 0.24);
 }
 .ar-knife-card.is-rar-special,
 .ar-knife-item.is-rar-special {
-  border-color: rgba(255, 218, 96, 0.45);
-  background: linear-gradient(180deg, rgba(36, 26, 54, 0.78), rgba(16, 18, 28, 0.94));
+  border-color: rgba(255, 218, 96, 0.3);
 }
 .ar-knife-lock-req {
   display: block;
-  margin-top: 3px;
-  font: 700 9.5px/1.15 Barlow, sans-serif;
-  letter-spacing: .04em;
-  color: rgba(255, 206, 146, 0.84);
+  margin-top: 2px;
+  font: 600 9px/1.15 Barlow, sans-serif;
+  letter-spacing: .03em;
+  color: rgba(255, 206, 146, 0.76);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3001,10 +2995,10 @@ html.ar-cursor-hidden #ar-hud *,
 .ar-knife-lock-req[hidden] { display: none; }
 .ar-knife-prog {
   display: block;
-  height: 3px;
-  margin-top: 5px;
+  height: 2px;
+  margin-top: 4px;
   border-radius: 2px;
-  background: rgba(214, 226, 228, 0.14);
+  background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
 }
 .ar-knife-prog[hidden] { display: none; }
@@ -3015,35 +3009,36 @@ html.ar-cursor-hidden #ar-hud *,
 }
 .ar-inspect-pill.is-locked {
   color: #ffd39b;
-  background: rgba(24, 20, 16, 0.82);
-  border: 1px solid rgba(255, 196, 118, 0.42);
+  background: rgba(255, 184, 117, 0.1);
+  border: 1px solid rgba(255, 196, 118, 0.32);
 }
 .ar-knife-card-top,
 .ar-knife-item-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
 }
 .ar-knife-rar {
-  font: 800 9px/1 Barlow, sans-serif;
+  font: 800 8.5px/1 Barlow, sans-serif;
   letter-spacing: .12em;
   text-transform: uppercase;
   color: var(--rar-color, #9cb0b8);
 }
 .ar-knife-state,
 .ar-knife-item-top em {
-  font: 800 9px/1 Barlow, sans-serif;
+  font: 800 8.5px/1 Barlow, sans-serif;
   font-style: normal;
-  letter-spacing: .12em;
+  letter-spacing: .1em;
   color: var(--amber);
+  white-space: nowrap;
 }
 .ar-knife-thumb-wrap {
   position: relative;
   border-radius: 3px;
   overflow: hidden;
-  background: radial-gradient(ellipse at 50% 45%, rgba(30, 48, 56, 0.95), #101b20);
-  aspect-ratio: 320 / 120;
+  background: #0b1015;
+  aspect-ratio: 320 / 114;
 }
 .ar-knife-thumb {
   display: block;
@@ -3051,14 +3046,14 @@ html.ar-cursor-hidden #ar-hud *,
   height: 100%;
 }
 .ar-knife-swatch-bar {
-  height: 3px;
+  height: 2px;
   border-radius: 2px;
-  opacity: 0.9;
+  opacity: 0.88;
 }
 .ar-knife-card-foot b,
 .ar-knife-item-foot b {
   display: block;
-  font: 800 15px/1.1 Condensed, sans-serif;
+  font: 800 13.5px/1.1 Condensed, sans-serif;
   letter-spacing: .02em;
   color: var(--ivory);
   white-space: nowrap;
@@ -3068,9 +3063,9 @@ html.ar-cursor-hidden #ar-hud *,
 .ar-knife-meta,
 .ar-knife-item-foot small {
   display: block;
-  margin-top: 3px;
-  font: 600 10px/1.15 Barlow, sans-serif;
-  color: rgba(206, 218, 212, 0.66);
+  margin-top: 2px;
+  font: 600 9.5px/1.15 Barlow, sans-serif;
+  color: rgba(206, 218, 224, 0.56);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3081,8 +3076,8 @@ html.ar-cursor-hidden #ar-hud *,
   position: relative;
   border-radius: 6px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--knife-accent, #ffb875) 35%, rgba(214, 226, 220, 0.14));
-  background: radial-gradient(ellipse at 50% 44%, #16262e, #0c1418);
+  border: 1px solid color-mix(in srgb, var(--knife-accent, #ffb875) 35%, rgba(255, 255, 255, 0.1));
+  background: #090e13;
   aspect-ratio: 640 / 225;
   margin-bottom: 11px;
   cursor: grab;
@@ -3111,8 +3106,8 @@ html.ar-cursor-hidden #ar-hud *,
   bottom: 10px;
   align-items: center;
   font: 600 11px/1.2 Barlow, sans-serif;
-  color: rgba(218, 228, 222, 0.8);
-  text-shadow: 0 1px 6px rgba(4, 10, 12, 0.9);
+  color: rgba(218, 228, 232, 0.8);
+  text-shadow: 0 1px 6px rgba(4, 8, 12, 0.9);
 }
 .ar-lk-bottom small {
   font: 700 9.5px/1 Barlow, sans-serif;
@@ -3133,12 +3128,12 @@ html.ar-cursor-hidden #ar-hud *,
   letter-spacing: .03em;
   text-transform: uppercase;
   color: var(--ivory);
-  text-shadow: 0 2px 10px rgba(4, 10, 12, 0.85);
+  text-shadow: 0 2px 10px rgba(4, 8, 12, 0.85);
 }
 .ar-lk-top p {
   margin: 3px 0 0;
   font: 600 11px/1.15 Barlow, sans-serif;
-  color: rgba(212, 224, 218, 0.76);
+  color: rgba(212, 224, 228, 0.72);
 }
 .ar-knife-grid {
   display: grid;
@@ -3146,38 +3141,33 @@ html.ar-cursor-hidden #ar-hud *,
   gap: 9px;
 }
 
-.ar-mkt-grid-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
+/* Weapons 4-Column Armory Grid */
 .ar-mkt-columns {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: 11px;
   flex: 1 1 auto;
 }
 .ar-mkt-col {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .ar-mkt-col-head {
-  padding: 0 2px 6px;
-  border-bottom: 1px solid color-mix(in srgb, var(--cls-accent) 45%, transparent);
+  padding: 0 2px 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--cls-accent) 38%, rgba(255, 255, 255, 0.06));
 }
 .ar-mkt-col-head strong {
-  font: 800 12.5px/1 Condensed, sans-serif;
+  font: 800 11.5px/1 Condensed, sans-serif;
   letter-spacing: .12em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--cls-accent) 88%, #fff);
+  color: color-mix(in srgb, var(--cls-accent) 82%, #eef4f8);
 }
 .ar-mkt-col-cards {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   flex: 1 1 auto;
 }
 
@@ -3186,37 +3176,32 @@ html.ar-cursor-hidden #ar-hud *,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 7px;
-  padding: 10px 11px 11px;
-  background: linear-gradient(180deg, rgba(20, 33, 40, 0.86), rgba(13, 22, 27, 0.94));
-  border: 1px solid rgba(214, 228, 230, 0.11);
-  border-radius: 6px;
+  gap: 6px;
+  padding: 9px 10px 10px;
+  background: #11181f;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 5px;
   color: var(--ivory);
   text-align: left;
   cursor: pointer;
   flex: 1 1 0;
   overflow: hidden;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  transition: border-color 130ms, background 130ms, transform 130ms, box-shadow 130ms;
+  transition: border-color 100ms, background 100ms;
 }
 .ar-gun-card::before {
   content: '';
   position: absolute;
   inset: 0 0 auto 0;
   height: 2px;
-  background: linear-gradient(90deg, transparent, var(--cls-accent, #ffb464), transparent);
+  background: var(--cls-accent, #ffb464);
   opacity: 0;
-  transition: opacity 140ms;
+  transition: opacity 100ms;
 }
 .ar-gun-card:hover,
 .ar-gun-card.ar-hover,
 .ar-gun-card.is-inspecting {
-  border-color: color-mix(in srgb, var(--cls-accent) 72%, #fff);
-  background: linear-gradient(180deg, rgba(26, 44, 52, 0.96), rgba(15, 25, 31, 0.98));
-  transform: translateY(-2px);
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.36),
-    0 0 0 1px color-mix(in srgb, var(--cls-accent) 24%, transparent);
+  border-color: color-mix(in srgb, var(--cls-accent) 68%, rgba(255, 255, 255, 0.2));
+  background: #16202a;
 }
 .ar-gun-card:hover::before,
 .ar-gun-card.ar-hover::before,
@@ -3226,13 +3211,12 @@ html.ar-cursor-hidden #ar-hud *,
 }
 .ar-gun-card[aria-pressed="true"],
 .ar-gun-card.is-equipped {
-  border-color: var(--amber);
-  background: linear-gradient(180deg, rgba(66, 52, 32, 0.68), rgba(18, 24, 27, 0.96));
-  box-shadow: inset 0 1px 0 rgba(255, 214, 134, 0.25), 0 8px 22px rgba(0, 0, 0, 0.34);
+  border-color: rgba(255, 180, 100, 0.78);
+  background: linear-gradient(180deg, rgba(255, 180, 100, 0.13), #11181f 68%);
 }
 .ar-gun-card.is-queued {
-  border-color: #6ce8d6;
-  background: linear-gradient(180deg, rgba(22, 58, 58, 0.68), rgba(14, 24, 29, 0.96));
+  border-color: rgba(108, 232, 214, 0.78);
+  background: linear-gradient(180deg, rgba(108, 232, 214, 0.12), #11181f 68%);
 }
 .ar-gun-card-top {
   display: flex;
@@ -3243,71 +3227,76 @@ html.ar-cursor-hidden #ar-hud *,
 .ar-gun-card kbd {
   display: inline-grid;
   place-items: center;
-  min-width: 19px;
-  height: 19px;
+  min-width: 18px;
+  height: 18px;
   padding: 0 4px;
-  border-radius: 2px;
-  background: rgba(8, 14, 17, 0.65);
-  color: rgba(255, 204, 142, 0.88);
-  font: 700 10.5px/1 monospace;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(218, 228, 234, 0.76);
+  font: 700 10px/1 monospace;
 }
 .ar-gun-state {
-  font: 800 9px/1 Barlow, sans-serif;
+  font: 800 8.5px/1 Barlow, sans-serif;
   font-style: normal;
-  letter-spacing: .12em;
+  letter-spacing: .11em;
   color: var(--amber);
+  white-space: nowrap;
 }
 .ar-gun-card.is-queued .ar-gun-state { color: #7af2e0; }
 .ar-gun-card.is-access-admin .ar-gun-state { color: #ffe066; }
 .ar-gun-card.is-access-premium .ar-gun-state { color: #f3a6ff; }
 .ar-gun-card.is-locked {
-  background: rgba(14, 22, 27, 0.72);
-  border-color: rgba(188, 204, 210, 0.14);
+  background: #0e141a;
+  border-color: rgba(255, 255, 255, 0.055);
 }
 .ar-gun-card.is-locked.is-access-admin {
-  border-color: rgba(255, 224, 102, 0.28);
+  border-color: rgba(255, 224, 102, 0.24);
 }
 .ar-gun-card.is-locked.is-access-premium {
-  border-color: rgba(243, 166, 255, 0.28);
+  border-color: rgba(243, 166, 255, 0.24);
+}
+.ar-gun-card.is-locked:hover,
+.ar-gun-card.is-locked.ar-hover,
+.ar-gun-card.is-locked.is-inspecting {
+  background: #151e27;
 }
 .ar-gun-card.is-locked .ar-gun-thumb {
-  opacity: 0.62;
+  opacity: 0.64;
   filter: saturate(0.75);
-  transition: opacity 140ms, filter 140ms;
+  transition: opacity 120ms, filter 120ms;
 }
 .ar-gun-card.is-locked:hover .ar-gun-thumb,
+.ar-gun-card.is-locked.ar-hover .ar-gun-thumb,
 .ar-gun-card.is-locked.is-inspecting .ar-gun-thumb {
-  opacity: 0.94;
+  opacity: 0.96;
   filter: saturate(1);
 }
 .ar-gun-lock-req {
   display: block;
-  margin-top: 5px;
-  font: 700 9.5px/1.15 Barlow, sans-serif;
-  letter-spacing: .04em;
-  color: rgba(238, 222, 188, 0.78);
+  margin-top: 3px;
+  font: 600 9.5px/1.15 Barlow, sans-serif;
+  letter-spacing: .03em;
+  color: rgba(238, 222, 188, 0.74);
 }
 .ar-gun-card.is-access-admin .ar-gun-lock-req { color: #ffe066; }
 .ar-gun-card.is-access-premium .ar-gun-lock-req { color: #f3a6ff; }
 .ar-inspect-pill.is-locked.is-access-admin {
   color: #ffe066;
-  border-color: rgba(255, 224, 102, 0.45);
-  background: rgba(66, 52, 18, 0.52);
+  border-color: rgba(255, 224, 102, 0.36);
+  background: rgba(255, 224, 102, 0.1);
 }
 .ar-inspect-pill.is-locked.is-access-premium {
   color: #f3a6ff;
-  border-color: rgba(243, 166, 255, 0.45);
-  background: rgba(58, 26, 72, 0.52);
+  border-color: rgba(243, 166, 255, 0.36);
+  background: rgba(243, 166, 255, 0.1);
 }
 
 .ar-gun-thumb-wrap {
   position: relative;
-  margin: 2px 0;
-  border-radius: 4px;
+  border-radius: 3px;
   overflow: hidden;
-  background: radial-gradient(ellipse at 50% 48%, rgba(28, 46, 56, 0.86), #0b141a);
-  border: 1px solid rgba(255, 255, 255, 0.04);
-  aspect-ratio: 320 / 116;
+  background: #0b1015;
+  aspect-ratio: 320 / 118;
 }
 .ar-gun-thumb {
   display: block;
@@ -3316,100 +3305,104 @@ html.ar-cursor-hidden #ar-hud *,
 }
 .ar-gun-card-foot b {
   display: block;
-  font: 800 16.5px/1.1 Condensed, sans-serif;
+  font: 800 15.5px/1.1 Condensed, sans-serif;
   letter-spacing: .02em;
   color: var(--ivory);
-}
-.ar-gun-meta {
-  display: block;
-  margin-top: 3px;
-  font: 600 10.5px/1.1 Barlow, sans-serif;
-  color: rgba(206, 218, 212, 0.68);
-  font-variant-numeric: tabular-nums;
-}
-.ar-gun-optic {
-  display: block;
-  margin-top: 3px;
-  font: 700 9.5px/1.1 Barlow, sans-serif;
-  letter-spacing: .04em;
-  color: color-mix(in srgb, var(--cls-accent, #ffb464) 76%, #e8f0ec);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.ar-gun-meta {
+  display: block;
+  margin-top: 2px;
+  font: 600 10.5px/1.1 Barlow, sans-serif;
+  color: rgba(206, 218, 224, 0.58);
+  font-variant-numeric: tabular-nums;
+}
 
-/* Unified Loadout & Quick-Knife Dock */
+/* Unified Compact Loadout Dock + Slim Melee Rail */
 .ar-mkt-dock {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(215, 228, 232, 0.1);
-}
-.ar-mkt-knife-dock {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-  padding: 9px 11px 10px;
-  border-radius: 6px;
-  background: linear-gradient(180deg, rgba(16, 28, 35, 0.88), rgba(10, 18, 23, 0.94));
-  border: 1px solid rgba(124, 234, 214, 0.18);
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
-.ar-mkt-knife-dock-head {
+.ar-mkt-kit {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
 }
-.ar-mkt-knife-dock-title {
+.ar-mkt-kit-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
+  flex-wrap: wrap;
   min-width: 0;
 }
-.ar-mkt-dock-tag {
+.ar-kit-slot {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font: 800 10px/1 Condensed, sans-serif;
-  letter-spacing: .12em;
-  color: #7cead6;
+  gap: 8px;
+  height: 40px;
+  padding: 4px 10px 4px 5px;
+  background: #11181f;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  color: var(--ivory);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 100ms, background 100ms;
+}
+.ar-kit-slot:hover,
+.ar-kit-slot.ar-hover,
+.ar-kit-slot.is-inspecting {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: #17212b;
+}
+.ar-kit-primary {
+  border-color: color-mix(in srgb, var(--mkt-accent, #ffb464) 34%, rgba(255, 255, 255, 0.08));
+}
+.ar-kit-knife {
+  border-color: rgba(124, 234, 214, 0.22);
+}
+.ar-kit-knife:hover,
+.ar-kit-knife.ar-hover,
+.ar-kit-knife.is-inspecting {
+  border-color: rgba(124, 234, 214, 0.65);
+  background: #15242b;
+}
+.ar-kit-slot .ar-gun-thumb {
+  width: 52px;
+  height: 24px;
+  flex: none;
+  border-radius: 2px;
+  background: #0b1015;
+}
+.ar-kit-slot b {
+  display: block;
+  font: 800 12.5px/1.05 Condensed, sans-serif;
+  letter-spacing: .02em;
+  color: var(--ivory);
   white-space: nowrap;
 }
-.ar-mkt-dock-tag .icon { width: 13px; height: 13px; }
-.ar-kit-knife-active {
+.ar-kit-slot small {
+  display: block;
+  margin-top: 2px;
+  font: 600 9.5px/1 Barlow, sans-serif;
+  color: rgba(206, 218, 224, 0.56);
+  white-space: nowrap;
+}
+.ar-kit-slot small em {
+  font-style: normal;
+  color: #7cead6;
+  font-weight: 700;
+}
+.ar-kit-knife-group {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 3px 9px 3px 4px;
-  border-radius: 4px;
-  background: rgba(12, 22, 27, 0.82);
-  border: 1px solid rgba(124, 234, 214, 0.24);
-  color: var(--ivory);
-  cursor: pointer;
-  transition: border-color 110ms, background 110ms;
-}
-.ar-kit-knife-active:hover,
-.ar-kit-knife-active.ar-hover,
-.ar-kit-knife-active.is-inspecting {
-  border-color: #7cead6;
-  background: rgba(20, 42, 48, 0.94);
-}
-.ar-kit-knife-active .ar-gun-thumb {
-  width: 44px;
-  height: 18px;
-  border-radius: 2px;
-  background: #0c151b;
-}
-.ar-kit-knife-active b {
-  font: 800 12.5px/1 Condensed, sans-serif;
-  letter-spacing: .03em;
-}
-.ar-mkt-knife-dock-ctrl {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  gap: 3px;
 }
 .ar-qk-arrow {
   width: 24px;
@@ -3417,299 +3410,137 @@ html.ar-cursor-hidden #ar-hud *,
   display: inline-grid;
   place-items: center;
   border-radius: 4px;
-  border: 1px solid rgba(214, 228, 228, 0.16);
-  background: rgba(15, 25, 31, 0.9);
-  color: var(--ivory);
-  font: 800 15px/1 Barlow, sans-serif;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #11181f;
+  color: rgba(226, 234, 240, 0.84);
+  font: 700 14px/1 Barlow, sans-serif;
   cursor: pointer;
-  transition: border-color 110ms, background 110ms, color 110ms;
+  transition: border-color 100ms, background 100ms, color 100ms;
+}
+.ar-kit-knife-group .ar-qk-arrow {
+  height: 40px;
+  width: 22px;
 }
 .ar-qk-arrow:hover,
 .ar-qk-arrow.ar-hover {
-  border-color: #7cead6;
-  background: rgba(26, 52, 58, 0.95);
-  color: #a6fff0;
-}
-.ar-qk-count {
-  font: 700 10px/1 Barlow, sans-serif;
-  color: rgba(206, 220, 218, 0.68);
-  padding: 0 3px;
-  font-variant-numeric: tabular-nums;
-}
-.ar-qk-all {
-  padding: 5px 9px;
-  border-radius: 4px;
-  border: 1px solid rgba(124, 234, 214, 0.34);
-  background: rgba(78, 226, 204, 0.1);
-  color: #9af8e7;
-  font: 800 10px/1 Condensed, sans-serif;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: background 110ms, border-color 110ms;
-}
-.ar-qk-all:hover,
-.ar-qk-all.ar-hover {
-  background: rgba(78, 226, 204, 0.22);
-  border-color: #7cead6;
-}
-.ar-mkt-knife-rail {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-}
-.ar-qk-chip {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 5px 6px 6px;
-  border-radius: 5px;
-  border: 1px solid color-mix(in srgb, var(--rar-color, #9cb0b8) 22%, rgba(214, 226, 228, 0.1));
-  background: rgba(13, 22, 28, 0.88);
+  border-color: rgba(255, 180, 100, 0.55);
+  background: #18232e;
   color: var(--ivory);
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  transition: border-color 110ms, transform 110ms, background 110ms, box-shadow 110ms;
-}
-.ar-qk-chip:hover,
-.ar-qk-chip.ar-hover,
-.ar-qk-chip.is-inspecting {
-  border-color: color-mix(in srgb, var(--knife-accent, #7cead6) 78%, #fff);
-  background: rgba(22, 38, 46, 0.96);
-  transform: translateY(-1px);
-}
-.ar-qk-chip.is-equipped {
-  border-color: var(--amber);
-  background: linear-gradient(180deg, rgba(66, 52, 30, 0.64), rgba(16, 24, 28, 0.96));
-  box-shadow: 0 0 0 1px rgba(255, 196, 118, 0.25);
-}
-.ar-qk-chip.is-locked {
-  opacity: 0.72;
-}
-.ar-qk-chip.is-locked:hover,
-.ar-qk-chip.is-locked.is-inspecting {
-  opacity: 1;
-}
-.ar-qk-bar {
-  display: block;
-  height: 2px;
-  border-radius: 2px;
-}
-.ar-qk-thumb {
-  display: block;
-  width: 100%;
-  aspect-ratio: 160 / 56;
-  border-radius: 3px;
-  background: #0c151b;
-}
-.ar-qk-name {
-  display: block;
-  font: 800 11px/1.05 Condensed, sans-serif;
-  letter-spacing: .02em;
-  color: var(--ivory);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ar-qk-status {
-  display: block;
-  font: 700 8.5px/1 Barlow, sans-serif;
-  font-style: normal;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--rar-color, #9cb0b8);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ar-qk-chip.is-equipped .ar-qk-status { color: var(--amber); }
-
-/* Quiet single-line Active Kit Footer (Primary + Sidearm + Utility) */
-.ar-mkt-kit {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 2px;
-}
-.ar-kit-primary {
-  border-color: color-mix(in srgb, var(--mkt-accent, #ffb464) 34%, rgba(214, 226, 220, 0.12));
-}
-.ar-kit-sidearm {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 12px 5px 6px;
-  background: rgba(19, 32, 37, 0.72);
-  border: 1px solid rgba(214, 226, 220, 0.1);
-  border-radius: 4px;
-  color: var(--ivory);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 110ms, background 110ms;
-}
-.ar-kit-sidearm:hover,
-.ar-kit-sidearm.ar-hover,
-.ar-kit-sidearm.is-inspecting {
-  border-color: rgba(218, 228, 220, 0.55);
-  background: rgba(26, 42, 48, 0.9);
-}
-.ar-kit-sidearm .ar-gun-thumb {
-  width: 78px;
-  height: 30px;
-  flex: none;
-  border-radius: 2px;
-  background: #132025;
-}
-.ar-kit-sidearm b {
-  display: block;
-  font: 800 14px/1.05 Condensed, sans-serif;
-  color: var(--ivory);
-}
-.ar-kit-sidearm small {
-  display: block;
-  margin-top: 2px;
-  font: 600 10px/1 Barlow, sans-serif;
-  color: rgba(206, 218, 212, 0.58);
 }
 
 .ar-kit-nades {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
+  gap: 11px;
+  flex: none;
 }
 .ar-kit-nade {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font: 600 11.5px/1 Barlow, sans-serif;
-  color: rgba(214, 224, 218, 0.8);
+  gap: 4px;
+  font: 600 10.5px/1 Barlow, sans-serif;
+  color: rgba(214, 224, 232, 0.74);
+  white-space: nowrap;
 }
 .ar-kit-nade.is-smoke .icon { color: #58e3cf; }
 .ar-kit-nade.is-flash .icon { color: #96e4ff; }
 .ar-kit-nade.is-frag .icon { color: #ff8a47; }
-.ar-kit-nade .icon { width: 15px; height: 15px; flex: none; opacity: 0.9; }
+.ar-kit-nade .icon { width: 14px; height: 14px; flex: none; opacity: 0.9; }
 .ar-kit-nade b { font-weight: 700; color: var(--ivory); }
-.ar-kit-nade small { font-weight: 600; color: rgba(206, 218, 212, 0.58); }
+.ar-kit-nade small { font-weight: 600; color: rgba(206, 218, 224, 0.52); }
 
-/* RIGHT PANE: LIVE 3D INSPECTOR + DYNAMIC COMPONENTS + FINISHES + BALLISTICS */
+/* Slim 5x2 Quick Knife Pill Strip */
+.ar-mkt-knife-rail {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.ar-qk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: #10171e;
+  color: rgba(224, 232, 238, 0.84);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 100ms, background 100ms, color 100ms;
+}
+.ar-qk-pill:hover,
+.ar-qk-pill.ar-hover,
+.ar-qk-pill.is-inspecting {
+  border-color: color-mix(in srgb, var(--knife-accent, #ffb875) 70%, rgba(255, 255, 255, 0.2));
+  background: #17222c;
+  color: var(--ivory);
+}
+.ar-qk-pill.is-equipped {
+  border-color: rgba(255, 180, 100, 0.72);
+  background: rgba(255, 180, 100, 0.13);
+  color: #ffe3b8;
+}
+.ar-qk-pill.is-locked {
+  background: #0d1319;
+  color: rgba(196, 208, 216, 0.54);
+}
+.ar-qk-pill.is-locked:hover,
+.ar-qk-pill.is-locked.ar-hover,
+.ar-qk-pill.is-locked.is-inspecting {
+  background: #151f28;
+  color: rgba(232, 240, 244, 0.92);
+}
+.ar-qk-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+.ar-qk-pill.is-locked .ar-qk-dot {
+  opacity: 0.55;
+}
+.ar-qk-pill.is-locked:hover .ar-qk-dot,
+.ar-qk-pill.is-locked.is-inspecting .ar-qk-dot {
+  opacity: 1;
+}
+.ar-qk-name {
+  display: block;
+  font: 700 10.5px/1 Condensed, sans-serif;
+  letter-spacing: .03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* RIGHT PANE: LIVE 3D INSPECTOR + FIXED META SLOT + COMPONENTS + BALLISTICS */
 .ar-mkt-inspector {
   display: flex;
   flex-direction: column;
-  gap: 11px;
-  padding-left: 20px;
-  border-left: 1px solid rgba(214, 228, 232, 0.1);
+  gap: 9px;
+  padding-left: 18px;
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
   min-width: 0;
 }
 .ar-inspect-stage {
   position: relative;
   border-radius: 6px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--cls-accent, #ffb464) 36%, rgba(214, 228, 232, 0.14));
-  background: radial-gradient(ellipse at 50% 45%, #12212a, #081015);
-  box-shadow:
-    inset 0 0 28px color-mix(in srgb, var(--cls-accent, #ffb464) 10%, transparent),
-    0 12px 28px rgba(0, 0, 0, 0.42);
-  aspect-ratio: 560 / 236;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #090e13;
+  aspect-ratio: 560 / 225;
   cursor: grab;
   user-select: none;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
-}
-.ar-inspect-stage::before,
-.ar-inspect-stage::after {
-  content: '';
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  pointer-events: none;
-  z-index: 3;
-  border-color: color-mix(in srgb, var(--cls-accent, #ffb464) 65%, #fff);
-  opacity: 0.72;
-}
-.ar-inspect-stage::before {
-  top: 7px;
-  left: 7px;
-  border-top: 1.5px solid;
-  border-left: 1.5px solid;
-}
-.ar-inspect-stage::after {
-  bottom: 7px;
-  right: 7px;
-  border-bottom: 1.5px solid;
-  border-right: 1.5px solid;
+  flex: none;
+  transition: border-color 140ms ease;
 }
 .ar-inspect-stage.is-dragging { cursor: grabbing; }
 .ar-inspect-drag-hint {
-  font: 700 9px/1 Barlow, sans-serif;
+  font: 700 8.5px/1 Barlow, sans-serif;
   letter-spacing: .12em;
-  color: rgba(206, 220, 218, 0.56);
-  padding: 3px 6px;
-  border-radius: 3px;
-  background: rgba(8, 14, 18, 0.65);
-  border: 1px solid rgba(214, 228, 232, 0.1);
-}
-
-/* Dynamic Per-Weapon Hardware Components Grid */
-.ar-inspect-components {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-.ar-inspect-components.is-swap .ar-comp-card {
-  animation: ar-comp-swap 180ms cubic-bezier(.22, .61, .36, 1) both;
-}
-.ar-inspect-components.is-swap .ar-comp-card:nth-child(2) { animation-delay: 25ms; }
-.ar-inspect-components.is-swap .ar-comp-card:nth-child(3) { animation-delay: 50ms; }
-.ar-inspect-components.is-swap .ar-comp-card:nth-child(4) { animation-delay: 75ms; }
-@keyframes ar-comp-swap {
-  from { opacity: 0.35; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.ar-comp-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 7px 9px 7px 11px;
-  border-radius: 5px;
-  background: linear-gradient(135deg, rgba(18, 30, 38, 0.88), rgba(11, 19, 25, 0.94));
-  border: 1px solid color-mix(in srgb, var(--cls-accent, #ffb464) 22%, rgba(214, 228, 232, 0.1));
-  min-width: 0;
-}
-.ar-comp-card::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 2.5px;
-  border-radius: 2px;
-  background: var(--cls-accent, var(--amber));
-  opacity: 0.86;
-}
-.ar-comp-slot {
-  font: 800 8.5px/1 Barlow, sans-serif;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--cls-accent, #ffb464) 85%, #fff);
-}
-.ar-comp-name {
-  font: 800 12.5px/1.15 Condensed, sans-serif;
-  letter-spacing: .02em;
-  color: var(--ivory);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ar-comp-detail {
-  font: 600 9.5px/1.15 Barlow, sans-serif;
-  color: rgba(206, 220, 218, 0.64);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: rgba(206, 218, 224, 0.48);
 }
 #ar-inspect-3d {
   display: block;
@@ -3719,8 +3550,8 @@ html.ar-cursor-hidden #ar-hud *,
 .ar-inspect-top,
 .ar-inspect-bottom {
   position: absolute;
-  left: 14px;
-  right: 14px;
+  left: 12px;
+  right: 12px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -3728,156 +3559,223 @@ html.ar-cursor-hidden #ar-hud *,
   pointer-events: none;
   z-index: 2;
 }
-.ar-inspect-top { top: 12px; }
-.ar-inspect-bottom { bottom: 10px; align-items: center; }
+.ar-inspect-top { top: 10px; }
+.ar-inspect-bottom { bottom: 9px; align-items: center; }
 .ar-inspect-class {
   display: inline-block;
-  font: 800 9.5px/1 Barlow, sans-serif;
+  font: 800 9px/1 Barlow, sans-serif;
   letter-spacing: .14em;
   color: var(--cls-accent, var(--amber));
 }
 .ar-inspect-top h3 {
-  margin: 3px 0 0;
-  font: 800 25px/1 Condensed, sans-serif;
+  margin: 2px 0 0;
+  font: 800 22px/1 Condensed, sans-serif;
   letter-spacing: .03em;
   text-transform: uppercase;
   color: var(--ivory);
-  text-shadow: 0 2px 10px rgba(4, 10, 12, 0.85);
+  text-shadow: 0 2px 10px rgba(4, 8, 12, 0.85);
 }
 .ar-inspect-top p {
-  margin: 3px 0 0;
-  font: 500 11.5px/1.2 Barlow, sans-serif;
-  color: rgba(218, 228, 222, 0.72);
+  margin: 2px 0 0;
+  font: 500 11px/1.2 Barlow, sans-serif;
+  color: rgba(214, 224, 232, 0.66);
 }
 .ar-inspect-pill {
-  font: 800 9.5px/1 Barlow, sans-serif;
+  font: 800 9px/1 Barlow, sans-serif;
   letter-spacing: .11em;
-  padding: 4px 8px;
-  border-radius: 2px;
+  padding: 4px 7px;
+  border-radius: 3px;
   white-space: nowrap;
-  background: rgba(12, 20, 24, 0.85);
-  color: rgba(226, 234, 228, 0.86);
+  background: rgba(12, 18, 24, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(226, 234, 240, 0.86);
 }
 .ar-inspect-pill.is-equipped {
-  color: var(--amber);
-  background: rgba(58, 46, 28, 0.88);
+  color: #ffd79e;
+  background: rgba(255, 180, 100, 0.14);
+  border-color: rgba(255, 180, 100, 0.35);
 }
 .ar-inspect-pill.is-queued {
   color: #8af4e4;
-  background: rgba(22, 56, 56, 0.9);
+  background: rgba(78, 226, 204, 0.14);
+  border-color: rgba(78, 226, 204, 0.34);
 }
 .ar-inspect-pill.is-compare {
   color: #bce4ff;
+  border-color: rgba(126, 203, 255, 0.3);
 }
 .ar-inspect-finish-tag {
   font: 600 10px/1 Barlow, sans-serif;
-  letter-spacing: .06em;
-  color: rgba(222, 232, 226, 0.72);
+  letter-spacing: .05em;
+  color: rgba(218, 228, 234, 0.68);
 }
 .ar-inspect-finish-tag.is-locked {
   color: #ffd39b;
 }
 
-/* Inline Rank Finish Swatches */
+/* Fixed-Height Meta Slot (0px jump between Gun Finishes & Knife Skin) */
+.ar-mkt-meta-slot {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 5px;
+  background: #10171e;
+  border: 1px solid rgba(255, 255, 255, 0.065);
+}
 .ar-mkt-finishes {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ar-mkt-finishes-head {
-  display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
-.ar-mkt-finishes-head small {
-  font: 800 9.5px/1 Barlow, sans-serif;
-  letter-spacing: .14em;
-  color: rgba(206, 218, 212, 0.56);
-}
-.ar-mkt-finishes-head span {
-  font: 600 11px/1 Barlow, sans-serif;
-  color: rgba(226, 234, 228, 0.84);
+.ar-mkt-finishes[hidden] { display: none; }
+.ar-mkt-finish-label {
+  font: 600 10.5px/1 Barlow, sans-serif;
+  color: rgba(218, 228, 234, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .ar-mkt-finish-row {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
 }
 .ar-fin-chip {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 2px;
-  background: rgba(18, 29, 34, 0.55);
-  border: 1px solid rgba(214, 226, 220, 0.08);
-  border-radius: 3px;
-  color: rgba(214, 224, 218, 0.72);
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
   cursor: pointer;
-  transition: border-color 110ms, transform 110ms, background 110ms, color 110ms;
+  transition: border-color 100ms, opacity 100ms;
 }
 .ar-fin-chip:hover,
 .ar-fin-chip.ar-hover,
 .ar-fin-chip.is-preview {
-  border-color: rgba(224, 234, 228, 0.65);
-  background: rgba(26, 40, 46, 0.9);
-  color: var(--ivory);
-  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.75);
 }
 .ar-fin-chip.is-equipped {
   border-color: var(--amber);
-  background: rgba(58, 47, 31, 0.75);
-  color: var(--ivory);
 }
-.ar-fin-chip.is-locked { opacity: 0.55; }
+.ar-fin-chip.is-locked { opacity: 0.48; }
 .ar-fin-chip.is-locked:hover,
 .ar-fin-chip.is-locked.ar-hover,
-.ar-fin-chip.is-locked.is-preview { opacity: 0.95; border-color: rgba(255, 184, 117, 0.65); }
-.ar-fin-chip.is-locked::after {
-  content: '•';
-  position: absolute;
-  top: 2px;
-  right: 4px;
-  font-size: 9px;
-  color: rgba(255, 184, 117, 0.8);
+.ar-fin-chip.is-locked.is-preview {
+  opacity: 0.96;
+  border-color: rgba(255, 184, 117, 0.7);
 }
 .ar-fin-dot {
-  width: 24px;
-  height: 12px;
+  display: block;
+  width: 20px;
+  height: 14px;
   border-radius: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
 }
-.ar-fin-chip small {
-  font: 700 9px/1 Barlow, sans-serif;
-  letter-spacing: .04em;
+.ar-mkt-knife-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.ar-mkt-knife-meta[hidden] { display: none; }
+.ar-mkt-knife-swatch {
+  width: 48px;
+  height: 8px;
+  flex: none;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.ar-mkt-knife-meta-text {
+  font: 600 10.5px/1 Barlow, sans-serif;
+  color: rgba(218, 228, 234, 0.8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Per-Weapon Hardware Components Grid (calm, zero flash) */
+.ar-inspect-components {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.ar-comp-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 4px;
+  background: #10171e;
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  min-width: 0;
+}
+.ar-comp-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--cls-accent, var(--amber));
+  opacity: 0.8;
+}
+.ar-comp-slot {
+  font: 800 8px/1 Barlow, sans-serif;
+  letter-spacing: .14em;
   text-transform: uppercase;
+  color: color-mix(in srgb, var(--cls-accent, #ffb464) 80%, #eef4f8);
+}
+.ar-comp-name {
+  font: 800 12px/1.15 Condensed, sans-serif;
+  letter-spacing: .02em;
+  color: var(--ivory);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ar-comp-detail {
+  font: 600 9.5px/1.15 Barlow, sans-serif;
+  color: rgba(206, 218, 224, 0.56);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 5 Ballistic Stat Bars with Green/Red Hover Comparison Deltas */
 .ar-inspect-stats {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
 }
 .ar-stat-row {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 98px;
+  grid-template-columns: 76px minmax(0, 1fr) 104px;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .ar-stat-label {
-  font: 700 10px/1 Barlow, sans-serif;
+  font: 700 9.5px/1 Barlow, sans-serif;
   letter-spacing: .08em;
   text-transform: uppercase;
-  color: rgba(206, 218, 212, 0.64);
+  color: rgba(206, 218, 224, 0.58);
+  white-space: nowrap;
 }
 .ar-stat-track {
   position: relative;
   height: 4px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.075);
   overflow: hidden;
 }
 .ar-stat-track i {
@@ -3888,8 +3786,8 @@ html.ar-cursor-hidden #ar-hud *,
 }
 .ar-stat-base {
   left: 0;
-  background: linear-gradient(90deg, #a6bbb6, var(--ivory));
-  transition: width 150ms ease;
+  background: rgba(230, 236, 240, 0.86);
+  transition: width 130ms ease;
 }
 .ar-stat-gain {
   background: #53e4a5;
@@ -3899,41 +3797,44 @@ html.ar-cursor-hidden #ar-hud *,
   opacity: 0.78;
 }
 .ar-stat-val {
-  font: 600 11px/1 Barlow, sans-serif;
-  color: rgba(236, 240, 232, 0.9);
+  font: 600 10.5px/1 Barlow, sans-serif;
+  color: rgba(236, 240, 244, 0.9);
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .ar-stat-val em {
   font-style: normal;
-  margin-left: 5px;
+  margin-left: 4px;
   font-weight: 800;
-  font-size: 10px;
+  font-size: 9.5px;
 }
 .ar-stat-val em.is-pos { color: #5ef0b2; }
 .ar-stat-val em.is-neg { color: #ff7e70; }
 
-/* Clean Inline Ballistics Summary */
+/* Inline Ballistics Summary (fixed min-height prevents CTA bounce) */
 .ar-inspect-range {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(214, 226, 220, 0.1);
+  align-content: start;
+  gap: 8px;
+  min-height: 76px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 .ar-inspect-range > div small {
   display: block;
-  font: 700 9px/1 Barlow, sans-serif;
+  font: 700 8.5px/1 Barlow, sans-serif;
   letter-spacing: .1em;
-  color: rgba(206, 218, 212, 0.54);
+  color: rgba(206, 218, 224, 0.5);
 }
 .ar-inspect-range > div b {
   display: block;
-  margin-top: 4px;
-  font: 700 13px/1.1 Barlow, sans-serif;
+  margin-top: 3px;
+  font: 700 12.5px/1.1 Barlow, sans-serif;
   color: var(--ivory);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .ar-inspect-range > div b em {
   font-style: normal;
@@ -3949,9 +3850,9 @@ html.ar-cursor-hidden #ar-hud *,
 .ar-rp-track {
   position: relative;
   display: block;
-  height: 5px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.08);
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.075);
   overflow: hidden;
 }
 .ar-rp-sweet {
@@ -3959,27 +3860,27 @@ html.ar-cursor-hidden #ar-hud *,
   left: 0;
   top: 0;
   bottom: 0;
-  background: linear-gradient(90deg, var(--cls-accent, #ffb464), color-mix(in srgb, var(--cls-accent, #ffb464) 70%, #fff));
-  transition: width 180ms ease;
+  background: var(--cls-accent, #ffb464);
+  transition: width 150ms ease;
 }
 .ar-rp-taper {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--cls-accent, #ffb464) 55%, transparent), rgba(255, 255, 255, 0.08));
-  transition: left 180ms ease, width 180ms ease;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cls-accent, #ffb464) 48%, transparent), rgba(255, 255, 255, 0.06));
+  transition: left 150ms ease, width 150ms ease;
 }
 .ar-range-profile small {
-  font: 600 9.5px/1 Barlow, sans-serif;
-  letter-spacing: .06em;
-  color: rgba(206, 220, 218, 0.56);
+  font: 600 9px/1 Barlow, sans-serif;
+  letter-spacing: .05em;
+  color: rgba(206, 218, 224, 0.5);
 }
 .ar-range-callout {
   grid-column: 1 / -1;
-  font: 800 10px/1 Barlow, sans-serif;
-  letter-spacing: .1em;
+  font: 700 9.5px/1.15 Barlow, sans-serif;
+  letter-spacing: .08em;
   text-transform: uppercase;
-  color: var(--amber);
+  color: #ffd099;
 }
 
 .ar-inspect-cta {
@@ -3987,23 +3888,23 @@ html.ar-cursor-hidden #ar-hud *,
   width: 100%;
   min-height: 38px;
   justify-content: center;
-  font-size: 15px;
+  font-size: 14.5px;
   border-radius: 5px;
 }
 .ar-inspect-cta.is-locked {
-  background: rgba(26, 32, 38, 0.82);
-  border-color: rgba(214, 226, 228, 0.18);
-  color: rgba(226, 232, 236, 0.72);
+  background: #141c24;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: rgba(216, 226, 234, 0.68);
 }
 .ar-inspect-cta:disabled {
-  opacity: 0.7;
+  opacity: 0.72;
   cursor: default;
 }
 
 @media (max-width: 1060px) {
   .ar-mkt-body {
-    grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr);
-    gap: 18px;
+    grid-template-columns: minmax(0, 1.25fr) minmax(310px, 1fr);
+    gap: 16px;
   }
   .ar-mkt-columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4012,24 +3913,27 @@ html.ar-cursor-hidden #ar-hud *,
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   .ar-mkt-knife-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ar-mkt-kit {
+    flex-wrap: wrap;
   }
 }
 @media (max-width: 760px) {
-  .ar-market-overlay { padding: 10px; }
-  .ar-market { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); }
-  .ar-mkt-head { padding: 12px 14px; }
+  .ar-market-overlay { padding: 8px; }
+  .ar-market { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .ar-mkt-head { padding: 10px 12px; }
   .ar-mkt-body {
     grid-template-columns: 1fr;
-    padding: 14px;
-    gap: 16px;
+    padding: 12px;
+    gap: 14px;
   }
   .ar-mkt-inspector {
     order: -1;
     padding-left: 0;
     padding-bottom: 14px;
     border-left: 0;
-    border-bottom: 1px solid rgba(214, 226, 220, 0.1);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
   .ar-mkt-knife-rail {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -334,30 +334,24 @@ class ArenaGame {
       })
       mktOverlay.addEventListener('pointerleave', () => {
         this.lastMarketHoverBtn = null
-        let changed = false
         if (this.marketHoverFinish) {
           this.marketHoverFinish = null
-          changed = true
+          this.refreshMarketInspector()
         }
-        if (this.marketHoverKnife) {
-          this.marketHoverKnife = null
-          changed = true
-        }
-        if (this.marketInspectKitKnife) {
-          this.marketInspectKitKnife = false
-          changed = true
-        }
-        if (changed) this.refreshMarketInspector()
       })
       mktOverlay.addEventListener('focusin', (e) => {
         if (!this.marketOpen) return
         const btn = e.target.closest('button')
-        if (btn) this.onMenuHover(btn)
+        if (btn && btn !== this.lastMarketHoverBtn) {
+          this.lastMarketHoverBtn = btn
+          this.onMenuHover(btn)
+        }
       })
     }
     const finRow = byId('mkt-finish-row')
     if (finRow) {
       finRow.addEventListener('pointerleave', () => {
+        this.lastMarketHoverBtn = null
         if (this.marketHoverFinish) {
           this.marketHoverFinish = null
           this.refreshMarketInspector()
@@ -1863,12 +1857,18 @@ class ArenaGame {
   }
   setMarketTab(tab) {
     const next = tab === 'knives' ? 'knives' : 'weapons'
+    if (this.marketTab === next) return
     this.marketTab = next
     this.marketInspectKitKnife = false
     this.marketHoverKnife = null
+    this.marketHoverFinish = null
+    this.lastMarketHoverBtn = null
+    this.controls.clearMenuHover?.()
     if (next === 'knives') {
       this.marketInspectKnife = sanitizeKnife(this.profile?.loadout?.knife ?? this.player?.knife)
       this.marketThumbDirty = true
+    } else {
+      this.marketInspectGun = this.player?.nextPrimary ?? this.player?.primary ?? DEFAULT_PRIMARY
     }
     this.audio.unlock()
     this.audio.play('market-hover')
@@ -1880,10 +1880,10 @@ class ArenaGame {
     const clean = sanitizeKnife(knifeId)
     this.marketInspectKnife = clean
     this.marketHoverKnife = null
-    if (this.marketTab !== 'knives') this.marketInspectKitKnife = true
     if (!isKnifeUnlocked(clean, this.profile)) {
       this.audio.unlock()
       this.audio.play('market-hover')
+      if (this.marketTab !== 'knives') this.marketInspectKitKnife = true
       this.refreshMarketInspector()
       return false
     }
@@ -1901,16 +1901,24 @@ class ArenaGame {
       const nextId = unlocked[(idx + step + unlocked.length) % unlocked.length]
       return this.selectMarketKnife(nextId)
     }
+    // Only default knife unlocked -> open Knives tab to browse & spin all 10 designs cleanly
     const allIds = KNIVES.map((k) => k.id)
     const cur = sanitizeKnife(this.marketInspectKnife || this.profile?.loadout?.knife || this.player?.knife)
     const idx = Math.max(0, allIds.indexOf(cur))
     const nextId = allIds[(idx + step + allIds.length) % allIds.length]
     this.marketInspectKnife = nextId
     this.marketHoverKnife = null
-    if (this.marketTab !== 'knives') this.marketInspectKitKnife = true
+    if (this.marketTab !== 'knives') {
+      this.marketTab = 'knives'
+      this.marketInspectKitKnife = false
+      this.marketThumbDirty = true
+      this.controls.clearMenuHover?.()
+      this.refreshMarket()
+    } else {
+      this.refreshMarketInspector()
+    }
     this.audio.unlock()
     this.audio.play('market-hover')
-    this.refreshMarketInspector()
     return true
   }
   inspectKnife() {
@@ -1995,40 +2003,31 @@ class ArenaGame {
   onMenuHover(button) {
     if (!this.marketOpen || !this.match || !this.player) return
     if (!button) {
-      let changed = false
+      // Crossing gaps between cards or moving to the 3D stage/Equip CTA must NEVER yank the inspected weapon/knife away!
       if (this.marketHoverFinish) {
         this.marketHoverFinish = null
-        changed = true
+        this.refreshMarketInspector()
       }
-      if (this.marketHoverKnife) {
-        this.marketHoverKnife = null
-        changed = true
-      }
-      if (this.marketInspectKitKnife) {
-        this.marketInspectKitKnife = false
-        changed = true
-      }
-      if (changed) this.refreshMarketInspector()
       return
     }
     if (button.dataset.marketKnife) {
       const kid = sanitizeKnife(button.dataset.marketKnife)
-      const isQuick = Boolean(button.dataset.quickKnife)
-      if (kid !== this.marketHoverKnife || kid !== this.marketInspectKnife || (isQuick && !this.marketInspectKitKnife)) {
-        this.marketHoverKnife = kid
-        this.marketInspectKnife = kid
-        if (isQuick) this.marketInspectKitKnife = true
-        this.audio.play('market-hover')
-        this.refreshMarketInspector()
-      }
-      return
-    }
-    if (button.dataset.inspectKnife) {
-      if (!this.marketInspectKitKnife) {
-        this.marketInspectKitKnife = true
-        this.marketHoverFinish = null
-        this.audio.play('market-hover')
-        this.refreshMarketInspector()
+      const inKnivesTab = this.marketTab === 'knives'
+      if (inKnivesTab) {
+        if (kid !== this.marketInspectKnife) {
+          this.marketInspectKnife = kid
+          this.marketHoverKnife = null
+          this.audio.play('market-hover')
+          this.refreshMarketInspector()
+        }
+      } else if (button.dataset.quickKnife) {
+        if (kid !== this.marketInspectKnife || !this.marketInspectKitKnife) {
+          this.marketInspectKnife = kid
+          this.marketHoverKnife = null
+          this.marketInspectKitKnife = true
+          this.audio.play('market-hover')
+          this.refreshMarketInspector()
+        }
       }
       return
     }
@@ -2047,6 +2046,7 @@ class ArenaGame {
       this.marketHoverFinish = null
       this.refreshMarketInspector()
     }
+    if (this.marketTab === 'knives') return
     const rawGun =
       button.id !== 'ar-inspect-equip'
         ? (button.dataset.primary ?? button.dataset.inspectGun)
@@ -2064,10 +2064,10 @@ class ArenaGame {
   }
   activeMarketKnifePreview() {
     if (this.marketTab === 'knives') {
-      return sanitizeKnife(this.marketHoverKnife || this.marketInspectKnife || this.profile?.loadout?.knife || this.player?.knife)
+      return sanitizeKnife(this.marketInspectKnife || this.profile?.loadout?.knife || this.player?.knife)
     }
     if (this.marketInspectKitKnife) {
-      return sanitizeKnife(this.marketHoverKnife || this.marketInspectKnife || this.profile?.loadout?.knife || this.player?.knife)
+      return sanitizeKnife(this.marketInspectKnife || this.profile?.loadout?.knife || this.player?.knife)
     }
     return null
   }

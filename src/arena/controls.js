@@ -343,6 +343,10 @@ export class ArenaControls {
       !matchMedia('(pointer:coarse)').matches
     )
   }
+  clearMenuHover() {
+    this.hovered?.classList.remove('ar-hover')
+    this.hovered = null
+  }
   endMenuStageDrag() {
     if (!this.menuStageDrag) return
     this.menuStageDrag = false
