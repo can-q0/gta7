@@ -196,14 +196,14 @@ export function makeScreen() {
         </div>
       </div>
 
-      <button id="ar-creator-card" type="button" data-arena="creator-program" class="ar-creator-card ar-glass" aria-label="Creator Clipping and Live Affiliate Program — Earn $1,000 for 1M views">
+      <button id="ar-creator-card" type="button" data-arena="creator-program" class="ar-creator-card ar-glass" aria-label="Clip and Post Real-Money Program — Earn $1,000 Real Money for 1M views">
         <div class="ar-creator-card-top">
-          <span class="ar-creator-pill"><i class="ar-creator-dot" aria-hidden="true"></i>CLIP &amp; LIVE AFFILIATE</span>
+          <span class="ar-creator-pill"><i class="ar-creator-dot" aria-hidden="true"></i>CLIP &amp; POST PROGRAM</span>
           <span class="ar-creator-rpm">$1 / 1K VIEWS</span>
         </div>
-        <strong class="ar-creator-headline">Earn <em>$1,000</em> for 1M Views</strong>
+        <strong class="ar-creator-headline">Earn <em>$1,000 Real Money</em> for 1M Views</strong>
         <div class="ar-creator-sub">
-          <span>Clips &amp; live streams · Cash out in smaller batches</span>
+          <span>Post clips &amp; videos · Real USD payouts from $10</span>
           <b>Details &amp; Rules ›</b>
         </div>
       </button>
@@ -561,20 +561,20 @@ export function makeScreen() {
       <section class="ar-dialog ar-creator-dialog" role="dialog" aria-modal="true" aria-labelledby="ar-creator-title">
         <div class="ar-rewards-top">
           <div>
-            <div class="ar-eyebrow">Creator partner <i></i> Clipping &amp; live video affiliate</div>
-            <h2 id="ar-creator-title">Earn $1,000 for 1M Views</h2>
+            <div class="ar-eyebrow">Clip &amp; post program <i></i> Real-money creator payouts</div>
+            <h2 id="ar-creator-title">Earn $1,000 Real Money for 1M Views</h2>
           </div>
           <button type="button" data-arena="close-creator" class="ar-icon-btn" aria-label="Close creator program">${icon('close')}</button>
         </div>
         <div class="ar-creator-body">
           <div class="ar-creator-hero-strip">
             <div class="ar-creator-stat">
-              <small>HEADLINE PAYOUT</small>
-              <strong>$1,000 <span>/ 1M views</span></strong>
+              <small>REAL-MONEY PAYOUT</small>
+              <strong>$1,000 <span>USD / 1M views</span></strong>
             </div>
             <div class="ar-creator-stat is-accent">
-              <small>EXACT BATCH RATE</small>
-              <strong>$1.00 <span>per 1,000 views</span></strong>
+              <small>EXACT CASH RATE</small>
+              <strong>$1.00 <span>USD / 1K views</span></strong>
             </div>
             <div class="ar-creator-stat">
               <small>SMALL-BATCH CASHOUT</small>
@@ -585,12 +585,12 @@ export function makeScreen() {
           <div class="ar-creator-calc">
             <div class="ar-creator-calc-head">
               <div>
-                <h3>Payout Calculator</h3>
-                <p>No need to wait for 1,000,000 views — combine clips &amp; live VODs and cash out starting at <strong>10,000 views ($10)</strong>.</p>
+                <h3>Real-Money Payout Calculator</h3>
+                <p>Paid in <strong>real USD cash</strong> (not in-game currency). No need to wait for 1,000,000 views — combine your clips &amp; video posts and cash out starting at <strong>10,000 views ($10)</strong>.</p>
               </div>
               <div class="ar-creator-calc-out">
                 <strong id="ar-creator-calc-usd">$100.00</strong>
-                <small id="ar-creator-calc-note">100,000 views · Ready for batch cashout</small>
+                <small id="ar-creator-calc-note">100,000 views · Ready for real-money batch cashout</small>
               </div>
             </div>
             <div class="ar-creator-calc-controls">
@@ -605,12 +605,12 @@ export function makeScreen() {
 
           <div class="ar-creator-formats">
             <div class="ar-creator-fmt-card">
-              <b>Short-Form Clipping</b>
-              <p>Post 15s+ highlights, clutches, 1v4 aces, sniper flicks, funny moments, or map guides on <strong>TikTok, YouTube Shorts, Instagram Reels, or X</strong>.</p>
+              <b>Clip &amp; Post Short-Form</b>
+              <p>Post 15s+ highlights, clutches, 1v4 aces, sniper flicks, or funny moments on <strong>TikTok, YouTube Shorts, Instagram Reels, or X</strong>.</p>
             </div>
             <div class="ar-creator-fmt-card">
-              <b>Live Streams &amp; VODs</b>
-              <p>Stream Port Calder Arena live on <strong>Twitch, Kick, YouTube Live, or TikTok Live</strong>. Live VOD views and clipped stream moments both count toward your batch total.</p>
+              <b>Full Videos &amp; Montages</b>
+              <p>Upload full matches, frag edits, weapon showcases, or map guides on <strong>YouTube, Twitch Clips, Kick Clips, or X</strong>. Views from all your posts stack toward one real-money cashout.</p>
             </div>
           </div>
 
@@ -620,8 +620,8 @@ export function makeScreen() {
               <button id="ar-copy-play-link" type="button" data-arena="copy-play-link" class="ar-btn ar-secondary">Copy Play Link</button>
             </div>
             <ol class="ar-creator-rule-list">
-              <li><strong>$1 per 1,000 Verified Views:</strong> Every 1,000 verified organic views earns $1.00 ($1,000 per 1,000,000 views). Views from multiple clips and live streams stack together.</li>
-              <li><strong>Collect in Smaller Batches:</strong> Request payout once your combined verified views reach <strong>10,000 views ($10 minimum)</strong>. Payouts settle weekly every Friday via <strong>PayPal, Wise, or USDC</strong>.</li>
+              <li><strong>Real Money — $1 USD per 1,000 Verified Views:</strong> Every 1,000 verified organic views pays <strong>$1.00 in real money</strong> ($1,000 USD per 1,000,000 views — not in-game credits). Views from multiple clips and posts stack together.</li>
+              <li><strong>Cash Out in Smaller Batches:</strong> Withdraw real cash once your combined verified views reach <strong>10,000 views ($10 USD minimum)</strong>. Payouts settle weekly every Friday via <strong>PayPal, Wise, or USDC</strong>.</li>
               <li><strong>Required Attribution:</strong> Mention <strong>Nightshift / Port Calder Arena</strong> in your title, caption, or pinned comment and include the game link (use <em>Copy Play Link</em> above).</li>
               <li><strong>Original Gameplay Only:</strong> Videos must clearly show Port Calder Arena gameplay (no re-uploading another creator's edit, static slideshows, or unrelated footage).</li>
               <li><strong>Cross-Posting Allowed:</strong> Posting your own original edit on TikTok + YouTube Shorts + Instagram Reels counts separately on each platform — each unique platform URL can be submitted once.</li>
@@ -632,11 +632,11 @@ export function makeScreen() {
 
           <div class="ar-creator-submit-box">
             <div class="ar-creator-rules-head">
-              <h3>Submit a Clip or Live Stream</h3>
+              <h3>Submit a Clip or Post</h3>
               <span id="ar-creator-batch-badge" class="ar-creator-batch-badge">0 submitted · $0.00 pending</span>
             </div>
             <div id="ar-creator-guest-gate" class="ar-creator-guest-gate" hidden>
-              <span>Sign in with your Arena account to submit clips/VODs and track your batch payouts.</span>
+              <span>Sign in with your Arena account to submit clips/posts and track your real-money payouts.</span>
               <button type="button" data-arena="creator-signin" class="ar-btn ar-primary">Sign In / Create Account</button>
             </div>
             <form id="ar-creator-form" class="ar-auth-form" novalidate>
@@ -655,7 +655,7 @@ export function makeScreen() {
                 </label>
               </div>
               <label class="ar-auth-field">
-                <span>Public Video, Clip, or Live VOD Link</span>
+                <span>Public Clip or Video Post Link</span>
                 <input id="ar-creator-url" type="url" maxlength="360" placeholder="https://www.tiktok.com/@you/video/... or https://youtube.com/shorts/..." required>
               </label>
               <div class="ar-auth-row2">
@@ -1401,7 +1401,7 @@ export function updateCreatorCalculator(views) {
   if (usdEl) usdEl.textContent = calc.formattedUsd
   if (noteEl) {
     noteEl.textContent = calc.eligible
-      ? `${calc.views.toLocaleString('en-US')} views · Ready for small-batch cashout`
+      ? `${calc.views.toLocaleString('en-US')} views · Ready for real-money batch cashout`
       : `${calc.views.toLocaleString('en-US')} views · Add ${calc.viewsToMin.toLocaleString('en-US')} more views to reach $10 cashout`
   }
   document.querySelectorAll('[data-creator-views]').forEach((btn) => {
@@ -1433,14 +1433,14 @@ export function renderCreatorModal(account, data = null) {
     return
   }
   if (!rows.length) {
-    listEl.innerHTML = `<div class="ar-creator-empty">No clips or live streams submitted yet. Drop your first link above to start stacking views toward your $10+ batch payout.</div>`
+    listEl.innerHTML = `<div class="ar-creator-empty">No clips or posts submitted yet. Drop your first link above to start stacking views toward your $10+ real-money payout.</div>`
     return
   }
   const platLabels = Object.fromEntries(CREATOR_PLATFORMS.map((p) => [p.id, p.label]))
   listEl.innerHTML = rows
     .map((r) => {
       const calc = calculateCreatorPayout(r.views)
-      const fmtTag = r.format === 'live' ? 'LIVE / VOD' : 'CLIP'
+      const fmtTag = r.format === 'video' ? 'FULL VIDEO' : r.format === 'live' ? 'VIDEO' : 'CLIP'
       const statusCls = r.status === 'paid' ? 'is-paid' : r.status === 'approved' ? 'is-approved' : ''
       return `<div class="ar-creator-row">
         <div class="ar-creator-row-main">

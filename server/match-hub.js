@@ -1291,7 +1291,7 @@ export class MatchHub extends DurableObject {
   submitCreatorClip(token = '', payload = {}) {
     const row = this.resolveSessionRow(token)
     if (!row) {
-      return { ok: false, status: 401, error: 'Sign in with an Arena account to submit clips or streams.' }
+      return { ok: false, status: 401, error: 'Sign in with an Arena account to submit clips or video posts.' }
     }
     const check = validateCreatorSubmission(payload)
     if (!check.ok) return { ok: false, status: 400, error: check.error }
@@ -1301,7 +1301,7 @@ export class MatchHub extends DurableObject {
       .exec('SELECT id FROM creator_submissions WHERE url_norm = ?', urlNorm)
       .toArray()[0]
     if (dup) {
-      return { ok: false, status: 409, error: 'That video or stream link has already been submitted.' }
+      return { ok: false, status: 409, error: 'That clip or video link has already been submitted.' }
     }
 
     const now = Date.now()

@@ -1892,7 +1892,7 @@
 .ar-clerk-manage-info small { font-size: 11px; color: rgba(188, 202, 196, 0.72); }
 .cl-modalBackdrop { z-index: 99999 !important; }
 
-/* Creator Clipping & Live Affiliate Modal */
+/* Clip & Post Real-Money Creator Modal */
 .ar-creator-dialog {
   width: min(740px, 94vw);
   max-height: min(88dvh, 840px);

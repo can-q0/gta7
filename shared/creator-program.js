@@ -1,4 +1,4 @@
-// Creator Clipping & Live Video Affiliate Program constants, payout math, and validators.
+// Clip & Post Real-Money Creator Program constants, payout math, and validators.
 
 export const CREATOR_RATE_PER_1K_USD = 1
 export const CREATOR_HEADLINE_VIEWS = 1_000_000
@@ -10,14 +10,14 @@ export const CREATOR_PLATFORMS = [
   { id: 'tiktok', label: 'TikTok', hosts: ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'] },
   { id: 'youtube', label: 'YouTube / Shorts', hosts: ['youtube.com', 'youtu.be', 'm.youtube.com'] },
   { id: 'instagram', label: 'Instagram Reels', hosts: ['instagram.com', 'instagr.am'] },
-  { id: 'twitch', label: 'Twitch Clips / Live', hosts: ['twitch.tv', 'clips.twitch.tv', 'm.twitch.tv'] },
-  { id: 'kick', label: 'Kick Live / Clips', hosts: ['kick.com'] },
-  { id: 'x', label: 'X / Twitter', hosts: ['x.com', 'twitter.com'] }
+  { id: 'x', label: 'X / Twitter', hosts: ['x.com', 'twitter.com'] },
+  { id: 'twitch', label: 'Twitch Clips', hosts: ['twitch.tv', 'clips.twitch.tv', 'm.twitch.tv'] },
+  { id: 'kick', label: 'Kick Clips', hosts: ['kick.com'] }
 ]
 
 export const CREATOR_FORMATS = [
-  { id: 'clip', label: 'Clip / Short-Form' },
-  { id: 'live', label: 'Live Stream / VOD' }
+  { id: 'clip', label: 'Short-Form Clip / Reel' },
+  { id: 'video', label: 'Full Video / Montage' }
 ]
 
 export const CREATOR_VIEW_PRESETS = [
@@ -46,18 +46,20 @@ export function validateCreatorSubmission({ platform, format, url, views, payout
   const plat = CREATOR_PLATFORMS.find((p) => p.id === String(platform || '').trim().toLowerCase())
   if (!plat) return { ok: false, error: 'Select a supported platform (TikTok, YouTube, Reels, Twitch, Kick, or X).' }
 
-  const fmt = CREATOR_FORMATS.find((f) => f.id === String(format || 'clip').trim().toLowerCase())
-  if (!fmt) return { ok: false, error: 'Select Clip / Short-Form or Live Stream / VOD.' }
+  const rawFormat = String(format || 'clip').trim().toLowerCase()
+  const normFormat = rawFormat === 'live' ? 'video' : rawFormat
+  const fmt = CREATOR_FORMATS.find((f) => f.id === normFormat)
+  if (!fmt) return { ok: false, error: 'Select Short-Form Clip / Reel or Full Video / Montage.' }
 
   const rawUrl = String(url || '').trim()
   if (!rawUrl || rawUrl.length > 360) {
-    return { ok: false, error: 'Paste the public link to your video, clip, or live stream.' }
+    return { ok: false, error: 'Paste the public link to your clip or video post.' }
   }
   let parsedUrl
   try {
     parsedUrl = new URL(rawUrl)
   } catch {
-    return { ok: false, error: 'Enter a valid https:// video or stream link.' }
+    return { ok: false, error: 'Enter a valid https:// clip or video link.' }
   }
   if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
     return { ok: false, error: 'Video link must start with https://' }
@@ -70,7 +72,7 @@ export function validateCreatorSubmission({ platform, format, url, views, payout
 
   const cleanViews = Math.floor(Number(String(views ?? '').replace(/[,_\s]/g, '')))
   if (!Number.isFinite(cleanViews) || cleanViews < 1000) {
-    return { ok: false, error: 'Enter at least 1,000 views to submit a clip or VOD batch.' }
+    return { ok: false, error: 'Enter at least 1,000 views to submit a clip or video post.' }
   }
   if (cleanViews > 50_000_000) {
     return { ok: false, error: 'View count exceeds the per-clip verification cap (50M).' }

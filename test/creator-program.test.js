@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import {
+  CREATOR_FORMATS,
   CREATOR_HEADLINE_PAYOUT_USD,
   CREATOR_HEADLINE_VIEWS,
   CREATOR_MIN_CASHOUT_USD,
@@ -54,16 +57,41 @@ test('Creator submission validator enforces supported platform hosts, view minim
   assert.equal(mismatch.ok, false)
 
   const lowViews = validateCreatorSubmission({
-    platform: 'twitch',
-    format: 'live',
-    url: 'https://www.twitch.tv/videos/987654321',
+    platform: 'youtube',
+    format: 'video',
+    url: 'https://www.youtube.com/watch?v=987654321',
     views: 500,
     payoutContact: 'creator@example.com'
   })
   assert.equal(lowViews.ok, false)
+
+  // Legacy 'live' format normalizes cleanly to 'video'
+  const legacyVideo = validateCreatorSubmission({
+    platform: 'youtube',
+    format: 'live',
+    url: 'https://www.youtube.com/watch?v=987654321',
+    views: 5000,
+    payoutContact: 'creator@example.com'
+  })
+  assert.equal(legacyVideo.ok, true)
+  assert.equal(legacyVideo.format, 'video')
 })
 
-test('MatchHub persists small-batch clip and live VOD submissions, blocks duplicates, and aggregates batch payouts', async (t) => {
+test('Clip & Post program UI labels emphasize Clip & Post and real money without live-stream framing', () => {
+  assert.deepEqual(
+    CREATOR_FORMATS.map((f) => f.id),
+    ['clip', 'video']
+  )
+  const screenSrc = fs.readFileSync(path.resolve('src/arena/screen.js'), 'utf8')
+  assert.match(screenSrc, /CLIP &amp; POST PROGRAM/)
+  assert.match(screenSrc, /Real Money/)
+  assert.match(screenSrc, /real USD/i)
+  assert.doesNotMatch(screenSrc, /CLIP &amp; LIVE/i)
+  assert.doesNotMatch(screenSrc, /Live Streams &amp; VODs/i)
+  assert.doesNotMatch(screenSrc, /Clips &amp; live streams/i)
+})
+
+test('MatchHub persists small-batch clip and video post submissions, blocks duplicates, and aggregates batch payouts', async (t) => {
   const runtime = await localRooms(false)
   t.after(() => runtime.dispose())
   const base = (await runtime.ready).origin
@@ -128,14 +156,14 @@ test('MatchHub persists small-batch clip and live VOD submissions, blocks duplic
   })
   assert.equal(dupRes.status, 409)
 
-  // Submit second batch (7,500 views Twitch live VOD -> combined 11,500 views = $11.50 -> eligible!)
+  // Submit second batch (7,500 views YouTube full video -> combined 11,500 views = $11.50 -> eligible!)
   const sub2Res = await fetch(`${base}/api/hub/creator/submit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
-      platform: 'twitch',
-      format: 'live',
-      url: 'https://www.twitch.tv/videos/22003344',
+      platform: 'youtube',
+      format: 'video',
+      url: 'https://www.youtube.com/watch?v=22003344',
       views: 7500,
       payoutContact: 'clips@example.com'
     })
