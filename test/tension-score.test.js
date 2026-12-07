@@ -153,3 +153,49 @@ test('ArenaAudio can always turn music back on from muted or off state, and Next
   assert.equal(audio.musicEnabled, true, 'Next track automatically enables music')
   assert.notEqual(audio.trackTitle, before)
 })
+
+test('TensionScore attaches to a running Web AudioContext and updates drone, riser, and sequencer without throwing', () => {
+  const makeParam = (initial = 0) => ({
+    value: initial,
+    setTargetAtTime() {},
+    setValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+    linearRampToValueAtTime() {}
+  })
+  const makeNode = (extra = {}) => ({
+    ...extra,
+    connect(dest) {
+      return dest
+    }
+  })
+  const mockCtx = {
+    state: 'running',
+    currentTime: 1.0,
+    sampleRate: 44100,
+    destination: makeNode(),
+    addEventListener() {},
+    createGain: () => makeNode({ gain: makeParam(1) }),
+    createBiquadFilter: () => makeNode({ type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1) }),
+    createDelay: () => makeNode({ delayTime: makeParam(0.3) }),
+    createDynamicsCompressor: () => makeNode({ threshold: makeParam(-12), ratio: makeParam(3) }),
+    createOscillator: () =>
+      makeNode({ type: 'sine', frequency: makeParam(220), detune: makeParam(0), start() {}, stop() {} }),
+    createBufferSource: () => makeNode({ buffer: null, start() {}, stop() {} }),
+    createBuffer: (_ch, len) => ({ getChannelData: () => new Float32Array(len) })
+  }
+
+  const score = new TensionScore()
+  try {
+    assert.doesNotThrow(() => score.attach(mockCtx), 'attach + applyLevel succeeds on running AudioContext')
+    for (const mode of ['lobby', 'approach', 'combat', 'critical', 'result']) {
+      assert.doesNotThrow(
+        () => score.update({ mode, urgency: mode === 'critical' ? 0.85 : 0.3, cue: null }),
+        `update(${mode}) succeeds on running AudioContext`
+      )
+    }
+    assert.doesNotThrow(() => score.schedule(), 'sequencer schedule() runs cleanly')
+    assert.doesNotThrow(() => score.next(), 'next() retunes running drone cleanly')
+  } finally {
+    if (score.timer) clearInterval(score.timer)
+  }
+})

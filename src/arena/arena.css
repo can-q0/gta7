@@ -8,16 +8,16 @@
   background: radial-gradient(ellipse 120% 80% at 72% 24%, #4f676e 0%, #2b3c42 46%, #141c20 100%);
   font: 600 16px Barlow, sans-serif; user-select: none;
 }
-#arena[data-map="breakwater"] {
+#arena[data-active-map="breakwater"] {
   background: radial-gradient(ellipse 120% 80% at 68% 22%, #6b6a5d 0%, #2f434a 48%, #131f24 100%);
 }
-#arena[data-map="blacktop"] {
+#arena[data-active-map="blacktop"] {
   background: radial-gradient(ellipse 120% 80% at 70% 24%, #7a644f 0%, #3a3735 48%, #181a1d 100%);
 }
-#arena[data-map="alpine"] {
+#arena[data-active-map="alpine"] {
   background: radial-gradient(ellipse 120% 80% at 65% 20%, #6d899f 0%, #2c3e4f 50%, #121a22 100%);
 }
-#arena[data-map="blackwater"] {
+#arena[data-active-map="blackwater"] {
   background: radial-gradient(ellipse 120% 80% at 68% 22%, #4a595c 0%, #253033 50%, #111719 100%);
 }
 #ar-world, .ar-scrim, .ar-game-shade, #ar-hurt { position: absolute; inset: 0; width: 100%; height: 100%; }

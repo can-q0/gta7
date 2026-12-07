@@ -377,7 +377,7 @@ class ArenaGame {
         this.equipReward(kind, id)
         return
       }
-      const map = e.target.closest('[data-map]')?.dataset.map
+      const map = e.target.closest('button[data-map]')?.dataset.map
       if (map && !this.match && !this.busy) {
         this.selectedMap = arenaMap(map).id
         this.showMap(this.selectedMap)
@@ -1570,7 +1570,7 @@ class ArenaGame {
     const map = arenaMap(id)
     const mapChanged = this.displayMap !== map.id
     this.displayMap = map.id
-    this.root.dataset.map = map.id
+    this.root.dataset.activeMap = map.id
     const worldCanvas = byId('world')
     if (forMatch) {
       this.ensureView().setMap(map.id, { forMatch: true })

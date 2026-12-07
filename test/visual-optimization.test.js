@@ -274,4 +274,28 @@ test('Home screen startup defers heavy combat VFX & uses async shader compilatio
   assert.ok(atmoSrc.includes('pmremCache') && atmoSrc.includes('const SKY_FRAG ='), 'Atmosphere shares parameterized sky shader and cached PMREMGenerator')
   const finSrc = readFileSync(new URL('../src/arena/weapon-finishes.js', import.meta.url), 'utf8')
   assert.ok(finSrc.includes('export function prewarmWeaponSurface('), 'Weapon finishes support per-surface idle prewarm')
+
+  // 6. Arena root uses data-active-map + button[data-map] so clicks on Home buttons are never intercepted by #arena
+  assert.ok(
+    gameSrc.includes('this.root.dataset.activeMap = map.id') && !gameSrc.includes('this.root.dataset.map ='),
+    '#arena uses data-active-map instead of data-map so it never hijacks delegated map clicks'
+  )
+  assert.ok(
+    gameSrc.includes("closest('button[data-map]')"),
+    'Map selection handler only matches map buttons'
+  )
+  const cssSrc = readFileSync(new URL('../src/arena/arena.css', import.meta.url), 'utf8')
+  assert.ok(cssSrc.includes('#arena[data-active-map="alpine"]'), 'CSS targets #arena[data-active-map]')
+
+  // 7. Boot HTML hides City screen on ?arena and holds reveal until locally-inlined WOFF2 fonts decode
+  const htmlSrc = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  assert.ok(
+    htmlSrc.includes('html.is-arena-boot #game') && htmlSrc.includes('is-fonts-loading'),
+    'index.html prevents Club Eclipse flash and font/layout jump during Arena boot'
+  )
+  const styleSrc = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
+  assert.ok(
+    !styleSrc.includes('font-display: swap'),
+    'locally inlined WOFF2 fonts use font-display: block to prevent FOUT'
+  )
 })

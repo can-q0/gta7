@@ -356,7 +356,7 @@ export class TensionScore {
     this.filter.frequency.setTargetAtTime(cutoff, t, 0.16)
     if (this.drone) {
       const droneVol = this.mode === 'lobby' ? 0.26 : this.mode === 'critical' ? 0.32 : 0.22
-      this.drone.gain.setTargetAtTime(droneVol, t, 0.16)
+      this.drone.gain.gain.setTargetAtTime(droneVol, t, 0.16)
     }
     if (this.riser) {
       const u = this.mode === 'critical' ? this.urgency : 0

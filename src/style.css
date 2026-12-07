@@ -3,20 +3,20 @@
   src: url('./assets/BarlowCondensed-ExtraBold.woff2') format('woff2');
   font-weight: 800;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 @font-face {
   font-family: Condensed;
   src: url('./assets/BarlowCondensed-ExtraBoldItalic.woff2') format('woff2');
   font-weight: 800;
   font-style: italic;
-  font-display: swap;
+  font-display: block;
 }
 @font-face {
   font-family: Barlow;
   src: url('./assets/Barlow-SemiBold.woff2') format('woff2');
   font-weight: 600;
-  font-display: swap;
+  font-display: block;
 }
 :root {
   color-scheme: dark;
