@@ -21,6 +21,7 @@ import {
 import { crewNames } from '../shared/network.js'
 import { AnalyticsStore } from './analytics-store.js'
 import { emailConfig, sendPasswordResetEmail, sendVerificationEmail } from './email.js'
+import { clerkConfig, verifyClerkToken } from './clerk.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
@@ -97,6 +98,7 @@ function publicAccount(row) {
     email: row.email || '',
     emailVerified: Boolean(row.email_verified),
     verifiedAt: row.verified_at || 0,
+    authProvider: row.clerk_user_id ? 'clerk' : 'local',
     playerKey: row.player_key,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at
@@ -218,6 +220,7 @@ export class MatchHub extends DurableObject {
         player_key TEXT NOT NULL UNIQUE,
         email_verified INTEGER NOT NULL DEFAULT 0,
         verified_at INTEGER NOT NULL DEFAULT 0,
+        clerk_user_id TEXT NOT NULL DEFAULT '',
         created_at INTEGER NOT NULL,
         last_login_at INTEGER NOT NULL
       );
@@ -245,6 +248,9 @@ export class MatchHub extends DurableObject {
     } catch {}
     try {
       this.sql.exec('ALTER TABLE accounts ADD COLUMN verified_at INTEGER NOT NULL DEFAULT 0')
+    } catch {}
+    try {
+      this.sql.exec("ALTER TABLE accounts ADD COLUMN clerk_user_id TEXT NOT NULL DEFAULT ''")
     } catch {}
     this.analytics = new AnalyticsStore(this.sql)
     this.clients = new Map()
@@ -488,7 +494,7 @@ export class MatchHub extends DurableObject {
       .exec(
         `SELECT s.token, s.account_id, s.player_key, s.expires_at,
                 a.id, a.username, a.email, a.email_verified, a.verified_at,
-                a.created_at, a.last_login_at, a.password_hash
+                a.clerk_user_id, a.created_at, a.last_login_at, a.password_hash
          FROM sessions s
          JOIN accounts a ON a.id = s.account_id
          WHERE s.token = ?`,
@@ -884,12 +890,213 @@ export class MatchHub extends DurableObject {
     return { ok: true }
   }
 
-  async updateAccount(token = '', { email: rawEmail, currentPassword, newPassword } = {}, origin = '') {
+  getAuthConfig() {
+    const cfg = clerkConfig(this.env)
+    return {
+      provider: cfg.enabled ? 'clerk' : 'local',
+      clerkEnabled: cfg.enabled,
+      publishableKey: cfg.enabled ? cfg.publishableKey : '',
+      frontendApi: cfg.enabled ? cfg.frontendApi : ''
+    }
+  }
+
+  pickUniqueCallsign(candidates = []) {
+    let base = ''
+    for (const raw of candidates) {
+      const cleaned = String(raw || '')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 18)
+      if (cleaned.length >= 3) {
+        base = cleaned
+        break
+      }
+    }
+    if (!base) base = 'Operator'
+    const taken = (name) =>
+      Boolean(
+        this.sql
+          .exec('SELECT id FROM accounts WHERE username_norm = ?', name.toLowerCase())
+          .toArray()[0]
+      )
+    if (!taken(base)) return base
+    const stem = base.slice(0, 14)
+    for (let i = 0; i < 12; i++) {
+      const suffix = String((crypto.getRandomValues(new Uint16Array(1))[0] % 9000) + 1000)
+      const cand = `${stem}${suffix}`
+      if (!taken(cand)) return cand
+    }
+    return `Op_${randomHex(4)}`
+  }
+
+  async syncClerkAccount(clerkToken = '', { guestKey = '' } = {}) {
+    const verified = await verifyClerkToken(this.env, clerkToken)
+    if (!verified.ok) {
+      return { ok: false, status: verified.status || 401, error: verified.error }
+    }
+    const u = verified.user
+    const now = Date.now()
+    const emailNorm = String(u.email || '').trim().toLowerCase()
+    const emailVerified = u.emailVerified ? 1 : 0
+
+    let row = this.sql
+      .exec('SELECT * FROM accounts WHERE clerk_user_id = ?', u.id)
+      .toArray()[0]
+
+    if (!row && emailNorm && emailVerified) {
+      const byEmail = this.sql
+        .exec('SELECT * FROM accounts WHERE email_norm = ?', emailNorm)
+        .toArray()[0]
+      if (byEmail && !byEmail.clerk_user_id) {
+        row = byEmail
+      }
+    }
+
+    let isNew = false
+    if (row) {
+      let nextEmail = row.email
+      let nextEmailNorm = row.email_norm
+      if (emailNorm && emailNorm !== row.email_norm) {
+        const conflict = this.sql
+          .exec('SELECT id FROM accounts WHERE email_norm = ? AND id != ?', emailNorm, row.id)
+          .toArray()[0]
+        if (!conflict) {
+          nextEmail = u.email
+          nextEmailNorm = emailNorm
+        }
+      }
+      const nextVerified = emailVerified || (row.email_verified ? 1 : 0)
+      const nextVerifiedAt = nextVerified ? row.verified_at || now : 0
+      this.sql.exec(
+        `UPDATE accounts
+         SET clerk_user_id = ?, email = ?, email_norm = ?, email_verified = ?, verified_at = ?, last_login_at = ?
+         WHERE id = ?`,
+        u.id,
+        nextEmail,
+        nextEmailNorm,
+        nextVerified,
+        nextVerifiedAt,
+        now,
+        row.id
+      )
+      row = this.sql.exec('SELECT * FROM accounts WHERE id = ?', row.id).one()
+      this.analytics.recordServerEvent(
+        'login',
+        { playerKey: row.player_key, playerName: row.username, meta: { provider: 'clerk' } },
+        now
+      )
+    } else {
+      isNew = true
+      const emailPrefix = emailNorm ? emailNorm.split('@')[0] : ''
+      const username = this.pickUniqueCallsign([u.username, u.firstName, emailPrefix])
+      let playerKey = ''
+      if (validPlayerKey(guestKey)) {
+        const existingProfile = this.sql
+          .exec('SELECT key FROM profiles WHERE key = ?', guestKey)
+          .toArray()[0]
+        const alreadyOwned = this.sql
+          .exec('SELECT id FROM accounts WHERE player_key = ?', guestKey)
+          .toArray()[0]
+        if (existingProfile && !alreadyOwned) {
+          playerKey = guestKey
+          this.sql.exec('UPDATE profiles SET name = ?, updated_at = ? WHERE key = ?', username, now, playerKey)
+        }
+      }
+      if (!playerKey) {
+        playerKey = randomHex(16)
+        this.ensureProfile(playerKey, username)
+      }
+      const accountId = randomHex(16)
+      let storeEmail = u.email || ''
+      let storeEmailNorm = emailNorm
+      if (storeEmailNorm) {
+        const conflict = this.sql
+          .exec('SELECT id FROM accounts WHERE email_norm = ?', storeEmailNorm)
+          .toArray()[0]
+        if (conflict) {
+          storeEmail = ''
+          storeEmailNorm = ''
+        }
+      }
+      this.sql.exec(
+        `INSERT INTO accounts(
+           id, username, username_norm, email, email_norm, password_hash, player_key,
+           email_verified, verified_at, clerk_user_id, created_at, last_login_at
+         ) VALUES(?, ?, ?, ?, ?, 'clerk', ?, ?, ?, ?, ?, ?)`,
+        accountId,
+        username,
+        username.toLowerCase(),
+        storeEmail,
+        storeEmailNorm,
+        playerKey,
+        emailVerified,
+        emailVerified ? now : 0,
+        u.id,
+        now,
+        now
+      )
+      row = this.sql.exec('SELECT * FROM accounts WHERE id = ?', accountId).one()
+      this.analytics.recordServerEvent(
+        'registration_completed',
+        { playerKey, playerName: username, meta: { provider: 'clerk' } },
+        now
+      )
+    }
+
+    const token = this.createSession(row.id, row.player_key, now)
+    const account = publicAccount(row)
+    const profile = this.ensureProfile(row.player_key, row.username)
+    const history = this.getHistory(row.player_key, 8)
+    const seasonResults = this.getPlayerSeasonResults(row.player_key, 6)
+    this.broadcastPresence()
+    return {
+      ok: true,
+      status: isNew ? 201 : 200,
+      isNew,
+      token,
+      account,
+      profile,
+      history,
+      seasonResults
+    }
+  }
+
+  async updateAccount(
+    token = '',
+    { username: rawUsername, email: rawEmail, currentPassword, newPassword } = {},
+    origin = ''
+  ) {
     const row = this.resolveSessionRow(token)
     if (!row) return { ok: false, status: 401, error: 'Sign in to manage your account.' }
 
+    if (rawUsername !== undefined) {
+      const uCheck = validateUsername(rawUsername)
+      if (!uCheck.ok) return { ok: false, status: 400, error: uCheck.error }
+      if (uCheck.normalized !== row.username.toLowerCase() || uCheck.username !== row.username) {
+        const other = this.sql
+          .exec('SELECT id FROM accounts WHERE username_norm = ? AND id != ?', uCheck.normalized, row.id)
+          .toArray()[0]
+        if (other) return { ok: false, status: 409, error: 'That callsign is already taken.' }
+        const now = Date.now()
+        this.sql.exec(
+          'UPDATE accounts SET username = ?, username_norm = ? WHERE id = ?',
+          uCheck.username,
+          uCheck.normalized,
+          row.id
+        )
+        this.sql.exec('UPDATE profiles SET name = ?, updated_at = ? WHERE key = ?', uCheck.username, now, row.player_key)
+        for (const [ws, info] of this.clients) {
+          if (info.key === row.player_key) {
+            info.name = uCheck.username
+            ws.serializeAttachment(info)
+          }
+        }
+        this.broadcastPresence()
+      }
+    }
+
     let verification = null
-    if (rawEmail !== undefined) {
+    if (rawEmail !== undefined && !row.clerk_user_id) {
       const eCheck = validateEmail(rawEmail, { required: true })
       if (!eCheck.ok) return { ok: false, status: 400, error: eCheck.error }
       const changed = eCheck.normalized !== String(row.email || '').trim().toLowerCase()
@@ -914,7 +1121,7 @@ export class MatchHub extends DurableObject {
       }
     }
 
-    if (newPassword !== undefined && newPassword !== '') {
+    if (newPassword !== undefined && newPassword !== '' && !row.clerk_user_id) {
       if (!(await verifyPassword(String(currentPassword || ''), row.password_hash))) {
         return { ok: false, status: 401, error: 'Current password is incorrect.' }
       }
@@ -925,7 +1132,13 @@ export class MatchHub extends DurableObject {
     }
 
     const updated = this.sql.exec('SELECT * FROM accounts WHERE id = ?', row.id).one()
-    return { ok: true, status: 200, account: publicAccount(updated), verification }
+    return {
+      ok: true,
+      status: 200,
+      account: publicAccount(updated),
+      profile: this.ensureProfile(updated.player_key, updated.username),
+      verification
+    }
   }
 
   leaderboard(limit = 25) {

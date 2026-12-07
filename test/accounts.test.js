@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
 import {
   validateEmail,
   validatePassword,
@@ -8,6 +9,7 @@ import {
   validateVerificationCode
 } from '../shared/ranking.js'
 import { localRooms } from '../scripts/rooms-local.mjs'
+import { parseClerkPublishableKey } from '../server/clerk.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -281,4 +283,189 @@ test('MatchHub sends confirmation emails with 6-digit code & verify link, gates 
     headers: { Authorization: `Bearer ${loggedIn.token}` }
   })
   assert.equal((await afterLogout.json()).authenticated, false)
+})
+
+function b64url(input) {
+  const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : Buffer.from(input)
+  return buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
+}
+
+function signTestJwt(header, payload, privateKey) {
+  const head = b64url(JSON.stringify(header))
+  const body = b64url(JSON.stringify(payload))
+  const sig = cryptoSign('RSA-SHA256', Buffer.from(`${head}.${body}`), privateKey)
+  return `${head}.${body}.${b64url(sig)}`
+}
+
+async function startMockClerk(publicJwk, usersById) {
+  const server = createServer((req, res) => {
+    if (req.url === '/.well-known/jwks.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ keys: [publicJwk] }))
+      return
+    }
+    const m = /^\/v1\/users\/([^/?]+)/.exec(req.url || '')
+    if (m) {
+      if (req.headers.authorization !== 'Bearer sk_test_mock_clerk_secret') {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'unauthorized' }))
+        return
+      }
+      const user = usersById[decodeURIComponent(m[1])]
+      if (!user) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'not found' }))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(user))
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    close: () => new Promise((resolve) => server.close(resolve))
+  }
+}
+
+test('Clerk publishable key parser validates frontend API domains', () => {
+  const pk = 'pk_test_' + Buffer.from('happy-fox-42.clerk.accounts.dev$').toString('base64')
+  const parsed = parseClerkPublishableKey(pk)
+  assert.equal(parsed?.env, 'test')
+  assert.equal(parsed?.frontendApi, 'happy-fox-42.clerk.accounts.dev')
+  assert.equal(parseClerkPublishableKey('not-a-key'), null)
+  assert.equal(parseClerkPublishableKey('pk_live_!!!'), null)
+})
+
+test('MatchHub verifies Clerk RS256 JWT via JWKS, migrates guest profile, unlocks ranked, and updates callsign', async (t) => {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const pubJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'clerk-key-1', alg: 'RS256', use: 'sig' }
+  const frontendApi = 'arena-pro.clerk.accounts.dev'
+  const publishableKey = 'pk_test_' + Buffer.from(`${frontendApi}$`).toString('base64')
+  const mockClerk = await startMockClerk(pubJwk, {
+    user_2clerkPro99: {
+      id: 'user_2clerkPro99',
+      username: 'ApexClerk',
+      first_name: 'Can',
+      primary_email_address_id: 'idn_1',
+      email_addresses: [
+        {
+          id: 'idn_1',
+          email_address: 'can@portcalder.gg',
+          verification: { status: 'verified' }
+        }
+      ]
+    }
+  })
+  t.after(() => mockClerk.close())
+
+  const runtime = await localRooms(false, {
+    CLERK_PUBLISHABLE_KEY: publishableKey,
+    CLERK_SECRET_KEY: 'sk_test_mock_clerk_secret',
+    CLERK_JWKS_URL: `${mockClerk.origin}/.well-known/jwks.json`,
+    CLERK_API_BASE: mockClerk.origin
+  })
+  const sockets = []
+  t.after(async () => {
+    for (const ws of sockets) {
+      if (ws.readyState === WebSocket.OPEN) {
+        await new Promise((resolve) => {
+          ws.addEventListener('close', resolve, { once: true })
+          ws.close(1000)
+        })
+      }
+    }
+    await runtime.dispose()
+  })
+  const base = (await runtime.ready).origin
+
+  // 1. Auth config advertises Clerk
+  const cfgRes = await fetch(`${base}/api/hub/auth/config`)
+  assert.equal(cfgRes.status, 200)
+  const cfg = await cfgRes.json()
+  assert.equal(cfg.provider, 'clerk')
+  assert.equal(cfg.clerkEnabled, true)
+  assert.equal(cfg.publishableKey, publishableKey)
+  assert.equal(cfg.frontendApi, frontendApi)
+
+  // 2. Seed a guest profile to verify migration into Clerk account
+  const guestKey = '99998888777766665555444433332222'
+  await fetch(`${base}/api/hub/status?key=${guestKey}`)
+  await fetch(`${base}/api/hub/profile`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: guestKey, name: 'GuestBeforeClerk' })
+  })
+
+  // 3. Expired tokens are rejected with 401
+  const nowSec = Math.floor(Date.now() / 1000)
+  const expiredJwt = signTestJwt(
+    { alg: 'RS256', typ: 'JWT', kid: 'clerk-key-1' },
+    { sub: 'user_2clerkPro99', iss: `https://${frontendApi}`, exp: nowSec - 120, nbf: nowSec - 300 },
+    privateKey
+  )
+  const badRes = await fetch(`${base}/api/hub/auth/clerk-sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${expiredJwt}` },
+    body: JSON.stringify({ guestKey })
+  })
+  assert.equal(badRes.status, 401)
+
+  // 4. Valid Clerk JWT syncs user, adopts guestKey, and marks email verified
+  const validJwt = signTestJwt(
+    { alg: 'RS256', typ: 'JWT', kid: 'clerk-key-1' },
+    { sub: 'user_2clerkPro99', iss: `https://${frontendApi}`, exp: nowSec + 300, nbf: nowSec - 10 },
+    privateKey
+  )
+  const syncRes = await fetch(`${base}/api/hub/auth/clerk-sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${validJwt}` },
+    body: JSON.stringify({ guestKey })
+  })
+  assert.equal(syncRes.status, 201)
+  const synced = await syncRes.json()
+  assert.equal(synced.ok, true)
+  assert.equal(synced.isNew, true)
+  assert.equal(synced.account.authProvider, 'clerk')
+  assert.equal(synced.account.username, 'ApexClerk')
+  assert.equal(synced.account.email, 'can@portcalder.gg')
+  assert.equal(synced.account.emailVerified, true)
+  assert.equal(synced.account.playerKey, guestKey)
+
+  // 5. Competitive Ranked matchmaking works immediately for verified Clerk account
+  const wsUrl = base.replace(/^http/, 'ws') + `/api/hub/socket?key=${guestKey}&token=${synced.token}`
+  const ws = new WebSocket(wsUrl)
+  sockets.push(ws)
+  const inbox = []
+  ws.addEventListener('message', (e) => inbox.push(JSON.parse(String(e.data))))
+  await new Promise((resolve) => ws.addEventListener('open', resolve, { once: true }))
+  ws.send(JSON.stringify({ t: 'queue', mode: 'competitive', map: 'drydock' }))
+  await sleep(120)
+  assert.ok(inbox.some((m) => m.t === 'queued' && m.mode === 'competitive'))
+
+  // 6. Clerk user can customize their Arena callsign and re-sync preserves it
+  const renameRes = await fetch(`${base}/api/hub/auth/update`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${synced.token}` },
+    body: JSON.stringify({ username: 'CalderAce' })
+  })
+  assert.equal(renameRes.status, 200)
+  const renamed = await renameRes.json()
+  assert.equal(renamed.account.username, 'CalderAce')
+  assert.equal(renamed.profile.name, 'CalderAce')
+
+  const resyncRes = await fetch(`${base}/api/hub/auth/clerk-sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${validJwt}` },
+    body: JSON.stringify({})
+  })
+  assert.equal(resyncRes.status, 200)
+  const resynced = await resyncRes.json()
+  assert.equal(resynced.isNew, false)
+  assert.equal(resynced.account.username, 'CalderAce')
+  assert.equal(resynced.account.playerKey, guestKey)
 })

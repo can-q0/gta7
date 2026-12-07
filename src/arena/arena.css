@@ -1758,6 +1758,19 @@
 .ar-acct-meta { margin-top: 4px; font-size: 11.5px; color: #c4d0c8; }
 .ar-auth-inline { display: flex; gap: 7px; }
 .ar-auth-inline input { flex: 1; min-width: 0; }
+.ar-clerk-manage {
+  display: grid;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 11px 12px;
+  border-radius: 4px;
+  background: rgba(16, 26, 32, 0.85);
+  border: 1px solid rgba(214, 226, 220, 0.16);
+}
+.ar-clerk-manage-info { display: grid; gap: 3px; }
+.ar-clerk-manage-info strong { font: 700 13px/1.2 Barlow, sans-serif; color: var(--ivory); word-break: break-all; }
+.ar-clerk-manage-info small { font-size: 11px; color: rgba(188, 202, 196, 0.72); }
+.cl-modalBackdrop { z-index: 99999 !important; }
 .ar-auth-inline .ar-btn { min-height: 38px; padding: 0 14px; font-size: 12px; cursor: pointer; }
 .ar-verify-box {
   margin-bottom: 13px;

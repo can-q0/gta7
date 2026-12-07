@@ -43,6 +43,11 @@ function bearerToken(req) {
   const m = /^Bearer\s+([a-f0-9]{64})$/i.exec(auth.trim())
   return m ? m[1] : ''
 }
+function rawBearerToken(req) {
+  const auth = req.headers.get('Authorization') || ''
+  const m = /^Bearer\s+(\S+)$/i.exec(auth.trim())
+  return m ? m[1] : ''
+}
 function json(req, value, status = 200) {
   return Response.json(value, { status, headers: corsHeaders(req) })
 }
@@ -170,6 +175,16 @@ export default {
       }
       if (path === '/api/hub/seasons' && req.method === 'GET') {
         return json(req, await hub.getSeasonsOverview())
+      }
+      if (path === '/api/hub/auth/config' && req.method === 'GET') {
+        return json(req, await hub.getAuthConfig())
+      }
+      if (path === '/api/hub/auth/clerk-sync' && req.method === 'POST') {
+        const body = await readJson(req, 16384)
+        if (!body) return json(req, { error: 'Invalid Clerk sync payload.' }, 400)
+        const clerkToken = rawBearerToken(req) || body.token || ''
+        const res = await hub.syncClerkAccount(clerkToken, { guestKey: body.guestKey || '' })
+        return json(req, res, res.status || (res.ok ? 200 : 401))
       }
       if (path === '/api/hub/auth/register' && req.method === 'POST') {
         const body = await readJson(req)

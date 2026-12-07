@@ -523,6 +523,23 @@ export function makeScreen() {
               <button type="button" data-arena="close-auth" class="ar-verify-later">Verify later (Rivals &amp; Friendly unlocked)</button>
             </div>
           </div>
+          <form id="ar-acct-name-form" class="ar-auth-form" novalidate>
+            <label class="ar-auth-field">
+              <span>Arena callsign</span>
+              <div class="ar-auth-inline">
+                <input id="ar-acct-name" type="text" minlength="3" maxlength="20" autocomplete="username" placeholder="Your in-game handle" required>
+                <button id="ar-acct-name-btn" type="submit" class="ar-btn ar-secondary">Save</button>
+              </div>
+              <small>Shown on the leaderboard, kill feed, and match lobby.</small>
+            </label>
+          </form>
+          <div id="ar-clerk-manage" class="ar-clerk-manage" hidden>
+            <div class="ar-clerk-manage-info">
+              <strong id="ar-clerk-email">Managed by Clerk</strong>
+              <small>Update email, password, 2FA, or connected login providers.</small>
+            </div>
+            <button type="button" data-arena="clerk-profile" class="ar-btn ar-secondary ar-auth-submit">Manage Account &amp; Security</button>
+          </div>
           <form id="ar-acct-email-form" class="ar-auth-form" novalidate>
             <label class="ar-auth-field">
               <span>Payout &amp; contact email</span>
@@ -1072,9 +1089,22 @@ export function renderAccountModal(profile, account = null, { tab = 'register', 
           </div>
         </div>`
     }
+    const isClerk = account.authProvider === 'clerk'
+    const nameInput = byId('acct-name')
+    if (nameInput && document.activeElement !== nameInput) nameInput.value = account.username || ''
+    const clerkBox = byId('clerk-manage')
+    if (clerkBox) {
+      clerkBox.hidden = !isClerk
+      const clerkEmail = byId('clerk-email')
+      if (clerkEmail) clerkEmail.textContent = account.email || 'Clerk Account'
+    }
+    const emailForm = byId('acct-email-form')
+    if (emailForm) emailForm.hidden = isClerk
+    const passDetails = byId('acct-pass-details')
+    if (passDetails) passDetails.hidden = isClerk
     const verifyBox = byId('verify-box')
     if (verifyBox) {
-      verifyBox.hidden = verified
+      verifyBox.hidden = verified || isClerk
       const dest = byId('verify-dest')
       if (dest) {
         dest.textContent = account.email

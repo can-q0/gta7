@@ -55,6 +55,7 @@ import { ArenaBots } from '../../shared/arena-bots.js'
 import { ArenaAudio } from './audio.js'
 import { classifyTension } from './tension-score.js'
 import { SpectatorController } from '../../shared/spectator.js'
+import { ClerkBridge } from './clerk-client.js'
 import {
   clearAuthSession,
   loadAuthSession,
@@ -223,6 +224,10 @@ class ArenaGame {
     byId('login-form')?.addEventListener('submit', (e) => {
       e.preventDefault()
       this.submitLogin()
+    })
+    byId('acct-name-form')?.addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.submitAccountCallsign()
     })
     byId('acct-email-form')?.addEventListener('submit', (e) => {
       e.preventDefault()
@@ -480,6 +485,11 @@ class ArenaGame {
       this.hubSocket?.close(1000, 'Page closed')
     })
     this.verifyAuthSession()
+    this.clerk = new ClerkBridge(base, {
+      onSignedIn: (token) => this.syncClerkSession(token),
+      onSignedOut: () => this.handleClerkSignedOut()
+    })
+    this.clerk.init()
     this.connectHub()
     initTelemetry({
       entryMode: 'arena',
@@ -787,13 +797,20 @@ class ArenaGame {
     this.sendHub({ t: 'cancel' })
     this.updateQueueUi()
   }
-  openAuthModal(tab = 'register', prompt = '', pendingAction = null) {
+  async openAuthModal(tab = 'register', prompt = '', pendingAction = null) {
     trackEvent('modal_open', { meta: { modal: 'auth', tab } })
     if (tab === 'register' && !this.auth?.account) trackEvent('registration_started')
     this.authTab = ['login', 'reset-request', 'reset-confirm'].includes(tab) ? tab : 'register'
     this.authPromptText = prompt || ''
     this.authPendingAction = pendingAction
     byId('rewards-modal').hidden = true
+    if (!this.auth?.account && (this.authTab === 'register' || this.authTab === 'login')) {
+      const clerkReady = this.clerk?.ready || (await this.clerk?.waitReady?.(3500))
+      if (clerkReady) {
+        const opened = this.authTab === 'login' ? this.clerk.openSignIn() : this.clerk.openSignUp()
+        if (opened) return
+      }
+    }
     renderAccountModal(this.profile, this.auth?.account || null, {
       tab: this.authTab,
       prompt: this.authPromptText,
@@ -812,6 +829,67 @@ class ArenaGame {
       target?.focus()
     } else if (!this.auth.account.emailVerified) {
       byId('verify-code')?.focus()
+    }
+  }
+  async syncClerkSession(clerkToken) {
+    if (!clerkToken || location.protocol === 'file:') return
+    try {
+      const res = await fetch(base + '/api/hub/auth/clerk-sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + clerkToken
+        },
+        body: JSON.stringify({ guestKey: this.profile.key })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.notice(data.error || 'Could not sync Clerk account.')
+        return
+      }
+      this.applyAuthSuccess(data)
+    } catch {
+      this.notice('Network error syncing Clerk account.')
+    }
+  }
+  handleClerkSignedOut() {
+    if (this.auth?.account?.authProvider === 'clerk') {
+      this.signOutAccount({ skipClerk: true })
+    }
+  }
+  async submitAccountCallsign() {
+    if (this.authBusy || !this.auth?.token) return
+    const raw = byId('acct-name')?.value || ''
+    const uCheck = validateUsername(raw)
+    if (!uCheck.ok) return this.setAuthError('acct-msg', uCheck.error)
+    this.authBusy = true
+    const btn = byId('acct-name-btn')
+    if (btn) btn.disabled = true
+    try {
+      const res = await fetch(base + '/api/hub/auth/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + this.auth.token
+        },
+        body: JSON.stringify({ username: uCheck.username })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('acct-msg', data.error || 'Could not update callsign.')
+        return
+      }
+      this.auth = { token: this.auth.token, account: data.account }
+      saveAuthSession(this.auth.token, data.account)
+      if (data.profile) this.profile = mergeServerProfile(this.profile, data.profile)
+      this.refreshProfileUi()
+      this.refreshHubUi()
+      this.setAuthError('acct-msg', `Callsign updated to ${data.account.username}.`, true)
+    } catch {
+      this.setAuthError('acct-msg', 'Network error updating callsign.')
+    } finally {
+      this.authBusy = false
+      if (btn) btn.disabled = false
     }
   }
   closeAuthModal() {
@@ -1252,8 +1330,9 @@ class ArenaGame {
       if (btn) btn.disabled = false
     }
   }
-  async signOutAccount() {
+  async signOutAccount({ skipClerk = false } = {}) {
     const token = this.auth?.token
+    const wasClerk = this.auth?.account?.authProvider === 'clerk'
     this.auth = null
     clearAuthSession()
     this.profile = resetGuestProfile()
@@ -1261,6 +1340,9 @@ class ArenaGame {
     this.refreshProfileUi()
     this.refreshHubUi()
     this.notice('Signed out.')
+    if (!skipClerk && (wasClerk || this.clerk?.ready)) {
+      await this.clerk?.signOut()
+    }
     if (token && location.protocol !== 'file:') {
       fetch(base + '/api/hub/auth/logout', {
         method: 'POST',
@@ -1616,6 +1698,11 @@ class ArenaGame {
     }
     if (key === 'auth-logout') {
       this.signOutAccount()
+      return
+    }
+    if (key === 'clerk-profile') {
+      this.closeAuthModal()
+      this.clerk?.openUserProfile()
       return
     }
     if (key === 'close-auth') {
