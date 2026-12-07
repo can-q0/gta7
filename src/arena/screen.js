@@ -1,4 +1,10 @@
 import {
+  CREATOR_FORMATS,
+  CREATOR_PLATFORMS,
+  CREATOR_VIEW_PRESETS,
+  calculateCreatorPayout
+} from '../../shared/creator-program.js'
+import {
   landing as harbor,
   boatHeld,
   boatState,
@@ -149,6 +155,7 @@ export function makeScreen() {
       </div>
     </header>
     <section id="ar-home" class="ar-home">
+      <div class="ar-top-left-stack">
       <div id="ar-operator" class="ar-operator ar-glass" aria-label="Operator account and rank">
         <div class="ar-op-main">
           <button id="ar-op-crest" type="button" data-arena="rewards" class="ar-op-crest" aria-label="Open rank and rewards"></button>
@@ -174,6 +181,19 @@ export function makeScreen() {
           <button id="ar-op-auth-btn" type="button" data-arena="auth-register" class="ar-op-acct-cta">Create Account</button>
           <button id="ar-op-signin-btn" type="button" data-arena="auth-login" class="ar-op-signin">Sign In</button>
         </div>
+      </div>
+
+      <button id="ar-creator-card" type="button" data-arena="creator-program" class="ar-creator-card ar-glass" aria-label="Creator Clipping and Live Affiliate Program — Earn $1,000 for 1M views">
+        <div class="ar-creator-card-top">
+          <span class="ar-creator-pill"><i class="ar-creator-dot" aria-hidden="true"></i>CLIP &amp; LIVE AFFILIATE</span>
+          <span class="ar-creator-rpm">$1 / 1K VIEWS</span>
+        </div>
+        <strong class="ar-creator-headline">Earn <em>$1,000</em> for 1M Views</strong>
+        <div class="ar-creator-sub">
+          <span>Clips &amp; live streams · Cash out in smaller batches</span>
+          <b>Details &amp; Rules ›</b>
+        </div>
+      </button>
       </div>
 
       <div class="ar-brief ar-hero">
@@ -605,6 +625,125 @@ export function makeScreen() {
           <div class="ar-reward-group">
             <h3>Recent ranked matches</h3>
             <div id="ar-history-list" class="ar-history-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div id="ar-creator-modal" class="ar-overlay" hidden>
+      <section class="ar-dialog ar-creator-dialog" role="dialog" aria-modal="true" aria-labelledby="ar-creator-title">
+        <div class="ar-rewards-top">
+          <div>
+            <div class="ar-eyebrow">Creator partner <i></i> Clipping &amp; live video affiliate</div>
+            <h2 id="ar-creator-title">Earn $1,000 for 1M Views</h2>
+          </div>
+          <button type="button" data-arena="close-creator" class="ar-icon-btn" aria-label="Close creator program">${icon('close')}</button>
+        </div>
+        <div class="ar-creator-body">
+          <div class="ar-creator-hero-strip">
+            <div class="ar-creator-stat">
+              <small>HEADLINE PAYOUT</small>
+              <strong>$1,000 <span>/ 1M views</span></strong>
+            </div>
+            <div class="ar-creator-stat is-accent">
+              <small>EXACT BATCH RATE</small>
+              <strong>$1.00 <span>per 1,000 views</span></strong>
+            </div>
+            <div class="ar-creator-stat">
+              <small>SMALL-BATCH CASHOUT</small>
+              <strong>$10 min <span>(10K views)</span></strong>
+            </div>
+          </div>
+
+          <div class="ar-creator-calc">
+            <div class="ar-creator-calc-head">
+              <div>
+                <h3>Payout Calculator</h3>
+                <p>No need to wait for 1,000,000 views — combine clips &amp; live VODs and cash out starting at <strong>10,000 views ($10)</strong>.</p>
+              </div>
+              <div class="ar-creator-calc-out">
+                <strong id="ar-creator-calc-usd">$100.00</strong>
+                <small id="ar-creator-calc-note">100,000 views · Ready for batch cashout</small>
+              </div>
+            </div>
+            <div class="ar-creator-calc-controls">
+              <input id="ar-creator-views-range" type="range" min="1000" max="1000000" step="1000" value="100000" aria-label="Estimated views slider">
+              <div class="ar-creator-presets">
+                ${CREATOR_VIEW_PRESETS.map(
+                  (p) => `<button type="button" data-creator-views="${p.views}" class="ar-creator-preset">${p.label} → $${(p.views / 1000).toLocaleString('en-US')}</button>`
+                ).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="ar-creator-formats">
+            <div class="ar-creator-fmt-card">
+              <b>Short-Form Clipping</b>
+              <p>Post 15s+ highlights, clutches, 1v4 aces, sniper flicks, funny moments, or map guides on <strong>TikTok, YouTube Shorts, Instagram Reels, or X</strong>.</p>
+            </div>
+            <div class="ar-creator-fmt-card">
+              <b>Live Streams &amp; VODs</b>
+              <p>Stream Port Calder Arena live on <strong>Twitch, Kick, YouTube Live, or TikTok Live</strong>. Live VOD views and clipped stream moments both count toward your batch total.</p>
+            </div>
+          </div>
+
+          <div class="ar-creator-rules">
+            <div class="ar-creator-rules-head">
+              <h3>Program Rules &amp; Payout Terms</h3>
+              <button id="ar-copy-play-link" type="button" data-arena="copy-play-link" class="ar-btn ar-secondary">Copy Play Link</button>
+            </div>
+            <ol class="ar-creator-rule-list">
+              <li><strong>$1 per 1,000 Verified Views:</strong> Every 1,000 verified organic views earns $1.00 ($1,000 per 1,000,000 views). Views from multiple clips and live streams stack together.</li>
+              <li><strong>Collect in Smaller Batches:</strong> Request payout once your combined verified views reach <strong>10,000 views ($10 minimum)</strong>. Payouts settle weekly every Friday via <strong>PayPal, Wise, or USDC</strong>.</li>
+              <li><strong>Required Attribution:</strong> Mention <strong>Nightshift / Port Calder Arena</strong> in your title, caption, or pinned comment and include the game link (use <em>Copy Play Link</em> above).</li>
+              <li><strong>Original Gameplay Only:</strong> Videos must clearly show Port Calder Arena gameplay (no re-uploading another creator's edit, static slideshows, or unrelated footage).</li>
+              <li><strong>Cross-Posting Allowed:</strong> Posting your own original edit on TikTok + YouTube Shorts + Instagram Reels counts separately on each platform — each unique platform URL can be submitted once.</li>
+              <li><strong>Organic Views Only (7-Day Verification):</strong> Public view counts must remain visible. Botted, paid-promotion, view-farmed, or artificially looped views are disqualified and forfeit pending batch rewards.</li>
+              <li><strong>Verified Arena Account:</strong> Sign in with your Arena account before submitting so clips and payouts stay tied to your profile.</li>
+            </ol>
+          </div>
+
+          <div class="ar-creator-submit-box">
+            <div class="ar-creator-rules-head">
+              <h3>Submit a Clip or Live Stream</h3>
+              <span id="ar-creator-batch-badge" class="ar-creator-batch-badge">0 submitted · $0.00 pending</span>
+            </div>
+            <div id="ar-creator-guest-gate" class="ar-creator-guest-gate" hidden>
+              <span>Sign in with your Arena account to submit clips/VODs and track your batch payouts.</span>
+              <button type="button" data-arena="creator-signin" class="ar-btn ar-primary">Sign In / Create Account</button>
+            </div>
+            <form id="ar-creator-form" class="ar-auth-form" novalidate>
+              <div class="ar-auth-row2">
+                <label class="ar-auth-field">
+                  <span>Platform</span>
+                  <select id="ar-creator-platform" class="ar-creator-select">
+                    ${CREATOR_PLATFORMS.map((p) => `<option value="${p.id}">${p.label}</option>`).join('')}
+                  </select>
+                </label>
+                <label class="ar-auth-field">
+                  <span>Format</span>
+                  <select id="ar-creator-format" class="ar-creator-select">
+                    ${CREATOR_FORMATS.map((f) => `<option value="${f.id}">${f.label}</option>`).join('')}
+                  </select>
+                </label>
+              </div>
+              <label class="ar-auth-field">
+                <span>Public Video, Clip, or Live VOD Link</span>
+                <input id="ar-creator-url" type="url" maxlength="360" placeholder="https://www.tiktok.com/@you/video/... or https://youtube.com/shorts/..." required>
+              </label>
+              <div class="ar-auth-row2">
+                <label class="ar-auth-field">
+                  <span>Current Views (min 1,000)</span>
+                  <input id="ar-creator-views" type="number" min="1000" max="50000000" step="100" value="10000" required>
+                </label>
+                <label class="ar-auth-field">
+                  <span>Payout Contact (PayPal / Wise / USDC)</span>
+                  <input id="ar-creator-contact" type="text" maxlength="140" placeholder="you@email.com or wallet / @handle" required>
+                </label>
+              </div>
+              <div id="ar-creator-msg" class="ar-auth-msg" role="status" hidden></div>
+              <button id="ar-creator-submit-btn" type="submit" class="ar-btn ar-primary ar-auth-submit">Submit for Batch Verification</button>
+            </form>
+            <div id="ar-creator-list" class="ar-creator-list"></div>
           </div>
         </div>
       </section>
@@ -1161,6 +1300,76 @@ export function renderAccountModal(profile, account = null, { tab = 'register', 
       el.textContent = ''
     }
   }
+}
+
+export function updateCreatorCalculator(views) {
+  const calc = calculateCreatorPayout(views)
+  const usdEl = byId('creator-calc-usd')
+  const noteEl = byId('creator-calc-note')
+  const rangeEl = byId('creator-views-range')
+  if (rangeEl && Number(rangeEl.value) !== calc.views) {
+    rangeEl.value = String(Math.min(1_000_000, Math.max(1000, calc.views)))
+  }
+  if (usdEl) usdEl.textContent = calc.formattedUsd
+  if (noteEl) {
+    noteEl.textContent = calc.eligible
+      ? `${calc.views.toLocaleString('en-US')} views · Ready for small-batch cashout`
+      : `${calc.views.toLocaleString('en-US')} views · Add ${calc.viewsToMin.toLocaleString('en-US')} more views to reach $10 cashout`
+  }
+  document.querySelectorAll('[data-creator-views]').forEach((btn) => {
+    btn.classList.toggle('is-active', Number(btn.dataset.creatorViews) === calc.views)
+  })
+}
+
+export function renderCreatorModal(account, data = null) {
+  const signedIn = !!account?.username
+  const gate = byId('creator-guest-gate')
+  const form = byId('creator-form')
+  if (gate) gate.hidden = signedIn
+  if (form) form.hidden = !signedIn
+  const contactInput = byId('creator-contact')
+  if (signedIn && contactInput && !contactInput.value && account.email) {
+    contactInput.value = account.email
+  }
+  const summary = data?.summary || { count: 0, totalViews: 0, estimatedUsd: 0, formattedUsd: '$0.00', eligible: false, viewsToMin: 10000 }
+  const badge = byId('creator-batch-badge')
+  if (badge) {
+    badge.textContent = `${summary.count} submitted · ${summary.formattedUsd || `$${Number(summary.estimatedUsd || 0).toFixed(2)}`} est.`
+    badge.classList.toggle('is-ready', Boolean(summary.eligible))
+  }
+  const listEl = byId('creator-list')
+  if (!listEl) return
+  const rows = data?.submissions || []
+  if (!signedIn) {
+    listEl.innerHTML = ''
+    return
+  }
+  if (!rows.length) {
+    listEl.innerHTML = `<div class="ar-creator-empty">No clips or live streams submitted yet. Drop your first link above to start stacking views toward your $10+ batch payout.</div>`
+    return
+  }
+  const platLabels = Object.fromEntries(CREATOR_PLATFORMS.map((p) => [p.id, p.label]))
+  listEl.innerHTML = rows
+    .map((r) => {
+      const calc = calculateCreatorPayout(r.views)
+      const fmtTag = r.format === 'live' ? 'LIVE / VOD' : 'CLIP'
+      const statusCls = r.status === 'paid' ? 'is-paid' : r.status === 'approved' ? 'is-approved' : ''
+      return `<div class="ar-creator-row">
+        <div class="ar-creator-row-main">
+          <div class="ar-creator-row-top">
+            <span class="ar-creator-row-plat">${esc(platLabels[r.platform] || r.platform)}</span>
+            <span class="ar-creator-row-fmt">${fmtTag}</span>
+            <span class="ar-creator-row-status ${statusCls}">${esc(String(r.status || 'pending').toUpperCase())}</span>
+          </div>
+          <a class="ar-creator-row-url" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.url)}</a>
+        </div>
+        <div class="ar-creator-row-val">
+          <b>${calc.formattedUsd}</b>
+          <small>${Number(r.views || 0).toLocaleString('en-US')} views</small>
+        </div>
+      </div>`
+    })
+    .join('')
 }
 
 let lastSeasonSig = ''

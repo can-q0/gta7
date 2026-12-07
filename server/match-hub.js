@@ -22,6 +22,7 @@ import { crewNames } from '../shared/network.js'
 import { AnalyticsStore } from './analytics-store.js'
 import { emailConfig, sendPasswordResetEmail, sendVerificationEmail } from './email.js'
 import { clerkConfig, verifyClerkToken } from './clerk.js'
+import { calculateCreatorPayout, validateCreatorSubmission } from '../shared/creator-program.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
@@ -241,6 +242,21 @@ export class MatchHub extends DurableObject {
         attempts INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS creator_submissions (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        player_key TEXT NOT NULL,
+        username TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        format TEXT NOT NULL,
+        url TEXT NOT NULL,
+        url_norm TEXT NOT NULL,
+        views INTEGER NOT NULL,
+        estimated_usd REAL NOT NULL,
+        payout_contact TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER NOT NULL
       );
     `)
     try {
@@ -1138,6 +1154,99 @@ export class MatchHub extends DurableObject {
       account: publicAccount(updated),
       profile: this.ensureProfile(updated.player_key, updated.username),
       verification
+    }
+  }
+
+  listCreatorSubmissions(token = '') {
+    const row = this.resolveSessionRow(token)
+    if (!row) {
+      return {
+        ok: true,
+        authenticated: false,
+        submissions: [],
+        summary: { count: 0, totalViews: 0, estimatedUsd: 0, eligible: false, viewsToMin: 10000 }
+      }
+    }
+    const rows = this.sql
+      .exec(
+        `SELECT id, platform, format, url, views, estimated_usd AS estimatedUsd, payout_contact AS payoutContact, status, created_at AS createdAt
+         FROM creator_submissions
+         WHERE account_id = ?
+         ORDER BY created_at DESC
+         LIMIT 30`,
+        row.id
+      )
+      .toArray()
+    const totalViews = rows.reduce((sum, r) => sum + (Number(r.views) || 0), 0)
+    const calc = calculateCreatorPayout(totalViews)
+    return {
+      ok: true,
+      authenticated: true,
+      submissions: rows,
+      summary: {
+        count: rows.length,
+        totalViews: calc.views,
+        estimatedUsd: calc.payoutUsd,
+        formattedUsd: calc.formattedUsd,
+        eligible: calc.eligible,
+        viewsToMin: calc.viewsToMin
+      }
+    }
+  }
+
+  submitCreatorClip(token = '', payload = {}) {
+    const row = this.resolveSessionRow(token)
+    if (!row) {
+      return { ok: false, status: 401, error: 'Sign in with an Arena account to submit clips or streams.' }
+    }
+    const check = validateCreatorSubmission(payload)
+    if (!check.ok) return { ok: false, status: 400, error: check.error }
+
+    const urlNorm = check.url.toLowerCase().replace(/\/+$/, '')
+    const dup = this.sql
+      .exec('SELECT id FROM creator_submissions WHERE url_norm = ?', urlNorm)
+      .toArray()[0]
+    if (dup) {
+      return { ok: false, status: 409, error: 'That video or stream link has already been submitted.' }
+    }
+
+    const now = Date.now()
+    const id = randomHex(12)
+    this.sql.exec(
+      `INSERT INTO creator_submissions(
+         id, account_id, player_key, username, platform, format, url, url_norm,
+         views, estimated_usd, payout_contact, status, created_at
+       ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      id,
+      row.id,
+      row.player_key,
+      row.username,
+      check.platform,
+      check.format,
+      check.url,
+      urlNorm,
+      check.views,
+      check.estimatedUsd,
+      check.payoutContact,
+      now
+    )
+    this.analytics.recordServerEvent(
+      'creator_clip_submitted',
+      {
+        playerKey: row.player_key,
+        playerName: row.username,
+        value: check.views,
+        meta: { platform: check.platform, format: check.format, estimatedUsd: check.estimatedUsd }
+      },
+      now
+    )
+    const list = this.listCreatorSubmissions(token)
+    return {
+      ok: true,
+      status: 201,
+      submission: list.submissions[0],
+      submissions: list.submissions,
+      summary: list.summary
     }
   }
 

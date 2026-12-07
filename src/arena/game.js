@@ -65,12 +65,14 @@ import {
   saveAuthSession,
   saveLocalProfile
 } from './profile.js'
+import { validateCreatorSubmission } from '../../shared/creator-program.js'
 import {
   byId,
   competitiveFillNote,
   hud,
   makeScreen,
   renderAccountModal,
+  renderCreatorModal,
   renderHomeRules,
   renderHubPresence,
   renderProfileCard,
@@ -82,6 +84,7 @@ import {
   loadoutHud,
   inspectMarketWeapon,
   showMapLoading,
+  updateCreatorCalculator,
   updateSeasonCountdown
 } from './screen.js'
 
@@ -249,8 +252,21 @@ class ArenaGame {
       e.preventDefault()
       this.submitResetConfirm()
     })
+    byId('creator-form')?.addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.submitCreatorClip()
+    })
+    byId('creator-views-range')?.addEventListener('input', (e) => {
+      updateCreatorCalculator(Number(e.target.value))
+    })
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape') {
+        const creatorModal = byId('creator-modal')
+        if (creatorModal && !creatorModal.hidden) {
+          e.preventDefault()
+          creatorModal.hidden = true
+          return
+        }
         const authModal = byId('auth-modal')
         if (authModal && !authModal.hidden) {
           e.preventDefault()
@@ -414,6 +430,15 @@ class ArenaGame {
       }
       if (e.target.id === 'ar-rewards-modal') {
         byId('rewards-modal').hidden = true
+        return
+      }
+      if (e.target.id === 'ar-creator-modal') {
+        byId('creator-modal').hidden = true
+        return
+      }
+      const presetBtn = e.target.closest('[data-creator-views]')
+      if (presetBtn) {
+        updateCreatorCalculator(Number(presetBtn.dataset.creatorViews))
         return
       }
       const squad = e.target.closest('[data-squad]')
@@ -804,6 +829,7 @@ class ArenaGame {
     this.authPromptText = prompt || ''
     this.authPendingAction = pendingAction
     byId('rewards-modal').hidden = true
+    byId('creator-modal').hidden = true
     if (!this.auth?.account && (this.authTab === 'register' || this.authTab === 'login')) {
       const clerkReady = this.clerk?.ready || (await this.clerk?.waitReady?.(3500))
       if (clerkReady) {
@@ -890,6 +916,92 @@ class ArenaGame {
     } finally {
       this.authBusy = false
       if (btn) btn.disabled = false
+    }
+  }
+  async openCreatorModal() {
+    trackEvent('modal_open', { meta: { modal: 'creator_program' } })
+    byId('auth-modal').hidden = true
+    byId('rewards-modal').hidden = true
+    this.setAuthError('creator-msg', '')
+    updateCreatorCalculator(Number(byId('creator-views-range')?.value || 100000))
+    renderCreatorModal(this.auth?.account || null, this.creatorData || null)
+    byId('creator-modal').hidden = false
+    if (this.auth?.token && location.protocol !== 'file:') {
+      try {
+        const res = await fetch(base + '/api/hub/creator/submissions', {
+          headers: { Authorization: 'Bearer ' + this.auth.token },
+          cache: 'no-store'
+        })
+        if (res.ok) {
+          this.creatorData = await res.json()
+          renderCreatorModal(this.auth?.account || null, this.creatorData)
+        }
+      } catch {}
+    }
+  }
+  async submitCreatorClip() {
+    if (this.creatorBusy) return
+    if (!this.auth?.token) {
+      this.openAuthModal('register', 'Sign in to submit clips and track your affiliate payouts.', () =>
+        this.openCreatorModal()
+      )
+      return
+    }
+    const payload = {
+      platform: byId('creator-platform')?.value || 'tiktok',
+      format: byId('creator-format')?.value || 'clip',
+      url: byId('creator-url')?.value || '',
+      views: byId('creator-views')?.value || '',
+      payoutContact: byId('creator-contact')?.value || ''
+    }
+    const check = validateCreatorSubmission(payload)
+    if (!check.ok) return this.setAuthError('creator-msg', check.error)
+    this.creatorBusy = true
+    const btn = byId('creator-submit-btn')
+    if (btn) btn.disabled = true
+    this.setAuthError('creator-msg', '')
+    try {
+      const res = await fetch(base + '/api/hub/creator/submit', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + this.auth.token
+        },
+        body: JSON.stringify(payload)
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        this.setAuthError('creator-msg', data.error || 'Could not submit clip.')
+        return
+      }
+      this.creatorData = { ok: true, authenticated: true, submissions: data.submissions, summary: data.summary }
+      if (byId('creator-url')) byId('creator-url').value = ''
+      renderCreatorModal(this.auth.account, this.creatorData)
+      this.setAuthError(
+        'creator-msg',
+        `Submitted! Estimated ${data.submission?.views?.toLocaleString('en-US') || check.views.toLocaleString('en-US')} views added to your payout batch.`,
+        true
+      )
+    } catch {
+      this.setAuthError('creator-msg', 'Network error while submitting. Try again.')
+    } finally {
+      this.creatorBusy = false
+      if (btn) btn.disabled = false
+    }
+  }
+  async copyCreatorPlayLink() {
+    const link = 'https://nightshift-after-hours.hotel-atlas-can.workers.dev/?arena=1'
+    const btn = byId('copy-play-link')
+    try {
+      await navigator.clipboard.writeText(link)
+      if (btn) {
+        btn.textContent = 'Copied!'
+        setTimeout(() => {
+          btn.textContent = 'Copy Play Link'
+        }, 1800)
+      }
+    } catch {
+      this.setAuthError('creator-msg', `Play link: ${link}`, true)
     }
   }
   closeAuthModal() {
@@ -1334,6 +1446,7 @@ class ArenaGame {
     const token = this.auth?.token
     const wasClerk = this.auth?.account?.authProvider === 'clerk'
     this.auth = null
+    this.creatorData = null
     clearAuthSession()
     this.profile = resetGuestProfile()
     this.closeAuthModal()
@@ -1709,8 +1822,28 @@ class ArenaGame {
       this.closeAuthModal()
       return
     }
+    if (key === 'creator-program') {
+      this.openCreatorModal()
+      return
+    }
+    if (key === 'close-creator') {
+      byId('creator-modal').hidden = true
+      return
+    }
+    if (key === 'copy-play-link') {
+      this.copyCreatorPlayLink()
+      return
+    }
+    if (key === 'creator-signin') {
+      byId('creator-modal').hidden = true
+      this.openAuthModal('register', 'Sign in to submit clips and collect batch payouts.', () =>
+        this.openCreatorModal()
+      )
+      return
+    }
     if (key === 'rewards') {
       byId('auth-modal').hidden = true
+      byId('creator-modal').hidden = true
       renderRewardsModal(this.profile, this.presence)
       byId('rewards-modal').hidden = false
       return

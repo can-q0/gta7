@@ -245,6 +245,17 @@ export default {
         const res = await hub.updateAccount(token, body, url.origin)
         return json(req, res, res.status || (res.ok ? 200 : 400))
       }
+      if (path === '/api/hub/creator/submissions' && req.method === 'GET') {
+        const token = bearerToken(req) || url.searchParams.get('token') || ''
+        return json(req, await hub.listCreatorSubmissions(token))
+      }
+      if (path === '/api/hub/creator/submit' && req.method === 'POST') {
+        const body = await readJson(req, 8192)
+        if (!body) return json(req, { error: 'Invalid creator submission payload.' }, 400)
+        const token = bearerToken(req) || body?.token || ''
+        const res = await hub.submitCreatorClip(token, body)
+        return json(req, res, res.status || (res.ok ? 201 : 400))
+      }
       if (path === '/api/hub/profile' && req.method === 'POST') {
         const body = await readJson(req)
         if (!body?.key) return json(req, { error: 'Invalid profile request.' }, 400)
