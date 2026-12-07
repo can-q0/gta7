@@ -11,6 +11,7 @@ import {
   calculateMatchRating,
   newlyUnlockedRewards,
   rankForRp,
+  rankScaling,
   sanitizeLoadout,
   seasonCountdown,
   seasonInfo,
@@ -126,6 +127,74 @@ test('ranking points reflect K/D performance and opponent rank differential', ()
     oppScore: 5
   })
   assert.ok(lossVsHigher.delta > lossVsLower.delta, 'losing to higher rank hurts less')
+  assert.ok(lossVsHigher.delta < 0, 'losing a match never awards positive RP')
+})
+
+test('RP earned decreases smoothly at higher ranks while defeat penalties tighten', () => {
+  const tiers = [200, 800, 1400, 2000, 2600, 3000, 3600, 4200]
+  const scales = tiers.map((rp) => rankScaling(rp))
+  const evenWins = tiers.map((rp) =>
+    calculateMatchRating({
+      playerRp: rp,
+      opponentAvgRp: rp,
+      elimAvgRp: rp,
+      frags: 6,
+      deaths: 3,
+      won: true,
+      myScore: 5,
+      oppScore: 2
+    })
+  )
+  const evenLosses = tiers.map((rp) =>
+    calculateMatchRating({
+      playerRp: rp,
+      opponentAvgRp: rp,
+      elimAvgRp: rp,
+      frags: 3,
+      deaths: 6,
+      won: false,
+      myScore: 2,
+      oppScore: 5
+    })
+  )
+
+  for (let i = 1; i < tiers.length; i++) {
+    assert.ok(
+      scales[i].gainScale < scales[i - 1].gainScale,
+      `gainScale drops from ${tiers[i - 1]} RP (${scales[i - 1].gainScale}) to ${tiers[i]} RP (${scales[i].gainScale})`
+    )
+    assert.ok(
+      scales[i].lossScale > scales[i - 1].lossScale,
+      `lossScale rises from ${tiers[i - 1]} RP (${scales[i - 1].lossScale}) to ${tiers[i]} RP (${scales[i].lossScale})`
+    )
+    assert.ok(
+      evenWins[i].delta < evenWins[i - 1].delta,
+      `win RP decreases from ${tiers[i - 1]} RP (+${evenWins[i - 1].delta}) to ${tiers[i]} RP (+${evenWins[i].delta})`
+    )
+    assert.ok(
+      evenLosses[i].delta <= evenLosses[i - 1].delta,
+      `loss penalty intensifies from ${tiers[i - 1]} RP (${evenLosses[i - 1].delta}) to ${tiers[i]} RP (${evenLosses[i].delta})`
+    )
+  }
+
+  // Bronze earns substantially more than Diamond & Apex; Apex wins remain positive
+  assert.ok(evenWins[0].delta >= 40, `Bronze even win is brisk (+${evenWins[0].delta})`)
+  assert.ok(evenWins[5].delta <= 16 && evenWins[5].delta >= 8, `Apex 3000 even win is tight (+${evenWins[5].delta})`)
+  assert.ok(evenWins[7].delta <= 10 && evenWins[7].delta >= 4, `High Apex 4200 win tapers further (+${evenWins[7].delta})`)
+  assert.ok(evenLosses[5].delta < evenLosses[0].delta, 'Apex loss hurts much more than Bronze loss')
+
+  // Even a strong personal K/D in a defeat never grants positive RP
+  const strongLossInApex = calculateMatchRating({
+    playerRp: 3100,
+    opponentAvgRp: 3300,
+    elimAvgRp: 3300,
+    frags: 10,
+    deaths: 3,
+    won: false,
+    myScore: 4,
+    oppScore: 5
+  })
+  assert.ok(strongLossInApex.delta < 0, `loss in Apex stays negative (${strongLossInApex.delta})`)
 })
 
 test('reaching higher rank tiers unlocks weapon finishes, reticles, and titles', () => {

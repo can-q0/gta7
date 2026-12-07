@@ -1706,6 +1706,8 @@ export class MatchHub extends DurableObject {
     const oppAvg = enemies.length
       ? Math.round(enemies.reduce((a, r) => a + r.rp, 0) / enemies.length)
       : DEFAULT_RP
+    const minEnemyRp = enemies.length ? Math.min(...enemies.map((r) => r.rp)) : oppAvg
+    const maxEnemyRp = enemies.length ? Math.max(...enemies.map((r) => r.rp)) : oppAvg
     const frags = Math.max(0, Math.min(40, Math.round(Number(payload.frags) || 0)))
     const deaths = Math.max(0, Math.min(20, Math.round(Number(payload.deaths) || 0)))
     const myScore = Math.max(0, Math.min(5, Math.round(Number(payload.myScore) || 0)))
@@ -1713,7 +1715,7 @@ export class MatchHub extends DurableObject {
     const won = myScore >= 5 && myScore > oppScore
     const draw = myScore === oppScore
     const elimAvg = Number.isFinite(payload.elimAvgRp)
-      ? Math.max(0, Math.min(4000, Math.round(payload.elimAvgRp)))
+      ? Math.max(minEnemyRp, Math.min(maxEnemyRp, Math.round(payload.elimAvgRp)))
       : oppAvg
     const settlement = this.applyPlayerSettlement(
       key,

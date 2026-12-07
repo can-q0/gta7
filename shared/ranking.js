@@ -594,8 +594,45 @@ export function sanitizeRules(input = {}, competitive = false) {
   return { winScore, roundSec, weapons, maxHp, friendlyFire }
 }
 
+// Smooth rank-tier RP scaling curve:
+// RP earned per win decreases steadily as you climb from Bronze through Apex,
+// while defeat penalties tighten so higher tiers require stronger win rates.
+export const RANK_SCALE_CURVE = Object.freeze([
+  Object.freeze({ rp: 0, gainScale: 1.35, lossScale: 0.52 }),
+  Object.freeze({ rp: 600, gainScale: 1.1, lossScale: 0.7 }),
+  Object.freeze({ rp: 1000, gainScale: 0.96, lossScale: 0.82 }),
+  Object.freeze({ rp: 1200, gainScale: 0.9, lossScale: 0.9 }),
+  Object.freeze({ rp: 1800, gainScale: 0.72, lossScale: 1.05 }),
+  Object.freeze({ rp: 2400, gainScale: 0.54, lossScale: 1.18 }),
+  Object.freeze({ rp: 3000, gainScale: 0.38, lossScale: 1.3 }),
+  Object.freeze({ rp: 3600, gainScale: 0.28, lossScale: 1.4 }),
+  Object.freeze({ rp: 4500, gainScale: 0.2, lossScale: 1.5 })
+])
+
+export function rankScaling(rawRp) {
+  const rp = Math.max(0, Number.isFinite(rawRp) ? rawRp : DEFAULT_RP)
+  const last = RANK_SCALE_CURVE[RANK_SCALE_CURVE.length - 1]
+  let gainScale = last.gainScale
+  let lossScale = last.lossScale
+  for (let i = 0; i < RANK_SCALE_CURVE.length - 1; i++) {
+    const a = RANK_SCALE_CURVE[i]
+    const b = RANK_SCALE_CURVE[i + 1]
+    if (rp <= b.rp) {
+      const t = clamp((rp - a.rp) / Math.max(1, b.rp - a.rp), 0, 1)
+      gainScale = a.gainScale + (b.gainScale - a.gainScale) * t
+      lossScale = a.lossScale + (b.lossScale - a.lossScale) * t
+      break
+    }
+  }
+  return {
+    gainScale: Number(gainScale.toFixed(3)),
+    lossScale: Number(lossScale.toFixed(3))
+  }
+}
+
 /**
  * Compute ranked RP delta based on:
+ * - Current rank tier progression curve (higher ranks earn less RP per win and risk more on losses)
  * - Match outcome vs opponent average RP (Elo expected score)
  * - Match K/D ratio and net eliminations
  * - Opponent rank differential on kills (beating / eliminating higher ranks grants bonus RP)
@@ -616,33 +653,48 @@ export function calculateMatchRating({
   const oppRp = Math.max(0, Math.round(Number.isFinite(opponentAvgRp) ? opponentAvgRp : DEFAULT_RP))
   const effectiveKillRp =
     frags > 0 && Number.isFinite(elimAvgRp) ? Math.round(elimAvgRp) : oppRp
+  const { gainScale, lossScale } = rankScaling(beforeRp)
 
   // 1. Base Elo outcome delta (heavily influenced by opponent rank vs player rank)
   const expected = 1 / (1 + 10 ** ((oppRp - beforeRp) / 400))
   const outcome = won ? 1 : draw ? 0.5 : 0
-  const K = 36
-  const baseDelta = Math.round(K * (outcome - expected))
+  const K = 40
+  const rawBase = K * (outcome - expected)
 
   // 2. K/D & frag performance bonus
   const kd = frags / Math.max(1, deaths)
   const net = frags - deaths
-  const kdDelta =
-    frags === 0 && deaths === 0
-      ? 0
-      : clamp(Math.round((kd - 1) * 7.5 + net * 1.6), -10, 18)
+  const rawKd =
+    frags === 0 && deaths === 0 ? 0 : clamp((kd - 1) * 7.0 + net * 1.4, -10, 16)
 
-  // 3. Opponent rank combat factor (killing higher-ranked players awards bonus; struggling vs lower costs more)
+  // 3. Opponent rank combat factor (softened on losses so defeats never turn into RP gains)
   const rankGap = effectiveKillRp - beforeRp
   const killWeight = frags > 0 ? Math.min(frags, 6) : 1
-  const opponentDelta = clamp(Math.round((rankGap / 220) * killWeight * 0.85), -6, 12)
+  const rawOppMax = !won && !draw ? 5 : 12
+  const rawOpponent = clamp((rankGap / 220) * killWeight * 0.85, -6, rawOppMax)
 
   // 4. Round score margin
-  const roundDelta = clamp(Math.round((myScore - oppScore) * 1.25), -5, 5)
+  const rawRound = clamp((myScore - oppScore) * 1.2, -5, 5)
+
+  // 5. Apply rank-tier scaling: gains shrink smoothly at higher ranks; losses tighten
+  const scaleTerm = (val) => {
+    if (won) return Math.round(val * gainScale)
+    return Math.round(val * (val >= 0 ? gainScale : lossScale))
+  }
+  const baseDelta = scaleTerm(rawBase)
+  const kdDelta = scaleTerm(rawKd)
+  const opponentDelta = scaleTerm(rawOpponent)
+  const roundDelta = scaleTerm(rawRound)
+
+  const minWin = Math.max(2, Math.round(7 * gainScale))
+  const maxWin = Math.max(8, Math.round(52 * gainScale))
+  const minLoss = Math.max(2, Math.round(4 * lossScale))
+  const maxLoss = Math.min(55, Math.round(42 * lossScale))
 
   let delta = baseDelta + kdDelta + opponentDelta + roundDelta
-  if (won) delta = Math.max(6, delta)
-  else if (!draw) delta = Math.min(4, delta)
-  delta = clamp(delta, -45, 60)
+  if (won) delta = clamp(delta, minWin, maxWin)
+  else if (!draw) delta = clamp(delta, -maxLoss, -minLoss)
+  else delta = clamp(delta, -Math.round(20 * lossScale), Math.round(20 * gainScale))
 
   const afterRp = Math.max(0, beforeRp + delta)
   const beforeRank = rankForRp(beforeRp)
@@ -670,11 +722,17 @@ export function calculateMatchRating({
     afterRank,
     promoted,
     demoted,
+    rankScale: {
+      gainScale,
+      lossScale
+    },
     breakdown: {
       baseDelta,
       kdDelta,
       opponentDelta,
-      roundDelta
+      roundDelta,
+      gainScale,
+      lossScale
     }
   }
 }
@@ -710,15 +768,15 @@ export function rankedRivalsFor(playerRp, teamSize = 2, excludeName = '') {
   const baseRp = Math.max(0, Math.round(Number.isFinite(playerRp) ? playerRp : DEFAULT_RP))
   const pool = RIVAL_NAMES.filter((n) => n.toLowerCase() !== String(excludeName).toLowerCase())
   const totalBots = Math.max(1, teamSize * 2 - 1)
-  // Spread opponent ranks around the player (one tougher higher-rank rival, one near-rank, etc.)
+  // Center opponent ranks fairly around the player (no artificial upward RP inflation at high tiers)
   const offsets =
-    teamSize === 1 ? [140] : [180, -40, 60, -130, 260, -90, 110]
+    teamSize === 1 ? [40] : [90, -70, 20, -90, 140, -110, 60]
   const rivals = []
   for (let i = 0; i < totalBots; i++) {
     const pickIdx = Math.floor((Math.abs(baseRp * 7 + i * 31 + Date.now()) % pool.length))
     const name = pool.splice(pickIdx, 1)[0] || `Rival ${i + 1}`
-    const jitter = Math.round(((Math.random() - 0.5) * 140))
-    const rp = Math.max(120, Math.min(3400, baseRp + (offsets[i] || 0) + jitter))
+    const jitter = Math.round(((Math.random() - 0.5) * 120))
+    const rp = Math.max(120, Math.min(3600, baseRp + (offsets[i] || 0) + jitter))
     const rank = rankForRp(rp)
     const team = i < teamSize ? 1 : 0 // First `teamSize` bots fill opposing team; rest fill player's team
     const finish = FINISHES[Math.min(FINISHES.length - 1, rank.index)].id

@@ -88,6 +88,7 @@ import {
   buildTopTenBoard,
   rankCrestSvg,
   rankForRp,
+  rankScaling,
   seasonCountdown,
   seasonPrizeForRank,
   titleById
@@ -1657,10 +1658,11 @@ export function renderRewardsModal(profile, presence = null, now = Date.now(), p
   byId('tier-ladder').innerHTML = RANK_TIERS.map((t) => {
     const reached = peak >= t.minRp
     const current = profile.rank.id === t.id
-    return `<div class="ar-tier-chip${reached ? ' is-reached' : ''}${current ? ' is-current' : ''}" style="--tier:${t.color}">
+    const rate = rankScaling(t.minRp)
+    return `<div class="ar-tier-chip${reached ? ' is-reached' : ''}${current ? ' is-current' : ''}" style="--tier:${t.color}" title="${t.name} (${t.minRp}+ RP) · ${Math.round(rate.gainScale * 100)}% RP gain / ${Math.round(rate.lossScale * 100)}% loss">
       ${rankCrestSvg(t.id, 20)}
       <b>${t.name}</b>
-      <small>${t.minRp}+ RP</small>
+      <small>${t.minRp}+ RP · ${rate.gainScale.toFixed(2)}×</small>
     </div>`
   }).join('')
 
@@ -1852,6 +1854,11 @@ function renderSettlementCard(settlement) {
       <div><span>K/D performance (${settlement.frags} K / ${settlement.deaths} D · ${settlement.kd.toFixed(2)} KD)</span><b>${sign(settlement.breakdown.kdDelta)} RP</b></div>
       <div><span>Opponent rank factor</span><b>${sign(settlement.breakdown.opponentDelta)} RP</b></div>
       <div><span>Round score margin (${settlement.myScore}–${settlement.oppScore})</span><b>${sign(settlement.breakdown.roundDelta)} RP</b></div>
+      ${
+        Number.isFinite(settlement.breakdown?.gainScale)
+          ? `<div><span>Rank tier scaling (${esc(settlement.beforeRank?.label || 'Ranked')})</span><b>${Math.round(settlement.breakdown.gainScale * 100)}% gain · ${Math.round((settlement.breakdown.lossScale ?? 1) * 100)}% loss</b></div>`
+          : ''
+      }
     </div>
     ${unlocksHtml}`
 }
