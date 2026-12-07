@@ -910,6 +910,15 @@ class ArenaGame {
       if (data.profile) this.profile = mergeServerProfile(this.profile, data.profile)
       this.refreshProfileUi()
       this.refreshHubUi()
+      if (this.pendingAfterCallsign || this.onboardingCallsign) {
+        const next = this.pendingAfterCallsign
+        this.pendingAfterCallsign = null
+        this.onboardingCallsign = false
+        this.closeAuthModal()
+        this.notice(`Callsign set to ${data.account.username}.`)
+        if (typeof next === 'function') next()
+        return
+      }
       this.setAuthError('acct-msg', `Callsign updated to ${data.account.username}.`, true)
     } catch {
       this.setAuthError('acct-msg', 'Network error updating callsign.')
@@ -1012,6 +1021,10 @@ class ArenaGame {
     byId('auth-modal').hidden = true
     this.authPromptText = ''
     this.authPendingAction = null
+    this.onboardingCallsign = false
+    const pendingCallsign = this.pendingAfterCallsign
+    this.pendingAfterCallsign = null
+    if (typeof pendingCallsign === 'function') pendingCallsign()
   }
   setAuthError(elId, message, isOk = false) {
     const el = byId(elId)
@@ -1166,6 +1179,25 @@ class ArenaGame {
         this.setAuthError('acct-msg', v.error, false)
       }
       byId('verify-code')?.focus()
+      return
+    }
+    if (data.isNew && data.account?.authProvider === 'clerk') {
+      this.refreshProfileUi()
+      this.refreshHubUi()
+      this.onboardingCallsign = true
+      this.pendingAfterCallsign = typeof pending === 'function' ? pending : null
+      this.authPendingAction = null
+      renderAccountModal(this.profile, this.auth.account, {
+        tab: 'account',
+        prompt: 'Account created! Your RP and stats were kept — confirm or customize your Arena nick below.'
+      })
+      byId('auth-modal').hidden = false
+      const nameEl = byId('acct-name')
+      if (nameEl) {
+        nameEl.focus()
+        nameEl.select()
+      }
+      this.notice(`Welcome, ${data.account.username}! You can keep or change your callsign.`)
       return
     }
     this.closeAuthModal()

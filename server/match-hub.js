@@ -922,7 +922,7 @@ export class MatchHub extends DurableObject {
       const cleaned = String(raw || '')
         .trim()
         .replace(/[^a-zA-Z0-9_-]/g, '')
-        .slice(0, 18)
+        .slice(0, 16)
       if (cleaned.length >= 3) {
         base = cleaned
         break
@@ -936,7 +936,7 @@ export class MatchHub extends DurableObject {
           .toArray()[0]
       )
     if (!taken(base)) return base
-    const stem = base.slice(0, 14)
+    const stem = base.slice(0, 12)
     for (let i = 0; i < 12; i++) {
       const suffix = String((crypto.getRandomValues(new Uint16Array(1))[0] % 9000) + 1000)
       const cand = `${stem}${suffix}`
@@ -1003,22 +1003,27 @@ export class MatchHub extends DurableObject {
       )
     } else {
       isNew = true
-      const emailPrefix = emailNorm ? emailNorm.split('@')[0] : ''
-      const username = this.pickUniqueCallsign([u.username, u.firstName, emailPrefix])
       let playerKey = ''
+      let existingGuestName = ''
       if (validPlayerKey(guestKey)) {
         const existingProfile = this.sql
-          .exec('SELECT key FROM profiles WHERE key = ?', guestKey)
+          .exec('SELECT key, name FROM profiles WHERE key = ?', guestKey)
           .toArray()[0]
         const alreadyOwned = this.sql
           .exec('SELECT id FROM accounts WHERE player_key = ?', guestKey)
           .toArray()[0]
         if (existingProfile && !alreadyOwned) {
           playerKey = guestKey
-          this.sql.exec('UPDATE profiles SET name = ?, updated_at = ? WHERE key = ?', username, now, playerKey)
+          existingGuestName = existingProfile.name || ''
         }
       }
-      if (!playerKey) {
+      const emailPrefix = emailNorm ? emailNorm.split('@')[0] : ''
+      const username = this.pickUniqueCallsign([existingGuestName, u.username, u.firstName, emailPrefix])
+      if (playerKey) {
+        if (username !== existingGuestName) {
+          this.sql.exec('UPDATE profiles SET name = ?, updated_at = ? WHERE key = ?', username, now, playerKey)
+        }
+      } else {
         playerKey = randomHex(16)
         this.ensureProfile(playerKey, username)
       }

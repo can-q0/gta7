@@ -392,13 +392,13 @@ test('MatchHub verifies Clerk RS256 JWT via JWKS, migrates guest profile, unlock
   assert.equal(cfg.publishableKey, publishableKey)
   assert.equal(cfg.frontendApi, frontendApi)
 
-  // 2. Seed a guest profile to verify migration into Clerk account
+  // 2. Seed a guest profile to verify migration into Clerk account (keeps key, RP & guest nick!)
   const guestKey = '99998888777766665555444433332222'
   await fetch(`${base}/api/hub/status?key=${guestKey}`)
   await fetch(`${base}/api/hub/profile`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key: guestKey, name: 'GuestBeforeClerk' })
+    body: JSON.stringify({ key: guestKey, name: 'GuestHero' })
   })
 
   // 3. Expired tokens are rejected with 401
@@ -431,7 +431,8 @@ test('MatchHub verifies Clerk RS256 JWT via JWKS, migrates guest profile, unlock
   assert.equal(synced.ok, true)
   assert.equal(synced.isNew, true)
   assert.equal(synced.account.authProvider, 'clerk')
-  assert.equal(synced.account.username, 'ApexClerk')
+  assert.equal(synced.account.username, 'GuestHero')
+  assert.equal(synced.profile.name, 'GuestHero')
   assert.equal(synced.account.email, 'can@portcalder.gg')
   assert.equal(synced.account.emailVerified, true)
   assert.equal(synced.account.playerKey, guestKey)
