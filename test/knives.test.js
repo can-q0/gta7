@@ -236,15 +236,25 @@ test('Quick slash, heavy stab, head hits, and instant-kill backstabs apply exact
   assert.ok(wallEvt.surface, 'wall slash reports surface hit for metallic sparks')
   assert.equal(b.hp, 100)
 
-  // Heavy Backstab on open lane -> instant elimination (150 dmg vs 100 HP)
+  // Quick slash connects cleanly at ~3.1m with generous horizontal sweep arc
+  b.hp = 100
+  Object.assign(a, { x: -12, y: 0, z: 10, yaw: 0.16, pitch: 0 })
+  Object.assign(b, { x: -12, y: 0, z: 6.9, yaw: Math.PI, pitch: 0 })
+  const tLongSlash = tWall + KNIFE_STATS.slashDelay + 50
+  applyInput(s, a, { ...idle, round: s.round, gun: KNIFE_SLOT, fire: true, yaw: 0.16, pitch: -0.06 }, tLongSlash, events)
+  const longSlashEvt = events[events.length - 1]
+  assert.equal(longSlashEvt.hit, b.id, 'quick slash connects cleanly at 3.1m across sweep arc')
+  assert.equal(b.hp, 100 - KNIFE_STATS.slashDamage)
+
+  // Heavy Backstab on open lane at extended lunge range (~3.4m) -> instant elimination (150 dmg vs 100 HP)
   Object.assign(a, { x: -12, y: 0, z: 10, yaw: 0, pitch: 0 })
-  Object.assign(b, { x: -12, y: 0, z: 8.4, yaw: 0, pitch: 0, hp: 100 })
-  const tBackHeavy = tWall + KNIFE_STATS.slashDelay + 50
-  applyInput(s, a, { ...idle, round: s.round, gun: KNIFE_SLOT, focus: true, pitch: -0.15 }, tBackHeavy, events)
+  Object.assign(b, { x: -12, y: 0, z: 6.6, yaw: 0, pitch: 0, hp: 100 })
+  const tBackHeavy = tLongSlash + KNIFE_STATS.slashDelay + 50
+  applyInput(s, a, { ...idle, round: s.round, gun: KNIFE_SLOT, focus: true, pitch: -0.08 }, tBackHeavy, events)
   const killEvt = events[events.length - 1]
   assert.equal(killEvt.heavy, true)
   assert.equal(killEvt.backstab, true)
-  assert.equal(killEvt.out, true, 'heavy backstab eliminates full-HP opponent in one strike')
+  assert.equal(killEvt.out, true, 'heavy backstab eliminates full-HP opponent at extended 3.4m lunge reach')
   assert.equal(b.hp, 0)
   assert.equal(a.frags, 1)
 })

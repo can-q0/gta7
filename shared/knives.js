@@ -27,8 +27,8 @@ export const KNIFE_STATS = Object.freeze({
   heavyBackDamage: 150,
   slashDelay: 420,
   heavyDelay: 760,
-  slashRange: 2.35,
-  heavyRange: 2.55,
+  slashRange: 3.45,
+  heavyRange: 3.85,
   pace: 1.22,
   drawMs: 260
 })

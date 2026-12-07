@@ -483,7 +483,7 @@ export function weaponMetrics(g) {
       {
         id: 'range',
         label: 'Reach',
-        score: 22,
+        score: 38,
         text: `${KNIFE_STATS.slashRange.toFixed(1)}–${KNIFE_STATS.heavyRange.toFixed(1)}m`
       },
       {
@@ -2024,21 +2024,29 @@ function meleeAttack(s, p, cmd, now, events, heavy = false) {
   const range = heavy ? KNIFE_STATS.heavyRange : KNIFE_STATS.slashRange
   const eye = [p.x, p.y + eyeHeight(p), p.z]
   const centerDir = lookVector(p.yaw, p.pitch)
-  // Primary center ray + tight melee sweep cone (every ray respects solid walls!)
+  // Primary center ray + wide 9-ray melee sweep cone (every ray strictly respects solid walls!)
   const sweepOffsets = heavy
     ? [
         [0, 0],
-        [0, -0.06],
-        [-0.08, 0],
-        [0.08, 0],
-        [0, 0.05]
+        [-0.11, 0],
+        [0.11, 0],
+        [-0.2, -0.02],
+        [0.2, -0.02],
+        [0, -0.13],
+        [0, 0.1],
+        [-0.1, -0.1],
+        [0.1, -0.1]
       ]
     : [
         [0, 0],
-        [-0.12, -0.02],
-        [0.12, -0.02],
-        [-0.06, -0.07],
-        [0.06, 0.05]
+        [-0.14, 0],
+        [0.14, 0],
+        [-0.26, -0.02],
+        [0.26, -0.02],
+        [0, -0.14],
+        [0, 0.11],
+        [-0.14, -0.11],
+        [0.14, -0.11]
       ]
   const allowFriendly = !!s.rules?.friendlyFire
   let hit = null
