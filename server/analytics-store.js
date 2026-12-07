@@ -1,5 +1,6 @@
 import { guns } from '../shared/arena.js'
 import { RANK_TIERS, rankForRp, sanitizeLoadout, unlockedRewards } from '../shared/ranking.js'
+import { normalizeKnifeGrants, sanitizeUnlockedKnife, unlockedKnives } from '../shared/knives.js'
 import {
   ALLOWED_EVENTS,
   CHURN_SIGNALS_CATALOG,
@@ -1897,6 +1898,22 @@ export class AnalyticsStore {
     const spendVals = succeededTxs.map((t) => (t.net_cents ?? t.gross_cents ?? 0) / 100)
     const lifetimeSpend = round2(spendVals.reduce((s, v) => s + v, 0))
     const activeSub = subscriptions.find((s) => s.status === 'active') || null
+    const isPremium = Boolean(row?.is_premium) || rollup?.tierStatus === 'premium' || Boolean(activeSub)
+    const grantedKnives = normalizeKnifeGrants(row?.granted_knives)
+    const knifeCtx = {
+      matches: totalMatches,
+      wins: row?.wins || 0,
+      losses: row?.losses || 0,
+      draws: row?.draws || 0,
+      peakRp,
+      rp,
+      isPremium,
+      grantedKnives
+    }
+    const fullLoadout = {
+      ...loadout,
+      knife: sanitizeUnlockedKnife(row?.knife, knifeCtx)
+    }
 
     return {
       // Domain 1: All 20 Player Information fields
@@ -1924,7 +1941,7 @@ export class AnalyticsStore {
         browser: rollup?.browser || 'Unknown',
         gameVersion: rollup?.gameVersion || GAME_VERSION,
         accountStatus: rollup?.accountStatus || 'active',
-        tierStatus: rollup?.tierStatus || 'free',
+        tierStatus: isPremium ? 'premium' : rollup?.tierStatus || 'free',
         online: false
       },
       // Backward-compatible profile & summary
@@ -1946,7 +1963,10 @@ export class AnalyticsStore {
         deaths: row?.deaths || 0,
         kd: round2((row?.frags || 0) / Math.max(1, row?.deaths || 0)),
         matches: totalMatches,
-        loadout,
+        isPremium,
+        grantedKnives,
+        unlockedKnives: unlockedKnives(knifeCtx),
+        loadout: fullLoadout,
         unlocked: unlockedRewards(peakRp),
         updatedAt: row?.updated_at || now
       },

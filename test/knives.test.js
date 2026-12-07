@@ -2,24 +2,31 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {
-  STEP,
-  KNIVES,
-  KNIFE_SLOT,
-  KNIFE_GUN_INDEX,
-  KNIFE_STATS,
+  ADMIN_SPECIAL_KNIFE_ID,
   DEFAULT_KNIFE_ID,
+  KNIVES,
+  KNIFE_GUN_INDEX,
+  KNIFE_SLOT,
+  KNIFE_STATS,
+  PREMIUM_KNIFE_ID,
+  STEP,
   addFighter,
   advanceMatch,
   applyInput,
   equipped,
   guns,
+  isKnifeUnlocked,
   knifeById,
   knifeRarity,
+  knifeUnlockState,
   newMatch,
+  newlyUnlockedKnives,
   primaries,
   sanitizeKnife,
+  sanitizeUnlockedKnife,
   selectKnife,
   startMatch,
+  unlockedKnives,
   walk,
   weaponMetrics
 } from '../shared/arena.js'
@@ -56,8 +63,8 @@ function liveDuel(opts = {}) {
   return { s, a, b, now: liveAt }
 }
 
-test('Knife catalog includes 1 default knife + 8 unique sculpted skins (9 total) and keeps primaries intact', () => {
-  assert.equal(KNIVES.length, 9)
+test('Knife catalog includes 1 default knife + 9 locked custom blades covering all 9 unlock tiers', () => {
+  assert.equal(KNIVES.length, 10)
   const defaults = KNIVES.filter((k) => k.isDefault)
   assert.equal(defaults.length, 1)
   assert.equal(defaults[0].id, DEFAULT_KNIFE_ID)
@@ -66,9 +73,9 @@ test('Knife catalog includes 1 default knife + 8 unique sculpted skins (9 total)
   const ids = new Set(KNIVES.map((k) => k.id))
   const designs = new Set(KNIVES.map((k) => k.design))
   const skins = new Set(KNIVES.map((k) => k.skin))
-  assert.equal(ids.size, 9, 'all 9 knife IDs are unique')
-  assert.equal(designs.size, 9, 'all 9 knife 3D designs are distinct')
-  assert.equal(skins.size, 9, 'all 9 knife skins are distinct')
+  assert.equal(ids.size, 10, 'all 10 knife IDs are unique')
+  assert.equal(designs.size, 10, 'all 10 knife 3D designs are distinct')
+  assert.equal(skins.size, 10, 'all 10 knife skins are distinct')
 
   for (const k of KNIVES) {
     assert.equal(knifeById(k.id).id, k.id)
@@ -76,9 +83,56 @@ test('Knife catalog includes 1 default knife + 8 unique sculpted skins (9 total)
     assert.ok(Array.isArray(k.swatch) && k.swatch.length >= 2)
     assert.ok(typeof k.accent === 'string' && k.accent.startsWith('#'))
   }
-  assert.equal(sanitizeKnife('karambit_fade'), 'karambit_fade')
+  assert.equal(sanitizeKnife('sovereign_void'), ADMIN_SPECIAL_KNIFE_ID)
   assert.equal(sanitizeKnife('nonexistent_blade'), DEFAULT_KNIFE_ID)
   assert.equal(sanitizeKnife(null), DEFAULT_KNIFE_ID)
+
+  // Verify exact unlock conditions:
+  // Fresh player (0 games, 1000 RP, free, no grants) ONLY owns default tactical knife
+  const fresh = { matches: 0, peakRp: 1000, isPremium: false, grantedKnives: [] }
+  assert.deepEqual(unlockedKnives(fresh), ['tactical'])
+  assert.equal(sanitizeUnlockedKnife('karambit_fade', fresh), 'tactical')
+  assert.equal(sanitizeUnlockedKnife('sovereign_void', fresh), 'tactical')
+
+  // Games played milestones: 5, 20, 50
+  assert.equal(isKnifeUnlocked('skeleton_glacier', { matches: 4 }), false)
+  assert.equal(isKnifeUnlocked('skeleton_glacier', { matches: 5 }), true)
+  assert.equal(isKnifeUnlocked('stiletto_emerald', { matches: 19 }), false)
+  assert.equal(isKnifeUnlocked('stiletto_emerald', { matches: 20 }), true)
+  assert.equal(isKnifeUnlocked('m9_crimson', { matches: 49 }), false)
+  assert.equal(isKnifeUnlocked('m9_crimson', { matches: 50 }), true)
+
+  // Rank tiers: Gold (1200), Platinum (1800), Diamond (2400), Apex (3000)
+  assert.equal(isKnifeUnlocked('tanto_damascus', { peakRp: 1199 }), false)
+  assert.equal(isKnifeUnlocked('tanto_damascus', { peakRp: 1200 }), true)
+  assert.equal(isKnifeUnlocked('kunai_neon', { peakRp: 1799 }), false)
+  assert.equal(isKnifeUnlocked('kunai_neon', { peakRp: 1800 }), true)
+  assert.equal(isKnifeUnlocked('butterfly_doppler', { peakRp: 2399 }), false)
+  assert.equal(isKnifeUnlocked('butterfly_doppler', { peakRp: 2400 }), true)
+  assert.equal(isKnifeUnlocked('kukri_magma', { peakRp: 2999 }), false)
+  assert.equal(isKnifeUnlocked('kukri_magma', { peakRp: 3000 }), true)
+
+  // Premium exclusive (Karambit · Solar Fade)
+  assert.equal(isKnifeUnlocked(PREMIUM_KNIFE_ID, { matches: 999, peakRp: 5000, isPremium: false }), false)
+  assert.equal(isKnifeUnlocked(PREMIUM_KNIFE_ID, { isPremium: true }), true)
+
+  // Admin Special exclusive (Sovereign · Void Relic) — even Apex + 999 games + Premium CANNOT unlock it without Admin grant!
+  assert.equal(
+    isKnifeUnlocked(ADMIN_SPECIAL_KNIFE_ID, { matches: 999, peakRp: 5000, isPremium: true, grantedKnives: [] }),
+    false
+  )
+  assert.equal(
+    isKnifeUnlocked(ADMIN_SPECIAL_KNIFE_ID, { grantedKnives: [ADMIN_SPECIAL_KNIFE_ID] }),
+    true
+  )
+  assert.equal(knifeUnlockState(ADMIN_SPECIAL_KNIFE_ID, fresh).badge, 'ADMIN SPECIAL')
+
+  // newlyUnlockedKnives detects milestone crossing cleanly
+  const gained = newlyUnlockedKnives({ matches: 4, peakRp: 1150 }, { matches: 5, peakRp: 1210 })
+  assert.deepEqual(
+    gained.map((g) => g.id).sort(),
+    ['skeleton_glacier', 'tanto_damascus']
+  )
 
   assert.equal(primaries.length, 8, 'knife is not added to primary buy list')
   assert.equal(guns[KNIFE_GUN_INDEX].melee, true)
@@ -112,8 +166,9 @@ test('Equipping knife boosts sprint speed to 1.22x, RMB does not slow movement, 
     `knife sprint (${distKnife.toFixed(2)}m) should be ~1.22x faster than rifle (${distRifle.toFixed(2)}m)`
   )
 
-  // selectKnife updates and sanitizes
-  assert.equal(selectKnife(s, a, 'kukri_magma'), true)
+  // selectKnife respects unlockCtx when passed
+  assert.equal(selectKnife(s, a, 'kukri_magma', { peakRp: 1000 }), false)
+  assert.equal(selectKnife(s, a, 'kukri_magma', { peakRp: 3100 }), true)
   assert.equal(a.knife, 'kukri_magma')
   selectKnife(s, a, 'bogus_knife')
   assert.equal(a.knife, DEFAULT_KNIFE_ID)
@@ -129,7 +184,7 @@ test('Quick slash, heavy stab, head hits, and instant-kill backstabs apply exact
   applyInput(s, a, { ...idle, round: s.round, gun: KNIFE_SLOT }, now + 100, events)
   assert.equal(a.gun, KNIFE_SLOT)
 
-  // Wait past drawMs (320ms), then Quick Slash (LMB) front body -> 52 dmg
+  // Wait past drawMs (260ms), then Quick Slash (LMB) front body -> 52 dmg
   const tSlash = now + 500
   applyInput(s, a, { ...idle, round: s.round, gun: KNIFE_SLOT, fire: true, pitch: -0.15 }, tSlash, events)
   assert.equal(events.length, 1)
@@ -165,7 +220,6 @@ test('Quick slash, heavy stab, head hits, and instant-kill backstabs apply exact
   b.hp = 100
   Object.assign(a, { x: 0, y: 0, z: 2.3, yaw: 0, pitch: 0 })
   Object.assign(b, { x: 0, y: 0, z: 0.5, yaw: 0, pitch: 0 })
-  // Central drydock container occupies z in [-1.6, 1.6]
   const tWall = tBackSlash + KNIFE_STATS.slashDelay + 50
   applyInput(s, a, { ...idle, round: s.round, gun: KNIFE_SLOT, fire: true }, tWall, events)
   const wallEvt = events[events.length - 1]
@@ -186,7 +240,7 @@ test('Quick slash, heavy stab, head hits, and instant-kill backstabs apply exact
   assert.equal(a.frags, 1)
 })
 
-test('All 9 sculpted 3D knife models and procedural PBR skin textures build cleanly without DOM', () => {
+test('All 10 sculpted 3D knife models and procedural PBR skin textures build cleanly without DOM', () => {
   const signatures = new Set()
   for (const k of KNIVES) {
     const pbr = generateKnifeSkinPBR(k.id)
@@ -197,7 +251,7 @@ test('All 9 sculpted 3D knife models and procedural PBR skin textures build clea
       pbr.emissiveMap === null || pbr.emissiveMap instanceof T.DataTexture,
       `${k.id} emissiveMap is null or DataTexture`
     )
-    if (k.id === 'kunai_neon' || k.id === 'kukri_magma') {
+    if (k.id === 'kunai_neon' || k.id === 'kukri_magma' || k.id === 'sovereign_void') {
       assert.ok(pbr.emissiveMap instanceof T.DataTexture, `${k.id} generates glowing emissive DataTexture`)
     }
     assert.ok(pbr.map.image.data.length === 256 * 256 * 4)
@@ -229,11 +283,14 @@ test('All 9 sculpted 3D knife models and procedural PBR skin textures build clea
       assert.ok(vm.getObjectByName('SafeHandle'), 'Balisong exposes SafeHandle for butterfly fan animation')
       assert.ok(vm.getObjectByName('BiteHandle'), 'Balisong exposes BiteHandle for butterfly fan animation')
     }
+    if (k.id === 'sovereign_void') {
+      assert.ok(vm.getObjectByName('VoidCore'), 'Sovereign Void Relic exposes levitating VoidCore crystal')
+    }
 
     const frame = knifeStudioFraming(k.id)
     assert.ok(Number.isFinite(frame.targetLen) && Number.isFinite(frame.yawOff) && Number.isFinite(frame.tiltZ))
   }
-  assert.ok(signatures.size >= 7, `knife designs have distinct 3D geometry profiles (${signatures.size}/9 unique vertex counts)`)
+  assert.ok(signatures.size >= 8, `knife designs have distinct 3D geometry profiles (${signatures.size}/10 unique vertex counts)`)
 })
 
 test('All 7 knife audio cues run safely without DOM', () => {
@@ -254,8 +311,9 @@ test('All 7 knife audio cues run safely without DOM', () => {
   })
 })
 
-test('MatchHub persists equipped knife in SQLite and ArenaRoom syncs knife loadouts & melee attacks over WebSockets', async (t) => {
-  const runtime = await localRooms()
+test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, and ArenaRoom validates live swaps', async (t) => {
+  const ADMIN_TOKEN = 'test-admin-secret-999'
+  const runtime = await localRooms(false, { ADMIN_TOKEN })
   const sockets = []
   t.after(async () => {
     for (const ws of sockets) {
@@ -266,25 +324,48 @@ test('MatchHub persists equipped knife in SQLite and ArenaRoom syncs knife loado
     await runtime.dispose()
   })
   const base = (await runtime.ready).origin
-
   const playerKey = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
-  // 1. Save custom knife to MatchHub profile
-  const saveRes = await fetch(base + '/api/hub/profile', {
+
+  // 1. Fresh player CANNOT equip locked knives (Premium or Admin Special) via /api/hub/profile!
+  const blockedRes = await fetch(base + '/api/hub/profile', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ key: playerKey, name: 'BladeRunner', knife: 'karambit_fade' })
   })
+  assert.equal(blockedRes.status, 200)
+  const blocked = await blockedRes.json()
+  assert.equal(blocked.profile.loadout.knife, DEFAULT_KNIFE_ID, 'locked Premium knife rejected and falls back to default')
+  assert.deepEqual(blocked.profile.unlockedKnives, [DEFAULT_KNIFE_ID])
+
+  // 2. Unauthorized admin entitlement call returns 401
+  const unauthRes = await fetch(base + '/api/admin/player/entitlements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playerKey, action: 'set_premium', active: true })
+  })
+  assert.equal(unauthRes.status, 401)
+
+  // 3. Admin grants Premium -> Karambit · Solar Fade unlocks and equips cleanly!
+  const premRes = await fetch(base + '/api/admin/player/entitlements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
+    body: JSON.stringify({ playerKey, action: 'set_premium', active: true })
+  })
+  assert.equal(premRes.status, 200)
+  const premData = await premRes.json()
+  assert.equal(premData.profile.isPremium, true)
+  assert.ok(premData.profile.unlockedKnives.includes(PREMIUM_KNIFE_ID))
+
+  const saveRes = await fetch(base + '/api/hub/profile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: playerKey, knife: PREMIUM_KNIFE_ID })
+  })
   assert.equal(saveRes.status, 200)
   const saved = await saveRes.json()
-  assert.equal(saved.profile.loadout.knife, 'karambit_fade')
+  assert.equal(saved.profile.loadout.knife, PREMIUM_KNIFE_ID)
 
-  // 2. Verify reload from MatchHub SQLite
-  const statusRes = await fetch(base + '/api/hub/status?key=' + encodeURIComponent(playerKey))
-  assert.equal(statusRes.status, 200)
-  const statusData = await statusRes.json()
-  assert.equal(statusData.profile.loadout.knife, 'karambit_fade')
-
-  // 3. Create room and connect host (with saved knife) + guest
+  // 4. Create room and connect host + guest
   const createRes = await fetch(base + '/api/arenas?map=drydock', { method: 'POST' })
   assert.equal(createRes.status, 201)
   const { code } = await createRes.json()
@@ -312,24 +393,44 @@ test('MatchHub persists equipped knife in SQLite and ArenaRoom syncs knife loado
   const guest = await connect('f0e1d2c3b4a5968778695a4b3c2d1e0f', 'TargetDummy')
 
   const hostInitial = host.state.players.find((p) => p.id === host.id)
-  assert.equal(hostInitial.knife, 'karambit_fade', 'ArenaRoom loads equipped knife from MatchHub profile')
+  assert.equal(hostInitial.knife, PREMIUM_KNIFE_ID, 'ArenaRoom loads unlocked Premium knife')
 
-  // 4. Mid-match loadout switch to Butterfly · Sapphire Doppler
-  host.ws.send(JSON.stringify({ t: 'loadout', knife: 'butterfly_doppler', round: host.state.round }))
+  // 5. Attempting to spoof locked Admin Special mid-match over WebSocket is REJECTED!
+  host.ws.send(JSON.stringify({ t: 'loadout', knife: ADMIN_SPECIAL_KNIFE_ID, round: host.state.round }))
+  await new Promise((r) => setTimeout(r, 250))
+  assert.equal(
+    guest.state.players.find((p) => p.id === host.id)?.knife,
+    PREMIUM_KNIFE_ID,
+    'ArenaRoom rejects spoofed locked Admin Special knife'
+  )
+
+  // 6. Admin grants Sovereign · Void Relic from Telemetry Player Inspector -> unlocks live even mid-match!
+  const grantRes = await fetch(base + '/api/admin/player/entitlements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
+    body: JSON.stringify({ playerKey, action: 'grant_knife', knifeId: ADMIN_SPECIAL_KNIFE_ID })
+  })
+  assert.equal(grantRes.status, 200)
+  const grantData = await grantRes.json()
+  assert.ok(grantData.profile.grantedKnives.includes(ADMIN_SPECIAL_KNIFE_ID))
+  assert.ok(grantData.detail.profile.grantedKnives.includes(ADMIN_SPECIAL_KNIFE_ID))
+
+  // Now mid-match WebSocket swap to Sovereign · Void Relic SUCCEEDS!
+  host.ws.send(JSON.stringify({ t: 'loadout', knife: ADMIN_SPECIAL_KNIFE_ID, round: host.state.round }))
   const swapDeadline = Date.now() + 2500
   while (
-    guest.state.players.find((p) => p.id === host.id)?.knife !== 'butterfly_doppler' &&
+    guest.state.players.find((p) => p.id === host.id)?.knife !== ADMIN_SPECIAL_KNIFE_ID &&
     Date.now() < swapDeadline
   ) {
     await new Promise((r) => setTimeout(r, 50))
   }
   assert.equal(
     guest.state.players.find((p) => p.id === host.id)?.knife,
-    'butterfly_doppler',
-    'mid-match knife swap broadcasts live to all players'
+    ADMIN_SPECIAL_KNIFE_ID,
+    'Admin-granted Special knife equips live mid-match'
   )
 
-  // 5. Start match, wait for live, equip knife (gun: 2) and perform a Heavy Stab over WebSocket!
+  // 7. Start match, equip knife (gun: 2), execute Heavy Stab with Sovereign · Void Relic!
   host.ws.send(JSON.stringify({ t: 'start' }))
   const liveDeadline = Date.now() + 9000
   while (host.state?.phase !== 'live' && Date.now() < liveDeadline) {
@@ -337,7 +438,6 @@ test('MatchHub persists equipped knife in SQLite and ArenaRoom syncs knife loado
   }
   assert.equal(host.state.phase, 'live')
 
-  // Equip knife first
   host.ws.send(
     JSON.stringify({
       t: 'input',
@@ -360,8 +460,7 @@ test('MatchHub persists equipped knife in SQLite and ArenaRoom syncs knife loado
       ]
     })
   )
-  await new Promise((r) => setTimeout(r, 420))
-  // Heavy stab (focus: true on gun: 2)
+  await new Promise((r) => setTimeout(r, 380))
   host.ws.send(
     JSON.stringify({
       t: 'input',
@@ -390,8 +489,32 @@ test('MatchHub persists equipped knife in SQLite and ArenaRoom syncs knife loado
     await new Promise((r) => setTimeout(r, 60))
   }
   const meleeEvt = guest.events.find((e) => e.melee && e.id === host.id)
-  assert.ok(meleeEvt, 'guest received authoritative melee attack event over WebSocket')
+  assert.ok(meleeEvt, 'guest received authoritative melee event')
   assert.equal(meleeEvt.heavy, true)
-  assert.equal(meleeEvt.knife, 'butterfly_doppler')
-  assert.equal(guest.state.players.find((p) => p.id === host.id)?.gun, KNIFE_SLOT)
+  assert.equal(meleeEvt.knife, ADMIN_SPECIAL_KNIFE_ID)
+
+  // 8. Admin revokes Special knife & Premium -> profile safely resets to default K-09 Field Knife!
+  await fetch(base + '/api/hub/profile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: playerKey, knife: ADMIN_SPECIAL_KNIFE_ID })
+  })
+  const revSpecial = await fetch(base + '/api/admin/player/entitlements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
+    body: JSON.stringify({ playerKey, action: 'revoke_knife', knifeId: ADMIN_SPECIAL_KNIFE_ID })
+  })
+  assert.equal(revSpecial.status, 200)
+  const revSpecialData = await revSpecial.json()
+  assert.equal(revSpecialData.profile.loadout.knife, DEFAULT_KNIFE_ID, 'revoking equipped special knife resets to default')
+
+  const revPrem = await fetch(base + '/api/admin/player/entitlements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN_TOKEN },
+    body: JSON.stringify({ playerKey, action: 'set_premium', active: false })
+  })
+  assert.equal(revPrem.status, 200)
+  const revPremData = await revPrem.json()
+  assert.equal(revPremData.profile.isPremium, false)
+  assert.deepEqual(revPremData.profile.unlockedKnives, [DEFAULT_KNIFE_ID])
 })

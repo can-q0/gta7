@@ -23,7 +23,17 @@ import { AnalyticsStore } from './analytics-store.js'
 import { emailConfig, sendPasswordResetEmail, sendVerificationEmail } from './email.js'
 import { clerkConfig, verifyClerkToken } from './clerk.js'
 import { calculateCreatorPayout, validateCreatorSubmission } from '../shared/creator-program.js'
-import { DEFAULT_KNIFE_ID, sanitizeKnife } from '../shared/knives.js'
+import {
+  ADMIN_SPECIAL_KNIFE_ID,
+  DEFAULT_KNIFE_ID,
+  isKnifeUnlocked,
+  knifeById,
+  newlyUnlockedKnives,
+  normalizeKnifeGrants,
+  sanitizeKnife,
+  sanitizeUnlockedKnife,
+  unlockedKnives
+} from '../shared/knives.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
@@ -113,12 +123,24 @@ function defaultNameFor(key) {
   return crewNames[h % crewNames.length]
 }
 
-function hydrateProfile(row) {
+function hydrateProfile(row, isPremiumExternal = false) {
   const rank = rankForRp(row.rp)
   const peakRank = rankForRp(row.peak_rp)
+  const grantedKnives = normalizeKnifeGrants(row.granted_knives)
+  const isPremium = Boolean(row.is_premium || isPremiumExternal)
+  const knifeCtx = {
+    matches: row.matches,
+    wins: row.wins,
+    losses: row.losses,
+    draws: row.draws,
+    peakRp: row.peak_rp,
+    rp: row.rp,
+    isPremium,
+    grantedKnives
+  }
   const loadout = {
     ...sanitizeLoadout({ finish: row.finish, reticle: row.reticle, title: row.title }, row.peak_rp),
-    knife: sanitizeKnife(row.knife)
+    knife: sanitizeUnlockedKnife(row.knife, knifeCtx)
   }
   const kd = row.frags / Math.max(1, row.deaths)
   return {
@@ -135,6 +157,9 @@ function hydrateProfile(row) {
     deaths: row.deaths,
     matches: row.matches,
     kd: Number(kd.toFixed(2)),
+    isPremium,
+    grantedKnives,
+    unlockedKnives: unlockedKnives(knifeCtx),
     loadout,
     unlocked: unlockedRewards(row.peak_rp)
   }
@@ -160,6 +185,8 @@ export class MatchHub extends DurableObject {
         reticle TEXT NOT NULL DEFAULT 'cross',
         title TEXT NOT NULL DEFAULT 'contender',
         knife TEXT NOT NULL DEFAULT 'tactical',
+        granted_knives TEXT NOT NULL DEFAULT '[]',
+        is_premium INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS history (
@@ -272,6 +299,12 @@ export class MatchHub extends DurableObject {
     } catch {}
     try {
       this.sql.exec("ALTER TABLE profiles ADD COLUMN knife TEXT NOT NULL DEFAULT 'tactical'")
+    } catch {}
+    try {
+      this.sql.exec("ALTER TABLE profiles ADD COLUMN granted_knives TEXT NOT NULL DEFAULT '[]'")
+    } catch {}
+    try {
+      this.sql.exec('ALTER TABLE profiles ADD COLUMN is_premium INTEGER NOT NULL DEFAULT 0')
     } catch {}
     this.analytics = new AnalyticsStore(this.sql)
     this.clients = new Map()
@@ -434,17 +467,42 @@ export class MatchHub extends DurableObject {
       .toArray()
   }
 
+  isPlayerPremium(key, row = null) {
+    if (row?.is_premium) return true
+    if (!validPlayerKey(key)) return false
+    try {
+      const meta = this.sql
+        .exec('SELECT tier_status FROM analytics_player_meta WHERE player_key = ?', key)
+        .toArray()[0]
+      if (meta?.tier_status === 'premium') return true
+      const activeSub = this.sql
+        .exec(
+          "SELECT id FROM analytics_subscriptions WHERE player_key = ? AND status = 'active' LIMIT 1",
+          key
+        )
+        .toArray()[0]
+      return Boolean(activeSub)
+    } catch {
+      return false
+    }
+  }
+
+  hydrateRow(row) {
+    if (!row) return null
+    return hydrateProfile(row, this.isPlayerPremium(row.key, row))
+  }
+
   ensureProfile(key, preferredName = '') {
     if (!validPlayerKey(key)) return null
     const existing = this.sql
       .exec('SELECT * FROM profiles WHERE key = ?', key)
       .toArray()[0]
-    if (existing) return hydrateProfile(existing)
+    if (existing) return this.hydrateRow(existing)
     const now = Date.now()
     const name = sanitizeCallsign(preferredName, defaultNameFor(key))
     this.sql.exec(
-      `INSERT INTO profiles(key, name, rp, peak_rp, wins, losses, draws, frags, deaths, matches, finish, reticle, title, knife, updated_at)
-       VALUES(?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 'steel', 'cross', 'contender', ?, ?)`,
+      `INSERT INTO profiles(key, name, rp, peak_rp, wins, losses, draws, frags, deaths, matches, finish, reticle, title, knife, granted_knives, is_premium, updated_at)
+       VALUES(?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 'steel', 'cross', 'contender', ?, '[]', 0, ?)`,
       key,
       name,
       DEFAULT_RP,
@@ -452,7 +510,7 @@ export class MatchHub extends DurableObject {
       DEFAULT_KNIFE_ID,
       now
     )
-    return hydrateProfile(this.sql.exec('SELECT * FROM profiles WHERE key = ?', key).one())
+    return this.hydrateRow(this.sql.exec('SELECT * FROM profiles WHERE key = ?', key).one())
   }
 
   getProfile(key, preferredName = '') {
@@ -481,6 +539,10 @@ export class MatchHub extends DurableObject {
     if (!current) return null
     // Authenticated account usernames are managed by the account record, not free-form callsign edits
     const name = !owner && patch.name ? sanitizeCallsign(patch.name, current.name) : current.name
+    const requestedKnife = patch.knife != null ? sanitizeKnife(patch.knife) : current.loadout.knife
+    const nextKnife = isKnifeUnlocked(requestedKnife, current)
+      ? requestedKnife
+      : sanitizeUnlockedKnife(current.loadout.knife, current)
     const loadout = {
       ...sanitizeLoadout(
         {
@@ -490,7 +552,7 @@ export class MatchHub extends DurableObject {
         },
         current.peakRp
       ),
-      knife: sanitizeKnife(patch.knife ?? current.loadout.knife)
+      knife: nextKnife
     }
     const now = Date.now()
     this.sql.exec(
@@ -1468,7 +1530,6 @@ export class MatchHub extends DurableObject {
     })
     const prevPeak = profile.peakRp
     const nextPeak = Math.max(prevPeak, result.afterRp)
-    const newUnlocks = newlyUnlockedRewards(prevPeak, nextPeak)
     const now = Date.now()
     this.sql.exec(
       `UPDATE profiles
@@ -1509,6 +1570,10 @@ export class MatchHub extends DurableObject {
       }
     }
     const updatedProfile = this.ensureProfile(key)
+    const newUnlocks = [
+      ...newlyUnlockedRewards(prevPeak, nextPeak),
+      ...newlyUnlockedKnives(profile, updatedProfile)
+    ]
     const prevRank = rankForRp(result.beforeRp)
     const nextRank = rankForRp(result.afterRp)
     this.analytics.recordServerEvent(
@@ -1964,8 +2029,49 @@ export class MatchHub extends DurableObject {
     return this.analytics.ingestBatch(payload, geo)
   }
 
+  pushProfileToPlayer(key) {
+    if (!validPlayerKey(key)) return
+    const profile = this.ensureProfile(key)
+    if (!profile) return
+    const summary = this.presenceSummary()
+    const history = this.getHistory(key, 8)
+    const seasonResults = this.getPlayerSeasonResults(key, 6)
+    for (const [ws, info] of this.clients) {
+      if (info.key === key && ws.readyState === 1) {
+        this.send(ws, { t: 'presence', ...summary, profile, history, seasonResults })
+      }
+    }
+  }
+
   recordMatchTelemetry(info) {
-    return this.analytics.recordServerMatch(info)
+    const out = this.analytics.recordServerMatch(info)
+    if (info && info.mode !== 'competitive' && Array.isArray(info.players)) {
+      const now = Date.now()
+      for (const p of info.players) {
+        if (p.isBot || !validPlayerKey(p.key)) continue
+        const before = this.ensureProfile(p.key, p.name)
+        if (!before) continue
+        this.sql.exec(
+          'UPDATE profiles SET matches = matches + 1, updated_at = ? WHERE key = ?',
+          now,
+          p.key
+        )
+        const after = this.ensureProfile(p.key, p.name)
+        for (const u of newlyUnlockedKnives(before, after)) {
+          this.analytics.recordServerEvent(
+            'cosmetic_unlocked',
+            {
+              playerKey: p.key,
+              playerName: after?.name || p.name || '',
+              meta: { kind: u.kind, id: u.id }
+            },
+            now
+          )
+        }
+        this.pushProfileToPlayer(p.key)
+      }
+    }
+    return out
   }
 
   getAdminOverview(range = '7d') {
@@ -2005,7 +2111,106 @@ export class MatchHub extends DurableObject {
   }
 
   recordBillingEvent(data) {
-    return this.analytics.recordBillingEvent(data)
+    const res = this.analytics.recordBillingEvent(data)
+    const key = String(data?.playerKey || '').trim()
+    if (validPlayerKey(key)) {
+      const now = Date.now()
+      this.ensureProfile(key)
+      const isActive =
+        data?.kind === 'subscription'
+          ? (data?.status || 'active') === 'active'
+          : (data?.status || 'succeeded') === 'succeeded' && data?.txType !== 'refund'
+      const stillPremium = isActive || this.isPlayerPremium(key, { is_premium: 0 })
+      this.sql.exec(
+        'UPDATE profiles SET is_premium = ?, updated_at = ? WHERE key = ?',
+        stillPremium ? 1 : 0,
+        now,
+        key
+      )
+      this.pushProfileToPlayer(key)
+    }
+    return res
+  }
+
+  updatePlayerEntitlements(data = {}) {
+    const key = String(data.playerKey || data.targetKey || data.key || '').trim()
+    if (!validPlayerKey(key)) return { ok: false, error: 'Valid player key required.' }
+    const action = String(data.action || '').trim()
+    const current = this.ensureProfile(key)
+    if (!current) return { ok: false, error: 'Player profile not found.' }
+    const now = Date.now()
+    let grants = normalizeKnifeGrants(current.grantedKnives)
+    let isPremium = current.isPremium
+    let detailNote = ''
+
+    if (action === 'grant_knife') {
+      const knifeId = sanitizeKnife(data.knifeId || ADMIN_SPECIAL_KNIFE_ID)
+      if (!grants.includes(knifeId)) grants = [...grants, knifeId]
+      detailNote = `Granted knife ${knifeById(knifeId).name}`
+      this.sql.exec(
+        'UPDATE profiles SET granted_knives = ?, updated_at = ? WHERE key = ?',
+        JSON.stringify(grants),
+        now,
+        key
+      )
+      this.analytics.recordServerEvent(
+        'cosmetic_unlocked',
+        {
+          playerKey: key,
+          playerName: current.name,
+          meta: { kind: 'knife', id: knifeId, source: 'admin_grant' }
+        },
+        now
+      )
+    } else if (action === 'revoke_knife') {
+      const knifeId = sanitizeKnife(data.knifeId || ADMIN_SPECIAL_KNIFE_ID)
+      grants = grants.filter((id) => id !== knifeId)
+      detailNote = `Revoked knife ${knifeById(knifeId).name}`
+      const nextCtx = { ...current, grantedKnives: grants }
+      const nextKnife = sanitizeUnlockedKnife(current.loadout.knife, nextCtx)
+      this.sql.exec(
+        'UPDATE profiles SET granted_knives = ?, knife = ?, updated_at = ? WHERE key = ?',
+        JSON.stringify(grants),
+        nextKnife,
+        now,
+        key
+      )
+    } else if (action === 'set_premium') {
+      isPremium = Boolean(data.active)
+      detailNote = isPremium ? 'Granted Premium membership' : 'Revoked Premium membership'
+      const nextCtx = { ...current, isPremium, grantedKnives: grants }
+      const nextKnife = sanitizeUnlockedKnife(current.loadout.knife, nextCtx)
+      this.sql.exec(
+        'UPDATE profiles SET is_premium = ?, knife = ?, updated_at = ? WHERE key = ?',
+        isPremium ? 1 : 0,
+        nextKnife,
+        now,
+        key
+      )
+      this.analytics.upsertPlayerMeta(key, { tierStatus: isPremium ? 'premium' : 'free' }, now)
+      if (isPremium) {
+        this.analytics.recordServerEvent(
+          'cosmetic_unlocked',
+          {
+            playerKey: key,
+            playerName: current.name,
+            meta: { kind: 'premium', id: 'karambit_fade', source: 'admin_grant' }
+          },
+          now
+        )
+      }
+    } else {
+      return { ok: false, error: 'Unsupported entitlement action.' }
+    }
+
+    const updated = this.ensureProfile(key)
+    this.pushProfileToPlayer(key)
+    return {
+      ok: true,
+      message: detailNote,
+      profile: updated,
+      detail: this.getAdminPlayer(key)
+    }
   }
 
   recordModerationAction(data) {

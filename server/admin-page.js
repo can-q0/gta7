@@ -1,3 +1,11 @@
+import { ADMIN_SPECIAL_KNIFE_ID, KNIVES } from '../shared/knives.js'
+
+const ADMIN_KNIFE_CATALOG = KNIVES.map((k) => ({
+  id: k.id,
+  name: k.name,
+  type: k.unlock?.type || 'default'
+}))
+
 export function renderAdminHtml() {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -938,12 +946,48 @@ function renderDrawer() {
   tabsEl.querySelectorAll('[data-dr-tab]').forEach((b) => b.onclick = () => { S.drawer.tab = b.dataset.drTab; renderDrawer(); });
 
   if (tab === 'info') {
+    const KNIFE_CAT = ${JSON.stringify(ADMIN_KNIFE_CATALOG)};
+    const SPECIAL_ID = ${JSON.stringify(ADMIN_SPECIAL_KNIFE_ID)};
+    const grantedList = Array.isArray(pr.grantedKnives) ? pr.grantedKnives : [];
+    const unlockedList = Array.isArray(pr.unlockedKnives) ? pr.unlockedKnives : ['tactical'];
+    const hasSpecial = grantedList.includes(SPECIAL_ID);
+    const isPrem = !!(pr.isPremium || pi.tierStatus === 'premium');
+    const customKnives = KNIFE_CAT.filter((k) => k.type !== 'default');
+    const knifeName = (id) => (KNIFE_CAT.find((k) => k.id === id)?.name || id || 'tactical');
+
     bodyEl.innerHTML =
       '<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">' +
         '<button class="btn sm" data-p-mod="warn">Warn Player</button>' +
         '<button class="btn sm danger" data-p-mod="suspend">Suspend</button>' +
         '<button class="btn sm danger" data-p-mod="ban">Ban</button>' +
         '<button class="btn sm" data-p-mod="reactivate">Reactivate</button>' +
+      '</div>' +
+      '<div class="card" style="margin-bottom:12px;padding:12px 14px;background:var(--panel2);border:1px solid var(--border2)">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap">' +
+          '<h4 style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber)">Special Knife &amp; Premium Entitlements</h4>' +
+          '<span class="badge info">' + unlockedList.length + ' / ' + KNIFE_CAT.length + ' Knives Unlocked</span>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' +
+          '<button class="btn sm ' + (hasSpecial ? 'danger' : '') + '" data-p-ent="' + (hasSpecial ? 'revoke_special' : 'grant_special') + '" style="' + (!hasSpecial ? 'border-color:var(--amber);color:var(--amber)' : '') + '">' +
+            (hasSpecial ? 'Revoke Sovereign · Void Relic' : '★ Grant Sovereign · Void Relic (Admin Special)') +
+          '</button>' +
+          '<button class="btn sm ' + (isPrem ? 'danger' : '') + '" data-p-ent="' + (isPrem ? 'revoke_premium' : 'grant_premium') + '" style="' + (!isPrem ? 'border-color:var(--purple);color:var(--purple)' : '') + '">' +
+            (isPrem ? 'Revoke Premium' : '◆ Grant Premium (Karambit · Solar Fade)') +
+          '</button>' +
+        '</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">' +
+          '<select id="dr-knife-pick" style="background:var(--bg2);border:1px solid var(--border2);border-radius:5px;padding:5px 8px;font-size:12px">' +
+            customKnives.map((k) => '<option value="' + esc(k.id) + '">' + esc(k.name) + ' (' + esc(k.type) + ')</option>').join('') +
+          '</select>' +
+          '<button class="btn sm" data-p-ent="grant_pick">Grant Selected</button>' +
+          '<button class="btn sm" data-p-ent="revoke_pick">Revoke Selected</button>' +
+        '</div>' +
+        '<div style="font-size:11.5px;color:var(--muted)">' +
+          '<b>Equipped Knife:</b> ' + esc(knifeName(pr.loadout?.knife)) +
+          ' · <b>Admin Special:</b> <span class="badge ' + (hasSpecial ? 'ok' : 'muted') + '">' + (hasSpecial ? 'GRANTED' : 'LOCKED') + '</span>' +
+          ' · <b>Premium:</b> <span class="badge ' + (isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'ACTIVE' : 'FREE') + '</span>' +
+          (grantedList.length ? '<div style="margin-top:5px"><b>Admin Grants:</b> ' + grantedList.map((id) => '<span class="badge warn" style="margin-right:4px">' + esc(knifeName(id)) + '</span>').join('') + '</div>' : '') +
+        '</div>' +
       '</div>' +
       '<div class="kv-grid">' +
         kv('Player ID', pi.playerId) + kv('Username', pi.username) + kv('Account Type', (pi.accountType || (pi.hasAccount ? 'local' : 'guest')).toUpperCase()) +
@@ -953,7 +997,7 @@ function renderDrawer() {
         kv('First Completed Match', fmtTime(pi.firstCompletedMatchAt)) + kv('Last Login', fmtTime(pi.lastLoginAt)) + kv('Last Played', fmtTime(pi.lastPlayedAt)) +
         kv('Country / Region', pi.country + ' / ' + pi.region) + kv('Timezone', pi.timezone) + kv('Language', pi.language) +
         kv('Device / OS', pi.device + ' / ' + pi.os) + kv('Browser', pi.browser) + kv('Game Version', 'v' + pi.gameVersion) +
-        kv('Screen', p.summary.lastScreen) + kv('Loadout', pr.loadout.finish + ' · ' + pr.loadout.reticle + ' · ' + pr.loadout.title) +
+        kv('Screen', p.summary.lastScreen) + kv('Loadout', pr.loadout.finish + ' · ' + pr.loadout.reticle + ' · ' + pr.loadout.title + ' · ' + knifeName(pr.loadout.knife)) +
       '</div>';
     bodyEl.querySelectorAll('[data-p-mod]').forEach((b) => b.onclick = async () => {
       await api('/api/admin/moderation', {
@@ -963,6 +1007,35 @@ function renderDrawer() {
       });
       openPlayerDrawer(pi.playerId);
       loadOverview();
+    });
+    bodyEl.querySelectorAll('[data-p-ent]').forEach((b) => b.onclick = async () => {
+      const mode = b.dataset.pEnt;
+      const pick = document.getElementById('dr-knife-pick')?.value || SPECIAL_ID;
+      let payload = { playerKey: pi.playerId };
+      if (mode === 'grant_special') payload = { playerKey: pi.playerId, action: 'grant_knife', knifeId: SPECIAL_ID };
+      else if (mode === 'revoke_special') payload = { playerKey: pi.playerId, action: 'revoke_knife', knifeId: SPECIAL_ID };
+      else if (mode === 'grant_premium') payload = { playerKey: pi.playerId, action: 'set_premium', active: true };
+      else if (mode === 'revoke_premium') payload = { playerKey: pi.playerId, action: 'set_premium', active: false };
+      else if (mode === 'grant_pick') payload = { playerKey: pi.playerId, action: 'grant_knife', knifeId: pick };
+      else if (mode === 'revoke_pick') payload = { playerKey: pi.playerId, action: 'revoke_knife', knifeId: pick };
+      b.disabled = true;
+      try {
+        const res = await api('/api/admin/player/entitlements', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (res?.detail) {
+          S.drawer = { type: 'player', data: res.detail, tab: 'info' };
+          renderDrawer();
+        } else {
+          openPlayerDrawer(pi.playerId);
+        }
+        loadOverview();
+      } catch (err) {
+        alert('Entitlement update failed: ' + err.message);
+        b.disabled = false;
+      }
     });
   } else if (tab === 'gameplay') {
     bodyEl.innerHTML =

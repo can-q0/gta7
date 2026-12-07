@@ -1,5 +1,5 @@
 import { clamp } from '../src/random.js'
-import { KNIVES } from './knives.js'
+import { KNIVES, DEFAULT_KNIFE_ID, isKnifeUnlocked } from './knives.js'
 
 export const DEFAULT_RP = 1000
 
@@ -722,7 +722,10 @@ export function rankedRivalsFor(playerRp, teamSize = 2, excludeName = '') {
     const rank = rankForRp(rp)
     const team = i < teamSize ? 1 : 0 // First `teamSize` bots fill opposing team; rest fill player's team
     const finish = FINISHES[Math.min(FINISHES.length - 1, rank.index)].id
-    const knife = KNIVES[(i + rank.index) % KNIVES.length].id
+    const eligibleKnives = KNIVES.filter(
+      (k) => k.unlock?.type !== 'special' && isKnifeUnlocked(k, { peakRp: rp, matches: 50 })
+    )
+    const knife = eligibleKnives[(i + rank.index) % Math.max(1, eligibleKnives.length)]?.id || DEFAULT_KNIFE_ID
     const title = TITLES[Math.min(TITLES.length - 1, rank.index)].id
     rivals.push({
       id: 'rival-' + (i + 1),

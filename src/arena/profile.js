@@ -8,7 +8,7 @@ import {
   unlockedRewards
 } from '../../shared/ranking.js'
 import { crewNames } from '../../shared/network.js'
-import { sanitizeKnife } from '../../shared/knives.js'
+import { normalizeKnifeGrants, sanitizeUnlockedKnife, unlockedKnives } from '../../shared/knives.js'
 
 const PROFILE_STORAGE = 'nightshift.arena.profile.v1'
 const AUTH_STORAGE = 'nightshift.arena.auth.v1'
@@ -70,9 +70,12 @@ export function hydrateLocalProfile(raw = {}) {
   const frags = Math.max(0, Math.round(Number(raw.frags) || 0))
   const deaths = Math.max(0, Math.round(Number(raw.deaths) || 0))
   const matches = Math.max(wins + losses + draws, Math.round(Number(raw.matches) || 0))
+  const isPremium = Boolean(raw.isPremium || raw.is_premium || raw.tierStatus === 'premium')
+  const grantedKnives = normalizeKnifeGrants(raw.grantedKnives ?? raw.granted_knives)
+  const knifeCtx = { matches, wins, losses, draws, peakRp, rp, isPremium, grantedKnives }
   const loadout = {
     ...sanitizeLoadout(raw.loadout || raw, peakRp),
-    knife: sanitizeKnife(raw.loadout?.knife ?? raw.knife)
+    knife: sanitizeUnlockedKnife(raw.loadout?.knife ?? raw.knife, knifeCtx)
   }
   const history = Array.isArray(raw.history) ? raw.history.slice(0, 10) : []
   const seasonResults = Array.isArray(raw.seasonResults) ? raw.seasonResults.slice(0, 6) : []
@@ -90,6 +93,9 @@ export function hydrateLocalProfile(raw = {}) {
     deaths,
     matches,
     kd: Number((frags / Math.max(1, deaths)).toFixed(2)),
+    isPremium,
+    grantedKnives,
+    unlockedKnives: unlockedKnives(knifeCtx),
     loadout,
     unlocked: unlockedRewards(peakRp),
     history,
@@ -123,6 +129,8 @@ export function saveLocalProfile(profile) {
         frags: profile.frags,
         deaths: profile.deaths,
         matches: profile.matches,
+        isPremium: Boolean(profile.isPremium),
+        grantedKnives: normalizeKnifeGrants(profile.grantedKnives),
         loadout: profile.loadout,
         history: (profile.history || []).slice(0, 10),
         seasonResults: (profile.seasonResults || []).slice(0, 6)

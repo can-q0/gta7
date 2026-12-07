@@ -127,7 +127,8 @@ export function generateKnifeSkinPBR(skinId, size = 256) {
   const rough = new Uint8Array(size * size * 4)
   const normal = new Uint8Array(size * size * 4)
   const height = new Float32Array(size * size)
-  const needsEmissive = skinId === 'kunai_neon' || skinId === 'kukri_magma'
+  const needsEmissive =
+    skinId === 'kunai_neon' || skinId === 'kukri_magma' || skinId === 'sovereign_void'
   const emissive = needsEmissive ? new Uint8ClampedArray(size * size * 4) : null
 
   // Precompute Voronoi crystal seeds for Arctic Prism
@@ -374,6 +375,22 @@ export function generateKnifeSkinPBR(skinId, size = 256) {
         b = col[2]
         h = 0.5 + swirl * 0.22 + wave * 0.14
         rg = 0.12 + (1 - wave) * 0.1
+      } else if (skinId === 'sovereign_void') {
+        // Astral Obsidian & Liquid Gold with luminous amethyst void veins
+        const f1 = fbm(u * 5.2, v * 5.2, 131)
+        const f2 = fbm(u * 9.5 + f1 * 2.1, v * 9.5 - f1 * 1.9, 137)
+        const goldVein = Math.pow(Math.max(0, 1 - Math.abs(Math.sin((u * 3.4 + v * 2.2 + f1 * 2.4) * Math.PI)) * 6.5), 2.2)
+        const voidCrack = Math.pow(Math.max(0, 1 - Math.abs(f2 - 0.5) * 9.0), 2.6)
+        const shimmer = 0.5 + 0.5 * Math.sin((u * 7.0 - v * 5.0 + f1 * 3.0) * Math.PI)
+        // Deep royal obsidian base -> luminous violet nebula -> 24k liquid gold veins
+        r = 16 + shimmer * 16 + voidCrack * 135 + goldVein * 238
+        g = 11 + shimmer * 10 + voidCrack * 58 + goldVein * 196
+        b = 34 + shimmer * 32 + voidCrack * 245 + goldVein * 72
+        er = voidCrack * 170 + goldVein * 140
+        eg = voidCrack * 66 + goldVein * 108
+        eb = voidCrack * 255 + goldVein * 26
+        h = 0.45 + goldVein * 0.34 - voidCrack * 0.28 + f1 * 0.12
+        rg = 0.32 - goldVein * 0.22 - voidCrack * 0.14
       }
 
       height[idx] = h
@@ -452,7 +469,8 @@ function getKnifeSkinMaterials(rawId) {
     tanto_damascus: { metalness: 0.92, roughness: 0.24, env: 1.95, nScale: 0.48, edge: '#f5ebd0', guard: '#e0b650', handle: '#7a1c24', accent: '#f0c862' },
     skeleton_glacier: { metalness: 0.84, roughness: 0.16, env: 2.1, nScale: 0.58, edge: '#eefbff', guard: '#74c6eb', handle: '#254a66', accent: '#a8f0ff' },
     kukri_magma: { metalness: 0.48, roughness: 0.62, env: 1.45, nScale: 0.65, emissive: '#ffffff', emissiveIntensity: 1.85, edge: '#ff9038', guard: '#402c22', handle: '#211c1d', accent: '#ff6e20', accentGlow: true },
-    stiletto_emerald: { metalness: 0.95, roughness: 0.15, env: 2.15, nScale: 0.26, edge: '#d8ffeb', guard: '#e5be58', handle: '#10291e', accent: '#42f29c' }
+    stiletto_emerald: { metalness: 0.95, roughness: 0.15, env: 2.15, nScale: 0.26, edge: '#d8ffeb', guard: '#e5be58', handle: '#10291e', accent: '#42f29c' },
+    sovereign_void: { metalness: 0.88, roughness: 0.22, env: 2.2, nScale: 0.52, emissive: '#ffffff', emissiveIntensity: 1.85, edge: '#ffe88a', guard: '#efc248', handle: '#160f26', accent: '#a86bff', accentGlow: true }
   }[id]
 
   const blade = new T.MeshStandardMaterial({
@@ -1077,6 +1095,64 @@ function buildStiletto(g, s) {
   addPad(g, 0, 0, 0.106, 0.016, 0.023, 0.018, s.guard, 0.004)
 }
 
+// 10. SOVEREIGN · VOID RELIC (Admin Special — ceremonial relic blade, crescent guard & levitating void crystal)
+function buildSovereignVoid(g, s) {
+  // Sweeping leaf-profile double-edged relic blade with gilded bevel spine
+  sculptBlade(
+    g,
+    [
+      [-0.044, 0.017, -0.017, 0.0048, 0.5, 0.22],
+      [-0.095, 0.024, -0.024, 0.0052, 0.5, 0.26],
+      [-0.165, 0.022, -0.022, 0.0046, 0.5, 0.22],
+      [-0.235, 0.014, -0.014, 0.0034, 0.5, 0.16],
+      [-0.292, 0.0, 0.0, 0.0003, 0.5, 0.04]
+    ],
+    s.blade
+  )
+  // Twin burnished gold filigree edge ribs along the lower ricasso
+  for (const side of [-1, 1]) {
+    addPad(g, side * 0.0046, 0, -0.115, 0.0022, 0.007, 0.125, s.edge, 0.0008)
+  }
+  // Ornate crescent-winged 24k gold crossguard cradling the void core
+  const crescentGuard = [
+    [-0.068, 0.046],
+    [-0.046, 0.042],
+    [-0.032, 0.019],
+    [-0.032, -0.019],
+    [-0.046, -0.042],
+    [-0.068, -0.046],
+    [-0.056, -0.026],
+    [-0.046, -0.014],
+    [-0.046, 0.014],
+    [-0.056, 0.026]
+  ]
+  extrudeProfile(g, crescentGuard, 0.016, s.guard, 0.0024)
+  // Floating glowing Astral Void Core crystal mounted inside the crossguard chamber!
+  const core = group(g, 0, 0, -0.056)
+  core.name = 'VoidCore'
+  const crystalGeo = new T.OctahedronGeometry(0.0125, 0)
+  const crystal = new T.Mesh(crystalGeo, s.accent)
+  crystal.scale.set(0.75, 0.95, 1.35)
+  core.add(crystal)
+  const haloGeo = new T.TorusGeometry(0.0165, 0.0018, 8, 24)
+  const halo = new T.Mesh(haloGeo, s.guard)
+  halo.rotation.y = Math.PI / 2
+  core.add(halo)
+
+  // Sculpted ceremonial obsidian grip with inlaid gold crown collars & astral accent rings
+  addPad(g, 0, 0, 0.028, 0.0165, 0.024, 0.132, s.handle, 0.004)
+  for (const z of [-0.024, 0.006, 0.036, 0.066]) {
+    addPad(g, 0, 0, z, 0.0185, 0.026, 0.007, s.guard, 0.0015)
+    addPad(g, 0, 0, z + 0.011, 0.0176, 0.0248, 0.004, s.accent, 0.001)
+  }
+  // Sovereign spiked crown pommel with glowing relic jewel
+  addPad(g, 0, 0, 0.102, 0.018, 0.026, 0.024, s.guard, 0.004)
+  const pommelGem = new T.Mesh(new T.OctahedronGeometry(0.009, 0), s.accent)
+  pommelGem.position.set(0, 0, 0.118)
+  pommelGem.scale.set(0.8, 0.8, 1.3)
+  g.add(pommelGem)
+}
+
 const KNIFE_BUILDERS = {
   tactical: buildTacticalKnife,
   karambit_fade: buildKarambit,
@@ -1086,7 +1162,8 @@ const KNIFE_BUILDERS = {
   tanto_damascus: buildTanto,
   skeleton_glacier: buildSkeletonKnife,
   kukri_magma: buildKukri,
-  stiletto_emerald: buildStiletto
+  stiletto_emerald: buildStiletto,
+  sovereign_void: buildSovereignVoid
 }
 
 // First-person tactical gloved hands tailored to the knife's grip style (standard / reverse / butterfly / kunai)
@@ -1179,6 +1256,7 @@ export function knifeStudioFraming(rawId) {
   if (id === 'kukri_magma') return { targetLen: 0.88, tiltZ: 0.05, yawOff: -0.14 }
   if (id === 'm9_crimson') return { targetLen: 0.9, tiltZ: -0.06, yawOff: -0.14 }
   if (id === 'kunai_neon') return { targetLen: 0.86, tiltZ: -0.05, yawOff: -0.12 }
+  if (id === 'sovereign_void') return { targetLen: 0.9, tiltZ: -0.04, yawOff: -0.14 }
   return { targetLen: 0.84, tiltZ: -0.07, yawOff: -0.14 }
 }
 

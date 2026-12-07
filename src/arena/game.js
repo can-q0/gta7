@@ -13,10 +13,12 @@ import {
   advanceMatch,
   applyInput,
   forceStart,
+  isKnifeUnlocked,
   knifeById,
   lookVector,
   newMatch,
   sanitizeKnife,
+  sanitizeUnlockedKnife,
   selectKnife,
   selectPrimary,
   heatAt,
@@ -63,6 +65,7 @@ import { SpectatorController } from '../../shared/spectator.js'
 import { ClerkBridge } from './clerk-client.js'
 import {
   clearAuthSession,
+  hydrateLocalProfile,
   loadAuthSession,
   loadLocalProfile,
   mergeServerProfile,
@@ -440,13 +443,13 @@ class ArenaGame {
         if (kid !== this.loadoutHoverKnife) {
           this.loadoutHoverKnife = kid
           this.audio.play('market-hover')
-          updateLoadoutKnifePreview(kid, this.profile.loadout.knife)
+          updateLoadoutKnifePreview(kid, this.profile.loadout.knife, this.profile)
         }
       })
       knifeGrid.addEventListener('pointerleave', () => {
         if (this.loadoutHoverKnife) {
           this.loadoutHoverKnife = null
-          updateLoadoutKnifePreview(this.profile.loadout.knife, this.profile.loadout.knife)
+          updateLoadoutKnifePreview(this.profile.loadout.knife, this.profile.loadout.knife, this.profile)
         }
       })
     }
@@ -1643,6 +1646,13 @@ class ArenaGame {
   }
   async equipReward(kind, id) {
     const cleanId = kind === 'knife' ? sanitizeKnife(id) : id
+    if (kind === 'knife' && !isKnifeUnlocked(cleanId, this.profile)) {
+      this.audio.unlock()
+      this.audio.play('market-hover')
+      this.loadoutHoverKnife = cleanId
+      updateLoadoutKnifePreview(cleanId, this.profile.loadout.knife, this.profile)
+      return
+    }
     trackEvent('cosmetic_equipped', { meta: { kind, id: cleanId } })
     const patch = { [kind]: cleanId }
     this.profile = { ...this.profile, loadout: { ...this.profile.loadout, ...patch } }
@@ -1656,7 +1666,7 @@ class ArenaGame {
       this.view?.setKnife(cleanId)
       if (this.match && this.player) {
         if (this.practice) {
-          selectKnife(this.match, this.player, cleanId)
+          selectKnife(this.match, this.player, cleanId, this.profile)
         } else {
           if (this.predicted) this.predicted.knife = cleanId
           if (this.socket?.readyState === WebSocket.OPEN) {
@@ -1840,6 +1850,12 @@ class ArenaGame {
     const clean = sanitizeKnife(knifeId)
     this.marketInspectKnife = clean
     this.marketHoverKnife = null
+    if (!isKnifeUnlocked(clean, this.profile)) {
+      this.audio.unlock()
+      this.audio.play('market-hover')
+      this.refreshMarketInspector()
+      return false
+    }
     this.marketThumbDirty = true
     this.equipReward('knife', clean)
     return true
@@ -2659,6 +2675,14 @@ class ArenaGame {
             meta: { round: s.round || 0, sideWon, bombState: s.bomb?.state || '' }
           })
           if (s.phase === 'finished') {
+            if (this.practice) {
+              this.profile = hydrateLocalProfile({
+                ...this.profile,
+                matches: (this.profile.matches || 0) + 1
+              })
+              saveLocalProfile(this.profile)
+              this.refreshProfileUi()
+            }
             const matchSec = this.telemetryMatchStart
               ? Math.max(1, Math.round((performance.now() - this.telemetryMatchStart) / 1000))
               : 0

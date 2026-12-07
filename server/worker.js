@@ -110,6 +110,13 @@ export default {
         if (!detail) return json(req, { error: 'Player not found.' }, 404)
         return json(req, detail)
       }
+      if (path === '/api/admin/player/entitlements' && req.method === 'POST') {
+        const body = await readJson(req, 8192)
+        if (!body) return json(req, { error: 'Invalid entitlements payload.' }, 400)
+        const result = await hub.updatePlayerEntitlements(body)
+        if (!result?.ok) return json(req, { error: result?.error || 'Could not update entitlements.' }, 400)
+        return json(req, result, 200)
+      }
       if (path === '/api/admin/match' && req.method === 'GET') {
         const id = url.searchParams.get('id') || ''
         const detail = await hub.getAdminMatch(id)

@@ -74,15 +74,23 @@ import {
   validGrenadeType
 } from './grenades.js'
 import {
+  ADMIN_SPECIAL_KNIFE_ID,
   DEFAULT_KNIFE_ID,
   KNIVES,
   KNIFE_GUN_INDEX,
   KNIFE_RARITIES,
   KNIFE_SLOT,
   KNIFE_STATS,
+  PREMIUM_KNIFE_ID,
+  isKnifeUnlocked,
   knifeById,
   knifeRarity,
-  sanitizeKnife
+  knifeUnlockState,
+  newlyUnlockedKnives,
+  normalizeKnifeGrants,
+  sanitizeKnife,
+  sanitizeUnlockedKnife,
+  unlockedKnives
 } from './knives.js'
 
 export {
@@ -95,15 +103,23 @@ export {
   smokeOpacityAt,
   smokeRadiusAt,
   validGrenadeType,
+  ADMIN_SPECIAL_KNIFE_ID,
   DEFAULT_KNIFE_ID,
   KNIVES,
   KNIFE_GUN_INDEX,
   KNIFE_RARITIES,
   KNIFE_SLOT,
   KNIFE_STATS,
+  PREMIUM_KNIFE_ID,
+  isKnifeUnlocked,
   knifeById,
   knifeRarity,
-  sanitizeKnife
+  knifeUnlockState,
+  newlyUnlockedKnives,
+  normalizeKnifeGrants,
+  sanitizeKnife,
+  sanitizeUnlockedKnife,
+  unlockedKnives
 }
 
 export const STEP = 1 / 30
@@ -335,9 +351,11 @@ export const guns = [
 export const primaries = [2, 4, 3, 6, 0, 5, 7, 8]
 export const equipped = (p) =>
   p.gun === KNIFE_SLOT ? KNIFE_GUN_INDEX : p.gun === 1 ? 1 : (p.primary ?? 0)
-export function selectKnife(s, p, knifeId) {
+export function selectKnife(s, p, knifeId, unlockCtx = null) {
   if (!p) return false
-  p.knife = sanitizeKnife(knifeId)
+  const clean = sanitizeKnife(knifeId)
+  if (unlockCtx && !isKnifeUnlocked(clean, unlockCtx)) return false
+  p.knife = clean
   return true
 }
 export const nextRoundPurchase = (s, p) =>
@@ -1076,7 +1094,15 @@ function addRankedBot(s, team, now) {
     {
       rp,
       finish: FINISHES[Math.min(FINISHES.length - 1, rank.index)].id,
-      knife: KNIVES[seed % KNIVES.length].id,
+      knife:
+        KNIVES.filter((k) => k.unlock?.type !== 'special' && isKnifeUnlocked(k, { peakRp: rp, matches: 50 }))[
+          seed %
+            Math.max(
+              1,
+              KNIVES.filter((k) => k.unlock?.type !== 'special' && isKnifeUnlocked(k, { peakRp: rp, matches: 50 }))
+                .length
+            )
+        ]?.id || DEFAULT_KNIFE_ID,
       title: TITLES[Math.min(TITLES.length - 1, rank.index)].id
     }
   )

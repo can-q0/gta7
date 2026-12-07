@@ -455,6 +455,11 @@ export class MarketStudio {
       safeH.rotation.x = 0.015 + fan
       biteH.rotation.x = -0.015 - fan
     }
+    const voidCore = model.getObjectByName('VoidCore')
+    if (voidCore) {
+      voidCore.rotation.z = time * 1.85
+      voidCore.rotation.x = Math.sin(time * 2.1) * 0.25
+    }
 
     this.cam.aspect = this.stageW / this.stageH
     this.cam.fov = 25

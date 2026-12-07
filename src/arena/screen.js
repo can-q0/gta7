@@ -71,7 +71,10 @@ import {
   KNIFE_STATS,
   knifeById,
   knifeRarity,
-  sanitizeKnife
+  knifeUnlockState,
+  sanitizeKnife,
+  sanitizeUnlockedKnife,
+  unlockedKnives
 } from '../../shared/arena.js'
 import {
   FINISHES,
@@ -181,7 +184,7 @@ export function makeScreen() {
               <span id="ar-op-stats" class="ar-op-stats"></span>
               <span class="ar-op-links">
                 <button id="ar-op-account-link" type="button" data-arena="account" class="ar-op-link" hidden>Account</button>
-                <button type="button" data-arena="rewards-knives" class="ar-op-link is-knives">Knives (9)</button>
+                <button id="ar-op-knives-link" type="button" data-arena="rewards-knives" class="ar-op-link is-knives">Knives (1/${KNIVES.length})</button>
                 <button type="button" data-arena="rewards" class="ar-op-link is-loadout">Loadout ›</button>
               </span>
             </div>
@@ -513,7 +516,7 @@ export function makeScreen() {
         <div class="ar-rewards-body">
           <div id="ar-tier-ladder" class="ar-tier-ladder"></div>
           <div id="ar-knives-section" class="ar-reward-group">
-            <h3>Melee knives <small>(Default + 8 custom 3D designs &amp; skins · Key Q)</small></h3>
+            <h3>Melee knives <small id="ar-knives-heading-meta">(1 default + ${KNIVES.length - 1} unlockable 3D blades · Key Q)</small></h3>
             <div id="ar-loadout-knife-stage" class="ar-loadout-knife-stage" title="Drag to spin 3D knife">
               <canvas id="ar-loadout-knife-3d" width="560" height="220" aria-label="3D knife preview"></canvas>
               <div class="ar-lk-top">
@@ -760,6 +763,8 @@ export function makeScreen() {
       <div class="ar-knife-card-foot">
         <b>${esc(k.name)}</b>
         <span class="ar-knife-meta">${esc(k.design)} · ${esc(k.skin)}</span>
+        <span class="ar-knife-lock-req" hidden></span>
+        <span class="ar-knife-prog" hidden><i></i></span>
       </div>
     </button>`
   }).join('')
@@ -804,8 +809,8 @@ export function makeScreen() {
         </div>
         <div id="ar-mkt-knives-pane" class="ar-mkt-knives-pane" hidden>
           <div class="ar-mkt-knife-banner">
-            <span><strong>MELEE ARSENAL</strong> · Choose from the default K-09 Field Knife or 8 custom blade designs &amp; skins</span>
-            <small>Equips instantly · Key Q to draw · R to inspect</small>
+            <span><strong>MELEE ARSENAL</strong> · <span id="ar-mkt-knife-count">1 / ${KNIVES.length} unlocked</span> · Earn blades via games played, rank tiers, Premium, or Admin Special</span>
+            <small>Hover or click locked blades to spin 3D preview · Key Q to draw</small>
           </div>
           <div class="ar-mkt-knife-grid">${knifeCardsHtml}</div>
         </div>
@@ -884,7 +889,8 @@ export function inspectMarketWeapon(match, me, opts = {}) {
     const kId = sanitizeKnife(opts.inspectKnife || equippedKnifeId)
     const kObj = knifeById(kId)
     const rar = knifeRarity(kObj)
-    const isEquipped = kId === equippedKnifeId
+    const unlock = knifeUnlockState(kObj, profile || {})
+    const isEquipped = kId === equippedKnifeId && unlock.unlocked
     if (stage) {
       stage.dataset.gunClass = 'melee'
       stage.style.setProperty('--cls-accent', kObj.accent || rar.color)
@@ -893,12 +899,20 @@ export function inspectMarketWeapon(match, me, opts = {}) {
     if (nameEl) nameEl.textContent = kObj.name
     if (traitEl) traitEl.textContent = kObj.tagline
     if (pillEl) {
-      pillEl.textContent = isEquipped ? 'EQUIPPED' : 'PREVIEWING'
-      pillEl.className = `ar-inspect-pill ${isEquipped ? 'is-equipped' : 'is-compare'}`
+      pillEl.textContent = isEquipped
+        ? 'EQUIPPED'
+        : unlock.unlocked
+          ? 'UNLOCKED'
+          : `LOCKED · ${unlock.badge}`
+      pillEl.className = `ar-inspect-pill ${
+        isEquipped ? 'is-equipped' : unlock.unlocked ? 'is-compare' : 'is-locked'
+      }`
     }
     if (finTag) {
-      finTag.textContent = `Skin · ${kObj.skin} · Drag to spin 360°`
-      finTag.classList.remove('is-locked')
+      finTag.textContent = unlock.unlocked
+        ? `Skin · ${kObj.skin} · Drag to spin 360°`
+        : `Locked · ${unlock.requirement} · Drag to spin 360°`
+      finTag.classList.toggle('is-locked', !unlock.unlocked)
     }
     if (finishesBox) finishesBox.hidden = true
     if (picker) {
@@ -907,11 +921,34 @@ export function inspectMarketWeapon(match, me, opts = {}) {
       }
       for (const btn of picker.querySelectorAll('[data-market-knife]')) {
         const bid = btn.dataset.marketKnife
+        const bst = knifeUnlockState(bid, profile || {})
         btn.classList.toggle('is-inspecting', bid === kId)
-        btn.classList.toggle('is-equipped', bid === equippedKnifeId)
-        btn.setAttribute('aria-pressed', String(bid === equippedKnifeId))
+        btn.classList.toggle('is-equipped', bid === equippedKnifeId && bst.unlocked)
+        btn.classList.toggle('is-locked', !bst.unlocked)
+        btn.setAttribute('aria-pressed', String(bid === equippedKnifeId && bst.unlocked))
         const st = btn.querySelector('.ar-knife-state')
-        if (st) st.textContent = bid === equippedKnifeId ? 'EQUIPPED' : ''
+        if (st) {
+          st.textContent =
+            bid === equippedKnifeId && bst.unlocked
+              ? 'EQUIPPED'
+              : bst.unlocked
+                ? 'UNLOCKED'
+                : `LOCKED · ${bst.shortReq}`
+        }
+        const reqEl = btn.querySelector('.ar-knife-lock-req')
+        if (reqEl) {
+          reqEl.hidden = bst.unlocked
+          if (!bst.unlocked) reqEl.textContent = bst.requirement
+        }
+        const progEl = btn.querySelector('.ar-knife-prog')
+        if (progEl) {
+          const showProg = !bst.unlocked && (bst.type === 'games' || bst.type === 'rank')
+          progEl.hidden = !showProg
+          if (showProg) {
+            const fill = progEl.querySelector('i')
+            if (fill) fill.style.width = `${Math.round(bst.progress * 100)}%`
+          }
+        }
       }
       byId('kit-knife-btn')?.classList.add('is-inspecting')
     }
@@ -931,14 +968,18 @@ export function inspectMarketWeapon(match, me, opts = {}) {
       rangeEl.innerHTML = `
         <div><small>QUICK SLASH</small><b>${KNIFE_STATS.slashDamage} · <em>${KNIFE_STATS.slashBackDamage} BACK</em></b></div>
         <div><small>HEAVY STAB</small><b>${KNIFE_STATS.heavyDamage} · <em>${KNIFE_STATS.heavyBackDamage} BACK</em></b></div>
-        <div><small>SPRINT SPEED</small><b>${Math.round(KNIFE_STATS.pace * 100)}% · Key Q</b></div>
-        <span class="ar-range-callout">LMB Slash · RMB Heavy Stab · R Inspect Flourish</span>`
+        <div><small>UNLOCK</small><b>${esc(unlock.shortReq)}</b></div>
+        <span class="ar-range-callout">${unlock.unlocked ? 'LMB Slash · RMB Heavy Stab · R Inspect Flourish' : esc(unlock.requirement)}</span>`
     }
     if (cta) {
       cta.removeAttribute('data-primary')
       cta.dataset.equipKnife = kId
-      cta.disabled = isEquipped
-      cta.textContent = isEquipped ? 'Currently equipped (Key Q)' : `Equip ${kObj.shortName}`
+      cta.disabled = !unlock.unlocked || isEquipped
+      cta.textContent = !unlock.unlocked
+        ? `Locked · ${unlock.requirement}`
+        : isEquipped
+          ? 'Currently equipped (Key Q)'
+          : `Equip ${kObj.shortName}`
     }
     return
   }
@@ -1168,19 +1209,38 @@ export function loadoutHud(match, me, open, opts = {}) {
     tabBtn.classList.toggle('is-active', active)
     tabBtn.setAttribute('aria-selected', String(active))
   }
-  const eqKnifeId = sanitizeKnife(opts.profile?.loadout?.knife ?? me.knife)
+  const eqKnifeId = sanitizeUnlockedKnife(opts.profile?.loadout?.knife ?? me.knife, opts.profile || {})
   const eqKnife = knifeById(eqKnifeId)
+  const unlockedList = unlockedKnives(opts.profile || {})
+  const mktCount = byId('mkt-knife-count')
+  if (mktCount) mktCount.textContent = `${unlockedList.length} / ${KNIVES.length} unlocked`
   const kitKnifeThumb = byId('kit-knife-thumb')
   if (kitKnifeThumb) kitKnifeThumb.dataset.knifeThumb = eqKnifeId
   const kitKnifeName = byId('kit-knife-name')
   if (kitKnifeName) kitKnifeName.textContent = eqKnife.name
   for (const btn of picker.querySelectorAll('[data-market-knife]')) {
     const bid = btn.dataset.marketKnife
-    const isEq = bid === eqKnifeId
+    const bst = knifeUnlockState(bid, opts.profile || {})
+    const isEq = bid === eqKnifeId && bst.unlocked
     btn.classList.toggle('is-equipped', isEq)
+    btn.classList.toggle('is-locked', !bst.unlocked)
     btn.setAttribute('aria-pressed', String(isEq))
     const st = btn.querySelector('.ar-knife-state')
-    if (st) st.textContent = isEq ? 'EQUIPPED' : ''
+    if (st) st.textContent = isEq ? 'EQUIPPED' : bst.unlocked ? 'UNLOCKED' : `LOCKED · ${bst.shortReq}`
+    const reqEl = btn.querySelector('.ar-knife-lock-req')
+    if (reqEl) {
+      reqEl.hidden = bst.unlocked
+      if (!bst.unlocked) reqEl.textContent = bst.requirement
+    }
+    const progEl = btn.querySelector('.ar-knife-prog')
+    if (progEl) {
+      const showProg = !bst.unlocked && (bst.type === 'games' || bst.type === 'rank')
+      progEl.hidden = !showProg
+      if (showProg) {
+        const fill = progEl.querySelector('i')
+        if (fill) fill.style.width = `${Math.round(bst.progress * 100)}%`
+      }
+    }
   }
 
   inspectMarketWeapon(match, me, opts)
@@ -1241,6 +1301,11 @@ export function renderProfileCard(profile, account = null) {
   const stats = byId('op-stats')
   if (stats) {
     stats.textContent = `${profile.kd.toFixed(2)} K/D · ${winPct}% WR · ${profile.wins}W`
+  }
+  const knivesLink = byId('op-knives-link')
+  if (knivesLink) {
+    const uCount = unlockedKnives(profile).length
+    knivesLink.textContent = `Knives (${uCount}/${KNIVES.length})`
   }
 
   const tierStrip = byId('home-tiers')
@@ -1514,12 +1579,13 @@ export function renderHubPresence(presence, localProfile, now = Date.now()) {
       : '')
 }
 
-export function updateLoadoutKnifePreview(previewKnifeId, equippedKnifeId) {
+export function updateLoadoutKnifePreview(previewKnifeId, equippedKnifeId, profile = null) {
   const pid = sanitizeKnife(previewKnifeId || equippedKnifeId)
-  const eid = sanitizeKnife(equippedKnifeId)
+  const eid = sanitizeUnlockedKnife(equippedKnifeId, profile || {})
   const info = knifeById(pid)
   const rar = knifeRarity(info)
-  const isEq = pid === eid
+  const st = knifeUnlockState(info, profile || {})
+  const isEq = pid === eid && st.unlocked
   const stage = byId('loadout-knife-stage')
   if (stage) stage.style.setProperty('--knife-accent', info.accent || rar.color)
   const rarEl = byId('lk-rarity')
@@ -1533,11 +1599,19 @@ export function updateLoadoutKnifePreview(previewKnifeId, equippedKnifeId) {
   if (designEl) designEl.textContent = `${info.design} · ${info.skin}`
   const pillEl = byId('lk-pill')
   if (pillEl) {
-    pillEl.textContent = isEq ? 'EQUIPPED' : 'CLICK TO EQUIP'
-    pillEl.className = `ar-inspect-pill ${isEq ? 'is-equipped' : 'is-compare'}`
+    pillEl.textContent = isEq
+      ? 'EQUIPPED'
+      : st.unlocked
+        ? 'CLICK TO EQUIP'
+        : `LOCKED · ${st.badge}`
+    pillEl.className = `ar-inspect-pill ${
+      isEq ? 'is-equipped' : st.unlocked ? 'is-compare' : 'is-locked'
+    }`
   }
   const tagEl = byId('lk-tagline')
-  if (tagEl) tagEl.textContent = info.tagline
+  if (tagEl) {
+    tagEl.textContent = st.unlocked ? info.tagline : `Locked · ${st.requirement}`
+  }
   const grid = byId('knife-grid')
   if (grid) {
     for (const btn of grid.querySelectorAll('[data-equip^="knife:"]')) {
@@ -1559,17 +1633,24 @@ export function renderRewardsModal(profile, presence = null, now = Date.now(), p
     </div>`
   }).join('')
 
-  const eqKnife = sanitizeKnife(profile?.loadout?.knife)
+  const eqKnife = sanitizeUnlockedKnife(profile?.loadout?.knife, profile)
+  const uList = unlockedKnives(profile)
+  const headingMeta = byId('knives-heading-meta')
+  if (headingMeta) {
+    headingMeta.textContent = `(${uList.length}/${KNIVES.length} unlocked · Games, Rank, Premium & Admin Special · Key Q)`
+  }
   const knifeGrid = byId('knife-grid')
   if (knifeGrid) {
     knifeGrid.innerHTML = KNIVES.map((k) => {
       const rar = knifeRarity(k)
-      const isEq = eqKnife === k.id
+      const st = knifeUnlockState(k, profile)
+      const isEq = eqKnife === k.id && st.unlocked
       const grad = `linear-gradient(90deg, ${k.swatch.join(', ')})`
-      return `<button type="button" class="ar-knife-item is-rar-${k.rarity}${isEq ? ' is-equipped' : ''}" data-equip="knife:${k.id}" data-preview-knife="${k.id}" style="--knife-accent:${k.accent};--rar-color:${rar.color}">
+      const showProg = !st.unlocked && (st.type === 'games' || st.type === 'rank')
+      return `<button type="button" class="ar-knife-item is-rar-${k.rarity}${isEq ? ' is-equipped' : ''}${st.unlocked ? '' : ' is-locked'}" data-equip="knife:${k.id}" data-preview-knife="${k.id}" style="--knife-accent:${k.accent};--rar-color:${rar.color}">
         <div class="ar-knife-item-top">
           <span class="ar-knife-rar">${k.isDefault ? 'DEFAULT' : rar.label}</span>
-          <em>${isEq ? 'EQUIPPED' : ''}</em>
+          <em>${isEq ? 'EQUIPPED' : st.unlocked ? 'UNLOCKED' : `LOCKED · ${esc(st.shortReq)}`}</em>
         </div>
         <div class="ar-knife-thumb-wrap">
           <canvas class="ar-knife-thumb" data-knife-thumb="${k.id}" width="320" height="120" aria-hidden="true"></canvas>
@@ -1577,12 +1658,13 @@ export function renderRewardsModal(profile, presence = null, now = Date.now(), p
         <div class="ar-knife-swatch-bar" style="background:${grad}"></div>
         <div class="ar-knife-item-foot">
           <b>${esc(k.name)}</b>
-          <small>${esc(k.design)} · ${esc(k.skin)}</small>
+          <small>${st.unlocked ? `${esc(k.design)} · ${esc(k.skin)}` : esc(st.requirement)}</small>
+          ${showProg ? `<span class="ar-knife-prog"><i style="width:${Math.round(st.progress * 100)}%"></i></span>` : ''}
         </div>
       </button>`
     }).join('')
   }
-  updateLoadoutKnifePreview(previewKnifeId || eqKnife, eqKnife)
+  updateLoadoutKnifePreview(previewKnifeId || eqKnife, eqKnife, profile)
 
   const seasonBox = byId('season-rewards-box')
   if (seasonBox) {

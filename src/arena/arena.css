@@ -2868,6 +2868,71 @@ html.ar-cursor-hidden #ar-hud *,
   background: linear-gradient(180deg, rgba(66, 52, 34, 0.56), rgba(20, 29, 33, 0.96));
   box-shadow: inset 0 2px 0 var(--amber), 0 4px 16px rgba(0, 0, 0, 0.3);
 }
+.ar-knife-card.is-locked,
+.ar-knife-item.is-locked {
+  background: rgba(14, 22, 27, 0.72);
+  border-color: rgba(188, 204, 210, 0.14);
+}
+.ar-knife-card.is-locked .ar-knife-thumb,
+.ar-knife-item.is-locked .ar-knife-thumb {
+  opacity: 0.62;
+  filter: saturate(0.75);
+  transition: opacity 140ms, filter 140ms;
+}
+.ar-knife-card.is-locked:hover .ar-knife-thumb,
+.ar-knife-card.is-locked.is-inspecting .ar-knife-thumb,
+.ar-knife-item.is-locked:hover .ar-knife-thumb,
+.ar-knife-item.is-locked.is-previewing .ar-knife-thumb {
+  opacity: 0.94;
+  filter: saturate(1);
+}
+.ar-knife-card.is-locked .ar-knife-state,
+.ar-knife-item.is-locked .ar-knife-item-top em {
+  color: rgba(214, 226, 228, 0.78);
+  padding: 2px 5px;
+  border-radius: 2px;
+  background: rgba(8, 14, 18, 0.74);
+  border: 1px solid rgba(214, 226, 228, 0.16);
+}
+.ar-knife-card.is-rar-premium,
+.ar-knife-item.is-rar-premium {
+  border-color: rgba(236, 152, 255, 0.38);
+}
+.ar-knife-card.is-rar-special,
+.ar-knife-item.is-rar-special {
+  border-color: rgba(255, 218, 96, 0.45);
+  background: linear-gradient(180deg, rgba(36, 26, 54, 0.78), rgba(16, 18, 28, 0.94));
+}
+.ar-knife-lock-req {
+  display: block;
+  margin-top: 3px;
+  font: 700 9.5px/1.15 Barlow, sans-serif;
+  letter-spacing: .04em;
+  color: rgba(255, 206, 146, 0.84);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ar-knife-lock-req[hidden] { display: none; }
+.ar-knife-prog {
+  display: block;
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: rgba(214, 226, 228, 0.14);
+  overflow: hidden;
+}
+.ar-knife-prog[hidden] { display: none; }
+.ar-knife-prog > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--rar-color, #7cead6), var(--knife-accent, #ffb875));
+}
+.ar-inspect-pill.is-locked {
+  color: #ffd39b;
+  background: rgba(24, 20, 16, 0.82);
+  border: 1px solid rgba(255, 196, 118, 0.42);
+}
 .ar-knife-card-top,
 .ar-knife-item-top {
   display: flex;

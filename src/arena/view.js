@@ -3074,6 +3074,10 @@ export class ArenaView {
             // Rapid switchblade snap flick!
             const snap = u < 0.35 ? 0 : Math.min(1, (u - 0.35) / 0.25)
             bRx += (1 - snap) * -1.4
+          } else if (kInfo.inspectStyle === 'sovereign') {
+            // Ceremonial sovereign roll-twirl draw!
+            bRz += inv * Math.PI * 2
+            bRy += Math.sin(u * Math.PI) * 0.65
           } else {
             bRy += Math.sin(u * Math.PI) * 0.45
           }
@@ -3155,6 +3159,9 @@ export class ArenaView {
             bRz += u * Math.PI * 4 * ease
           } else if (kInfo.inspectStyle === 'tanto') {
             bRy += Math.sin(u * Math.PI * 2) * 0.55 * ease
+          } else if (kInfo.inspectStyle === 'sovereign') {
+            bRz += u * Math.PI * 2 * ease
+            bRy += Math.sin(u * Math.PI * 2) * 0.48 * ease
           } else {
             bRz += Math.sin(u * Math.PI * 2) * 0.52 * ease
           }
@@ -3165,6 +3172,11 @@ export class ArenaView {
         if (bladePivot) bladePivot.rotation.set(bRx, bRy, bRz)
         if (safeH) safeH.rotation.x = sFan
         if (biteH) biteH.rotation.x = bFan
+        const voidCore = this.knifeRig?.getObjectByName('VoidCore')
+        if (voidCore) {
+          voidCore.rotation.z = time * 2.4
+          voidCore.rotation.x = Math.sin(time * 2.6) * 0.22
+        }
         if (leftHand) {
           leftHand.position.set(
             -0.34 + lOx - Math.cos(this.bob) * 0.014 * strideSway,

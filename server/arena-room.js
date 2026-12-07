@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import {
+  DEFAULT_KNIFE_ID,
   STEP,
   addFighter,
   canWalk,
@@ -10,6 +11,7 @@ import {
   newMatch,
   nextCompetitiveFillAt,
   replaceBotForHuman,
+  sanitizeKnife,
   startMatch,
   selectPrimary,
   selectKnife,
@@ -197,9 +199,16 @@ export class ArenaRoom extends DurableObject {
     }
   }
   attach(id, ws, now) {
+    const att = ws.deserializeAttachment()
     this.peers.set(id, {
       ws,
-      arsenal: !!ws.deserializeAttachment()?.arsenal,
+      arsenal: !!att?.arsenal,
+      playerKey: att?.playerKey || '',
+      unlockedKnives: new Set(
+        Array.isArray(att?.unlockedKnives) && att.unlockedKnives.length
+          ? att.unlockedKnives
+          : [DEFAULT_KNIFE_ID]
+      ),
       at: now,
       budget: 3 * tickMs,
       rateAt: now,
@@ -382,6 +391,7 @@ export class ArenaRoom extends DurableObject {
     let fighterMeta = {}
     let requestedName = rawName
     let requestedTeam
+    let playerUnlockedKnives = [DEFAULT_KNIFE_ID]
     if (this.match && validPlayerKey(key)) {
       const hub = this.hub()
       if (hub) {
@@ -390,6 +400,9 @@ export class ArenaRoom extends DurableObject {
           if (profile) {
             requestedName = rawName || profile.name
             requestedTeam = this.meta?.teamMap?.[profile.key]
+            if (Array.isArray(profile.unlockedKnives) && profile.unlockedKnives.length) {
+              playerUnlockedKnives = profile.unlockedKnives
+            }
             fighterMeta = {
               key: profile.key,
               rp: profile.rp,
@@ -424,7 +437,9 @@ export class ArenaRoom extends DurableObject {
     else {
       ws.serializeAttachment({
         id: p.id,
-        arsenal: url.searchParams.get('arsenal') === '2'
+        arsenal: url.searchParams.get('arsenal') === '2',
+        playerKey: validPlayerKey(key) ? key : '',
+        unlockedKnives: playerUnlockedKnives
       })
       this.attach(p.id, ws, now)
       if (this.match.mode === 'competitive' && this.match.compFill && this.match.compStartedAt == null) {
@@ -528,14 +543,43 @@ export class ArenaRoom extends DurableObject {
       beforeCount = this.match.players.length,
       events = []
     advanceMatch(this.match, now, events)
-    if (
-      m?.t === 'loadout' &&
-      ((m.round === this.match.round && selectPrimary(this.match, p, m.primary)) ||
-        (typeof m.knife === 'string' && selectKnife(this.match, p, m.knife)))
-    ) {
-      this.save(now)
-      this.frame(now)
-      if (before !== this.match.phase) this.ctx.waitUntil(this.schedule())
+    if (m?.t === 'loadout') {
+      let changed = false
+      if (m.round === this.match.round && selectPrimary(this.match, p, m.primary)) {
+        changed = true
+      }
+      if (typeof m.knife === 'string') {
+        const wantKnife = sanitizeKnife(m.knife)
+        let allowed = peer.unlockedKnives?.has(wantKnife) || wantKnife === DEFAULT_KNIFE_ID
+        if (!allowed && peer.playerKey) {
+          const hub = this.hub()
+          if (hub) {
+            try {
+              const fresh = await hub.getProfile(peer.playerKey)
+              if (fresh?.unlockedKnives) {
+                peer.unlockedKnives = new Set(fresh.unlockedKnives)
+                ws.serializeAttachment({
+                  id: p.id,
+                  arsenal: peer.arsenal,
+                  playerKey: peer.playerKey,
+                  unlockedKnives: fresh.unlockedKnives
+                })
+                allowed = peer.unlockedKnives.has(wantKnife)
+              }
+            } catch {
+              /* keep cached entitlements */
+            }
+          }
+        }
+        if (allowed && selectKnife(this.match, p, wantKnife)) {
+          changed = true
+        }
+      }
+      if (changed) {
+        this.save(now)
+        this.frame(now)
+        if (before !== this.match.phase) this.ctx.waitUntil(this.schedule())
+      }
       return
     }
     const squadsChanged = configureSquads(this.match, p, m, now)
