@@ -168,13 +168,41 @@ function layeredNavData(mapId, levels, ramps, minX, maxX, minZ, maxZ) {
     const mid = { x: r.x, y: (r.yLow + r.yHigh) / 2, z: (r.lowEnd + r.highEnd) / 2, links: [] }
     const highEnd = { x: r.x, y: r.yHigh, z: r.highEnd, links: [] }
     const highApproach = { x: r.x, y: r.yHigh, z: r.highEnd + dir * 1.1, links: [] }
-    const chain = [lowApproach, lowEnd, mid, highEnd, highApproach]
+    const chain = [lowEnd, mid, highEnd]
     for (let i = 0; i < chain.length - 1; i++) linkPair(chain[i], chain[i + 1])
     for (const n of chain) grid.push(n)
-    connectToFloor(lowApproach, r.yLow)
+    const attachApproach = (endNode, centerApp, targetY, appZ) => {
+      if (navFloor(centerApp.x, centerApp.z, mapId, targetY)) {
+        grid.push(centerApp)
+        linkPair(endNode, centerApp)
+        connectToFloor(centerApp, targetY)
+      }
+      // If a baffle/cover sits in front of a wide staircase (e.g. Alpine Center Grand Stair),
+      // add side flank approach nodes around the baffle so bots can smoothly use the staircase!
+      if (!navFloor(centerApp.x, centerApp.z, mapId, targetY) || r.w >= 5) {
+        const off = Math.min(2.3, Math.max(1.4, r.w * 0.38))
+        for (const sx of [-off, off]) {
+          const sideEnd = { x: r.x + sx * 0.85, y: targetY, z: endNode.z, links: [] }
+          const sideApp = { x: r.x + sx, y: targetY, z: appZ, links: [] }
+          if (navFloor(sideApp.x, sideApp.z, mapId, targetY)) {
+            if (navFloor(sideEnd.x, sideEnd.z, mapId, targetY)) {
+              grid.push(sideEnd, sideApp)
+              linkPair(endNode, sideEnd)
+              linkPair(sideEnd, sideApp)
+              connectToFloor(sideApp, targetY)
+            } else {
+              grid.push(sideApp)
+              linkPair(endNode, sideApp)
+              connectToFloor(sideApp, targetY)
+            }
+          }
+        }
+      }
+    }
+    attachApproach(lowEnd, lowApproach, r.yLow, r.lowEnd - dir * 1.1)
+    attachApproach(highEnd, highApproach, r.yHigh, r.highEnd + dir * 1.1)
     connectToFloor(lowEnd, r.yLow)
     connectToFloor(highEnd, r.yHigh)
-    connectToFloor(highApproach, r.yHigh)
   }
   for (let i = 0; i < grid.length; i++) {
     const n = grid[i]
@@ -584,8 +612,8 @@ function patrol(s, bot, assignedLane = null) {
           point(siteA.x - 4, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 West flank
         ],
         [
-          point(26, 10, ALPINE_Y_HIGH), // Observation Deck -> East Comms Stair
-          point(30, -8, ALPINE_Y_MID), // Comms Tower Plaza East L1
+          point(14, 6, ALPINE_Y_MID), // Center Stair -> East Courtyard L1
+          point(30, -4, ALPINE_Y_MID), // Comms Tower Plaza East L1
           point(20, -14, ALPINE_Y_MID), // Command East Approach L1
           point(15, -24, ALPINE_Y_HIGH), // Command East Stair top L2
           point(siteA.x + 4, siteA.z + 2.4, ALPINE_Y_HIGH) // Command L2 East flank
