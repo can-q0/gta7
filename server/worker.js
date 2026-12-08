@@ -4,6 +4,7 @@ import { RoomUpdates } from './room-updates.js'
 import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
 import { renderAdminHtml } from './admin-page.js'
 import { clerkConfig } from './clerk.js'
+import { extractRequestBotSignals } from '../shared/bot-detect.js'
 export { ArenaDirectory } from './arena-directory.js'
 export { ArenaRoom } from './arena-room.js'
 export { MatchHub } from './match-hub.js'
@@ -112,10 +113,12 @@ export default {
             deviceFp = 'fp_' + hex.slice(0, 20)
           } catch {}
         }
+        const reqBot = extractRequestBotSignals(req)
         const geo = {
           country: req.cf?.country || req.headers.get('CF-IPCountry') || '',
           region: req.cf?.region || req.cf?.colo || '',
-          deviceFp
+          deviceFp,
+          ...reqBot
         }
         return json(req, await hub.ingestTelemetry(body, geo), 202)
       }
@@ -303,7 +306,13 @@ export default {
       if (path === '/api/hub/profile' && req.method === 'POST') {
         const body = await readJson(req)
         if (!body?.key) return json(req, { error: 'Invalid profile request.' }, 400)
-        const profile = await hub.updateProfile(body.key, body, bearerToken(req))
+        const reqBot = extractRequestBotSignals(req)
+        const reqMeta = {
+          country: req.cf?.country || req.headers.get('CF-IPCountry') || '',
+          region: req.cf?.region || req.cf?.colo || '',
+          ...reqBot
+        }
+        const profile = await hub.updateProfile(body.key, body, bearerToken(req), reqMeta)
         if (!profile) return json(req, { error: 'Unauthorized or invalid player key.' }, 401)
         return json(req, { profile })
       }

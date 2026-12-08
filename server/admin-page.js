@@ -231,7 +231,7 @@ const S = {
   auto: true,
   token: sessionStorage.getItem('ns.admin.token') || new URLSearchParams(location.search).get('token') || '',
   data: null,
-  playerFilter: { q: '', seg: '', rank: '', acctType: '', acctState: '', sort: 'rp' },
+  playerFilter: { q: '', seg: '', rank: '', acctType: '', acctState: '', bot: '', sort: 'rp' },
   eventFilter: { q: '', ev: '', src: '' },
   domainSearch: '',
   drawer: { type: null, data: null, tab: 'info' }
@@ -356,6 +356,17 @@ function acctTypeBadge(t) {
   if (t === 'clerk') return '<span class="badge ok">CLERK</span>';
   if (t === 'local') return '<span class="badge info">LOCAL</span>';
   return '<span class="badge muted">GUEST</span>';
+}
+
+function botBadgeHtml(p) {
+  if (!p) return '';
+  if (p.botStatus === 'bot') {
+    return '<span class="badge crit" style="margin-left:6px;vertical-align:middle" title="' + esc(p.botSummary || 'Confirmed bot') + '">BOT</span>';
+  }
+  if (p.botStatus === 'suspected') {
+    return '<span class="badge warn" style="margin-left:6px;vertical-align:middle" title="' + esc(p.botSummary || 'Likely automated guest') + '">BOT · LIKELY</span>';
+  }
+  return '';
 }
 
 function acctStateLabel(s) {
@@ -588,18 +599,32 @@ function renderEngagement(d) {
 
 function renderPlayers(d) {
   const f = S.playerFilter;
-  const rows = (d.players || []).filter((p) => {
-    if (f.q && !(p.name + ' ' + p.key + ' ' + p.country + ' ' + p.rankLabel).toLowerCase().includes(f.q.toLowerCase())) return false;
+  const allPlayers = d.players || [];
+  const totalBots = allPlayers.filter((p) => p.isBot).length;
+  const totalHumans = Math.max(0, allPlayers.length - totalBots);
+  const rows = allPlayers.filter((p) => {
+    if (f.q && !(p.name + ' ' + p.key + ' ' + p.country + ' ' + p.rankLabel + ' ' + (p.botLabel || '') + ' ' + (p.botStatus || '') + ' ' + (p.botSummary || '')).toLowerCase().includes(f.q.toLowerCase())) return false;
     if (f.seg && p.segment !== f.seg) return false;
     if (f.rank && p.rankId !== f.rank) return false;
     if (f.acctType && (p.accountType || (p.hasAccount ? 'local' : 'guest')) !== f.acctType) return false;
     if (f.acctState && p.accountState !== f.acctState) return false;
+    if (f.bot === 'human' && p.isBot) return false;
+    if (f.bot === 'any_bot' && !p.isBot) return false;
+    if (f.bot === 'bot' && p.botStatus !== 'bot') return false;
+    if (f.bot === 'suspected' && p.botStatus !== 'suspected') return false;
     return true;
   }).sort((a, b) => (b[f.sort] || 0) - (a[f.sort] || 0));
 
-  return '<div class="page-head"><div><h2>Players Directory &amp; Deep Inspector</h2><p>Domains 1 (20 Player Info), 9 (45 Gameplay Stats), 16 (21 Financial), and 24 (47 Timeline Events) — Click any row to inspect</p></div></div>' +
+  return '<div class="page-head"><div><h2>Players Directory &amp; Deep Inspector</h2><p>Domains 1 (20 Player Info), 9 (45 Gameplay Stats), 16 (21 Financial), and 24 (47 Timeline Events) — Click any row to inspect</p></div>' +
+      '<div style="display:flex;gap:6px;align-items:center">' +
+        '<span class="badge ok">' + fmtNum(totalHumans) + ' Humans</span>' +
+        '<span class="badge ' + (totalBots ? 'warn' : 'muted') + '">' + fmtNum(totalBots) + ' Bots</span>' +
+      '</div></div>' +
     '<div class="filters">' +
-      '<input id="pl-q" class="input" placeholder="Search callsign, key, country…" value="' + esc(f.q) + '">' +
+      '<input id="pl-q" class="input" placeholder="Search callsign, key, country, bot…" value="' + esc(f.q) + '">' +
+      '<select id="pl-bot" class="btn"><option value="">All Traffic</option>' +
+        [['human', 'Humans Only'], ['any_bot', 'Bots & Likely Bots'], ['bot', 'Confirmed Bots'], ['suspected', 'Likely Bots (Guests)']].map(([k, l]) => '<option value="' + k + '"' + (f.bot === k ? ' selected' : '') + '>' + l + '</option>').join('') +
+      '</select>' +
       '<select id="pl-acct-type" class="btn"><option value="">All Account Types</option>' +
         [['clerk', 'Clerk Account'], ['local', 'Legacy Local'], ['guest', 'Guest']].map(([k, l]) => '<option value="' + k + '"' + (f.acctType === k ? ' selected' : '') + '>' + l + '</option>').join('') +
       '</select>' +
@@ -620,7 +645,7 @@ function renderPlayers(d) {
       (rows.length ? rows.map((p) => {
         const aType = p.accountType || (p.hasAccount ? 'local' : 'guest');
         return '<tr class="click" data-open-player="' + esc(p.key) + '">' +
-          '<td><b>' + esc(p.name) + '</b><div class="mono" style="font-size:10.5px;color:var(--dim)">' + esc(p.shortKey) + (p.online ? ' · <span style="color:var(--ok)">ONLINE</span>' : '') + '</div></td>' +
+          '<td><b>' + esc(p.name) + '</b>' + botBadgeHtml(p) + '<div class="mono" style="font-size:10.5px;color:var(--dim)">' + esc(p.shortKey) + (p.online ? ' · <span style="color:var(--ok)">ONLINE</span>' : '') + '</div></td>' +
           '<td>' + acctTypeBadge(aType) + '<div style="font-size:10.5px;color:var(--muted);margin-top:3px">' + esc(acctStateLabel(p.accountState)) + '</div></td>' +
           '<td><b style="color:' + esc(p.rankColor) + '">' + esc(p.rankLabel) + '</b><div class="mono" style="font-size:11px">' + p.rp + ' RP</div></td>' +
           '<td><span class="badge info">' + esc(p.segment) + '</span></td>' +
@@ -865,6 +890,7 @@ function bindViewEvents() {
   const bindIn = (id, fn) => { const n = document.getElementById(id); if (n) n.oninput = (e) => { fn(e.target.value); renderView(); }; };
   const bindCh = (id, fn) => { const n = document.getElementById(id); if (n) n.onchange = (e) => { fn(e.target.value); renderView(); }; };
   bindIn('pl-q', (v) => S.playerFilter.q = v);
+  bindCh('pl-bot', (v) => S.playerFilter.bot = v);
   bindCh('pl-acct-type', (v) => S.playerFilter.acctType = v);
   bindCh('pl-acct-state', (v) => S.playerFilter.acctState = v);
   bindCh('pl-seg', (v) => S.playerFilter.seg = v);
@@ -938,7 +964,7 @@ function renderDrawer() {
 
   // Player Inspector Drawer (5 Tabs covering Domains 1, 9, 6, 16, 24)
   const p = data, pi = p.playerInfo, pr = p.profile, gs = p.gameplayStats, fin = p.financial;
-  document.getElementById('dr-title').textContent = pi.username + ' · ' + pr.rank.label + ' (' + pr.rp + ' RP)';
+  document.getElementById('dr-title').innerHTML = esc(pi.username + ' · ' + pr.rank.label + ' (' + pr.rp + ' RP)') + botBadgeHtml(pi);
   document.getElementById('dr-sub').textContent = 'ID ' + pi.playerId + ' · Rank #' + pr.globalPos + ' (Top ' + (100 - pr.percentile).toFixed(1) + '%) · Risk ' + p.risk.score + '/100';
 
   const tabs = [['info', 'Identity (D1)'], ['gameplay', 'Gameplay (D9)'], ['risk', 'Risk & Sessions (D4·6)'], ['finance', 'Financial (D16)'], ['timeline', 'Timeline (D24)']];
@@ -992,14 +1018,19 @@ function renderDrawer() {
         '</div>' +
         '<div style="font-size:11.5px;color:var(--muted)">' +
           '<b>Admin (Vector Carbine):</b> <span class="badge ' + (isAdm ? 'ok' : 'muted') + '">' + (isAdm ? 'ADMIN' : 'LOCKED') + '</span>' +
-          ' · <b>Premium (Breakwater Rifle):</b> <span class="badge ' + (isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'ACTIVE' : 'FREE') + '</span>' +
-          ' · <b>Special Knife:</b> <span class="badge ' + (hasSpecial ? 'ok' : 'muted') + '">' + (hasSpecial ? 'GRANTED' : 'LOCKED') + '</span>' +
+          ' · <b>Premium (Karambit + Sovereign Void):</b> <span class="badge ' + (isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'ACTIVE' : 'FREE') + '</span>' +
+          ' · <b>Sovereign Void:</b> <span class="badge ' + (hasSpecial || isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'PREMIUM' : hasSpecial ? 'GRANTED' : 'LOCKED') + '</span>' +
           ' · <b>Equipped Knife:</b> ' + esc(knifeName(pr.loadout?.knife)) +
           (grantedList.length ? '<div style="margin-top:5px"><b>Admin Knife Grants:</b> ' + grantedList.map((id) => '<span class="badge warn" style="margin-right:4px">' + esc(knifeName(id)) + '</span>').join('') + '</div>' : '') +
         '</div>' +
       '</div>' +
       '<div class="kv-grid">' +
-        kv('Player ID', pi.playerId) + kv('Username', pi.username) + kv('Account Type', (pi.accountType || (pi.hasAccount ? 'local' : 'guest')).toUpperCase()) +
+        kv('Player ID', pi.playerId) + kv('Username', pi.username) +
+        kv('Traffic Type', pi.botStatus === 'bot' ? 'Confirmed Bot' : pi.botStatus === 'suspected' ? 'Likely Bot (Guest)' : 'Human') +
+        (pi.botSummary ? kv('Bot Signals', pi.botSummary) : '') +
+        (pi.asnOrg ? kv('Network / ASN', pi.asnOrg) : '') +
+        (pi.userAgent ? kv('User-Agent', pi.userAgent.slice(0, 96)) : '') +
+        kv('Account Type', (pi.accountType || (pi.hasAccount ? 'local' : 'guest')).toUpperCase()) +
         kv('Account State', acctStateLabel(pi.accountState)) + kv('Email Verification', pi.hasAccount ? (pi.emailVerified ? 'Verified' : 'Unverified') : 'N/A (Guest)') +
         kv('Account Status', pi.accountStatus) + kv('Tier Status', pi.tierStatus) + kv('Account Created', fmtTime(pi.accountCreatedAt)) +
         kv('Account Age', pi.accountAgeDays + ' days') + kv('First Login', fmtTime(pi.firstLoginAt)) + kv('First Played', fmtTime(pi.firstPlayedAt)) +

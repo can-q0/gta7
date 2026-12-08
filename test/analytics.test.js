@@ -604,3 +604,176 @@ test('Guest users on the same device collapse into 1 user across telemetry metri
   const detail = await detailRes.json()
   assert.equal(detail.summary.sessions, 4, 'Player Inspector combines all 4 same-device guest sessions')
 })
+
+test('Telemetry Players Directory flags confirmed bots & suspected automated guests while leaving human users normal', async (t) => {
+  const { classifyPlayerTraffic, detectBotUserAgent } = await import('../shared/bot-detect.js')
+
+  // Unit checks on classifier
+  assert.equal(detectBotUserAgent('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)').matched, true)
+  assert.equal(detectBotUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/124.0.0.0 Safari/537.36').label, 'HeadlessChrome')
+  assert.equal(detectBotUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36').matched, false)
+
+  const dcGuest = classifyPlayerTraffic({
+    hasAccount: false,
+    matches: 0,
+    playtimeSec: 1,
+    sessionsCount: 1,
+    avgFps: 0,
+    os: 'Linux',
+    browser: 'Chrome',
+    asnOrg: 'Amazon.com, Inc.',
+    humanInput: false
+  })
+  assert.equal(dcGuest.isBot, true)
+  assert.equal(dcGuest.botStatus, 'suspected')
+  assert.equal(dcGuest.botLabel, 'LIKELY BOT')
+
+  const humanGuest = classifyPlayerTraffic({
+    hasAccount: false,
+    matches: 0,
+    playtimeSec: 15,
+    sessionsCount: 1,
+    avgFps: 60,
+    os: 'macOS',
+    browser: 'Chrome',
+    humanInput: true
+  })
+  assert.equal(humanGuest.isBot, false)
+  assert.equal(humanGuest.botStatus, 'human')
+  assert.equal(humanGuest.botLabel, '')
+
+  // End-to-end against MatchHub + AnalyticsStore + /admin UI
+  const runtime = await localRooms()
+  t.after(async () => {
+    await runtime.dispose()
+  })
+  const base = (await runtime.ready).origin
+  const now = Date.now()
+  const botKey = '11111111111111111111111111111111'
+  const suspectedKey = '22222222222222222222222222222222'
+  const humanKey = '33333333333333333333333333333333'
+
+  const postProfile = (key, name, headers = {}) =>
+    fetch(`${base}/api/hub/profile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ key, name })
+    })
+
+  // 1. Confirmed crawler/headless bot hitting as Guest
+  await postProfile(botKey, 'GuestBot1', {
+    'CF-Connecting-IP': '203.0.113.11',
+    'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/124.0.0.0 Safari/537.36'
+  })
+  await fetch(`${base}/api/telemetry/ingest`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.11',
+      'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/124.0.0.0 Safari/537.36'
+    },
+    body: JSON.stringify({
+      sessionId: 'sess_headless_bot',
+      deviceId: 'dev_bot_0001',
+      playerKey: botKey,
+      playerName: 'GuestBot1',
+      device: 'desktop',
+      os: 'Linux',
+      browser: 'Chrome',
+      screen: '800x600@1x',
+      botSignals: { webdriver: true, headless: true, noLanguages: true, humanInput: false },
+      events: [{ event: 'page_load', at: now - 1000 }]
+    })
+  })
+
+  // 2. Suspected automated Guest (Linux / 0 FPS / 0 matches / no human input, normal-looking Chrome UA)
+  await postProfile(suspectedKey, 'GuestSuspect', {
+    'CF-Connecting-IP': '203.0.113.12',
+    'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36'
+  })
+  await fetch(`${base}/api/telemetry/ingest`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.12',
+      'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36'
+    },
+    body: JSON.stringify({
+      sessionId: 'sess_suspected_guest',
+      deviceId: 'dev_susp_0002',
+      playerKey: suspectedKey,
+      playerName: 'GuestSuspect',
+      device: 'desktop',
+      os: 'Linux',
+      browser: 'Chrome',
+      screen: '800x600@1x',
+      botSignals: { webdriver: false, headless: false, noLanguages: false, humanInput: false },
+      events: [{ event: 'page_load', at: now - 1000 }]
+    })
+  })
+
+  // 3. Real human Guest with mouse/keyboard interaction
+  await postProfile(humanKey, 'RealHumanGuest', {
+    'CF-Connecting-IP': '203.0.113.13',
+    'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36'
+  })
+  await fetch(`${base}/api/telemetry/ingest`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.13',
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36'
+    },
+    body: JSON.stringify({
+      sessionId: 'sess_real_human',
+      deviceId: 'dev_human_0003',
+      playerKey: humanKey,
+      playerName: 'RealHumanGuest',
+      device: 'desktop',
+      os: 'macOS',
+      browser: 'Chrome',
+      screen: '1440x900@2x',
+      botSignals: { webdriver: false, headless: false, noLanguages: false, humanInput: true },
+      events: [
+        { event: 'page_load', at: now - 5000 },
+        { event: 'fps_sample', at: now - 2000, value: 95 }
+      ]
+    })
+  })
+
+  const ovRes = await fetch(`${base}/api/admin/overview?range=7d`)
+  assert.equal(ovRes.status, 200)
+  const ov = await ovRes.json()
+
+  const botRow = ov.players.find((p) => p.key === botKey)
+  const suspRow = ov.players.find((p) => p.key === suspectedKey)
+  const humanRow = ov.players.find((p) => p.key === humanKey)
+  assert.ok(botRow && suspRow && humanRow)
+
+  assert.equal(botRow.isBot, true)
+  assert.equal(botRow.botStatus, 'bot')
+  assert.equal(botRow.botLabel, 'BOT')
+  assert.ok(botRow.botSummary.includes('HeadlessChrome'))
+
+  assert.equal(suspRow.isBot, true)
+  assert.equal(suspRow.botStatus, 'suspected')
+  assert.equal(suspRow.botLabel, 'LIKELY BOT')
+
+  assert.equal(humanRow.isBot, false)
+  assert.equal(humanRow.botStatus, 'human')
+  assert.equal(humanRow.botLabel, '')
+
+  // Player Inspector exposes bot classification & User-Agent
+  const botDetail = await (await fetch(`${base}/api/admin/player?key=${botKey}`)).json()
+  assert.equal(botDetail.playerInfo.botStatus, 'bot')
+  assert.ok(botDetail.playerInfo.userAgent.includes('HeadlessChrome'))
+
+  // Admin HTML includes bot badge helper & traffic filter; CSV export includes TrafficType
+  const adminHtml = await (await fetch(`${base}/admin`)).text()
+  assert.ok(adminHtml.includes('botBadgeHtml'))
+  assert.ok(adminHtml.includes('id="pl-bot"'))
+  assert.ok(adminHtml.includes('BOT · LIKELY'))
+
+  const csvText = await (await fetch(`${base}/api/admin/export?format=csv&range=7d&dataset=players`)).text()
+  assert.ok(csvText.startsWith('Callsign,PlayerKey,TrafficType,BotSignals,'))
+})

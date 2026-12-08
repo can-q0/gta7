@@ -46,7 +46,11 @@ const state = {
   timezone: '',
   language: '',
   gameVersion: GAME_VERSION,
-  quality: ''
+  quality: '',
+  webdriver: false,
+  headless: false,
+  noLanguages: false,
+  humanInput: false
 }
 
 function isBrowser() {
@@ -193,6 +197,18 @@ function detectPlatform() {
       state.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
     } catch {}
     state.language = (navigator.language || '').slice(0, 16)
+    state.webdriver = Boolean(navigator.webdriver)
+    state.headless = Boolean(
+      /HeadlessChrome|PhantomJS|Playwright|Puppeteer|Selenium/i.test(ua) ||
+        window.__playwright ||
+        window._phantom ||
+        window.callPhantom ||
+        window.__nightmare ||
+        window.domAutomation ||
+        window.domAutomationController ||
+        window.Cypress
+    )
+    state.noLanguages = Array.isArray(navigator.languages) && navigator.languages.length === 0
 
     try {
       const params = new URL(location.href).searchParams
@@ -235,9 +251,12 @@ function bindLifecycle() {
   try {
     const touchInput = () => {
       lastUserInputAt = Date.now()
+      state.humanInput = true
     }
     window.addEventListener('pointerdown', touchInput, { passive: true })
     window.addEventListener('keydown', touchInput, { passive: true })
+    window.addEventListener('pointermove', touchInput, { passive: true, once: true })
+    window.addEventListener('touchstart', touchInput, { passive: true, once: true })
 
     // Silent rage-click detection on UI elements (never canvas gameplay clicks)
     window.addEventListener(
@@ -435,6 +454,12 @@ export function flushTelemetry(useBeacon = false) {
       language: state.language,
       gameVersion: state.gameVersion,
       quality: state.quality,
+      botSignals: {
+        webdriver: state.webdriver,
+        headless: state.headless,
+        noLanguages: state.noLanguages,
+        humanInput: state.humanInput
+      },
       events
     })
     const url = base + '/api/telemetry/ingest'

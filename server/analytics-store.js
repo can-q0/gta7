@@ -302,7 +302,16 @@ export class AnalyticsStore {
       ['pages_json', "TEXT NOT NULL DEFAULT '{}'"],
       ['invited_by', "TEXT NOT NULL DEFAULT ''"],
       ['device_id', "TEXT NOT NULL DEFAULT ''"],
-      ['device_fp', "TEXT NOT NULL DEFAULT ''"]
+      ['device_fp', "TEXT NOT NULL DEFAULT ''"],
+      ['user_agent', "TEXT NOT NULL DEFAULT ''"],
+      ['asn_org', "TEXT NOT NULL DEFAULT ''"],
+      ['cf_bot_score', 'INTEGER NOT NULL DEFAULT 0'],
+      ['cf_verified_bot', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bot_webdriver', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bot_headless', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bot_no_langs', 'INTEGER NOT NULL DEFAULT 0'],
+      ['human_input', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bot_checked', 'INTEGER NOT NULL DEFAULT 0']
     ]
     for (const [col, def] of sessionCols) this.ensureColumn('analytics_sessions', col, def)
 
@@ -317,7 +326,16 @@ export class AnalyticsStore {
 
     const metaCols = [
       ['device_id', "TEXT NOT NULL DEFAULT ''"],
-      ['device_fp', "TEXT NOT NULL DEFAULT ''"]
+      ['device_fp', "TEXT NOT NULL DEFAULT ''"],
+      ['user_agent', "TEXT NOT NULL DEFAULT ''"],
+      ['asn_org', "TEXT NOT NULL DEFAULT ''"],
+      ['cf_bot_score', 'INTEGER NOT NULL DEFAULT 0'],
+      ['cf_verified_bot', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bot_webdriver', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bot_headless', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bot_no_langs', 'INTEGER NOT NULL DEFAULT 0'],
+      ['human_input', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bot_checked', 'INTEGER NOT NULL DEFAULT 0']
     ]
     for (const [col, def] of metaCols) this.ensureColumn('analytics_player_meta', col, def)
     try {
@@ -412,6 +430,15 @@ export class AnalyticsStore {
     const existing = this.sql
       .exec('SELECT * FROM analytics_player_meta WHERE player_key = ?', playerKey)
       .toArray()[0]
+    const ua = str(patch.userAgent, 180)
+    const asnOrg = str(patch.asnOrg, 72)
+    const cfBotScore = num(patch.cfBotScore, 0, 99, 0)
+    const cfVerifiedBot = patch.cfVerifiedBot ? 1 : 0
+    const botWebdriver = patch.webdriver ? 1 : 0
+    const botHeadless = patch.headless ? 1 : 0
+    const botNoLangs = patch.noLanguages ? 1 : 0
+    const humanInput = patch.humanInput ? 1 : 0
+    const botChecked = patch.botChecked ? 1 : 0
     if (!existing) {
       this.sql.exec(
         `INSERT INTO analytics_player_meta(
@@ -419,8 +446,9 @@ export class AnalyticsStore {
            last_login_at, last_played_at, country, region, timezone, language,
            device, os, browser, game_version, account_status, tier_status, invited_by,
            tutorial_status, tutorial_ms, currency_earned, currency_spent, currency_balance,
-           device_id, device_fp
-         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           device_id, device_fp, user_agent, asn_org, cf_bot_score, cf_verified_bot,
+           bot_webdriver, bot_headless, bot_no_langs, human_input, bot_checked
+         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         playerKey,
         patch.firstSeenAt || now,
         patch.firstLoginAt || 0,
@@ -445,7 +473,16 @@ export class AnalyticsStore {
         num(patch.currencySpentDelta, 0, 1e9, 0),
         Math.max(0, num(patch.currencyEarnedDelta, 0, 1e9, 0) - num(patch.currencySpentDelta, 0, 1e9, 0)),
         str(patch.deviceId, 64),
-        str(patch.deviceFp, 64)
+        str(patch.deviceFp, 64),
+        ua,
+        asnOrg,
+        cfBotScore,
+        cfVerifiedBot,
+        botWebdriver,
+        botHeadless,
+        botNoLangs,
+        humanInput,
+        botChecked
       )
       return
     }
@@ -475,7 +512,16 @@ export class AnalyticsStore {
          currency_spent = ?,
          currency_balance = ?,
          device_id = COALESCE(NULLIF(?, ''), device_id),
-         device_fp = COALESCE(NULLIF(?, ''), device_fp)
+         device_fp = COALESCE(NULLIF(?, ''), device_fp),
+         user_agent = COALESCE(NULLIF(?, ''), user_agent),
+         asn_org = COALESCE(NULLIF(?, ''), asn_org),
+         cf_bot_score = CASE WHEN ? > 0 AND (cf_bot_score = 0 OR ? < cf_bot_score) THEN ? ELSE cf_bot_score END,
+         cf_verified_bot = MAX(cf_verified_bot, ?),
+         bot_webdriver = MAX(bot_webdriver, ?),
+         bot_headless = MAX(bot_headless, ?),
+         bot_no_langs = MAX(bot_no_langs, ?),
+         human_input = MAX(human_input, ?),
+         bot_checked = MAX(bot_checked, ?)
        WHERE player_key = ?`,
       patch.firstLoginAt || 0,
       patch.firstLoginAt || 0,
@@ -507,6 +553,17 @@ export class AnalyticsStore {
       Math.max(0, earned - spent),
       str(patch.deviceId, 64),
       str(patch.deviceFp, 64),
+      ua,
+      asnOrg,
+      cfBotScore,
+      cfBotScore,
+      cfBotScore,
+      cfVerifiedBot,
+      botWebdriver,
+      botHeadless,
+      botNoLangs,
+      humanInput,
+      botChecked,
       playerKey
     )
   }
@@ -551,6 +608,16 @@ export class AnalyticsStore {
     const gameVersion = str(payload.gameVersion || GAME_VERSION, 24) || GAME_VERSION
     const invitedBy = str(payload.invitedBy || '', 64)
     const quality = ['low', 'medium', 'high'].includes(payload.quality) ? payload.quality : ''
+    const userAgent = str(geo.userAgent || payload.userAgent || '', 180)
+    const asnOrg = str(geo.asnOrg || payload.asnOrg || '', 72)
+    const cfBotScore = num(geo.cfBotScore ?? payload.cfBotScore, 0, 99, 0)
+    const cfVerifiedBot = geo.cfVerifiedBot || payload.cfVerifiedBot ? 1 : 0
+    const bs = payload.botSignals && typeof payload.botSignals === 'object' ? payload.botSignals : null
+    const botChecked = bs ? 1 : 0
+    const botWebdriver = bs?.webdriver ? 1 : 0
+    const botHeadless = bs?.headless ? 1 : 0
+    const botNoLangs = bs?.noLanguages ? 1 : 0
+    const humanInput = bs?.humanInput ? 1 : 0
 
     const existing = this.sql
       .exec('SELECT * FROM analytics_sessions WHERE session_id = ?', sessionId)
@@ -818,8 +885,9 @@ export class AnalyticsStore {
          region, timezone, language, game_version, gameplay_sec, queue_sec, menu_sec, inactive_sec,
          end_reason, load_ms, tti_ms, avg_latency_ms, max_latency_ms, jitter_ms, latency_samples,
          fps_drops, memory_mb, js_errors, crashes, disconnects, reconnects, pages_json, invited_by,
-         device_id, device_fp
-       ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         device_id, device_fp, user_agent, asn_org, cf_bot_score, cf_verified_bot,
+         bot_webdriver, bot_headless, bot_no_langs, human_input, bot_checked
+       ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(session_id) DO UPDATE SET
          player_key = CASE WHEN excluded.player_key != '' THEN excluded.player_key ELSE player_key END,
          player_name = CASE WHEN excluded.player_name != '' THEN excluded.player_name ELSE player_name END,
@@ -863,7 +931,16 @@ export class AnalyticsStore {
          pages_json = excluded.pages_json,
          invited_by = CASE WHEN excluded.invited_by != '' THEN excluded.invited_by ELSE invited_by END,
          device_id = CASE WHEN excluded.device_id != '' THEN excluded.device_id ELSE device_id END,
-         device_fp = CASE WHEN excluded.device_fp != '' THEN excluded.device_fp ELSE device_fp END`,
+         device_fp = CASE WHEN excluded.device_fp != '' THEN excluded.device_fp ELSE device_fp END,
+         user_agent = CASE WHEN excluded.user_agent != '' THEN excluded.user_agent ELSE user_agent END,
+         asn_org = CASE WHEN excluded.asn_org != '' THEN excluded.asn_org ELSE asn_org END,
+         cf_bot_score = CASE WHEN excluded.cf_bot_score > 0 AND (cf_bot_score = 0 OR excluded.cf_bot_score < cf_bot_score) THEN excluded.cf_bot_score ELSE cf_bot_score END,
+         cf_verified_bot = MAX(cf_verified_bot, excluded.cf_verified_bot),
+         bot_webdriver = MAX(bot_webdriver, excluded.bot_webdriver),
+         bot_headless = MAX(bot_headless, excluded.bot_headless),
+         bot_no_langs = MAX(bot_no_langs, excluded.bot_no_langs),
+         human_input = MAX(human_input, excluded.human_input),
+         bot_checked = MAX(bot_checked, excluded.bot_checked)`,
       sessionId,
       playerKey,
       playerName,
@@ -914,7 +991,16 @@ export class AnalyticsStore {
       JSON.stringify(pagesMap),
       invitedBy,
       deviceId,
-      deviceFp
+      deviceFp,
+      userAgent,
+      asnOrg,
+      cfBotScore,
+      cfVerifiedBot,
+      botWebdriver,
+      botHeadless,
+      botNoLangs,
+      humanInput,
+      botChecked
     )
 
     if (playerKey) {
@@ -941,7 +1027,16 @@ export class AnalyticsStore {
           currencyEarnedDelta,
           currencySpentDelta,
           deviceId,
-          deviceFp
+          deviceFp,
+          userAgent,
+          asnOrg,
+          cfBotScore,
+          cfVerifiedBot,
+          webdriver: Boolean(botWebdriver),
+          headless: Boolean(botHeadless),
+          noLanguages: Boolean(botNoLangs),
+          humanInput: Boolean(humanInput),
+          botChecked: Boolean(botChecked)
         },
         now
       )
@@ -1006,7 +1101,16 @@ export class AnalyticsStore {
       deviceFp
     )
     if (playerKey) {
-      const patch = { country, region, deviceId, deviceFp }
+      const patch = {
+        country,
+        region,
+        deviceId,
+        deviceFp,
+        userAgent: data.userAgent,
+        asnOrg: data.asnOrg,
+        cfBotScore: data.cfBotScore,
+        cfVerifiedBot: data.cfVerifiedBot
+      }
       if (event === 'login' || event === 'registration_completed') {
         patch.firstLoginAt = now
         patch.lastLoginAt = now
@@ -1645,6 +1749,13 @@ export class AnalyticsStore {
           reticle: profile?.reticle || 'cross',
           title: profile?.title || 'contender',
           online: onlineNames.has(r.name.toLowerCase()),
+          isBot: Boolean(r.isBot),
+          botStatus: r.botStatus || 'human',
+          botLabel: r.botLabel || '',
+          botScore: r.botScore || 0,
+          botReasons: r.botReasons || [],
+          botSummary: r.botSummary || '',
+          asnOrg: r.asnOrg || '',
           firstSeen: r.createdAt,
           lastSeen: r.lastSeenAt,
           daysSinceLast: r.daysSinceLast
@@ -2056,7 +2167,15 @@ export class AnalyticsStore {
         gameVersion: rollup?.gameVersion || GAME_VERSION,
         accountStatus: rollup?.accountStatus || 'active',
         tierStatus: isPremium ? 'premium' : rollup?.tierStatus || 'free',
-        online: false
+        online: false,
+        isBot: Boolean(rollup?.isBot),
+        botStatus: rollup?.botStatus || 'human',
+        botLabel: rollup?.botLabel || '',
+        botScore: rollup?.botScore || 0,
+        botReasons: rollup?.botReasons || [],
+        botSummary: rollup?.botSummary || '',
+        userAgent: rollup?.userAgent || meta?.user_agent || sessions[0]?.user_agent || '',
+        asnOrg: rollup?.asnOrg || meta?.asn_org || sessions[0]?.asn_org || ''
       },
       // Backward-compatible profile & summary
       profile: {
@@ -2278,7 +2397,7 @@ export class AnalyticsStore {
       return lines.join('\n')
     }
     const header = [
-      'Callsign', 'PlayerKey', 'Rank', 'RP', 'PeakRP', 'Matches', 'Wins', 'Losses', 'Draws', 'WinRatePct',
+      'Callsign', 'PlayerKey', 'TrafficType', 'BotSignals', 'Rank', 'RP', 'PeakRP', 'Matches', 'Wins', 'Losses', 'Draws', 'WinRatePct',
       'Frags', 'Deaths', 'KD', 'Segment', 'RiskScore', 'TierStatus', 'AccountStatus', 'LifetimeSpendUSD',
       'Sessions', 'PlaytimeSec', 'AvgFPS', 'MinFPS', 'AvgLatencyMs', 'Device', 'OS', 'Browser',
       'Country', 'Region', 'Timezone', 'Language', 'Version', 'Finish', 'Reticle', 'Title', 'LastSeenISO'
@@ -2287,7 +2406,7 @@ export class AnalyticsStore {
     for (const p of overview.players || []) {
       lines.push(
         [
-          p.name, p.key, p.rankLabel, p.rp, p.peakRp, p.matches, p.wins, p.losses, p.draws, p.winRate,
+          p.name, p.key, p.botStatus || 'human', p.botSummary || '', p.rankLabel, p.rp, p.peakRp, p.matches, p.wins, p.losses, p.draws, p.winRate,
           p.frags, p.deaths, p.kd, p.segment, p.riskScore, p.tierStatus, p.accountStatus, p.lifetimeSpendUsd,
           p.sessions, p.playtimeSec, p.avgFps, p.minFps, p.avgLatencyMs, p.device, p.os, p.browser,
           p.country, p.region, p.timezone, p.language, p.gameVersion, p.finish, p.reticle, p.title,

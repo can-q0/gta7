@@ -1,4 +1,5 @@
 import { rankForRp } from '../../shared/ranking.js'
+import { classifyPlayerTraffic, isInteractiveTelemetryEvent } from '../../shared/bot-detect.js'
 import {
   CHURN_SIGNALS_CATALOG,
   GAME_VERSION,
@@ -602,6 +603,75 @@ export function buildPlayerRollups({
     else if (totalMatches >= 1) accountState = 'verified_active'
     else accountState = 'verified_idle'
 
+    const resolvedOs = meta?.os || latestSess?.os || 'Unknown'
+    const resolvedBrowser = meta?.browser || latestSess?.browser || 'Unknown'
+    const resolvedDevice = meta?.device || latestSess?.device || 'desktop'
+    const resolvedCountry = meta?.country || latestSess?.country || 'Unknown'
+    const resolvedTimezone = meta?.timezone || latestSess?.timezone || 'UTC'
+    const resolvedLanguage = meta?.language || latestSess?.language || 'en'
+    const latestScreen = latestSess?.screen || ''
+    const userAgent =
+      groupMetas.map((m) => m.user_agent).find(Boolean) ||
+      sessions.map((s) => s.user_agent).find(Boolean) ||
+      ''
+    const asnOrg =
+      groupMetas.map((m) => m.asn_org).find(Boolean) ||
+      sessions.map((s) => s.asn_org).find(Boolean) ||
+      ''
+    const cfScores = [
+      ...groupMetas.map((m) => m.cf_bot_score || 0),
+      ...sessions.map((s) => s.cf_bot_score || 0)
+    ].filter((v) => v > 0)
+    const cfBotScore = cfScores.length ? Math.min(...cfScores) : 0
+    const cfVerifiedBot =
+      groupMetas.some((m) => m.cf_verified_bot) || sessions.some((s) => s.cf_verified_bot)
+    const webdriver =
+      groupMetas.some((m) => m.bot_webdriver) || sessions.some((s) => s.bot_webdriver)
+    const headless =
+      groupMetas.some((m) => m.bot_headless) || sessions.some((s) => s.bot_headless)
+    const noLanguages =
+      groupMetas.some((m) => m.bot_no_langs) || sessions.some((s) => s.bot_no_langs)
+    const humanInput =
+      groupMetas.some((m) => m.human_input) || sessions.some((s) => s.human_input)
+    const botChecked =
+      groupMetas.some((m) => m.bot_checked) || sessions.some((s) => s.bot_checked)
+    const interactiveEventsCount = events.filter((e) => isInteractiveTelemetryEvent(e.event)).length
+    const automationFlags = events.filter(
+      (e) => e.event === 'suspicious_action' && parseJson(e.meta, {}).reason === 'automation'
+    ).length
+
+    const botVerdict = classifyPlayerTraffic({
+      key,
+      name: account?.username || profile?.name || latestSess?.player_name || 'Guest',
+      hasAccount: !!account,
+      accountType,
+      matches: totalMatches,
+      playtimeSec,
+      gameplaySec,
+      queueSec,
+      sessionsCount: sessions.length,
+      avgFps: fpsN ? Math.round(fpsSum / fpsN) : 0,
+      browser: resolvedBrowser,
+      os: resolvedOs,
+      device: resolvedDevice,
+      screen: latestScreen,
+      country: resolvedCountry,
+      timezone: resolvedTimezone,
+      language: resolvedLanguage,
+      userAgent,
+      asnOrg,
+      cfVerifiedBot,
+      cfBotScore,
+      webdriver,
+      headless,
+      noLanguages,
+      humanInput,
+      botChecked,
+      interactiveEventsCount,
+      totalEventsCount: events.length,
+      automationFlags
+    })
+
     rollups.push({
       key,
       name: account?.username || profile?.name || latestSess?.player_name || 'Guest',
@@ -611,6 +681,14 @@ export function buildPlayerRollups({
       emailVerified,
       verifiedAt: account?.verified_at || 0,
       accountState,
+      isBot: botVerdict.isBot,
+      botStatus: botVerdict.botStatus,
+      botLabel: botVerdict.botLabel,
+      botScore: botVerdict.botScore,
+      botReasons: botVerdict.botReasons,
+      botSummary: botVerdict.botSummary,
+      userAgent,
+      asnOrg,
       compMatches,
       accountCreatedAt: account?.created_at || createdAt,
       createdAt,
@@ -622,13 +700,13 @@ export function buildPlayerRollups({
       lastPlayedAt: meta?.last_played_at || history.at(-1)?.at || latestSess?.last_seen_at || 0,
       lastSeenAt,
       daysSinceLast,
-      country: meta?.country || latestSess?.country || 'Unknown',
+      country: resolvedCountry,
       region: meta?.region || latestSess?.region || 'Unknown',
-      timezone: meta?.timezone || latestSess?.timezone || 'UTC',
-      language: meta?.language || latestSess?.language || 'en',
-      device: meta?.device || latestSess?.device || 'desktop',
-      os: meta?.os || latestSess?.os || 'Unknown',
-      browser: meta?.browser || latestSess?.browser || 'Unknown',
+      timezone: resolvedTimezone,
+      language: resolvedLanguage,
+      device: resolvedDevice,
+      os: resolvedOs,
+      browser: resolvedBrowser,
       gameVersion: meta?.game_version || latestSess?.game_version || GAME_VERSION,
       accountStatus: meta?.account_status || 'active',
       isPremium,

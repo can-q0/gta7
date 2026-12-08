@@ -35,6 +35,7 @@ import {
   unlockedKnives
 } from '../shared/knives.js'
 import { unlockedPrimaries } from '../shared/arena.js'
+import { extractRequestBotSignals } from '../shared/bot-detect.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
@@ -537,7 +538,7 @@ export class MatchHub extends DurableObject {
       .toArray()
   }
 
-  updateProfile(key, patch = {}, token = '') {
+  updateProfile(key, patch = {}, token = '', reqMeta = null) {
     if (!validPlayerKey(key)) return null
     const owner = this.sql.exec('SELECT * FROM accounts WHERE player_key = ?', key).toArray()[0]
     if (owner) {
@@ -546,6 +547,16 @@ export class MatchHub extends DurableObject {
     }
     const current = this.ensureProfile(key)
     if (!current) return null
+    if (reqMeta && typeof reqMeta === 'object') {
+      this.analytics?.upsertPlayerMeta(key, {
+        country: reqMeta.country,
+        region: reqMeta.region,
+        userAgent: reqMeta.userAgent,
+        asnOrg: reqMeta.asnOrg,
+        cfBotScore: reqMeta.cfBotScore,
+        cfVerifiedBot: reqMeta.cfVerifiedBot
+      })
+    }
     // Authenticated account usernames are managed by the account record, not free-form callsign edits
     const name = !owner && patch.name ? sanitizeCallsign(patch.name, current.name) : current.name
     const requestedKnife = patch.knife != null ? sanitizeKnife(patch.knife) : current.loadout.knife
@@ -1956,10 +1967,14 @@ export class MatchHub extends DurableObject {
       history: profile ? this.getHistory(profile.key, 8) : [],
       seasonResults: profile ? this.getPlayerSeasonResults(profile.key, 6) : []
     })
+    const reqBot = extractRequestBotSignals(req)
     this.analytics.recordServerEvent('hub_connect', {
       playerKey: info.key,
       playerName: info.name,
-      deviceId: info.deviceId
+      deviceId: info.deviceId,
+      country: req.cf?.country || req.headers.get('CF-IPCountry') || '',
+      region: req.cf?.region || req.cf?.colo || '',
+      ...reqBot
     })
     this.broadcastPresence()
     return new Response(null, { status: 101, webSocket: client })
