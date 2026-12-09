@@ -137,362 +137,432 @@ function fastener(parent, x, y, z, m) {
 }
 
 function carbine(g, m) {
-  // === VECTOR CARBINE MK-II: Modern Spec-Ops Tactical Rifle ===
-  // 1. Skeletonized Collapsible Tactical Stock & Buffer Tube (+Z rear)
-  turned(
-    g,
-    0.018,
-    [
-      [0.092, 0.017],
-      [0.102, 0.02],
-      [0.24, 0.018],
-      [0.325, 0.018]
-    ],
-    m.dark
-  )
-  // Castle nut & sling endplate collar
-  pad(g, 0, 0.018, 0.097, 0.042, 0.042, 0.014, m.satin, 0.004)
-  // Sleek collapsible polymer stock frame with triangular weight-saving cutout
-  profile(
-    g,
-    [
-      [0.142, 0.034],
-      [0.338, 0.038],
-      [0.352, 0.025],
-      [0.346, -0.098],
-      [0.312, -0.095],
-      [0.236, -0.048],
-      [0.162, -0.02],
-      [0.138, 0.005]
-    ],
-    0.038,
-    m.grip,
-    0.004,
-    [
-      [
-        [0.192, 0.003],
-        [0.304, 0.004],
-        [0.302, -0.056],
-        [0.242, -0.032]
-      ]
-    ]
-  )
-  // Angled matte cheek riser & textured rubber recoil buttpad
-  pad(g, 0, 0.041, 0.244, 0.044, 0.016, 0.145, m.rubber, 0.005)
-  pad(g, 0, -0.03, 0.351, 0.04, 0.132, 0.016, m.rubber, 0.004)
-  for (let i = 0; i < 6; i++) {
-    pad(g, 0, 0.02 - i * 0.019, 0.36, 0.032, 0.005, 0.004, m.recess, 0.001)
-  }
-  // Stock adjustment latch + QD sling eyelet
-  pad(g, 0, -0.048, 0.258, 0.022, 0.026, 0.058, m.dark, 0.003)
-  eyelet(g, m, -0.023, -0.024, 0.315)
+  // === VECTOR CARBINE (CLASSIC WOODY AK-47 / AKM) ===
+  // Rich oiled walnut wood furniture (sloped buttstock, upper + lower handguards, carved pistol grip),
+  // stamped blued-steel receiver with ribbed dust cover & rivets, curved ribbed banana magazine,
+  // 45° gas block, hooded AK front sight post, cleaning rod, slant muzzle brake, and dovetail reflex sight.
 
-  // 2. Fluted Match-Grade Free-Float Barrel, Low-Profile Gas Block & 3-Chamber Tactical Muzzle Brake
+  // 1. Classic Solid Walnut AK-47 Sloped Buttstock (+Z: 0.082..0.354)
   shell(
     g,
     [
-      [-0.495, 0.019, 0.0095, 0.0095],
-      [-0.445, 0.019, 0.0112, 0.0112],
-      [-0.32, 0.019, 0.0126, 0.0126],
-      [-0.175, 0.019, 0.0165, 0.0165]
+      [0.082, -0.012, 0.026, 0.027],
+      [0.098, -0.018, 0.029, 0.03],
+      [0.146, -0.03, 0.025, 0.036],
+      [0.204, -0.035, 0.028, 0.043],
+      [0.262, -0.038, 0.033, 0.055],
+      [0.334, -0.042, 0.035, 0.067],
+      [0.35, -0.042, 0.033, 0.066]
+    ],
+    m.wood,
+    0.72
+  )
+  // Stamped dark steel AK buttplate & cleaning-kit trapdoor cap
+  shell(
+    g,
+    [
+      [0.349, -0.042, 0.034, 0.067],
+      [0.355, -0.042, 0.036, 0.068],
+      [0.363, -0.042, 0.034, 0.065]
+    ],
+    m.dark
+  )
+  pad(g, 0, -0.042, 0.365, 0.014, 0.026, 0.004, m.satin, 0.001)
+  // Rear upper tang plate & wood-stock screws + left-side steel sling swivel
+  pad(g, 0, 0.016, 0.118, 0.016, 0.006, 0.056, m.dark, 0.0015).rotation.x = -0.24
+  eyelet(g, m, -0.029, -0.072, 0.305)
+
+  // 2. AK-47 Barrel, Gas Tube, 45° Gas Block, Cleaning Rod, Hooded Front Sight & Slant Muzzle Brake
+  shell(
+    g,
+    [
+      [-0.504, 0.019, 0.0095, 0.0095],
+      [-0.472, 0.019, 0.0112, 0.0112],
+      [-0.36, 0.019, 0.0138, 0.0138],
+      [-0.178, 0.019, 0.0185, 0.0185]
     ],
     m.satin,
     1
   )
-  // Stainless gas tube visible through top handguard slots
-  rod(g, [0, 0.036, -0.365], [0, 0.036, -0.172], 0.0035, m.edge, 10)
-  // Low-profile gas block
-  pad(g, 0, 0.027, -0.372, 0.022, 0.028, 0.026, m.dark, 0.003)
-  // Aggressive 3-chamber ported tactical compensator / muzzle brake (-0.492..-0.542)
+  // Upper steel gas tube extending forward from the wooden handguard into the 45° gas block
+  rod(g, [0, 0.042, -0.408], [0, 0.042, -0.18], 0.0082, m.dark, 14)
+  // Iconic 45° slanted AK gas block (-0.420..-0.388)
+  profile(
+    g,
+    [
+      [-0.422, 0.005],
+      [-0.39, 0.005],
+      [-0.39, 0.054],
+      [-0.412, 0.054],
+      [-0.422, 0.032]
+    ],
+    0.024,
+    m.dark,
+    0.0025
+  )
+  // Classic steel under-barrel cleaning rod running from handguard retainer to front sight base
+  rod(g, [0, 0.001, -0.492], [0, 0.001, -0.355], 0.0025, m.satin, 10)
+  // Iconic hooded AK-47 A-frame front sight tower (-0.502..-0.472)
+  profile(
+    g,
+    [
+      [-0.502, 0.004],
+      [-0.472, 0.004],
+      [-0.478, 0.06],
+      [-0.496, 0.06]
+    ],
+    0.02,
+    m.dark,
+    0.002
+  )
+  // Front sight hood ring & central steel post (cleanly below the reflex window at y=0.114!)
+  const frontHood = mesh(g, new T.TorusGeometry(0.012, 0.0026, 8, 20), m.dark, 0, 0.068, -0.487)
+  frontHood.scale.set(1, 1.08, 2.2)
+  pad(g, 0, 0.066, -0.487, 0.0024, 0.014, 0.004, m.satin, 0.0005)
+  // Classic AKM slanted compensator / muzzle brake (-0.502..-0.538)
   turned(
     g,
     0.019,
     [
-      [-0.542, 0.008],
-      [-0.542, 0.0138],
-      [-0.538, 0.0155],
-      [-0.494, 0.0155],
-      [-0.49, 0.0115]
+      [-0.538, 0.0075],
+      [-0.538, 0.0132],
+      [-0.534, 0.0148],
+      [-0.502, 0.0148],
+      [-0.499, 0.0112]
     ],
     m.dark
   )
-  for (let b = 0; b < 3; b++) {
-    const bz = -0.532 + b * 0.013
-    pad(g, 0, 0.019, bz, 0.033, 0.012, 0.006, m.recess, 0.0015)
-    pad(g, 0, 0.032, bz, 0.012, 0.005, 0.005, m.recess, 0.001)
-  }
-  pad(g, 0, 0.019, -0.541, 0.014, 0.014, 0.003, m.recess, 0.001)
+  // Signature angled AKM slant-cut scoop on muzzle brake
+  pad(g, 0.003, 0.025, -0.535, 0.016, 0.012, 0.012, m.recess, 0.0015).rotation.x = 0.55
+  pad(g, 0, 0.019, -0.538, 0.013, 0.013, 0.003, m.recess, 0.001)
 
-  // 3. CNC Octagonal M-LOK Free-Float Handguard (-0.172..-0.404)
+  // 3. Iconic Two-Piece Sculpted Walnut AK-47 Handguard (-0.176..-0.366)
+  // Plump ergonomic lower walnut handguard with classic AK palm swell
   shell(
     g,
     [
-      [-0.404, 0.016, 0.024, 0.027],
-      [-0.394, 0.016, 0.0285, 0.0315],
-      [-0.182, 0.016, 0.0295, 0.0325],
-      [-0.172, 0.016, 0.0275, 0.0305]
+      [-0.366, 0.002, 0.019, 0.017],
+      [-0.354, -0.002, 0.028, 0.026],
+      [-0.318, -0.007, 0.035, 0.032],
+      [-0.244, -0.011, 0.037, 0.034],
+      [-0.19, -0.01, 0.032, 0.03],
+      [-0.176, -0.007, 0.027, 0.026]
+    ],
+    m.wood,
+    0.68
+  )
+  // Matching curved upper walnut wooden gas-tube cover (prominently visible in 1st-person view!)
+  shell(
+    g,
+    [
+      [-0.356, 0.036, 0.017, 0.016],
+      [-0.344, 0.04, 0.023, 0.019],
+      [-0.268, 0.042, 0.025, 0.02],
+      [-0.206, 0.04, 0.024, 0.019],
+      [-0.192, 0.036, 0.02, 0.016]
+    ],
+    m.wood,
+    0.72
+  )
+  // Stamped blued-steel front & rear AK handguard retainer ferrules + sling loop
+  for (const z of [-0.362, -0.184]) {
+    shell(
+      g,
+      [
+        [z - 0.006, 0.006, 0.026, 0.034],
+        [z - 0.003, 0.006, 0.03, 0.039],
+        [z + 0.006, 0.006, 0.03, 0.039]
+      ],
+      m.dark,
+      0.64
+    )
+  }
+  eyelet(g, m, -0.03, 0.004, -0.362)
+  // Authentic side wooden palm-swell vent slots along the upper/lower handguard seam
+  for (const side of [-1, 1]) {
+    for (let n = 0; n < 2; n++) {
+      const sz = -0.318 + n * 0.056
+      pad(g, side * 0.031, 0.018, sz, 0.005, 0.0085, 0.034, m.recess, 0.0025).rotation.z = side * 0.16
+    }
+    // Classic recessed wooden finger-grip flute along lower handguard cheek
+    pad(g, side * 0.034, -0.004, -0.268, 0.004, 0.012, 0.115, m.cherry, 0.003)
+  }
+  // Classic AK tangent rear iron sight leaf block right behind the wooden handguard (-0.184..-0.122)
+  pad(g, 0, 0.049, -0.156, 0.03, 0.02, 0.058, m.dark, 0.0025)
+  pad(g, 0, 0.06, -0.148, 0.016, 0.006, 0.042, m.satin, 0.001)
+  pad(g, 0, 0.063, -0.136, 0.02, 0.007, 0.01, m.dark, 0.001)
+
+  // 4. Stamped Blued-Steel AK-47 Receiver & Ribbed Dust Cover (-0.184..0.098)
+  profile(
+    g,
+    [
+      [-0.184, 0.032],
+      [0.086, 0.032],
+      [0.098, 0.018],
+      [0.093, -0.034],
+      [0.052, -0.04],
+      [0.04, -0.054],
+      [-0.114, -0.06],
+      [-0.158, -0.048],
+      [-0.184, -0.022]
+    ],
+    0.056,
+    m.blue,
+    0.0035
+  )
+  // Iconic rounded AKM stamped steel top dust cover (-0.168..0.098)
+  shell(
+    g,
+    [
+      [-0.168, 0.027, 0.026, 0.021],
+      [-0.152, 0.029, 0.032, 0.029],
+      [0.072, 0.029, 0.032, 0.029],
+      [0.088, 0.026, 0.03, 0.026],
+      [0.098, 0.022, 0.027, 0.022]
     ],
     m.blue,
     0.58
   )
-  // Machined barrel nut locking collar with twin hex clamping bolts
-  pad(g, 0, 0.008, -0.184, 0.062, 0.056, 0.026, m.dark, 0.004)
+  // Stamped dust-cover reinforcing ribs & rear recoil-spring guide lock button
+  for (const rz of [-0.116, -0.058, 0.004, 0.054]) {
+    shell(
+      g,
+      [
+        [rz - 0.004, 0.031, 0.031, 0.029],
+        [rz, 0.032, 0.0328, 0.0308],
+        [rz + 0.004, 0.031, 0.031, 0.029]
+      ],
+      m.satin,
+      0.58
+    )
+  }
+  pad(g, 0, 0.029, 0.101, 0.022, 0.017, 0.009, m.satin, 0.0035)
+  // Stamped AK magwell dimples, authentic receiver rivets & right-side Kalashnikov safety/selector bar
   for (const side of [-1, 1]) {
-    fastener(g, side * 0.032, -0.004, -0.184, m)
-    // Machined M-LOK side cooling slots & upper lightening bevels
-    for (let n = 0; n < 5; n++) {
-      const sz = -0.376 + n * 0.04
-      pad(g, side * 0.0285, 0.017, sz, 0.004, 0.0095, 0.026, m.recess, 0.002)
-      pad(g, side * 0.022, 0.036, sz + 0.005, 0.004, 0.0055, 0.022, m.recess, 0.0015).rotation.z = side * 0.72
-      pad(g, side * 0.022, -0.004, sz + 0.005, 0.004, 0.0055, 0.022, m.recess, 0.0015).rotation.z = -side * 0.72
-    }
-    // Satin aluminum bevel accent trim strip along handguard
-    rod(g, [side * 0.026, 0.03, -0.392], [side * 0.026, 0.03, -0.198], 0.0018, m.edge, 8)
+    const dimple = profile(
+      g,
+      [
+        [-0.128, -0.024],
+        [-0.12, -0.032],
+        [-0.074, -0.032],
+        [-0.068, -0.024],
+        [-0.076, -0.018],
+        [-0.118, -0.018]
+      ],
+      0.002,
+      m.dark,
+      0.0012
+    )
+    dimple.position.x = side * 0.029
+    for (const z of [-0.156, -0.132, -0.062, 0.038, 0.072]) fastener(g, side * 0.03, -0.015, z, m)
   }
-  // Full-length monolithic Picatinny top rail teeth spanning handguard + upper receiver
-  pad(g, 0, 0.049, -0.168, 0.025, 0.008, 0.48, m.dark, 0.0015)
-  for (let i = 0; i < 18; i++) {
-    const rz = -0.394 + i * 0.025
-    pad(g, 0, 0.055, rz, 0.027, 0.005, 0.012, m.satin, 0.001)
-  }
-  // Ergonomic Angled Foregrip (AFG) positioned cleanly under the left gloved hand (-0.244)
-  profile(
-    g,
-    [
-      [-0.315, -0.015],
-      [-0.205, -0.015],
-      [-0.212, -0.042],
-      [-0.258, -0.056],
-      [-0.304, -0.042]
-    ],
-    0.031,
-    m.grip,
-    0.004
-  )
-  for (let i = 0; i < 4; i++) {
-    pad(g, 0, -0.046 - i * 0.0012, -0.285 + i * 0.016, 0.033, 0.003, 0.005, m.rubber, 0.001)
-  }
-  // Low-profile side Tactical Laser/Illuminator module (PEQ-style) on right rail with luminous indicator LED
-  const peq = group(g, 0.034, 0.024, -0.335)
-  pad(peq, 0, 0, 0, 0.022, 0.024, 0.076, m.dark, 0.003)
-  pad(peq, 0.003, 0.003, -0.039, 0.014, 0.014, 0.006, m.satin, 0.002)
-  mesh(peq, new T.CircleGeometry(0.0045, 14), m.lens, 0.003, 0.003, -0.0425).rotation.y = Math.PI
-  pad(peq, 0.002, 0.013, 0.018, 0.01, 0.003, 0.014, m.rubber, 0.001)
-  // Subtle status LED dot on rear face facing operator
-  mesh(peq, new T.CircleGeometry(0.0024, 10), m.redDot, 0.001, 0.005, 0.0386)
+  // Iconic long stamped AK fire-selector lever & dust-cover notch on right side (+X)
+  pad(g, 0.031, -0.002, -0.006, 0.004, 0.013, 0.118, m.dark, 0.0015).rotation.x = 0.09
+  pad(g, 0.035, -0.008, -0.062, 0.009, 0.014, 0.012, m.satin, 0.0015)
+  // Recessed right-side AK ejection slot
+  pad(g, 0.027, 0.023, -0.058, 0.008, 0.021, 0.078, m.recess, 0.0015)
+  // Authentic left-side AK dovetail optics mounting rail
+  pad(g, -0.031, -0.004, -0.042, 0.006, 0.02, 0.108, m.dark, 0.0015)
+  badges(g, -0.0302, -0.022, -0.046, ['CALDER WORKS', 'AK-47 / VC'])
 
-  // Low-profile folded backup front iron sight
-  pad(g, 0, 0.062, -0.39, 0.024, 0.012, 0.024, m.dark, 0.002)
-  for (const side of [-1, 1]) pad(g, side * 0.011, 0.073, -0.39, 0.0035, 0.015, 0.012, m.satin, 0.001)
-
-  // 4. Sculpted CNC Billet Upper & Lower Receiver (-0.175..0.095)
-  profile(
-    g,
-    [
-      [-0.175, 0.046],
-      [0.086, 0.046],
-      [0.096, 0.03],
-      [0.094, -0.032],
-      [0.052, -0.042],
-      [0.038, -0.056],
-      [-0.064, -0.056],
-      [-0.078, -0.078],
-      [-0.156, -0.064],
-      [-0.174, -0.024]
-    ],
-    0.052,
-    m.blue,
-    0.0035
-  )
-  // Angular billet upper shroud & beveled facets
-  shell(
-    g,
-    [
-      [-0.174, 0.031, 0.024, 0.019],
-      [-0.155, 0.033, 0.029, 0.022],
-      [0.074, 0.033, 0.029, 0.022],
-      [0.092, 0.028, 0.026, 0.019]
-    ],
-    m.blue,
-    0.52
-  )
-  // Flared competition magwell rim & recessed side relief panels
-  pad(g, 0, -0.066, -0.117, 0.058, 0.018, 0.082, m.dark, 0.004)
-  for (const side of [-1, 1]) {
-    pad(g, side * 0.027, -0.014, -0.046, 0.004, 0.026, 0.148, m.satin, 0.0025)
-    pad(g, side * 0.028, -0.012, -0.117, 0.004, 0.034, 0.058, m.dark, 0.002)
-    for (const z of [-0.155, -0.065, 0.034, 0.068]) fastener(g, side * 0.029, -0.016, z, m)
-    // Ambidextrous fire selector switch & bolt release paddle
-    pad(g, side * 0.03, -0.022, 0.036, 0.005, 0.008, 0.022, m.dark, 0.0015).rotation.x = 0.28
-  }
-  pad(g, -0.03, 0.002, -0.066, 0.005, 0.022, 0.012, m.edge, 0.0015)
-  // Recessed open ejection port & angled brass deflector (right side +X)
-  pad(g, 0.027, 0.025, -0.056, 0.008, 0.02, 0.072, m.recess, 0.0015)
-  pad(g, 0.032, 0.024, -0.006, 0.012, 0.022, 0.018, m.dark, 0.0025).rotation.y = 0.35
-  // Tactical T-handle rear charging latch
-  pad(g, 0, 0.041, 0.095, 0.048, 0.01, 0.016, m.dark, 0.002)
-  badges(g, -0.0295, -0.012, -0.046, ['CALDER WORKS', 'VC-14 SPEC'])
-
-  // 5. ANIMATED JOINT: Reciprocating CNC Bolt Carrier + Forward Side Charging Handle ('Slide')
+  // 5. ANIMATED JOINT: Reciprocating AK Bolt Carrier + Classic Hooked Charging Handle ('Slide')
   const slide = group(g)
   slide.name = 'Slide'
-  // Gleaming satin fluted bolt face visible inside ejection port
-  pad(slide, 0.0245, 0.025, -0.056, 0.0055, 0.017, 0.066, m.edge, 0.0015)
-  pad(slide, 0.028, 0.025, -0.062, 0.0025, 0.006, 0.022, m.dark, 0.0008)
-  // Left-side reciprocating non-glare charging knob clearly visible in 1st-person view!
-  pad(slide, -0.031, 0.032, -0.128, 0.014, 0.009, 0.018, m.dark, 0.002)
-  rod(slide, [-0.032, 0.032, -0.128], [-0.048, 0.032, -0.128], 0.0048, m.edge, 12)
+  // Polished stainless-steel AK bolt carrier gleaming inside the right ejection port
+  pad(slide, 0.0255, 0.023, -0.058, 0.006, 0.017, 0.072, m.edge, 0.0015)
+  // Iconic curved AK right-side charging handle!
+  rod(slide, [0.027, 0.022, -0.092], [0.052, 0.027, -0.092], 0.0052, m.edge, 12)
+  pad(slide, 0.052, 0.029, -0.092, 0.008, 0.014, 0.012, m.satin, 0.0025).rotation.z = -0.25
+  // Subtle left-side forward tactical assist knob so reload bolt-rack stays crisp in 1st-person
+  pad(slide, -0.031, 0.026, -0.124, 0.012, 0.008, 0.016, m.dark, 0.002)
+  rod(slide, [-0.031, 0.026, -0.124], [-0.044, 0.026, -0.124], 0.0042, m.edge, 10)
 
-  // 6. ANIMATED JOINT: Curved Windowed Tactical Magazine with Visible Brass Rounds ('Mag')
+  // 6. ANIMATED JOINT: Iconic Curved 7.62x39 Ribbed Steel AK-47 Banana Magazine ('Mag')
   const magGroup = group(g)
   magGroup.name = 'Mag'
   const magOutline = [
-    [-0.144, -0.058],
-    [-0.084, -0.062],
-    [-0.088, -0.124],
-    [-0.104, -0.178],
-    [-0.128, -0.222],
-    [-0.184, -0.198],
-    [-0.16, -0.152],
-    [-0.147, -0.102]
+    [-0.138, -0.048],
+    [-0.074, -0.054],
+    [-0.079, -0.12],
+    [-0.098, -0.18],
+    [-0.13, -0.228],
+    [-0.192, -0.2],
+    [-0.162, -0.15],
+    [-0.144, -0.096]
   ]
-  profile(magGroup, magOutline, 0.036, m.grip, 0.0035)
+  profile(magGroup, magOutline, 0.04, m.dark, 0.004)
+  // Authentic pressed steel curved AK reinforcing ribs on both sides + top brass round glint
   for (const side of [-1, 1]) {
-    // Magazine witness window showing stacked gleaming brass 5.56 cartridges!
-    pad(magGroup, side * 0.0195, -0.142, -0.132, 0.003, 0.062, 0.018, m.recess, 0.0015).rotation.x = 0.22
-    for (let r = 0; r < 4; r++) {
-      pad(
-        magGroup,
-        side * 0.0205,
-        -0.12 - r * 0.014,
-        -0.128 - r * 0.0035,
-        0.0022,
-        0.0085,
-        0.014,
-        m.bronze,
-        0.001
-      ).rotation.x = 0.22
-    }
-    // Tactile grip ribs
     for (let n = 0; n < 3; n++) {
+      const z = -0.13 + 0.019 * n
+      const rib = profile(
+        magGroup,
+        [
+          [z, -0.066],
+          [z + 0.006, -0.066],
+          [z, -0.124],
+          [z - 0.016, -0.17],
+          [z - 0.034, -0.2],
+          [z - 0.039, -0.197],
+          [z - 0.021, -0.164],
+          [z - 0.006, -0.12]
+        ],
+        0.0022,
+        m.blue,
+        0.001
+      )
+      rib.position.x = side * 0.022
+    }
+    // Subtle ammo check slot with gleaming 7.62 brass cartridge glints
+    pad(magGroup, side * 0.0215, -0.118, -0.118, 0.002, 0.036, 0.009, m.recess, 0.001).rotation.x = 0.24
+    for (let r = 0; r < 3; r++) {
       pad(
         magGroup,
-        side * 0.02,
-        -0.09 - n * 0.012,
-        -0.115 - n * 0.002,
-        0.0024,
-        0.004,
-        0.044,
-        m.dark,
-        0.001
-      ).rotation.x = 0.16
+        side * 0.022,
+        -0.106 - r * 0.011,
+        -0.115 - r * 0.003,
+        0.0018,
+        0.0065,
+        0.007,
+        m.bronze,
+        0.0008
+      ).rotation.x = 0.24
     }
   }
-  // Extended tactical rubber bumper baseplate
+  // Folded stamped-steel AK magazine floorplate + paddle mag-release latch behind magwell
   profile(
     magGroup,
     [
-      [-0.188, -0.194],
-      [-0.124, -0.218],
-      [-0.129, -0.232],
-      [-0.194, -0.206]
+      [-0.194, -0.195],
+      [-0.128, -0.223],
+      [-0.132, -0.233],
+      [-0.2, -0.205]
     ],
-    0.043,
-    m.dark,
-    0.0025
+    0.047,
+    m.satin,
+    0.002
   )
+  pad(g, 0, -0.067, -0.067, 0.016, 0.024, 0.008, m.dark, 0.0015).rotation.x = -0.28
 
-  // 7. Ergonomic Stippled Pistol Grip, Oversized Trigger Guard & Competition Flat Trigger
+  // 7. Classic Carved Walnut AK-47 Pistol Grip, Stamped Trigger Guard & Curved Steel Trigger
   profile(
     g,
     [
-      [0.018, -0.042],
-      [0.056, -0.042],
-      [0.09, -0.132],
-      [0.082, -0.15],
-      [0.05, -0.154],
-      [0.03, -0.134],
-      [0.024, -0.094],
-      [0.004, -0.072]
+      [0.02, -0.036],
+      [0.054, -0.038],
+      [0.088, -0.128],
+      [0.082, -0.145],
+      [0.052, -0.15],
+      [0.031, -0.13],
+      [0.024, -0.092],
+      [0.004, -0.07]
     ],
-    0.036,
-    m.grip,
-    0.0055
+    0.038,
+    m.wood,
+    0.007
   )
-  // Rubberized backstrap & finger grooves
-  for (let i = 0; i < 4; i++) {
-    pad(g, 0, -0.078 - i * 0.017, 0.064 + i * 0.007, 0.038, 0.005, 0.014, m.rubber, 0.002).rotation.x = -0.32
-  }
-  // Oversized tactical winter trigger guard
+  // Blued steel grip ferrule collar at top of walnut grip + steel baseplate screw
+  pad(g, 0, -0.042, 0.038, 0.042, 0.012, 0.04, m.dark, 0.002)
+  pad(g, 0, -0.148, 0.068, 0.032, 0.006, 0.032, m.dark, 0.0015).rotation.x = -0.18
+  // Stamped steel AK trigger guard
   profile(
     g,
     [
-      [-0.068, -0.046],
-      [0.028, -0.045],
-      [0.038, -0.095],
-      [0.018, -0.105],
-      [-0.048, -0.103],
-      [-0.064, -0.088]
+      [-0.067, -0.041],
+      [0.032, -0.04],
+      [0.042, -0.095],
+      [0.02, -0.104],
+      [-0.045, -0.102],
+      [-0.063, -0.088]
     ],
-    0.016,
-    m.dark,
+    0.017,
+    m.blue,
     0.002,
     [
       [
-        [-0.056, -0.054],
-        [-0.052, -0.084],
-        [-0.04, -0.095],
-        [0.016, -0.096],
-        [0.028, -0.087],
-        [0.02, -0.054]
+        [-0.056, -0.049],
+        [-0.052, -0.083],
+        [-0.038, -0.095],
+        [0.018, -0.096],
+        [0.031, -0.087],
+        [0.022, -0.049]
       ]
     ]
   )
-  // Match flat-face satin trigger
-  pad(g, 0, -0.072, -0.012, 0.007, 0.032, 0.006, m.edge, 0.0012).rotation.x = 0.14
+  // Classic curved satin-steel AK trigger
+  profile(
+    g,
+    [
+      [-0.008, -0.045],
+      [0.003, -0.048],
+      [-0.005, -0.068],
+      [-0.015, -0.076],
+      [-0.02, -0.075],
+      [-0.012, -0.062]
+    ],
+    0.009,
+    m.satin,
+    0.001
+  )
 
-  // 8. Sleek Open-Window Holographic Reflex Sight (EOTech EXPS3 style, centered at y = 0.114!)
+  // 8. Side-Rail Dovetail Open-Window Reflex Sight (authentic AK mount, crisp ADS sightline at y = 0.114!)
   const optic = group(g, 0, 0, -0.048)
-  // Quick-detach rail riser base + rear control buttons
-  pad(optic, 0, 0.067, -0.006, 0.044, 0.022, 0.094, m.dark, 0.003)
-  pad(optic, 0, 0.081, -0.024, 0.042, 0.014, 0.052, m.blue, 0.0025)
-  pad(optic, -0.024, 0.068, -0.012, 0.007, 0.012, 0.032, m.satin, 0.0015)
-  for (const x of [-0.01, 0.01]) {
-    pad(optic, x, 0.076, 0.043, 0.009, 0.008, 0.004, m.rubber, 0.001)
-  }
-  // Open armored protective U-hood (extruded front-to-back along Z so window is genuinely crystal clear!)
+  // Left-side AK dovetail quick-release arm curving cleanly over the ribbed dust cover
+  profile(
+    optic,
+    [
+      [-0.04, -0.01],
+      [0.042, -0.01],
+      [0.036, 0.066],
+      [-0.034, 0.066]
+    ],
+    0.008,
+    m.dark,
+    0.0018,
+    [
+      [
+        [-0.024, 0.006],
+        [0.024, 0.006],
+        [0.02, 0.048],
+        [-0.02, 0.048]
+      ]
+    ]
+  ).position.x = -0.035
+  // Top rail bridge + compact reflex housing
+  pad(optic, -0.014, 0.066, 0.002, 0.054, 0.01, 0.086, m.dark, 0.0025)
+  pad(optic, 0, 0.079, -0.004, 0.04, 0.015, 0.064, m.blue, 0.0025)
+  // Open armored protective U-hood (crystal-clear see-through window!)
   const hood = new T.Shape()
-  hood.moveTo(-0.027, 0.085)
-  hood.lineTo(-0.027, 0.132)
-  hood.lineTo(-0.019, 0.142)
-  hood.lineTo(0.019, 0.142)
-  hood.lineTo(0.027, 0.132)
-  hood.lineTo(0.027, 0.085)
+  hood.moveTo(-0.026, 0.086)
+  hood.lineTo(-0.026, 0.132)
+  hood.lineTo(-0.018, 0.141)
+  hood.lineTo(0.018, 0.141)
+  hood.lineTo(0.026, 0.132)
+  hood.lineTo(0.026, 0.086)
   hood.closePath()
   const win = new T.Path()
-  win.moveTo(-0.021, 0.091)
-  win.lineTo(-0.021, 0.128)
-  win.lineTo(-0.015, 0.135)
-  win.lineTo(0.015, 0.135)
-  win.lineTo(0.021, 0.128)
-  win.lineTo(0.021, 0.091)
+  win.moveTo(-0.02, 0.092)
+  win.lineTo(-0.02, 0.128)
+  win.lineTo(-0.014, 0.134)
+  win.lineTo(0.014, 0.134)
+  win.lineTo(0.02, 0.128)
+  win.lineTo(0.02, 0.092)
   win.closePath()
   hood.holes = [win]
   const hoodGeo = new T.ExtrudeGeometry(hood, {
-    depth: 0.054,
+    depth: 0.048,
     bevelThickness: 0.002,
     bevelSize: 0.002,
     bevelSegments: 2
   })
-  hoodGeo.translate(0, 0, -0.027)
-  mesh(optic, hoodGeo, m.blue, 0, 0, 0.002)
-  // Secondary dark inner hood lip & side windage/elevation screws
+  hoodGeo.translate(0, 0, -0.024)
+  mesh(optic, hoodGeo, m.blue, 0, 0, -0.002)
   for (const side of [-1, 1]) {
-    pad(optic, side * 0.0285, 0.112, 0.002, 0.004, 0.022, 0.034, m.dark, 0.0015)
-    fastener(optic, side * 0.03, 0.104, 0.002, m)
+    pad(optic, side * 0.027, 0.112, -0.002, 0.0038, 0.02, 0.028, m.dark, 0.0015)
+    fastener(optic, side * 0.0285, 0.104, -0.002, m)
   }
-  // Tinted anti-reflective reflex glass window + crisp glowing holographic reticle ring & dot!
-  mesh(optic, new T.PlaneGeometry(0.041, 0.042), m.lens, 0, 0.114, -0.02)
+  // Tinted anti-reflective reflex glass + crisp glowing reticle dot & ring
+  mesh(optic, new T.PlaneGeometry(0.039, 0.04), m.lens, 0, 0.114, -0.02)
   mesh(optic, new T.CircleGeometry(0.0015, 12), m.redDot, 0, 0.114, -0.016)
   mesh(optic, new T.RingGeometry(0.0068, 0.0079, 28), m.redDot, 0, 0.114, -0.016)
   for (const [rx, ry] of [

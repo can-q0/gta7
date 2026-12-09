@@ -592,10 +592,10 @@ export function weaponMetrics(g) {
 
 export const WEAPON_COMPONENTS = Object.freeze({
   0: Object.freeze([
-    Object.freeze({ slot: 'Optic', name: 'EXPS3 Open Holo', detail: '1.25× Parallax-Free Reflex' }),
-    Object.freeze({ slot: 'Barrel', name: 'Fluted Match · 3-Port Brake', detail: 'CNC M-LOK Free-Float + PEQ' }),
-    Object.freeze({ slot: 'Action', name: 'Gas-Piston Full-Auto', detail: '444 RPM · Reciprocating Bolt' }),
-    Object.freeze({ slot: 'Mag & Grip', name: '24-Rd Brass Window Mag', detail: 'Angled Foregrip · Collapsible Stock' })
+    Object.freeze({ slot: 'Optic', name: 'Dovetail Open Reflex', detail: '1.25× Side-Rail AK Sight' }),
+    Object.freeze({ slot: 'Barrel', name: '16" AK Barrel · Slant Brake', detail: '45° Gas Block · Hooded Front Sight' }),
+    Object.freeze({ slot: 'Action', name: 'Long-Stroke Gas Piston', detail: '444 RPM · Reciprocating AK Bolt' }),
+    Object.freeze({ slot: 'Mag & Grip', name: '24-Rd Ribbed Steel Banana', detail: 'Walnut Stock & Wood Handguard' })
   ]),
   1: Object.freeze([
     Object.freeze({ slot: 'Optic', name: 'Tritium 3-Dot Irons', detail: 'High-Contrast Backup Sight' }),

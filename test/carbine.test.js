@@ -122,6 +122,7 @@ test('Vector Carbine 3D model defines animated Slide bolt carrier, windowed Mag 
   const carbineBody = src.slice(src.indexOf('function carbine(g, m)'), src.indexOf('function switchback(g, m)'))
   assert.ok(carbineBody.includes("slide.name = 'Slide'"), 'Carbine defines reciprocating Slide bolt carrier + charging handle')
   assert.ok(carbineBody.includes("magGroup.name = 'Mag'"), 'Carbine defines detachable windowed Mag joint')
+  assert.ok(carbineBody.includes('m.wood'), 'Carbine restores classic walnut wood AK-47 furniture (stock, handguards, grip)')
   assert.ok(carbineBody.includes('m.redDot'), 'Carbine holographic reflex sight uses rank-synced luminous reticle')
   assert.ok(carbineBody.includes('hood.holes = [win]'), 'Carbine holographic hood has a genuine open see-through window')
   assert.ok(src.includes("carbineHand.name = 'CarbineHand'"), 'Carbine separates left gloved support hand for animated reloads')
