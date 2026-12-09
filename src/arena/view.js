@@ -3235,14 +3235,15 @@ export class ArenaView {
         // Signature per-knife animated sub-parts (blade spin pivot, articulated Karambit fingers, butterfly handles, VoidCore, off-hand)
         const isKarambit = kInfo.gripStyle === 'reverse'
         if (isKarambit) {
-          // Hero CS2/Valorant Karambit ready stance: frames the open gold ring around the index finger
-          // and showcases the sweeping upward-hooking Solar Fade tiger-claw clearly in the viewport!
-          px -= 0.026 * aspectScale
-          py += 0.036
-          pz += 0.014
-          rx += 0.06
-          ry += 0.18
-          rz += 0.22
+          // Hero CS2/Valorant Karambit ready stance: closed fist sits naturally in lower-right view
+          // with the handle deeply enclosed in the hand, index finger cleanly inside the gold ring,
+          // and the sweeping upward-hooking Solar Fade tiger-claw aimed boldly toward crosshair!
+          px -= 0.022 * aspectScale
+          py += 0.042
+          pz += 0.008
+          rx += 0.04
+          ry += 0.14
+          rz += 0.18
         }
         const bladePivot = kModel.getObjectByName('KnifeBladePivot')
         const safeH = kModel.getObjectByName('SafeHandle')
@@ -3252,7 +3253,7 @@ export class ArenaView {
         const lowerFingers = kModel.getObjectByName('KnifeLowerFingers')
         const thumbPivot = kModel.getObjectByName('KnifeThumb')
         const palmGroup = kModel.getObjectByName('KnifePalm')
-        const baseBladeRx = isKarambit ? -0.44 : 0.14
+        const baseBladeRx = isKarambit ? -0.38 : 0.14
         const baseBladeRy = isKarambit ? 0 : 0.1
         const baseBladeRz = isKarambit ? 0 : -0.18
         // Tip whip inertia: normal knives flex across wrist; Karambit swings purely around index-finger X axis!
@@ -3372,17 +3373,18 @@ export class ArenaView {
         this.rig.rotation.set(rx, ry, rz)
         if (bladePivot) bladePivot.rotation.set(bRx, bRy, bRz)
         if (lowerFingers) {
-          // Open middle/ring/pinky fingers smoothly outward (+X) so spinning Karambit clears palm cleanly!
-          lowerFingers.position.set(0.032 + fingerOpen * 0.016, -0.034 - fingerOpen * 0.006, -0.068)
-          lowerFingers.rotation.set(0, fingerOpen * 0.12, fingerOpen * 1.55)
+          // At rest (fingerOpen=0), fingers wrap tightly around all 4 sides of the handle inside the fist;
+          // during finger spins, they open smoothly outward (+X) so the spinning blade clears cleanly!
+          lowerFingers.position.set(0.024 + fingerOpen * 0.028, -0.024 - fingerOpen * 0.012, -0.064)
+          lowerFingers.rotation.set(0, fingerOpen * 0.14, fingerOpen * 1.62)
         }
         if (thumbPivot) {
-          // Lift thumb off ring guard during finger spins, clamp snugly back over ring on grip & attacks!
-          thumbPivot.position.set(0.028 + thumbLift * 0.014, 0.008 + thumbLift * 0.008, 0.018 + thumbLift * 0.006)
-          thumbPivot.rotation.set(thumbLift * 0.26, 0, -thumbLift * 1.15)
+          // At rest (thumbLift=0), thumb arches cleanly over the upper ring rim & braces the index collar; lifts clear during spins!
+          thumbPivot.position.set(0.022 + thumbLift * 0.022, 0.006 + thumbLift * 0.014, 0.018 + thumbLift * 0.008)
+          thumbPivot.rotation.set(thumbLift * 0.28, 0, -thumbLift * 1.18)
         }
         if (palmGroup) {
-          palmGroup.position.set(fingerOpen * 0.009, 0, 0)
+          palmGroup.position.set(fingerOpen * 0.024, 0, 0)
         }
         if (safeH) safeH.rotation.x = sFan
         if (biteH) biteH.rotation.x = bFan

@@ -729,66 +729,66 @@ function buildKarambit(g, s) {
   sculptBlade(
     g,
     [
-      [-0.12, 0.019, -0.011, 0.0045, 0.44, 0.5],
-      [-0.152, 0.021, -0.005, 0.0044, 0.44, 0.48],
-      [-0.188, 0.014, -0.011, 0.0041, 0.46, 0.44],
-      [-0.22, -0.002, -0.027, 0.0035, 0.48, 0.4],
-      [-0.246, -0.026, -0.051, 0.0027, 0.5, 0.34],
-      [-0.262, -0.056, -0.074, 0.0017, 0.52, 0.24],
-      [-0.265, -0.086, -0.087, 0.0002, 0.5, 0.1]
+      [-0.114, 0.019, -0.011, 0.0045, 0.44, 0.5],
+      [-0.146, 0.021, -0.005, 0.0044, 0.44, 0.48],
+      [-0.182, 0.014, -0.011, 0.0041, 0.46, 0.44],
+      [-0.214, -0.002, -0.027, 0.0035, 0.48, 0.4],
+      [-0.24, -0.026, -0.051, 0.0027, 0.5, 0.34],
+      [-0.256, -0.056, -0.074, 0.0017, 0.52, 0.24],
+      [-0.259, -0.086, -0.087, 0.0002, 0.5, 0.1]
     ],
     s.blade,
     s.edge
   )
   // Machined ricasso spine collar & thumb/finger jimping ridge at blade root
   const innerSpine = [
-    [-0.118, 0.017],
-    [-0.142, 0.025],
-    [-0.15, 0.02],
-    [-0.126, 0.011]
+    [-0.112, 0.017],
+    [-0.136, 0.025],
+    [-0.144, 0.02],
+    [-0.12, 0.011]
   ]
   extrudeProfile(g, innerSpine, 0.006, s.guard, 0.0009)
 
   // Ergonomic curved Karambit handle with 3 sculpted finger grooves (middle, ring, pinky)
   // and protective front/rear finger-guard horns flanking the grip!
   const gripOutline = [
-    [-0.019, 0.014],
-    [-0.044, 0.023],
-    [-0.078, 0.025],
-    [-0.112, 0.021],
-    [-0.125, 0.014],
-    [-0.124, -0.014],
-    [-0.116, -0.018],
-    [-0.101, -0.007],
-    [-0.087, -0.015],
-    [-0.073, -0.007],
-    [-0.059, -0.015],
-    [-0.045, -0.007],
-    [-0.03, -0.016],
-    [-0.02, -0.011]
+    [-0.016, 0.013],
+    [-0.04, 0.022],
+    [-0.074, 0.024],
+    [-0.106, 0.02],
+    [-0.119, 0.014],
+    [-0.118, -0.014],
+    [-0.11, -0.018],
+    [-0.095, -0.007],
+    [-0.082, -0.015],
+    [-0.068, -0.007],
+    [-0.055, -0.015],
+    [-0.042, -0.007],
+    [-0.027, -0.016],
+    [-0.017, -0.011]
   ]
-  extrudeProfile(g, gripOutline, 0.0155, s.handle, 0.0032)
+  extrudeProfile(g, gripOutline, 0.015, s.handle, 0.003)
 
   // Gold Torx scale pins & contoured carbon cheek grip accents
   for (const [z, y] of [
-    [-0.045, 0.009],
-    [-0.074, 0.01],
-    [-0.106, 0.006]
+    [-0.042, 0.008],
+    [-0.069, 0.009],
+    [-0.1, 0.006]
   ]) {
-    rod(g, [-0.0102, y, z], [0.0102, y, z], 0.0033, s.accent, 12)
+    rod(g, [-0.0098, y, z], [0.0098, y, z], 0.0032, s.accent, 12)
   }
 
   // Signature machined index-finger retention ring centered strictly at (0, 0, 0)!
-  // Inner hole radius = 0.0179m (diameter 3.58cm) gives clear visible air gap around index finger.
-  const ring = addPart(g, new T.TorusGeometry(0.0225, 0.0046, 14, 28), s.guard, 0, 0, 0)
+  // Inner hole radius = 0.0136m (diameter 2.72cm) gives a realistic snug tactical fit around the gloved index finger.
+  const ring = addPart(g, new T.TorusGeometry(0.018, 0.0044, 14, 28), s.guard, 0, 0, 0)
   ring.name = 'KarambitRing'
   ring.rotation.y = Math.PI / 2
   for (const side of [-1, 1]) {
     const ringTrim = addPart(
       g,
-      new T.TorusGeometry(0.0225, 0.0017, 8, 28),
+      new T.TorusGeometry(0.018, 0.0016, 8, 28),
       s.accent,
-      side * 0.003,
+      side * 0.0029,
       0,
       0
     )
@@ -796,14 +796,14 @@ function buildKarambit(g, s) {
   }
   // Protective armored pommel spur & finger-shield collar wrapping the outer rear rim of the ring
   const ringGuard = [
-    [0.022, 0.012],
-    [0.031, 0.004],
-    [0.031, -0.008],
-    [0.021, -0.014],
-    [0.0235, -0.004],
-    [0.0235, 0.006]
+    [0.018, 0.01],
+    [0.0265, 0.0035],
+    [0.0265, -0.007],
+    [0.0175, -0.012],
+    [0.0195, -0.003],
+    [0.0195, 0.005]
   ]
-  extrudeProfile(g, ringGuard, 0.011, s.guard, 0.0014)
+  extrudeProfile(g, ringGuard, 0.01, s.guard, 0.0014)
 }
 
 // 3. Balisong · Sapphire Doppler (articulated twin split butterfly handles!)
@@ -1198,80 +1198,103 @@ const KNIFE_BUILDERS = {
 }
 
 // Bespoke articulated Karambit reverse-grip right hand:
-// - Index finger threads visibly DEAD-CENTER through the open retention ring at (0, 0, 0) along X
-// - Thumb (KnifeThumb) braces over the upper ring rim to guard/defend the finger, lifting cleanly during spins
-// - Lower 3 fingers (KnifeLowerFingers) sit inside the 3 handle grooves and open smoothly clear of the blade spin plane
+// - Closed gloved fist tightly encloses the entire curved handle from all sides (palm + under-cup + wrapped fingers)
+// - Index finger threads snugly DEAD-CENTER through the open retention ring at (0, 0, 0) along X
+// - Thumb (KnifeThumb) seals over the ring collar & index knuckle, lifting cleanly during finger spins
+// - Lower 3 fingers (KnifeLowerFingers) wrap seamlessly shoulder-to-shoulder around the handle and open clear on spin
 function addKarambitRightHand(root, m) {
   const rHand = group(root, 0, 0, 0)
   rHand.name = 'KnifeRightHand'
 
-  // Tactical palm & outer armored metacarpal guard positioned strictly on +X so it never blocks the ring hole or spin plane
+  // Tactical palm & under-palm heel cup seated FLUSH against the handle spine (zero floating gap!)
+  // Shifts smoothly outward (+X) only during finger spins so the blade orbits with full clearance.
   const palm = group(rHand, 0, 0, 0)
   palm.name = 'KnifePalm'
-  const palmCore = ball(palm, 0.039, -0.038, -0.04, 0.042, 0.068, 0.104, m.glove)
-  palmCore.rotation.x = -0.44
-  const backArmor = ball(palm, 0.054, -0.034, -0.042, 0.019, 0.054, 0.086, m.leather)
-  backArmor.rotation.x = -0.44
-  // Smooth index-knuckle collar connecting outer palm to index finger base
-  ball(palm, 0.035, -0.008, -0.002, 0.026, 0.026, 0.028, m.glove)
+  const palmCore = ball(palm, 0.024, -0.036, -0.046, 0.046, 0.06, 0.116, m.glove)
+  palmCore.rotation.x = -0.38
+  // Under-palm cup hugging the curved bottom spine of the handle so the handle sits deeply INSIDE the hand
+  const palmCup = ball(palm, 0.006, -0.056, -0.058, 0.038, 0.032, 0.098, m.glove)
+  palmCup.rotation.x = -0.38
+  const backArmor = ball(palm, 0.043, -0.032, -0.048, 0.018, 0.05, 0.094, m.leather)
+  backArmor.rotation.x = -0.38
+  // Seamless index-knuckle shoulder & wrist heel bridge into forearm
+  ball(palm, 0.024, -0.008, -0.004, 0.028, 0.028, 0.032, m.glove)
+  const wristBridge = ball(palm, 0.028, -0.036, 0.02, 0.052, 0.056, 0.062, m.glove)
+  wristBridge.rotation.x = 0.2
 
-  // INDEX FINGER threaded cleanly straight through the Karambit ring hole at (0, 0, 0) along X!
+  // INDEX FINGER threaded snugly straight through the Karambit ring hole at (0, 0, 0) along X!
   const indexFinger = group(rHand, 0, 0, 0)
   indexFinger.name = 'KnifeIndexFinger'
-  ball(indexFinger, 0.032, -0.002, 0.002, 0.023, 0.022, 0.023, m.leather)
-  rod(indexFinger, [0.032, -0.002, 0.002], [0.008, 0.0, 0.0], 0.0095, m.glove, 12)
-  rod(indexFinger, [0.008, 0.0, 0.0], [-0.022, 0.0, -0.001], 0.009, m.glove, 12)
-  ball(indexFinger, -0.022, 0.0, -0.001, 0.0175, 0.018, 0.018, m.leather)
-  // Distal phalanx curling naturally out the camera-facing -X side of the ring
-  rod(indexFinger, [-0.022, 0.0, -0.001], [-0.034, -0.014, -0.01], 0.0082, m.glove, 10)
-  ball(indexFinger, -0.035, -0.015, -0.011, 0.016, 0.016, 0.017, m.leather)
+  ball(indexFinger, 0.023, -0.002, 0.0, 0.024, 0.024, 0.025, m.leather)
+  rod(indexFinger, [0.023, -0.002, 0.0], [0.007, 0.0, 0.0], 0.0104, m.glove, 14)
+  rod(indexFinger, [0.007, 0.0, 0.0], [-0.016, 0.0, -0.001], 0.0101, m.glove, 14)
+  ball(indexFinger, -0.016, 0.0, -0.001, 0.02, 0.02, 0.021, m.leather)
+  // Distal phalanx curling snugly down and back into the closed fist on the camera-facing -X side
+  rod(indexFinger, [-0.016, 0.0, -0.001], [-0.021, -0.017, -0.013], 0.0094, m.glove, 12)
+  ball(indexFinger, -0.021, -0.018, -0.014, 0.0185, 0.0185, 0.019, m.leather)
+  rod(indexFinger, [-0.021, -0.018, -0.014], [-0.01, -0.028, -0.021], 0.0086, m.glove, 10)
 
-  // THUMB pivoted at upper-inner palm base: braces over the ring collar to defend/stabilize the finger
-  const thumb = group(rHand, 0.028, 0.008, 0.018)
+  // THUMB pivoted at upper-inner palm base: arches cleanly OVER the upper rim of the ring (never blocking the hole!)
+  // and braces firmly onto the front-left ring collar & curled index finger!
+  const thumb = group(rHand, 0.022, 0.006, 0.018)
   thumb.name = 'KnifeThumb'
-  ball(thumb, 0.002, -0.002, 0.004, 0.026, 0.024, 0.032, m.glove)
-  rod(thumb, [0.0, 0.0, 0.0], [-0.016, 0.02, -0.016], 0.0102, m.glove, 10)
-  ball(thumb, -0.016, 0.02, -0.016, 0.02, 0.019, 0.02, m.leather)
-  rod(thumb, [-0.016, 0.02, -0.016], [-0.042, 0.016, -0.028], 0.0092, m.glove, 10)
-  ball(thumb, -0.044, 0.015, -0.029, 0.018, 0.017, 0.019, m.leather)
+  ball(thumb, 0.006, -0.014, -0.002, 0.032, 0.03, 0.038, m.glove)
+  rod(thumb, [0.004, -0.002, 0.002], [-0.012, 0.022, -0.012], 0.0106, m.glove, 12)
+  ball(thumb, -0.012, 0.022, -0.012, 0.021, 0.02, 0.021, m.leather)
+  rod(thumb, [-0.012, 0.022, -0.012], [-0.038, 0.014, -0.036], 0.0098, m.glove, 12)
+  ball(thumb, -0.039, 0.013, -0.037, 0.019, 0.0185, 0.02, m.leather)
 
-  // LOWER 3 FINGERS (middle, ring, pinky) pivoted along outer knuckle hinge so they open cleanly during finger spins!
-  const lowerFingers = group(rHand, 0.032, -0.034, -0.068)
+  // LOWER 3 FINGERS (middle, ring, pinky): thick shoulder-to-shoulder gloved fingers wrapping a full C-curl
+  // over the grooves, down the -X handle cheek, and curling underneath into the palm so the handle sits INSIDE the fist!
+  const lowerFingers = group(rHand, 0.024, -0.024, -0.064)
   lowerFingers.name = 'KnifeLowerFingers'
   const fingerSpecs = [
-    [0.022, 0.024, 1.02], // Middle finger -> Groove 1
-    [0.01, -0.001, 0.96], // Ring finger   -> Groove 2
-    [-0.003, -0.026, 0.86] // Pinky finger -> Groove 3
+    [0.015, 0.022, 1.03], // Middle finger -> Groove 1
+    [0.005, -0.002, 0.98], // Ring finger   -> Groove 2
+    [-0.005, -0.026, 0.9] // Pinky finger  -> Groove 3
   ]
   for (const [gy, gz, sc] of fingerSpecs) {
-    ball(lowerFingers, 0.002, gy - 0.008, gz + 0.004, 0.022 * sc, 0.021 * sc, 0.021 * sc, m.leather)
+    // Knuckle joint merged cleanly with outer palm
+    ball(lowerFingers, 0.002, gy - 0.006, gz + 0.004, 0.025 * sc, 0.024 * sc, 0.025 * sc, m.leather)
+    // Proximal phalanx seated directly inside the sculpted finger groove on top (+Y) of the handle
     rod(
       lowerFingers,
-      [0.002, gy - 0.008, gz + 0.004],
-      [-0.025, gy + 0.011, gz - 0.004],
-      0.009 * sc,
+      [0.002, gy - 0.006, gz + 0.004],
+      [-0.031, gy + 0.006, gz - 0.002],
+      0.0114 * sc,
+      m.glove,
+      12
+    )
+    ball(lowerFingers, -0.032, gy + 0.005, gz - 0.002, 0.022 * sc, 0.022 * sc, 0.023 * sc, m.leather)
+    // Middle phalanx hugging flush down the camera-facing -X cheek of the handle
+    rod(
+      lowerFingers,
+      [-0.032, gy + 0.005, gz - 0.002],
+      [-0.039, gy - 0.015, gz + 0.002],
+      0.0106 * sc,
+      m.glove,
+      12
+    )
+    ball(lowerFingers, -0.039, gy - 0.016, gz + 0.002, 0.02 * sc, 0.02 * sc, 0.021 * sc, m.leather)
+    // Distal fingertip curling underneath (-Y) the handle right back into the palm cup!
+    rod(
+      lowerFingers,
+      [-0.039, gy - 0.016, gz + 0.002],
+      [-0.022, gy - 0.025, gz + 0.005],
+      0.0094 * sc,
       m.glove,
       10
     )
-    ball(lowerFingers, -0.026, gy + 0.011, gz - 0.004, 0.0175 * sc, 0.0175 * sc, 0.018 * sc, m.leather)
-    rod(
-      lowerFingers,
-      [-0.026, gy + 0.011, gz - 0.004],
-      [-0.046, gy - 0.004, gz + 0.002],
-      0.0082 * sc,
-      m.glove,
-      10
-    )
-    ball(lowerFingers, -0.047, gy - 0.005, gz + 0.003, 0.0155 * sc, 0.0155 * sc, 0.0165 * sc, m.leather)
+    ball(lowerFingers, -0.021, gy - 0.025, gz + 0.005, 0.018 * sc, 0.0175 * sc, 0.019 * sc, m.leather)
   }
 
-  // Right tactical forearm sleeve extending naturally off bottom-right of screen
-  const rArm = group(rHand, 0.062, -0.068, 0.112)
-  rArm.rotation.set(0.32, 0.24, -0.22)
+  // Right tactical forearm sleeve extending seamlessly from wrist bridge off bottom-right of screen
+  const rArm = group(rHand, 0.056, -0.064, 0.132)
+  rArm.rotation.set(0.24, 0.22, -0.18)
   addPart(rArm, new T.CylinderGeometry(0.038, 0.048, 0.3, 14), m.sleeve, 0, 0, 0).rotation.x = Math.PI / 2
-  addPart(rArm, new T.CylinderGeometry(0.039, 0.041, 0.036, 14), m.leather, 0, 0, -0.128).rotation.x =
+  addPart(rArm, new T.CylinderGeometry(0.039, 0.041, 0.038, 14), m.leather, 0, 0, -0.125).rotation.x =
     Math.PI / 2
-  addPad(rArm, 0.036, 0, -0.124, 0.008, 0.022, 0.022, m.rubber, 0.002)
+  addPad(rArm, 0.036, 0, -0.121, 0.008, 0.022, 0.022, m.rubber, 0.002)
 }
 
 // First-person tactical gloved hands tailored to the knife's grip style (standard / reverse / butterfly / kunai)
@@ -1345,7 +1368,7 @@ export function knifeModel(parent, rawId = DEFAULT_KNIFE_ID, hands = false) {
         const orient = group(bladeGroup)
         orient.rotation.z = Math.PI
         builder(orient, skins)
-        bladeGroup.rotation.set(-0.44, 0, 0)
+        bladeGroup.rotation.set(-0.38, 0, 0)
       } else {
         builder(bladeGroup, skins)
         bladeGroup.rotation.set(0.14, 0.1, -0.18)

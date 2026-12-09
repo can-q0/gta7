@@ -327,6 +327,31 @@ test('All 10 sculpted 3D knife models and procedural PBR skin textures build cle
           fingerBox.max.z >= 0,
         'Index finger passes cleanly right through the center of the Karambit ring along X'
       )
+      // At rest, palm + lower fingers completely enclose the handle inside the closed fist (no floating gap)
+      // while leaving the circular ring hole completely clear of non-index meshes!
+      const palm = vm.getObjectByName('KnifePalm')
+      const palmBox = new T.Box3().setFromObject(palm)
+      const lowerBox = new T.Box3().setFromObject(lower)
+      assert.ok(
+        palmBox.min.x < 0 && lowerBox.min.x < -0.015 && lowerBox.max.x > 0.02,
+        'Karambit handle sits deeply enclosed inside the closed gloved palm and wrapped fingers'
+      )
+      const probe = new T.Vector3()
+      for (const part of [palm, thumb, lower]) {
+        part.traverse((m) => {
+          if (!m.isMesh || !m.geometry?.attributes?.position) return
+          const pos = m.geometry.attributes.position
+          for (let i = 0; i < pos.count; i++) {
+            probe.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld)
+            if (Math.abs(probe.x) < 0.008) {
+              assert.ok(
+                Math.hypot(probe.y, probe.z) >= 0.0135,
+                `${part.name} must not block the open Karambit ring hole around the index finger`
+              )
+            }
+          }
+        })
+      }
     }
     if (k.id === 'butterfly_doppler') {
       assert.ok(vm.getObjectByName('SafeHandle'), 'Balisong exposes SafeHandle for butterfly fan animation')
