@@ -68,6 +68,77 @@ test('PointerLookFilter drops post-lock warp jumps and sudden mid-match 180-360�
   assert.equal(f.filter(Infinity, 0, 1408).dropped, true)
 })
 
+test('PointerLookFilter never locks out fast mouse flicks from standstill, high-DPI mice, or 30-60Hz coalesced frames', () => {
+  // Scenario A: Fast 180° flick directly from standstill on standard Pointer Lock (non-raw).
+  // Previously, every frame >135px while recentMag<18 was dropped without updating recentMag,
+  // and every frame >300px was dropped outright -> resulting in 0° of turning!
+  const standard = new PointerLookFilter({ isChromium: false, getDpr: () => 1 })
+  standard.onLockChange(true, 0)
+  let totalStandardDx = 0
+  const fastSwipe = [240, 380, 460, 310, 140]
+  let t = 300
+  for (const d of fastSwipe) {
+    t += 16
+    const out = standard.filter(d, 0, t)
+    totalStandardDx += out.dx
+  }
+  assert.equal(
+    totalStandardDx,
+    fastSwipe.reduce((a, b) => a + b, 0),
+    'fast 180° flick from standstill preserves 100% of total horizontal rotation'
+  )
+
+  // Immediate reverse snap-back right after the fast flick also turns immediately with zero drop
+  const reverseSnap = standard.filter(-360, 12, t + 16)
+  assert.equal(reverseSnap.dropped, false)
+  assert.equal(reverseSnap.dx, -360)
+  assert.equal(reverseSnap.dy, 12)
+
+  // Scenario B: High-DPI gaming mouse (1600-3200 DPI) on Windows Chrome raw HID (unadjustedMovement: true).
+  // Raw hardware HID bypasses OS cursor recentering warps, so every fast frame must apply immediately.
+  const rawHid = new PointerLookFilter({ isChromium: true, getDpr: () => 1 })
+  rawHid.onLockChange(true, 0)
+  rawHid.setRawInput(true)
+  const rawSwipe = [420, 780, 960, 640, 290]
+  let totalRawDx = 0
+  let tr = 300
+  for (const d of rawSwipe) {
+    tr += 16
+    const out = rawHid.filter(d, -10, tr)
+    assert.equal(out.dropped, false, `raw HID fast step ${d} must never be dropped`)
+    assert.equal(out.dx, d, `raw HID fast step ${d} must not be clipped`)
+    totalRawDx += out.dx
+  }
+  assert.equal(totalRawDx, rawSwipe.reduce((a, b) => a + b, 0))
+
+  // Scenario C: Low-sensitivity / 3200 DPI fast flick hitting a 33ms (30fps) coalesced frame hitch
+  const hitch = new PointerLookFilter({ isChromium: false, getDpr: () => 1 })
+  hitch.onLockChange(true, 0)
+  const h1 = hitch.filter(320, 0, 400) // held 1 frame for confirmation
+  const h2 = hitch.filter(680, 0, 433) // 33ms coalesced follow-up confirms and replays both
+  const h3 = hitch.filter(1480, 0, 466) // 33ms coalesced peak during active fast swipe
+  const h4 = hitch.filter(520, 0, 499)
+  assert.equal(h1.dx + h2.dx + h3.dx + h4.dx, 320 + 680 + 1480 + 520)
+
+  // Scenario D: Isolated same-direction mid-aim OS glitch (not followed by fast motion) is STILL dropped
+  const glitchGuard = new PointerLookFilter({ isChromium: false, getDpr: () => 1 })
+  glitchGuard.onLockChange(true, 0)
+  assert.equal(glitchGuard.filter(6, 0, 300).dx, 6)
+  assert.equal(glitchGuard.filter(8, 0, 316).dx, 8)
+  const isolated = glitchGuard.filter(260, 0, 332)
+  assert.equal(isolated.dropped, true)
+  assert.equal(isolated.dx, 0)
+  // Next frame is back to calm aiming -> held glitch is discarded cleanly
+  const afterCalm = glitchGuard.filter(7, 0, 348)
+  assert.equal(afterCalm.dropped, false)
+  assert.equal(afterCalm.dx, 7)
+
+  // Scenario E: Huge 1850px single-event OS teleport from calm aiming is STILL rejected
+  const giantWarp = glitchGuard.filter(1850, 0, 364)
+  assert.equal(giantWarp.dropped, true)
+  assert.equal(giantWarp.dx, 0)
+})
+
 test('PointerLookFilter normalizes Chromium physical-pixel Retina/high-DPI movementX without double-scaling raw HID or Firefox/Safari', () => {
   assert.equal(detectChromium('Mozilla/5.0 Chrome/134.0.0.0 Safari/537.36'), true)
   assert.equal(detectChromium('Mozilla/5.0 Edg/134.0.0.0'), true)
@@ -240,6 +311,20 @@ test('ArenaControls falls back from unadjustedMovement, blocks unlocked movement
     const yawBeforeSpike = controls.yaw
     win.dispatch('pointermove', { pointerType: 'mouse', isPrimary: true, movementX: 1900, movementY: -800 })
     assert.equal(controls.yaw, yawBeforeSpike, 'mid-match 1900px warp spike leaves yaw unchanged')
+
+    // 6. Real fast mouse swipe directly from standstill turns the character the full distance
+    controls.lookFilter.resetMotion()
+    const yawBeforeSwipe = controls.yaw
+    const swipe = [260, 410, 520, 340, 180]
+    for (const dx of swipe) {
+      win.dispatch('pointermove', { pointerType: 'mouse', isPrimary: true, movementX: dx, movementY: 0 })
+    }
+    const expectedSwipeDelta =
+      -(swipe.reduce((a, b) => a + b, 0) / expectedScale) * BASE_LOOK_RAD * 0.5
+    assert.ok(
+      Math.abs(controls.yaw - (yawBeforeSwipe + expectedSwipeDelta)) < 1e-9,
+      'fast mouse swipe turns the character by the exact full angle without dropping frames'
+    )
   } finally {
     globalThis.window = prev.window
     globalThis.document = prev.document

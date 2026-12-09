@@ -220,8 +220,8 @@ export class ArenaControls {
           const { dx, dy, dropped } = this.lookFilter.filter(e.movementX, e.movementY)
           if (!dropped && (dx || dy)) game.spectatorLook(dx * this.sensitivity, dy * this.sensitivity)
         } else if (this.drag && this.drag.id === e.pointerId) {
-          const dx = clamp(e.clientX - this.drag.x, -180, 180)
-          const dy = clamp(e.clientY - this.drag.y, -180, 180)
+          const dx = clamp(e.clientX - this.drag.x, -480, 480)
+          const dy = clamp(e.clientY - this.drag.y, -480, 480)
           game.spectatorLook(dx * this.sensitivity, dy * this.sensitivity)
           this.drag.x = e.clientX
           this.drag.y = e.clientY
@@ -233,8 +233,8 @@ export class ArenaControls {
         const { dx, dy, dropped } = this.lookFilter.filter(e.movementX, e.movementY)
         if (!dropped && (dx || dy)) this.turn(dx, dy)
       } else if (this.drag && this.drag.id === e.pointerId) {
-        const dx = clamp(e.clientX - this.drag.x, -180, 180)
-        const dy = clamp(e.clientY - this.drag.y, -180, 180)
+        const dx = clamp(e.clientX - this.drag.x, -480, 480)
+        const dy = clamp(e.clientY - this.drag.y, -480, 480)
         this.turn(dx, dy)
         this.drag.x = e.clientX
         this.drag.y = e.clientY
@@ -443,7 +443,7 @@ export class ArenaControls {
           .catch((err) => {
             this.lockPending = false
             const name = err?.name || ''
-            if (name === 'NotSupportedError') {
+            if (name === 'NotSupportedError' || name === 'TypeError') {
               // Browser/OS (e.g. macOS Chrome or Safari) doesn't support unadjustedMovement -> fall back cleanly.
               this.unadjustedUnsupported = true
               tryPlainLock()
