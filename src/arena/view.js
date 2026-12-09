@@ -3232,21 +3232,39 @@ export class ArenaView {
           rz += -0.11 * this.airborne
         }
 
-        // Signature per-knife animated sub-parts (blade spin pivot, butterfly split handles, VoidCore, off-hand)
+        // Signature per-knife animated sub-parts (blade spin pivot, articulated Karambit fingers, butterfly handles, VoidCore, off-hand)
+        const isKarambit = kInfo.gripStyle === 'reverse'
+        if (isKarambit) {
+          // Hero CS2/Valorant Karambit ready stance: frames the open gold ring around the index finger
+          // and showcases the sweeping upward-hooking Solar Fade tiger-claw clearly in the viewport!
+          px -= 0.026 * aspectScale
+          py += 0.036
+          pz += 0.014
+          rx += 0.06
+          ry += 0.18
+          rz += 0.22
+        }
         const bladePivot = kModel.getObjectByName('KnifeBladePivot')
         const safeH = kModel.getObjectByName('SafeHandle')
         const biteH = kModel.getObjectByName('BiteHandle')
         const leftHand = kModel.getObjectByName('KnifeLeftHand')
         const voidCore = kModel.getObjectByName('VoidCore')
-        const baseBladeRx = kInfo.gripStyle === 'reverse' ? 0.08 : 0.14
-        const baseBladeRy = kInfo.gripStyle === 'reverse' ? 0.12 : 0.1
-        const baseBladeRz = kInfo.gripStyle === 'reverse' ? -0.16 : -0.18
-        // Tip whip inertia: mouse flicks & strafes bend the blade subtly inside the wrist!
-        let bRx = baseBladeRx - km.lagY * 0.24
-        let bRy = baseBladeRy - km.lagX * 0.32 + bobCos * 0.045 * strideSway
-        let bRz = baseBladeRz + km.lagX * 0.26 - km.strafeRoll * 0.08
+        const lowerFingers = kModel.getObjectByName('KnifeLowerFingers')
+        const thumbPivot = kModel.getObjectByName('KnifeThumb')
+        const palmGroup = kModel.getObjectByName('KnifePalm')
+        const baseBladeRx = isKarambit ? -0.44 : 0.14
+        const baseBladeRy = isKarambit ? 0 : 0.1
+        const baseBladeRz = isKarambit ? 0 : -0.18
+        // Tip whip inertia: normal knives flex across wrist; Karambit swings purely around index-finger X axis!
+        let bRx = isKarambit
+          ? baseBladeRx - km.lagY * 0.16 - km.lagX * 0.1 + bobSin * 0.028 * strideSway
+          : baseBladeRx - km.lagY * 0.24
+        let bRy = isKarambit ? 0 : baseBladeRy - km.lagX * 0.32 + bobCos * 0.045 * strideSway
+        let bRz = isKarambit ? 0 : baseBladeRz + km.lagX * 0.26 - km.strafeRoll * 0.08
         let sFan = 0.015
         let bFan = -0.015
+        let fingerOpen = 0
+        let thumbLift = 0
         let lOx = -km.strafeRoll * 0.018
         let lOy = km.landY * 0.75 + km.crouchBlend * 0.018
         let lOz = -sprintFwd * 0.028
@@ -3274,6 +3292,8 @@ export class ArenaView {
           bRz += d.bRz
           sFan = d.sFan
           bFan = d.bFan
+          fingerOpen = Math.max(fingerOpen, d.fingerOpen || 0)
+          thumbLift = Math.max(thumbLift, d.thumbLift || 0)
           lOx += d.lOx
           lOy += d.lOy
           lOz += d.lOz
@@ -3299,6 +3319,8 @@ export class ArenaView {
           bRz += sw.bRz
           sFan = sw.sFan
           bFan = sw.bFan
+          fingerOpen = Math.max(fingerOpen, sw.fingerOpen || 0)
+          thumbLift = Math.max(thumbLift, sw.thumbLift || 0)
           lOx += sw.lOx
           lOy += sw.lOy
           lOz += sw.lOz
@@ -3309,7 +3331,7 @@ export class ArenaView {
           trailDir = sw.trailDir
           coreBoost = Math.max(coreBoost, sw.coreBoost)
         } else if (this.knifeInspectAge < this.knifeInspectDur) {
-          // 3. Showcase-Grade Inspect Flourish (2.15s admiring both bevels + per-knife tricks!)
+          // 3. Showcase-Grade Inspect Flourish (2.35s admiring both bevels + per-knife tricks!)
           const ins = evalKnifeInspect(this.knifeInspectAge / this.knifeInspectDur, kInfo.inspectStyle)
           px += ins.px
           py += ins.py
@@ -3322,6 +3344,8 @@ export class ArenaView {
           bRz += ins.bRz
           sFan = ins.sFan
           bFan = ins.bFan
+          fingerOpen = Math.max(fingerOpen, ins.fingerOpen || 0)
+          thumbLift = Math.max(thumbLift, ins.thumbLift || 0)
           lOx += ins.lOx
           lOy += ins.lOy
           lOz += ins.lOz
@@ -3335,7 +3359,8 @@ export class ArenaView {
           pz += sh * (km.hitHeavy ? 0.042 : 0.024)
           px += vib * 0.008
           rx += sh * (km.hitHeavy ? 0.16 : 0.09)
-          bRz += vib * 0.22
+          if (isKarambit) bRx += vib * 0.18
+          else bRz += vib * 0.22
         }
 
         // Smooth camera melee punch into state for next-frame eye rotation
@@ -3346,6 +3371,19 @@ export class ArenaView {
         this.rig.position.set(px, py, pz)
         this.rig.rotation.set(rx, ry, rz)
         if (bladePivot) bladePivot.rotation.set(bRx, bRy, bRz)
+        if (lowerFingers) {
+          // Open middle/ring/pinky fingers smoothly outward (+X) so spinning Karambit clears palm cleanly!
+          lowerFingers.position.set(0.032 + fingerOpen * 0.016, -0.034 - fingerOpen * 0.006, -0.068)
+          lowerFingers.rotation.set(0, fingerOpen * 0.12, fingerOpen * 1.55)
+        }
+        if (thumbPivot) {
+          // Lift thumb off ring guard during finger spins, clamp snugly back over ring on grip & attacks!
+          thumbPivot.position.set(0.028 + thumbLift * 0.014, 0.008 + thumbLift * 0.008, 0.018 + thumbLift * 0.006)
+          thumbPivot.rotation.set(thumbLift * 0.26, 0, -thumbLift * 1.15)
+        }
+        if (palmGroup) {
+          palmGroup.position.set(fingerOpen * 0.009, 0, 0)
+        }
         if (safeH) safeH.rotation.x = sFan
         if (biteH) biteH.rotation.x = bFan
         if (voidCore) {

@@ -299,6 +299,35 @@ test('All 10 sculpted 3D knife models and procedural PBR skin textures build cle
     assert.ok(vm.getObjectByName('KnifeRightHand'), `${k.id} viewmodel mounts tactical right hand`)
     assert.ok(vm.getObjectByName('KnifeBladePivot'), `${k.id} viewmodel exposes KnifeBladePivot`)
 
+    if (k.id === 'karambit_fade') {
+      const ring = vm.getObjectByName('KarambitRing')
+      const idxFinger = vm.getObjectByName('KnifeIndexFinger')
+      const thumb = vm.getObjectByName('KnifeThumb')
+      const lower = vm.getObjectByName('KnifeLowerFingers')
+      assert.ok(ring, 'Karambit exposes KarambitRing centered on the spin pivot')
+      assert.ok(idxFinger, 'Karambit viewmodel exposes KnifeIndexFinger threaded through the ring')
+      assert.ok(thumb, 'Karambit viewmodel exposes KnifeThumb guarding the ring collar')
+      assert.ok(lower, 'Karambit viewmodel exposes articulated KnifeLowerFingers')
+      vm.updateMatrixWorld(true)
+      const ringWorld = new T.Vector3()
+      ring.getWorldPosition(ringWorld)
+      const pivotWorld = new T.Vector3()
+      vm.getObjectByName('KnifeBladePivot').getWorldPosition(pivotWorld)
+      assert.ok(
+        ringWorld.distanceTo(pivotWorld) < 1e-5,
+        'KarambitRing center sits strictly on KnifeBladePivot so spins orbit around the index finger'
+      )
+      const fingerBox = new T.Box3().setFromObject(idxFinger)
+      assert.ok(
+        fingerBox.min.x < -0.015 &&
+          fingerBox.max.x > 0.015 &&
+          fingerBox.min.y <= 0 &&
+          fingerBox.max.y >= 0 &&
+          fingerBox.min.z <= 0 &&
+          fingerBox.max.z >= 0,
+        'Index finger passes cleanly right through the center of the Karambit ring along X'
+      )
+    }
     if (k.id === 'butterfly_doppler') {
       assert.ok(vm.getObjectByName('SafeHandle'), 'Balisong exposes SafeHandle for butterfly fan animation')
       assert.ok(vm.getObjectByName('BiteHandle'), 'Balisong exposes BiteHandle for butterfly fan animation')
@@ -401,6 +430,39 @@ test('Knife motion spring physics, 3-hit combo, heavy stab, draw & inspect flour
   // Balisong draw fans handles wide mid-flip and snaps closed at u=1
   assert.ok(evalKnifeDraw(0.35, 'butterfly').sFan > 1.2)
   assert.ok(Math.abs(evalKnifeDraw(1, 'butterfly').sFan - 0.015) < 0.001)
+
+  // Karambit finger-in-ring coaxial spin verification across draw, attacks, and inspect
+  const kDrawMid = evalKnifeDraw(0.3, 'karambit')
+  assert.ok(kDrawMid.fingerOpen > 0.7 && kDrawMid.thumbLift > 0.7, 'Karambit opens fingers & thumb while draw-spinning')
+  assert.equal(kDrawMid.bRy, 0)
+  assert.equal(kDrawMid.bRz, 0)
+  assert.equal(evalKnifeDraw(1, 'karambit').fingerOpen, 0, 'Karambit fingers clamp shut after draw catch')
+
+  // Karambit heavy overhead rip clamps grip tight during impact and spins 360° around finger on recovery
+  const kHeavyHit = evalKnifeSwing(0.3, true, 0, 'karambit')
+  const kHeavyRec = evalKnifeSwing(0.72, true, 0, 'karambit')
+  assert.ok(kHeavyHit.trailAlpha > 0.8 && kHeavyHit.fingerOpen === 0 && kHeavyHit.thumbLift === 0)
+  assert.ok(kHeavyRec.fingerOpen > 0.7 && Math.abs(kHeavyRec.bRx) > 1.2, 'Karambit heavy recovery spins cleanly on finger')
+  assert.equal(kHeavyHit.bRy, 0)
+  assert.equal(kHeavyHit.bRz, 0)
+
+  // Karambit 3rd combo finisher adds 360° finger-ring recovery spin
+  const kFinisherRec = evalKnifeSwing(0.72, false, 2, 'karambit')
+  assert.ok(kFinisherRec.fingerOpen > 0.7 && Math.abs(kFinisherRec.bRx) > 1.2)
+
+  // Karambit inspect executes 720° forward spin -> closed-grip bevel showcase -> 360° reverse spin
+  // and settles seamlessly at exact +2π (no rewind glitch at u=1)
+  const kInsSpin1 = evalKnifeInspect(0.2, 'karambit')
+  const kInsShow = evalKnifeInspect(0.52, 'karambit')
+  const kInsSpin2 = evalKnifeInspect(0.72, 'karambit')
+  const kInsEnd = evalKnifeInspect(1.0, 'karambit')
+  assert.ok(kInsSpin1.fingerOpen > 0.7 && kInsSpin1.bRx > Math.PI * 1.5, 'Inspect phase 1 spins forward with open fingers')
+  assert.ok(kInsShow.fingerOpen === 0 && kInsShow.thumbLift === 0, 'Inspect phase 2 closes fingers & thumb guard for showcase')
+  assert.ok(kInsSpin2.fingerOpen > 0.7 && kInsSpin2.bRx < kInsShow.bRx - 1.5, 'Inspect phase 3 spins back in reverse direction')
+  assert.ok(
+    Math.abs(kInsEnd.bRx - Math.PI * 2) < 1e-6 && kInsEnd.fingerOpen === 0 && kInsEnd.thumbLift === 0,
+    'Inspect ends seamlessly at exact 2π multiple with fingers & thumb locked back on grip'
+  )
 })
 
 test('MatchHub enforces knife locks, supports Admin Telemetry grants/Premium, and ArenaRoom validates live swaps', async (t) => {
