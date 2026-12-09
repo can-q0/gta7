@@ -136,6 +136,7 @@ function hydrateProfile(row, isPremiumExternal = false) {
     wins: row.wins,
     losses: row.losses,
     draws: row.draws,
+    frags: row.frags,
     peakRp: row.peak_rp,
     rp: row.rp,
     isPremium,
@@ -2231,17 +2232,20 @@ export class MatchHub extends DurableObject {
           {
             playerKey: key,
             playerName: current.name,
-            meta: { kind: 'premium', id: 'breakwater_rifle', source: 'admin_grant' }
+            meta: { kind: 'premium', id: 'karambit_fade', source: 'admin_grant' }
           },
           now
         )
       }
     } else if (action === 'set_admin') {
       isAdmin = Boolean(data.active)
-      detailNote = isAdmin ? 'Granted Admin access (Vector Carbine)' : 'Revoked Admin access'
+      detailNote = isAdmin ? 'Granted Admin access (Sovereign · Void Relic)' : 'Revoked Admin access'
+      const nextCtx = { ...current, isAdmin, grantedKnives: grants }
+      const nextKnife = sanitizeUnlockedKnife(current.loadout.knife, nextCtx)
       this.sql.exec(
-        'UPDATE profiles SET is_admin = ?, updated_at = ? WHERE key = ?',
+        'UPDATE profiles SET is_admin = ?, knife = ?, updated_at = ? WHERE key = ?',
         isAdmin ? 1 : 0,
+        nextKnife,
         now,
         key
       )
@@ -2251,7 +2255,7 @@ export class MatchHub extends DurableObject {
           {
             playerKey: key,
             playerName: current.name,
-            meta: { kind: 'admin', id: 'vector_carbine', source: 'admin_grant' }
+            meta: { kind: 'admin', id: 'sovereign_void', source: 'admin_grant' }
           },
           now
         )

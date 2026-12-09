@@ -2129,6 +2129,7 @@ export class AnalyticsStore {
       wins: row?.wins || 0,
       losses: row?.losses || 0,
       draws: row?.draws || 0,
+      frags: row?.frags || 0,
       peakRp,
       rp,
       isPremium,

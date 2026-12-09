@@ -74,7 +74,7 @@ export function hydrateLocalProfile(raw = {}) {
   const isAdmin = Boolean(raw.isAdmin || raw.is_admin || raw.admin)
   const isPremium = Boolean(raw.isPremium || raw.is_premium || raw.tierStatus === 'premium')
   const grantedKnives = normalizeKnifeGrants(raw.grantedKnives ?? raw.granted_knives)
-  const knifeCtx = { matches, wins, losses, draws, peakRp, rp, isAdmin, isPremium, grantedKnives }
+  const knifeCtx = { matches, wins, losses, draws, frags, peakRp, rp, isAdmin, isPremium, grantedKnives }
   const loadout = {
     ...sanitizeLoadout(raw.loadout || raw, peakRp),
     knife: sanitizeUnlockedKnife(raw.loadout?.knife ?? raw.knife, knifeCtx)

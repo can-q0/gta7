@@ -1010,7 +1010,7 @@ export function inspectMarketWeapon(match, me, opts = {}) {
         }
         const progEl = btn.querySelector('.ar-knife-prog')
         if (progEl) {
-          const showProg = !bst.unlocked && (bst.type === 'games' || bst.type === 'rank')
+          const showProg = !bst.unlocked && ['games', 'wins', 'kills', 'rank'].includes(bst.type)
           progEl.hidden = !showProg
           if (showProg) {
             const fill = progEl.querySelector('i')
@@ -1408,7 +1408,7 @@ export function loadoutHud(match, me, open, opts = {}) {
     }
     const progEl = btn.querySelector('.ar-knife-prog')
     if (progEl) {
-      const showProg = !bst.unlocked && (bst.type === 'games' || bst.type === 'rank')
+      const showProg = !bst.unlocked && ['games', 'wins', 'kills', 'rank'].includes(bst.type)
       progEl.hidden = !showProg
       if (showProg) {
         const fill = progEl.querySelector('i')
@@ -1821,7 +1821,7 @@ export function renderRewardsModal(profile, presence = null, now = Date.now(), p
       const st = knifeUnlockState(k, profile)
       const isEq = eqKnife === k.id && st.unlocked
       const grad = `linear-gradient(90deg, ${k.swatch.join(', ')})`
-      const showProg = !st.unlocked && (st.type === 'games' || st.type === 'rank')
+      const showProg = !st.unlocked && ['games', 'wins', 'kills', 'rank'].includes(st.type)
       return `<button type="button" class="ar-knife-item is-rar-${k.rarity}${isEq ? ' is-equipped' : ''}${st.unlocked ? '' : ' is-locked'}" data-equip="knife:${k.id}" data-preview-knife="${k.id}" style="--knife-accent:${k.accent};--rar-color:${rar.color}">
         <div class="ar-knife-item-top">
           <span class="ar-knife-rar">${k.isDefault ? 'DEFAULT' : rar.label}</span>

@@ -991,18 +991,18 @@ function renderDrawer() {
       '</div>' +
       '<div class="card" style="margin-bottom:12px;padding:12px 14px;background:var(--panel2);border:1px solid var(--border2)">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap">' +
-          '<h4 style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber)">Weapon, Knife &amp; Premium Entitlements</h4>' +
+          '<h4 style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber)">Knife, Admin &amp; Premium Entitlements</h4>' +
           '<span class="badge info">' + unlockedList.length + ' / ' + KNIFE_CAT.length + ' Knives Unlocked</span>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' +
           '<button class="btn sm ' + (isAdm ? 'danger' : '') + '" data-p-ent="' + (isAdm ? 'revoke_admin' : 'grant_admin') + '" style="' + (!isAdm ? 'border-color:var(--amber);color:var(--amber)' : '') + '">' +
-            (isAdm ? 'Revoke Admin (Vector Carbine)' : '★ Grant Admin (Vector Carbine)') +
+            (isAdm ? 'Revoke Admin (Sovereign Void)' : '★ Grant Admin (Sovereign · Void Relic)') +
           '</button>' +
           '<button class="btn sm ' + (isPrem ? 'danger' : '') + '" data-p-ent="' + (isPrem ? 'revoke_premium' : 'grant_premium') + '" style="' + (!isPrem ? 'border-color:var(--purple);color:var(--purple)' : '') + '">' +
-            (isPrem ? 'Revoke Premium' : '◆ Grant Premium (Karambit + Sovereign Void)') +
+            (isPrem ? 'Revoke Premium' : '◆ Grant Premium (Karambit · Solar Fade)') +
           '</button>' +
           '<button class="btn sm ' + (hasSpecial ? 'danger' : '') + '" data-p-ent="' + (hasSpecial ? 'revoke_special' : 'grant_special') + '" style="' + (!hasSpecial ? 'border-color:var(--amber);color:var(--amber)' : '') + '">' +
-            (hasSpecial ? 'Revoke Sovereign · Void Relic' : '★ Grant Sovereign · Void Relic') +
+            (hasSpecial ? 'Revoke Sovereign Grant' : '★ Grant Sovereign · Void Relic') +
           '</button>' +
         '</div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">' +
@@ -1017,9 +1017,9 @@ function renderDrawer() {
           '<button class="btn sm" data-p-ent="adjust_rp">Adjust RP</button>' +
         '</div>' +
         '<div style="font-size:11.5px;color:var(--muted)">' +
-          '<b>Admin (Vector Carbine):</b> <span class="badge ' + (isAdm ? 'ok' : 'muted') + '">' + (isAdm ? 'ADMIN' : 'LOCKED') + '</span>' +
-          ' · <b>Premium (Karambit + Sovereign Void):</b> <span class="badge ' + (isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'ACTIVE' : 'FREE') + '</span>' +
-          ' · <b>Sovereign Void:</b> <span class="badge ' + (hasSpecial || isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'PREMIUM' : hasSpecial ? 'GRANTED' : 'LOCKED') + '</span>' +
+          '<b>Admin (Sovereign Void):</b> <span class="badge ' + (isAdm ? 'ok' : 'muted') + '">' + (isAdm ? 'ADMIN' : 'LOCKED') + '</span>' +
+          ' · <b>Premium (Karambit Fade):</b> <span class="badge ' + (isPrem ? 'ok' : 'muted') + '">' + (isPrem ? 'ACTIVE' : 'FREE') + '</span>' +
+          ' · <b>Sovereign Void:</b> <span class="badge ' + (hasSpecial || isAdm ? 'ok' : 'muted') + '">' + (isAdm ? 'ADMIN' : hasSpecial ? 'GRANTED' : 'LOCKED') + '</span>' +
           ' · <b>Equipped Knife:</b> ' + esc(knifeName(pr.loadout?.knife)) +
           (grantedList.length ? '<div style="margin-top:5px"><b>Admin Knife Grants:</b> ' + grantedList.map((id) => '<span class="badge warn" style="margin-right:4px">' + esc(knifeName(id)) + '</span>').join('') + '</div>' : '') +
         '</div>' +

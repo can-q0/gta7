@@ -15,7 +15,7 @@ export const KNIFE_RARITIES = Object.freeze({
   covert: Object.freeze({ id: 'covert', label: 'COVERT', color: '#ff6f91', glow: '#ff4d79' }),
   mythic: Object.freeze({ id: 'mythic', label: 'MYTHIC', color: '#ffd166', glow: '#ffb732' }),
   premium: Object.freeze({ id: 'premium', label: 'PREMIUM', color: '#f3a6ff', glow: '#d972ff' }),
-  special: Object.freeze({ id: 'special', label: 'ADMIN SPECIAL', color: '#ffe066', glow: '#ffbe2e' })
+  special: Object.freeze({ id: 'special', label: 'ADMIN ONLY', color: '#ffe066', glow: '#ffbe2e' })
 })
 
 export const KNIFE_STATS = Object.freeze({
@@ -42,7 +42,7 @@ const RANK_LABELS = Object.freeze({
   apex: 'Apex'
 })
 
-// Ordered by progression: Default -> Games (5 / 20 / 50) -> Rank (Gold / Plat / Dia / Apex) -> Premium -> Admin Special
+// Ordered by progression: Default -> Missions (5 Games / 10 Wins / 100 Kills) -> Rank Goals (Gold / Plat / Dia / Apex) -> Premium -> Admin Only
 export const KNIVES = Object.freeze([
   Object.freeze({
     id: 'tactical',
@@ -82,7 +82,7 @@ export const KNIVES = Object.freeze([
     skin: 'Gamma Emerald',
     rarity: 'classified',
     isDefault: false,
-    unlock: Object.freeze({ type: 'games', games: 20 }),
+    unlock: Object.freeze({ type: 'wins', wins: 10 }),
     gripStyle: 'standard',
     inspectStyle: 'stiletto',
     tagline: 'Needle-slim switchblade with gleaming gold S-guard bolsters and jewel-grade emerald chrome.',
@@ -97,7 +97,7 @@ export const KNIVES = Object.freeze([
     skin: 'Crimson Web',
     rarity: 'covert',
     isDefault: false,
-    unlock: Object.freeze({ type: 'games', games: 50 }),
+    unlock: Object.freeze({ type: 'kills', kills: 100 }),
     gripStyle: 'standard',
     inspectStyle: 'heavy',
     tagline: 'Heavy sawback military bayonet coated in anodized blood crimson with obsidian web etchings.',
@@ -185,12 +185,12 @@ export const KNIVES = Object.freeze([
     shortName: 'Void Sovereign',
     design: 'Ceremonial Relic Blade',
     skin: 'Astral Obsidian & Gold',
-    rarity: 'premium',
+    rarity: 'special',
     isDefault: false,
-    unlock: Object.freeze({ type: 'premium' }),
+    unlock: Object.freeze({ type: 'special' }),
     gripStyle: 'standard',
     inspectStyle: 'sovereign',
-    tagline: 'Premium exclusive ceremonial relic blade with crescent crossguard, gilded astral runes, and floating void core.',
+    tagline: 'Admin-only ceremonial relic blade with crescent crossguard, gilded astral runes, and floating void core.',
     swatch: ['#120b24', '#8e44ff', '#ffd85e'],
     accent: '#ffe066'
   })
@@ -238,11 +238,13 @@ export function knifeUnlockState(knifeOrId, ctx = {}) {
   const wins = Math.max(0, Number(ctx?.wins) || 0)
   const losses = Math.max(0, Number(ctx?.losses) || 0)
   const draws = Math.max(0, Number(ctx?.draws) || 0)
+  const frags = Math.max(0, Math.round(Number(ctx?.frags ?? ctx?.kills) || 0))
   const matches = Math.max(wins + losses + draws, Math.round(Number(ctx?.matches) || 0))
   const peakRp = Math.max(
     0,
     Math.round(Number(ctx?.peakRp ?? ctx?.peak_rp ?? ctx?.rp) || 0)
   )
+  const isAdmin = Boolean(ctx?.isAdmin || ctx?.is_admin || ctx?.admin)
   const isPremium = Boolean(
     ctx?.isPremium ||
       ctx?.premium ||
@@ -272,9 +274,9 @@ export function knifeUnlockState(knifeOrId, ctx = {}) {
       unlocked: true,
       type: u.type,
       grantedByAdmin: true,
-      badge: u.type === 'special' ? 'ADMIN SPECIAL' : 'ADMIN GRANTED',
-      shortReq: 'Admin Special',
-      requirement: u.type === 'special' ? 'Special knife bestowed by Admin' : 'Granted by Admin',
+      badge: u.type === 'special' ? 'ADMIN ONLY' : 'ADMIN GRANTED',
+      shortReq: u.type === 'special' ? 'Admin Only' : 'Admin Granted',
+      requirement: u.type === 'special' ? 'Admin-only relic bestowed by Admin' : 'Granted by Admin',
       progress: 1,
       current: 1,
       target: 1
@@ -289,12 +291,50 @@ export function knifeUnlockState(knifeOrId, ctx = {}) {
       unlocked,
       type: 'games',
       grantedByAdmin: false,
-      badge: `${target} GAMES`,
-      shortReq: unlocked ? `${target} Games` : `${current}/${target} Games`,
+      badge: `MISSION · ${target} GAMES`,
+      shortReq: unlocked ? `${target} Matches` : `${current}/${target} Matches`,
       requirement: unlocked
-        ? `Unlocked at ${target} games played`
-        : `Play ${target} games (${current}/${target})`,
+        ? `Mission complete · Played ${target} matches`
+        : `Mission: Play ${target} matches (${current}/${target})`,
       progress: Math.min(1, matches / target),
+      current,
+      target
+    }
+  }
+
+  if (u.type === 'wins') {
+    const target = Math.max(1, Number(u.wins) || 1)
+    const current = Math.min(wins, target)
+    const unlocked = wins >= target
+    return {
+      unlocked,
+      type: 'wins',
+      grantedByAdmin: false,
+      badge: `MISSION · ${target} WINS`,
+      shortReq: unlocked ? `${target} Wins` : `${current}/${target} Wins`,
+      requirement: unlocked
+        ? `Mission complete · Won ${target} matches`
+        : `Mission: Win ${target} matches (${current}/${target})`,
+      progress: Math.min(1, wins / target),
+      current,
+      target
+    }
+  }
+
+  if (u.type === 'kills') {
+    const target = Math.max(1, Number(u.kills) || 1)
+    const current = Math.min(frags, target)
+    const unlocked = frags >= target
+    return {
+      unlocked,
+      type: 'kills',
+      grantedByAdmin: false,
+      badge: `MISSION · ${target} KILLS`,
+      shortReq: unlocked ? `${target} Kills` : `${current}/${target} Kills`,
+      requirement: unlocked
+        ? `Mission complete · ${target} eliminations`
+        : `Mission: Get ${target} kills (${current}/${target})`,
+      progress: Math.min(1, frags / target),
       current,
       target
     }
@@ -313,8 +353,8 @@ export function knifeUnlockState(knifeOrId, ctx = {}) {
       badge: `${tierName.toUpperCase()}`,
       shortReq: `${tierName} · ${minRp} RP`,
       requirement: unlocked
-        ? `Unlocked at ${tierName} rank (${minRp}+ RP)`
-        : `Reach ${tierName} rank (${minRp} RP)`,
+        ? `Goal complete · Reached ${tierName} (${minRp}+ RP)`
+        : `Goal: Reach ${tierName} rank (${minRp} RP)`,
       progress: minRp > 0 ? Math.min(1, peakRp / minRp) : 1,
       current: Math.min(peakRp, minRp),
       target: minRp
@@ -338,14 +378,16 @@ export function knifeUnlockState(knifeOrId, ctx = {}) {
   }
 
   return {
-    unlocked: false,
+    unlocked: isAdmin,
     type: 'special',
-    grantedByAdmin: false,
-    badge: 'ADMIN SPECIAL',
+    grantedByAdmin: isAdmin,
+    badge: 'ADMIN ONLY',
     shortReq: 'Admin Only',
-    requirement: 'Exclusive Special · Admin granted only',
-    progress: 0,
-    current: 0,
+    requirement: isAdmin
+      ? 'Unlocked · Admin-only relic blade'
+      : 'Admin only · Granted via Admin Panel',
+    progress: isAdmin ? 1 : 0,
+    current: isAdmin ? 1 : 0,
     target: 1
   }
 }
