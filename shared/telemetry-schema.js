@@ -117,6 +117,10 @@ export const ALLOWED_EVENTS = new Set([
   'subscription_expired',
   'subscription_renewal_failed',
   'premium_feature_used',
+  'premium_system_toggled',
+  'premium_granted',
+  'premium_revoked',
+  'daily_limit_blocked',
   // Feature & UI
   'feature_used',
   'feature_abandoned',

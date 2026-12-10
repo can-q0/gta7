@@ -1741,6 +1741,8 @@ export class AnalyticsStore {
           gameVersion: r.gameVersion,
           accountStatus: r.accountStatus,
           tierStatus: r.tierStatus,
+          isPremium: Boolean(profile?.is_premium || r.isPremium),
+          isAdmin: Boolean(profile?.is_admin),
           segment: r.volumeSegment,
           riskScore: r.riskScore,
           signalCount: r.signals.length,
@@ -1903,7 +1905,7 @@ export class AnalyticsStore {
     }
   }
 
-  getPlayerDetail(key, now = Date.now()) {
+  getPlayerDetail(key, now = Date.now(), opts = {}) {
     const cleanKey = str(key, 64)
     if (!cleanKey) return null
     let targetKeys = [cleanKey]
@@ -2124,6 +2126,7 @@ export class AnalyticsStore {
     const isPremium = Boolean(row?.is_premium) || rollup?.tierStatus === 'premium' || Boolean(activeSub)
     const isAdmin = Boolean(row?.is_admin)
     const grantedKnives = normalizeKnifeGrants(row?.granted_knives)
+    const premiumSystemEnabled = opts?.premiumSystemEnabled !== false
     const knifeCtx = {
       matches: totalMatches,
       wins: row?.wins || 0,
@@ -2134,6 +2137,7 @@ export class AnalyticsStore {
       rp,
       isPremium,
       isAdmin,
+      premiumSystemEnabled,
       grantedKnives
     }
     const fullLoadout = {
@@ -2201,7 +2205,7 @@ export class AnalyticsStore {
         isPremium,
         grantedKnives,
         unlockedKnives: unlockedKnives(knifeCtx),
-        unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium }),
+        unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium, premiumSystemEnabled }),
         loadout: fullLoadout,
         unlocked: unlockedRewards(peakRp),
         updatedAt: row?.updated_at || now

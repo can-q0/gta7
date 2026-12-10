@@ -21,6 +21,7 @@ import {
   validGrenadeType
 } from '../shared/arena.js'
 import { rankForRp } from '../shared/ranking.js'
+import { dailyLimitErrorMessage } from '../shared/premium.js'
 import { ArenaBots } from '../shared/arena-bots.js'
 import { validPlayerKey } from './match-hub.js'
 
@@ -90,6 +91,26 @@ export class ArenaRoom extends DurableObject {
   }
   hub() {
     return this.env?.HUB ? this.env.HUB.getByName('global') : null
+  }
+  matchRef() {
+    const code = this.meta?.code || this.match?.publicCode || 'arena'
+    const seq = Number(this.meta?.matchSeq) || 1
+    return `room:${code}:${seq}`
+  }
+  recordDailyMatchesForActiveHumans(now = Date.now()) {
+    const hub = this.hub()
+    if (!hub || !this.match) return
+    const ref = this.matchRef()
+    const mode = this.match.mode || 'friendly'
+    const humans = this.match.players.filter((p) => !p.bot && validPlayerKey(p.key))
+    if (!humans.length) return
+    this.ctx.waitUntil(
+      Promise.all(
+        humans.map((p) =>
+          hub.consumeDailyMatch(p.key, { mode, matchRef: ref, now }).catch(() => {})
+        )
+      )
+    )
   }
   reportToHub() {
     const hub = this.hub()
@@ -213,6 +234,7 @@ export class ArenaRoom extends DurableObject {
       ),
       isAdmin: Boolean(att?.isAdmin),
       isPremium: Boolean(att?.isPremium),
+      premiumSystemEnabled: att?.premiumSystemEnabled !== false,
       at: now,
       budget: 3 * tickMs,
       rateAt: now,
@@ -251,6 +273,7 @@ export class ArenaRoom extends DurableObject {
     this.meta = {
       code: options?.code || publicCode || '',
       createdAt: Date.now(),
+      matchSeq: 1,
       autoStart: !!options?.autoStart,
       expectedCount: Number(options?.expectedCount) || 0,
       teamMap: options?.teamMap || {},
@@ -318,6 +341,9 @@ export class ArenaRoom extends DurableObject {
           this.bots.step(this.match, this.botTime, events)
         }
         if (before !== this.match.phase) {
+          if ((before === 'lobby' || before === 'finished') && this.match.phase !== 'finished') {
+            this.recordDailyMatchesForActiveHumans(now)
+          }
           if (this.match.phase === 'finished') await this.settleIfNeeded(now)
           this.save(now)
           this.reportToHub()
@@ -346,6 +372,9 @@ export class ArenaRoom extends DurableObject {
       beforeCount = this.match.players.length,
       events = []
     advanceMatch(this.match, now, events)
+    if ((before === 'lobby' || before === 'finished') && this.match.phase !== before && this.match.phase !== 'finished') {
+      this.recordDailyMatchesForActiveHumans(now)
+    }
     if (before !== 'finished' && this.match.phase === 'finished') await this.settleIfNeeded(now)
     this.save(now)
     this.frame(now, events)
@@ -398,10 +427,16 @@ export class ArenaRoom extends DurableObject {
     let playerUnlockedKnives = [DEFAULT_KNIFE_ID]
     let playerIsAdmin = false
     let playerIsPremium = false
+    let playerPremiumSystemEnabled = true
     if (this.match && validPlayerKey(key)) {
       const hub = this.hub()
       if (hub) {
         try {
+          const allowance = await hub.getDailyMatchAllowance(key, { matchRef: this.matchRef(), now })
+          if (allowance && !allowance.allowed) {
+            ws.close(4029, dailyLimitErrorMessage(allowance))
+            return new Response(null, { status: 101, webSocket: client })
+          }
           const profile = await hub.getProfile(key, rawName)
           if (profile) {
             requestedName = rawName || profile.name
@@ -411,6 +446,7 @@ export class ArenaRoom extends DurableObject {
             }
             playerIsAdmin = Boolean(profile.isAdmin)
             playerIsPremium = Boolean(profile.isPremium)
+            playerPremiumSystemEnabled = profile.premiumSystemEnabled !== false
             fighterMeta = {
               key: profile.key,
               rp: profile.rp,
@@ -450,7 +486,8 @@ export class ArenaRoom extends DurableObject {
         playerKey: validPlayerKey(key) ? key : '',
         unlockedKnives: playerUnlockedKnives,
         isAdmin: playerIsAdmin,
-        isPremium: playerIsPremium
+        isPremium: playerIsPremium,
+        premiumSystemEnabled: playerPremiumSystemEnabled
       })
       this.attach(p.id, ws, now)
       if (this.match.mode === 'competitive' && this.match.compFill && this.match.compStartedAt == null) {
@@ -458,6 +495,7 @@ export class ArenaRoom extends DurableObject {
       }
       const humans0 = this.match.players.some((q) => !q.bot && q.team === 0)
       const humans1 = this.match.players.some((q) => !q.bot && q.team === 1)
+      let startedNow = false
       if (
         this.match.phase === 'lobby' &&
         ((this.meta?.autoStart &&
@@ -468,6 +506,10 @@ export class ArenaRoom extends DurableObject {
       ) {
         forceStart(this.match, now)
         this.meta.autoStart = false
+        startedNow = true
+      }
+      if (startedNow || (this.match.phase !== 'lobby' && this.match.phase !== 'finished')) {
+        this.recordDailyMatchesForActiveHumans(now)
       }
       this.save(now)
       ws.send(JSON.stringify({ t: 'welcome', id: p.id }))
@@ -566,6 +608,7 @@ export class ArenaRoom extends DurableObject {
               if (fresh) {
                 peer.isAdmin = Boolean(fresh.isAdmin)
                 peer.isPremium = Boolean(fresh.isPremium)
+                peer.premiumSystemEnabled = fresh.premiumSystemEnabled !== false
                 if (Array.isArray(fresh.unlockedKnives) && fresh.unlockedKnives.length) {
                   peer.unlockedKnives = new Set(fresh.unlockedKnives)
                 }
@@ -575,7 +618,8 @@ export class ArenaRoom extends DurableObject {
                   playerKey: peer.playerKey,
                   unlockedKnives: [...peer.unlockedKnives],
                   isAdmin: peer.isAdmin,
-                  isPremium: peer.isPremium
+                  isPremium: peer.isPremium,
+                  premiumSystemEnabled: peer.premiumSystemEnabled
                 })
               }
             } catch {
@@ -586,7 +630,8 @@ export class ArenaRoom extends DurableObject {
         if (
           selectPrimary(this.match, p, m.primary, {
             isAdmin: peer.isAdmin,
-            isPremium: peer.isPremium
+            isPremium: peer.isPremium,
+            premiumSystemEnabled: peer.premiumSystemEnabled
           })
         ) {
           changed = true
@@ -604,13 +649,15 @@ export class ArenaRoom extends DurableObject {
                 peer.unlockedKnives = new Set(fresh.unlockedKnives)
                 peer.isAdmin = Boolean(fresh.isAdmin)
                 peer.isPremium = Boolean(fresh.isPremium)
+                peer.premiumSystemEnabled = fresh.premiumSystemEnabled !== false
                 ws.serializeAttachment({
                   id: p.id,
                   arsenal: peer.arsenal,
                   playerKey: peer.playerKey,
                   unlockedKnives: fresh.unlockedKnives,
                   isAdmin: peer.isAdmin,
-                  isPremium: peer.isPremium
+                  isPremium: peer.isPremium,
+                  premiumSystemEnabled: peer.premiumSystemEnabled
                 })
                 allowed = peer.unlockedKnives.has(wantKnife)
               }
@@ -638,8 +685,33 @@ export class ArenaRoom extends DurableObject {
       return
     }
     if (m?.t === 'start' || (m?.t === 'ready' && typeof m.ready === 'boolean')) {
+      const startingRematch = this.match.phase === 'finished'
+      const nextSeq = startingRematch ? (Number(this.meta?.matchSeq) || 1) + 1 : Number(this.meta?.matchSeq) || 1
+      const nextRef = `room:${this.meta?.code || this.match?.publicCode || 'arena'}:${nextSeq}`
+      if ((this.match.phase === 'lobby' || startingRematch) && peer.playerKey) {
+        const hub = this.hub()
+        if (hub) {
+          try {
+            const allowance = await hub.getDailyMatchAllowance(peer.playerKey, { matchRef: nextRef, now })
+            if (allowance && !allowance.allowed) {
+              ws.close(4029, dailyLimitErrorMessage(allowance))
+              return
+            }
+          } catch {
+            /* allow start if hub check fails transiently */
+          }
+        }
+      }
       // Older Drydock clients send a ready toggle for the same lobby action.
+      const prevPhase = this.match.phase
       startMatch(this.match, p, now)
+      if ((prevPhase === 'lobby' || prevPhase === 'finished') && this.match.phase !== prevPhase) {
+        if (startingRematch) {
+          this.meta.matchSeq = nextSeq
+          this.sql.exec('INSERT OR REPLACE INTO meta(id,data) VALUES(1,?)', JSON.stringify(this.meta))
+        }
+        this.recordDailyMatchesForActiveHumans(now)
+      }
     } else if (
       m?.t === 'input' &&
       Array.isArray(m.steps) &&

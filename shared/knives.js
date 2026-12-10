@@ -2,6 +2,8 @@
 // and authoritative melee stats. Used identically across simulation, MatchHub persistence,
 // ArenaRoom sync, Admin Telemetry entitlements, 3D models, and UI.
 
+import { isPremiumGatingActive } from './premium.js'
+
 export const KNIFE_SLOT = 2
 export const KNIFE_GUN_INDEX = 9
 export const DEFAULT_KNIFE_ID = 'tactical'
@@ -362,6 +364,19 @@ export function knifeUnlockState(knifeOrId, ctx = {}) {
   }
 
   if (u.type === 'premium') {
+    if (!isPremiumGatingActive(ctx)) {
+      return {
+        unlocked: true,
+        type: 'premium',
+        grantedByAdmin: false,
+        badge: 'FREE ACCESS',
+        shortReq: 'Free Play',
+        requirement: 'Unlocked · Premium gate currently open to all players',
+        progress: 1,
+        current: 1,
+        target: 1
+      }
+    }
     return {
       unlocked: isPremium,
       type: 'premium',

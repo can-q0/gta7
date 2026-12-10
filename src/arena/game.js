@@ -80,6 +80,11 @@ import {
 } from './profile.js'
 import { validateCreatorSubmission } from '../../shared/creator-program.js'
 import {
+  DEFAULT_FREE_DAILY_MATCHES,
+  computeDailyMatchAllowance,
+  normalizePremiumSettings
+} from '../../shared/premium.js'
+import {
   byId,
   competitiveFillNote,
   hud,
@@ -88,6 +93,7 @@ import {
   renderCreatorModal,
   renderHomeRules,
   renderHubPresence,
+  renderPremiumModal,
   renderProfileCard,
   renderRewardsModal,
   renderRoster,
@@ -256,6 +262,12 @@ class ArenaGame {
     })
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape') {
+        const premModal = byId('premium-modal')
+        if (premModal && !premModal.hidden) {
+          e.preventDefault()
+          premModal.hidden = true
+          return
+        }
         const creatorModal = byId('creator-modal')
         if (creatorModal && !creatorModal.hidden) {
           e.preventDefault()
@@ -554,6 +566,10 @@ class ArenaGame {
         byId('creator-modal').hidden = true
         return
       }
+      if (e.target.id === 'ar-premium-modal') {
+        byId('premium-modal').hidden = true
+        return
+      }
       const presetBtn = e.target.closest('[data-creator-views]')
       if (presetBtn) {
         updateCreatorCalculator(Number(presetBtn.dataset.creatorViews))
@@ -714,7 +730,7 @@ class ArenaGame {
   }
   refreshProfileUi() {
     setTelemetryIdentity({ playerKey: this.profile.key, playerName: this.activeCallsign })
-    renderProfileCard(this.profile, this.auth?.account || null)
+    renderProfileCard(this.profile, this.auth?.account || null, this.premiumSystem || null)
     const fin = this.profile.loadout.finish
     const knife = sanitizeKnife(this.profile.loadout.knife)
     this.view?.setFinish(fin)
@@ -731,6 +747,102 @@ class ArenaGame {
         prompt: this.authPromptText || '',
         allowGuestSkip: !!this.authPendingAction
       })
+    }
+    if (byId('premium-modal') && !byId('premium-modal').hidden) {
+      renderPremiumModal(this.profile, this.auth?.account || null, {
+        reason: this.premiumModalReason || 'browse',
+        premiumSystem: this.premiumSystem || null
+      })
+    }
+  }
+  applyPremiumState(premiumSystem = null, dailyMatches = null) {
+    if (premiumSystem) {
+      this.premiumSystem = normalizePremiumSettings(premiumSystem)
+    }
+    const sysEnabled = this.premiumSystem
+      ? this.premiumSystem.enabled
+      : this.profile.premiumSystemEnabled !== false
+    const limit =
+      this.premiumSystem?.dailyFreeMatchLimit ??
+      dailyMatches?.limit ??
+      this.profile.dailyMatches?.limit ??
+      DEFAULT_FREE_DAILY_MATCHES
+    const nextDaily =
+      dailyMatches ||
+      computeDailyMatchAllowance({
+        isPremium: Boolean(this.profile.isPremium),
+        isAdmin: Boolean(this.profile.isAdmin),
+        premiumSystemEnabled: sysEnabled,
+        dailyFreeMatchLimit: limit,
+        usedToday: this.profile.dailyMatches?.used || 0
+      })
+    const changed =
+      this.profile.premiumSystemEnabled !== sysEnabled ||
+      this.profile.dailyMatches?.used !== nextDaily.used ||
+      this.profile.dailyMatches?.limit !== nextDaily.limit ||
+      this.profile.dailyMatches?.allowed !== nextDaily.allowed
+    if (changed) {
+      this.profile = hydrateLocalProfile({
+        ...this.profile,
+        premiumSystemEnabled: sysEnabled,
+        dailyMatches: nextDaily
+      })
+      saveLocalProfile(this.profile)
+      this.refreshProfileUi()
+    }
+  }
+  openPremiumModal(reason = 'browse') {
+    this.premiumModalReason = reason
+    if (byId('auth-modal')) byId('auth-modal').hidden = true
+    if (byId('creator-modal')) byId('creator-modal').hidden = true
+    if (byId('rewards-modal')) byId('rewards-modal').hidden = true
+    renderPremiumModal(this.profile, this.auth?.account || null, {
+      reason,
+      premiumSystem: this.premiumSystem || null
+    })
+    const modal = byId('premium-modal')
+    if (modal) modal.hidden = false
+    const dm = this.profile.dailyMatches || {}
+    trackEvent('premium_page_view', {
+      meta: { reason, used: dm.used || 0, limit: dm.limit || DEFAULT_FREE_DAILY_MATCHES, isPremium: !!this.profile.isPremium }
+    })
+    trackEvent('premium_offer_impression', { meta: { reason } })
+  }
+  async enterOnlineMatch(mode, matchRef = '') {
+    if (location.protocol === 'file:') return { ok: true }
+    const dm = this.profile.dailyMatches
+    if (dm && dm.enforced && !dm.allowed) {
+      this.openPremiumModal('limit')
+      return { ok: false, blocked: true }
+    }
+    try {
+      const headers = { 'Content-Type': 'application/json' }
+      if (this.auth?.token) headers.Authorization = 'Bearer ' + this.auth.token
+      const res = await fetch(base + '/api/hub/match/enter', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          key: this.profile.key,
+          mode,
+          matchRef
+        }),
+        signal: AbortSignal.timeout(6000)
+      })
+      const data = await res.json().catch(() => ({}))
+      if (data?.profile) {
+        this.profile = mergeServerProfile(this.profile, data.profile)
+        if (data.premiumSystem) this.premiumSystem = normalizePremiumSettings(data.premiumSystem)
+        this.refreshProfileUi()
+      } else if (data?.dailyMatches || data?.premiumSystem) {
+        this.applyPremiumState(data.premiumSystem || null, data.dailyMatches || null)
+      }
+      if (res.status === 403 && data?.code === 'daily-limit-reached') {
+        this.openPremiumModal('limit')
+        return { ok: false, blocked: true }
+      }
+      return { ok: true }
+    } catch {
+      return { ok: true }
     }
   }
   refreshHubUi() {
@@ -817,6 +929,9 @@ class ArenaGame {
       }
       if (m.t === 'presence') {
         this.presence = m
+        if (m.premiumSystem) {
+          this.premiumSystem = normalizePremiumSettings(m.premiumSystem)
+        }
         if (m.account && this.auth?.token) {
           this.auth = { token: this.auth.token, account: m.account }
           saveAuthSession(this.auth.token, m.account)
@@ -824,6 +939,8 @@ class ArenaGame {
         if (m.profile) {
           this.profile = mergeServerProfile(this.profile, m.profile, m.history, m.seasonResults)
           this.refreshProfileUi()
+        } else if (m.premiumSystem) {
+          this.applyPremiumState(m.premiumSystem, null)
         }
         this.refreshHubUi()
       } else if (m.t === 'queued') {
@@ -844,6 +961,9 @@ class ArenaGame {
             'Verify your email address to enter Competitive Ranked and qualify for monthly Top 10 cash prizes.',
             () => this.startQueue('competitive')
           )
+        } else if (m.code === 'daily-limit-reached') {
+          this.applyPremiumState(m.premiumSystem || null, m.dailyMatches || null)
+          this.openPremiumModal('limit')
         } else if (m.error) {
           this.notice(m.error)
         }
@@ -950,6 +1070,10 @@ class ArenaGame {
         'Confirm your email address to unlock Competitive Ranked matchmaking and monthly Top 10 cash prizes.',
         () => this.startQueue('competitive')
       )
+      return
+    }
+    if (this.profile.dailyMatches?.enforced && !this.profile.dailyMatches?.allowed) {
+      this.openPremiumModal('limit')
       return
     }
     if (!this.sendHub({ t: 'queue', mode, map: this.selectedMap })) {
@@ -1199,6 +1323,9 @@ class ArenaGame {
       })
       if (!res.ok) return
       const data = await res.json()
+      if (data.premiumSystem) {
+        this.premiumSystem = normalizePremiumSettings(data.premiumSystem)
+      }
       if (data.authenticated && data.account && data.profile) {
         this.auth = { token: this.auth.token, account: data.account }
         saveAuthSession(this.auth.token, data.account)
@@ -1670,6 +1797,9 @@ class ArenaGame {
       this.audio.play('market-hover')
       this.loadoutHoverKnife = cleanId
       updateLoadoutKnifePreview(cleanId, this.profile.loadout.knife, this.profile)
+      if (knifeById(cleanId)?.unlock?.type === 'premium') {
+        trackEvent('premium_feature_click', { meta: { feature: 'knife', id: cleanId } })
+      }
       return
     }
     trackEvent('cosmetic_equipped', { meta: { kind, id: cleanId } })
@@ -2185,6 +2315,24 @@ class ArenaGame {
       byId('creator-modal').hidden = true
       return
     }
+    if (key === 'premium') {
+      this.openPremiumModal('browse')
+      return
+    }
+    if (key === 'close-premium') {
+      if (byId('premium-modal')) byId('premium-modal').hidden = true
+      return
+    }
+    if (key === 'premium-signin') {
+      if (byId('premium-modal')) byId('premium-modal').hidden = true
+      this.openAuthModal('register', 'Create or sign in to your account to keep Premium membership and unlimited matches synced across devices.')
+      return
+    }
+    if (key === 'premium-knives') {
+      if (byId('premium-modal')) byId('premium-modal').hidden = true
+      this.action('rewards-knives')
+      return
+    }
     if (key === 'copy-play-link') {
       this.copyCreatorPlayLink()
       return
@@ -2199,6 +2347,7 @@ class ArenaGame {
     if (key === 'rewards' || key === 'rewards-knives') {
       byId('auth-modal').hidden = true
       byId('creator-modal').hidden = true
+      if (byId('premium-modal')) byId('premium-modal').hidden = true
       this.loadoutHoverKnife = null
       this.loadoutKnifeThumbDirty = true
       try {
@@ -2359,8 +2508,14 @@ class ArenaGame {
       history.replaceState(null, '', arenaUrl('1', this.selectedMap))
     } catch {}
   }
-  startOffline() {
+  async startOffline() {
+    if (this.busy) return
     this.cancelQueue()
+    if (location.protocol !== 'file:') {
+      const ref = 'practice:' + Date.now() + ':' + Math.random().toString(36).slice(2, 8)
+      const gate = await this.enterOnlineMatch('practice', ref)
+      if (!gate.ok) return
+    }
     this.home()
     this.practice = true
     this.localTime = 0
@@ -2377,9 +2532,14 @@ class ArenaGame {
     trackEvent('room_create', { map: this.selectedMap, mode: 'practice' })
     this.sync(undefined, 0)
   }
-  startRivals() {
+  async startRivals() {
     if (this.busy) return
     this.cancelQueue()
+    if (location.protocol !== 'file:') {
+      const ref = 'rivals:' + Date.now() + ':' + Math.random().toString(36).slice(2, 8)
+      const gate = await this.enterOnlineMatch('rivals', ref)
+      if (!gate.ok) return
+    }
     trackEvent('room_create', { map: this.selectedMap, mode: 'rivals' })
     const picked = Number(byId('rival-size')?.value)
     const teamSize = [1, 2, 4].includes(picked) ? picked : 4
@@ -2448,21 +2608,38 @@ class ArenaGame {
     const timer = setTimeout(() => this.request?.abort(), 12000)
     this.setBusy(true)
     this.notice('Creating friendly room…')
+    if (this.profile.dailyMatches?.enforced && !this.profile.dailyMatches?.allowed) {
+      this.openPremiumModal('limit')
+      return
+    }
     try {
+      const headers = { 'Content-Type': 'application/json' }
+      if (this.auth?.token) headers.Authorization = 'Bearer ' + this.auth.token
       const res = await fetch(
         base + '/api/arenas?map=' + this.selectedMap + (byId('listed').checked ? '&listed=1' : ''),
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             mode: 'friendly',
             map: this.selectedMap,
             rules: this.friendlyRules,
-            publicMatch: byId('listed').checked
+            publicMatch: byId('listed').checked,
+            playerKey: this.profile.key
           }),
           signal: this.request.signal
         }
       )
+      if (res.status === 403) {
+        const errData = await res.json().catch(() => ({}))
+        if (errData?.code === 'daily-limit-reached') {
+          this.applyPremiumState(errData.premiumSystem || null, errData.dailyMatches || null)
+          this.setBusy(false)
+          this.notice('')
+          this.openPremiumModal('limit')
+          return
+        }
+      }
       if (!res.ok) throw new Error()
       const { code } = await res.json()
       if (!validCode(code)) throw new Error()
@@ -2611,6 +2788,11 @@ class ArenaGame {
     ws.onclose = (e) => {
       if (ws !== this.socket) return
       trackEvent('ws_disconnect', { map: this.match?.map || this.selectedMap, meta: { target: 'room', code: e.code } })
+      if (e.code === 4029) {
+        this.home(e.reason || 'Daily match limit reached. Upgrade to Premium for unlimited matches.')
+        this.openPremiumModal('limit')
+        return
+      }
       const message = [4003, 4004].includes(e.code)
         ? e.reason
         : 'Connection lost. Rejoin the room to continue.'

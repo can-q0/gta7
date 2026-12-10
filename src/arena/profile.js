@@ -10,6 +10,7 @@ import {
 import { crewNames } from '../../shared/network.js'
 import { unlockedPrimaries } from '../../shared/arena.js'
 import { normalizeKnifeGrants, sanitizeUnlockedKnife, unlockedKnives } from '../../shared/knives.js'
+import { DEFAULT_FREE_DAILY_MATCHES, computeDailyMatchAllowance } from '../../shared/premium.js'
 
 const PROFILE_STORAGE = 'nightshift.arena.profile.v1'
 const AUTH_STORAGE = 'nightshift.arena.auth.v1'
@@ -73,8 +74,29 @@ export function hydrateLocalProfile(raw = {}) {
   const matches = Math.max(wins + losses + draws, Math.round(Number(raw.matches) || 0))
   const isAdmin = Boolean(raw.isAdmin || raw.is_admin || raw.admin)
   const isPremium = Boolean(raw.isPremium || raw.is_premium || raw.tierStatus === 'premium')
+  const premiumSystemEnabled =
+    raw.premiumSystemEnabled === undefined ? true : Boolean(raw.premiumSystemEnabled)
+  const dailyMatches = computeDailyMatchAllowance({
+    isPremium,
+    isAdmin,
+    premiumSystemEnabled,
+    dailyFreeMatchLimit: raw.dailyMatches?.limit ?? DEFAULT_FREE_DAILY_MATCHES,
+    usedToday: raw.dailyMatches?.used ?? 0
+  })
   const grantedKnives = normalizeKnifeGrants(raw.grantedKnives ?? raw.granted_knives)
-  const knifeCtx = { matches, wins, losses, draws, frags, peakRp, rp, isAdmin, isPremium, grantedKnives }
+  const knifeCtx = {
+    matches,
+    wins,
+    losses,
+    draws,
+    frags,
+    peakRp,
+    rp,
+    isAdmin,
+    isPremium,
+    premiumSystemEnabled,
+    grantedKnives
+  }
   const loadout = {
     ...sanitizeLoadout(raw.loadout || raw, peakRp),
     knife: sanitizeUnlockedKnife(raw.loadout?.knife ?? raw.knife, knifeCtx)
@@ -97,9 +119,11 @@ export function hydrateLocalProfile(raw = {}) {
     kd: Number((frags / Math.max(1, deaths)).toFixed(2)),
     isAdmin,
     isPremium,
+    premiumSystemEnabled,
+    dailyMatches,
     grantedKnives,
     unlockedKnives: unlockedKnives(knifeCtx),
-    unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium }),
+    unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium, premiumSystemEnabled }),
     loadout,
     unlocked: unlockedRewards(peakRp),
     history,
@@ -135,6 +159,8 @@ export function saveLocalProfile(profile) {
         matches: profile.matches,
         isAdmin: Boolean(profile.isAdmin),
         isPremium: Boolean(profile.isPremium),
+        premiumSystemEnabled: profile.premiumSystemEnabled !== false,
+        dailyMatches: profile.dailyMatches || null,
         grantedKnives: normalizeKnifeGrants(profile.grantedKnives),
         loadout: profile.loadout,
         history: (profile.history || []).slice(0, 10),

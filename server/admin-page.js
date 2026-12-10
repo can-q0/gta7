@@ -60,6 +60,26 @@ a{color:var(--cyan);text-decoration:none}
 .btn.danger{border-color:rgba(248,113,113,.45);color:var(--red);background:var(--red-soft)}
 .btn.sm{padding:3px 7px;font-size:11px}
 
+.prem-top-pill{display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 11px;border-radius:99px;background:var(--panel);border:1px solid var(--border2);font-size:11.5px;font-weight:700;transition:.15s}
+.prem-top-pill.on{border-color:rgba(167,139,250,.55);background:rgba(167,139,250,.12);color:#e9ddff}
+.prem-top-pill.off{border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.09);color:#b9f6df}
+.sw{position:relative;display:inline-flex;align-items:center;width:40px;height:22px;cursor:pointer;flex:none}
+.sw.sm{width:34px;height:18px}
+.sw input{opacity:0;width:0;height:0;position:absolute}
+.sw-track{position:absolute;inset:0;border-radius:99px;background:#223142;border:1px solid var(--border2);transition:.18s}
+.sw-track:before{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#9cb2c9;transition:.18s;box-shadow:0 1px 3px rgba(0,0,0,.45)}
+.sw.sm .sw-track:before{width:12px;height:12px;left:2px;top:2px}
+.sw input:checked+.sw-track{background:linear-gradient(135deg,#a855f7,#f5a623);border-color:rgba(245,166,35,.7);box-shadow:0 0 12px rgba(168,85,247,.38)}
+.sw input:checked+.sw-track:before{transform:translateX(18px);background:#fff}
+.sw.sm input:checked+.sw-track:before{transform:translateX(16px)}
+.sw input:disabled+.sw-track{opacity:.5;cursor:wait}
+.prem-card{border-color:rgba(167,139,250,.4);background:linear-gradient(135deg,rgba(19,22,36,.98),rgba(14,22,33,.96))}
+.prem-card.is-off{border-color:rgba(52,211,153,.35);background:linear-gradient(135deg,rgba(12,27,26,.96),rgba(14,22,33,.96))}
+.prem-ctrl-row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.prem-toggle-box{display:flex;align-items:center;gap:12px;padding:8px 13px;border-radius:8px;background:rgba(7,12,17,.6);border:1px solid var(--border2)}
+.prem-limit-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.prem-limit-in{width:68px;background:var(--bg2);border:1px solid var(--border2);border-radius:6px;padding:5px 8px;font-family:var(--mono);font-weight:700;text-align:center}
+
 .content{padding:18px 20px 44px;max-width:1540px;width:100%}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
 .page-head h2{margin:0;font-size:19px;font-weight:800;letter-spacing:-.01em}
@@ -189,6 +209,13 @@ tr.click:hover{background:rgba(56,189,248,.07)}
         <span id="pulse-txt">Loading live pulse…</span>
       </div>
       <div class="controls">
+        <div id="prem-top-pill" class="prem-top-pill on" title="Universal Premium System Toggle — Open/close 6/day freemium cap &amp; all Premium gates">
+          <span id="prem-top-lbl">PREMIUM: ON · 6/day</span>
+          <label class="sw sm" aria-label="Universal Premium System Toggle">
+            <input id="prem-top-sw" type="checkbox" checked>
+            <span class="sw-track"></span>
+          </label>
+        </div>
         <div class="seg" id="range-seg">
           <button data-r="24h">24H</button>
           <button data-r="7d" class="on">7D</button>
@@ -231,7 +258,7 @@ const S = {
   auto: true,
   token: sessionStorage.getItem('ns.admin.token') || new URLSearchParams(location.search).get('token') || '',
   data: null,
-  playerFilter: { q: '', seg: '', rank: '', acctType: '', acctState: '', bot: '', sort: 'rp' },
+  playerFilter: { q: '', seg: '', rank: '', tier: '', acctType: '', acctState: '', bot: '', sort: 'rp' },
   eventFilter: { q: '', ev: '', src: '' },
   domainSearch: '',
   drawer: { type: null, data: null, tab: 'info' }
@@ -344,6 +371,80 @@ function updateChrome(d) {
   document.getElementById('nav-players').textContent = fmtNum(d.globalMetrics?.totalProfiles || d.players?.length || 0);
   document.getElementById('ver-foot').textContent = 'Build v' + (d.gameVersion || '1.5.0') + ' · 25 Domains Active';
   document.getElementById('upd-foot').textContent = 'Updated ' + new Date(d.generatedAt).toLocaleTimeString();
+  const ps = d.premiumSystem || { enabled: true, dailyFreeMatchLimit: 6 };
+  const pill = document.getElementById('prem-top-pill');
+  const lbl = document.getElementById('prem-top-lbl');
+  const sw = document.getElementById('prem-top-sw');
+  if (pill && lbl && sw) {
+    pill.className = 'prem-top-pill ' + (ps.enabled ? 'on' : 'off');
+    lbl.textContent = ps.enabled
+      ? 'PREMIUM: OPEN · ' + ps.dailyFreeMatchLimit + '/day free'
+      : 'PREMIUM: CLOSED · ALL UNLIMITED';
+    sw.checked = !!ps.enabled;
+    sw.disabled = false;
+  }
+}
+
+async function saveUniversalPremium(patch) {
+  const topSw = document.getElementById('prem-top-sw');
+  if (topSw) topSw.disabled = true;
+  try {
+    const res = await api('/api/admin/premium-settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    });
+    if (res?.premiumSystem && S.data) {
+      S.data.premiumSystem = res.premiumSystem;
+      updateChrome(S.data);
+    }
+    await loadOverview();
+  } catch (err) {
+    alert('Could not update Premium System setting: ' + err.message);
+    if (S.data) updateChrome(S.data);
+  }
+}
+
+function renderPremiumControlCard(d) {
+  const ps = d.premiumSystem || { enabled: true, dailyFreeMatchLimit: 6, premiumAccounts: 0, freemiumAccounts: 0, atCapToday: 0, matchesTodayTotal: 0, day: '' };
+  const on = !!ps.enabled;
+  return '<div class="card prem-card' + (on ? '' : ' is-off') + '">' +
+    '<div class="card-h">' +
+      '<div>' +
+        '<h3>Universal Premium System &amp; Daily Match Limit</h3>' +
+        '<small>Master switch for freemium daily match cap (' + ps.dailyFreeMatchLimit + '/day vs Unlimited Premium), Premium knives (Karambit · Solar Fade), &amp; Premium gates</small>' +
+      '</div>' +
+      '<span class="badge ' + (on ? 'purple' : 'ok') + '">' + (on ? 'SYSTEM OPEN · ENFORCED' : 'SYSTEM CLOSED · ALL FREE &amp; UNLIMITED') + '</span>' +
+    '</div>' +
+    '<div class="prem-ctrl-row">' +
+      '<div class="prem-toggle-box">' +
+        '<label class="sw" aria-label="Toggle Universal Premium System">' +
+          '<input type="checkbox" data-prem-universal="1"' + (on ? ' checked' : '') + '>' +
+          '<span class="sw-track"></span>' +
+        '</label>' +
+        '<div>' +
+          '<div style="font-weight:800;font-size:13px">' + (on ? 'Premium Gate is OPEN' : 'Premium Gate is CLOSED (Open Access)') + '</div>' +
+          '<div style="font-size:11.5px;color:var(--muted)">' +
+            (on
+              ? 'Freemium accounts limited to ' + ps.dailyFreeMatchLimit + ' matches/UTC day · Premium &amp; Admin unlimited · Premium perks gated'
+              : 'All accounts have unlimited matches/day · Premium knives &amp; perks unlocked for everyone') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="prem-limit-box">' +
+        '<label style="font-size:11.5px;color:var(--muted);font-weight:600">Freemium Cap / Day</label>' +
+        '<input type="number" class="prem-limit-in" data-prem-limit-in="1" min="1" max="100" value="' + esc(ps.dailyFreeMatchLimit) + '">' +
+        '<button type="button" class="btn primary" data-prem-limit-save="1">Save Limit</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="kv-grid">' +
+      kv('Mode', on ? 'Enforced (' + ps.dailyFreeMatchLimit + '/day free)' : 'Closed (All Unlimited)') +
+      kv('Premium Accounts', fmtNum(ps.premiumAccounts || 0)) +
+      kv('Freemium Accounts', fmtNum(ps.freemiumAccounts || 0)) +
+      kv('Freemium At Cap Today', fmtNum(ps.atCapToday || 0) + (ps.day ? ' (' + ps.day + ' UTC)' : '')) +
+      kv('Matches Logged Today', fmtNum(ps.matchesTodayTotal || 0)) +
+    '</div>' +
+  '</div>';
 }
 
 function drawFunnelSteps(steps) {
@@ -415,6 +516,8 @@ function renderOverview(d) {
   const hCls = al.healthScore >= 85 ? 'ok' : al.healthScore >= 65 ? 'warn' : 'crit';
   return '<div class="page-head"><div><h2>Executive Command Overview &amp; Live Activity</h2><p>Domains 2 (Global Metrics), 3 (Real-Time Activity), and 25 (Automated Intelligence &amp; 36 Alert Rules)</p></div>' +
     '<span class="badge ' + hCls + '">Daily Health: ' + al.healthScore + '/100 · ' + esc(al.dailySummary.status) + '</span></div>' +
+
+    renderPremiumControlCard(d) +
 
     '<div class="card" style="border-color:rgba(56,189,248,.35);background:linear-gradient(135deg,rgba(16,25,35,.98),rgba(13,26,38,.95))">' +
       '<div class="card-h"><h3>Automated Daily &amp; Weekly Health Digest</h3><small>' + esc(al.dailySummary.date) + ' · Week ' + esc(al.weeklySummary.week) + '</small></div>' +
@@ -599,13 +702,19 @@ function renderEngagement(d) {
 
 function renderPlayers(d) {
   const f = S.playerFilter;
+  const ps = d.premiumSystem || { enabled: true, dailyFreeMatchLimit: 6 };
   const allPlayers = d.players || [];
   const totalBots = allPlayers.filter((p) => p.isBot).length;
   const totalHumans = Math.max(0, allPlayers.length - totalBots);
+  const totalPrem = allPlayers.filter((p) => p.isPremium || p.tierStatus === 'premium').length;
   const rows = allPlayers.filter((p) => {
     if (f.q && !(p.name + ' ' + p.key + ' ' + p.country + ' ' + p.rankLabel + ' ' + (p.botLabel || '') + ' ' + (p.botStatus || '') + ' ' + (p.botSummary || '')).toLowerCase().includes(f.q.toLowerCase())) return false;
     if (f.seg && p.segment !== f.seg) return false;
     if (f.rank && p.rankId !== f.rank) return false;
+    const isPrem = !!(p.isPremium || p.tierStatus === 'premium');
+    if (f.tier === 'premium' && !isPrem) return false;
+    if (f.tier === 'freemium' && isPrem) return false;
+    if (f.tier === 'at_cap' && !p.atDailyCap) return false;
     if (f.acctType && (p.accountType || (p.hasAccount ? 'local' : 'guest')) !== f.acctType) return false;
     if (f.acctState && p.accountState !== f.acctState) return false;
     if (f.bot === 'human' && p.isBot) return false;
@@ -615,13 +724,17 @@ function renderPlayers(d) {
     return true;
   }).sort((a, b) => (b[f.sort] || 0) - (a[f.sort] || 0));
 
-  return '<div class="page-head"><div><h2>Players Directory &amp; Deep Inspector</h2><p>Domains 1 (20 Player Info), 9 (45 Gameplay Stats), 16 (21 Financial), and 24 (47 Timeline Events) — Click any row to inspect</p></div>' +
-      '<div style="display:flex;gap:6px;align-items:center">' +
+  return '<div class="page-head"><div><h2>Players Directory &amp; Deep Inspector</h2><p>Domains 1 (20 Player Info), 9 (45 Gameplay Stats), 16 (21 Financial), and 24 (47 Timeline Events) — Toggle Premium inline or click any row to inspect</p></div>' +
+      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' +
+        '<span class="badge purple">◆ ' + fmtNum(totalPrem) + ' Premium</span>' +
         '<span class="badge ok">' + fmtNum(totalHumans) + ' Humans</span>' +
         '<span class="badge ' + (totalBots ? 'warn' : 'muted') + '">' + fmtNum(totalBots) + ' Bots</span>' +
       '</div></div>' +
     '<div class="filters">' +
       '<input id="pl-q" class="input" placeholder="Search callsign, key, country, bot…" value="' + esc(f.q) + '">' +
+      '<select id="pl-tier" class="btn"><option value="">All Tiers</option>' +
+        [['premium', 'Premium Accounts'], ['freemium', 'Freemium Accounts'], ['at_cap', 'At Daily Cap (' + ps.dailyFreeMatchLimit + '/' + ps.dailyFreeMatchLimit + ')']].map(([k, l]) => '<option value="' + k + '"' + (f.tier === k ? ' selected' : '') + '>' + l + '</option>').join('') +
+      '</select>' +
       '<select id="pl-bot" class="btn"><option value="">All Traffic</option>' +
         [['human', 'Humans Only'], ['any_bot', 'Bots & Likely Bots'], ['bot', 'Confirmed Bots'], ['suspected', 'Likely Bots (Guests)']].map(([k, l]) => '<option value="' + k + '"' + (f.bot === k ? ' selected' : '') + '>' + l + '</option>').join('') +
       '</select>' +
@@ -638,27 +751,39 @@ function renderPlayers(d) {
         ['bronze', 'silver', 'gold', 'platinum', 'diamond', 'apex'].map((r) => '<option value="' + r + '"' + (f.rank === r ? ' selected' : '') + '>' + r.toUpperCase() + '</option>').join('') +
       '</select>' +
       '<select id="pl-sort" class="btn">' +
-        [['rp', 'Sort: RP'], ['matches', 'Sort: Matches'], ['kd', 'Sort: K/D'], ['playtimeSec', 'Sort: Playtime'], ['riskScore', 'Sort: Churn Risk'], ['lastSeen', 'Sort: Last Seen']].map(([k, l]) => '<option value="' + k + '"' + (f.sort === k ? ' selected' : '') + '>' + l + '</option>').join('') +
+        [['rp', 'Sort: RP'], ['matchesToday', 'Sort: Today Matches'], ['matches', 'Sort: Matches'], ['kd', 'Sort: K/D'], ['playtimeSec', 'Sort: Playtime'], ['riskScore', 'Sort: Churn Risk'], ['lastSeen', 'Sort: Last Seen']].map(([k, l]) => '<option value="' + k + '"' + (f.sort === k ? ' selected' : '') + '>' + l + '</option>').join('') +
       '</select>' +
     '</div>' +
-    '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Player</th><th>Account &amp; State</th><th>Rank / RP</th><th>Segment</th><th class="num">Matches</th><th class="num">W-L (WR)</th><th class="num">K/D</th><th class="num">Playtime</th><th class="num">FPS / RTT</th><th class="num">Risk</th><th>Geo / Device</th><th>Last Seen</th></tr></thead><tbody>' +
+    '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Player</th><th>Account &amp; State</th><th>Premium</th><th class="num">Today</th><th>Rank / RP</th><th>Segment</th><th class="num">Matches</th><th class="num">W-L (WR)</th><th class="num">K/D</th><th class="num">Playtime</th><th class="num">Risk</th><th>Geo / Device</th><th>Last Seen</th></tr></thead><tbody>' +
       (rows.length ? rows.map((p) => {
         const aType = p.accountType || (p.hasAccount ? 'local' : 'guest');
+        const isPrem = !!(p.isPremium || p.tierStatus === 'premium');
+        const usedToday = Number(p.matchesToday) || 0;
+        const dm = p.dailyMatches || {};
+        const todayCell = dm.unlimited
+          ? '<span class="badge ' + (isPrem ? 'purple' : 'ok') + '">' + usedToday + ' / ∞</span>'
+          : '<span class="badge ' + (p.atDailyCap ? 'crit' : usedToday >= Math.max(1, ps.dailyFreeMatchLimit - 1) ? 'warn' : 'muted') + '">' + usedToday + ' / ' + ps.dailyFreeMatchLimit + '</span>';
         return '<tr class="click" data-open-player="' + esc(p.key) + '">' +
-          '<td><b>' + esc(p.name) + '</b>' + botBadgeHtml(p) + '<div class="mono" style="font-size:10.5px;color:var(--dim)">' + esc(p.shortKey) + (p.online ? ' · <span style="color:var(--ok)">ONLINE</span>' : '') + '</div></td>' +
+          '<td><b>' + esc(p.name) + '</b>' + (isPrem ? ' <span class="badge purple">PREM</span>' : '') + botBadgeHtml(p) + '<div class="mono" style="font-size:10.5px;color:var(--dim)">' + esc(p.shortKey) + (p.online ? ' · <span style="color:var(--ok)">ONLINE</span>' : '') + '</div></td>' +
           '<td>' + acctTypeBadge(aType) + '<div style="font-size:10.5px;color:var(--muted);margin-top:3px">' + esc(acctStateLabel(p.accountState)) + '</div></td>' +
+          '<td data-stop-row="1">' +
+            '<label class="sw sm" title="Toggle Premium membership for ' + esc(p.name) + '">' +
+              '<input type="checkbox" data-row-prem="' + esc(p.key) + '"' + (isPrem ? ' checked' : '') + '>' +
+              '<span class="sw-track"></span>' +
+            '</label>' +
+          '</td>' +
+          '<td class="num">' + todayCell + '</td>' +
           '<td><b style="color:' + esc(p.rankColor) + '">' + esc(p.rankLabel) + '</b><div class="mono" style="font-size:11px">' + p.rp + ' RP</div></td>' +
           '<td><span class="badge info">' + esc(p.segment) + '</span></td>' +
           '<td class="num">' + p.matches + '</td>' +
           '<td class="num">' + p.wins + '-' + p.losses + ' (' + p.winRate + '%)</td>' +
           '<td class="num">' + p.kd + '</td>' +
           '<td class="num">' + fmtDur(p.playtimeSec) + '</td>' +
-          '<td class="num">' + (p.avgFps || '—') + ' / ' + (p.avgLatencyMs ? p.avgLatencyMs + 'ms' : '—') + '</td>' +
           '<td class="num"><span class="badge ' + (p.riskScore >= 50 ? 'crit' : p.riskScore >= 25 ? 'warn' : 'ok') + '">' + p.riskScore + '</span></td>' +
           '<td>' + esc(p.country) + ' · ' + esc(p.device) + '</td>' +
           '<td style="color:var(--muted)">' + fmtAgo(p.lastSeen) + '</td>' +
         '</tr>';
-      }).join('') : '<tr><td colspan="12" class="empty">No matching players.</td></tr>') +
+      }).join('') : '<tr><td colspan="13" class="empty">No matching players.</td></tr>') +
     '</tbody></table></div></div>';
 }
 
@@ -715,6 +840,7 @@ function renderMaps(d) {
 function renderMonetization(d) {
   const m = d.monetization, pr = d.progression;
   return '<div class="page-head"><div><h2>Monetization, Subscriptions &amp; Economy</h2><p>Domains 15 (All 86 Financial, Conversion, Funnel &amp; Subscription Metrics) and 18 (All 31 Progression, Cosmetics &amp; Economy Metrics)</p></div></div>' +
+    renderPremiumControlCard(d) +
     '<div class="kpi-grid">' +
       kpi('Lifetime Net / Gross', fmtUsd(m.revenue.lifetimeNet) + ' / ' + fmtUsd(m.revenue.lifetimeGross), 'Daily ' + fmtUsd(m.revenue.dailyRevenue) + ' · Monthly ' + fmtUsd(m.revenue.monthlyRevenue), 'ok') +
       kpi('MRR / ARR', fmtUsd(m.revenue.mrr) + ' / ' + fmtUsd(m.revenue.arr), 'Growth ' + m.revenue.growthRatePct + '%', 'cyan') +
@@ -876,6 +1002,42 @@ function renderView() {
 
 function bindViewEvents() {
   document.querySelectorAll('[data-open-player]').forEach((el) => el.onclick = () => openPlayerDrawer(el.dataset.openPlayer));
+  document.querySelectorAll('[data-stop-row]').forEach((el) => el.onclick = (e) => e.stopPropagation());
+  document.querySelectorAll('[data-row-prem]').forEach((input) => {
+    input.onclick = (e) => e.stopPropagation();
+    input.onchange = async (e) => {
+      e.stopPropagation();
+      const playerKey = input.dataset.rowPrem;
+      const active = !!input.checked;
+      input.disabled = true;
+      try {
+        await api('/api/admin/player/entitlements', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerKey, action: 'set_premium', active })
+        });
+        await loadOverview();
+      } catch (err) {
+        input.checked = !active;
+        input.disabled = false;
+        alert('Could not update Premium account status: ' + err.message);
+      }
+    };
+  });
+  document.querySelectorAll('[data-prem-universal]').forEach((input) => {
+    input.onchange = () => {
+      input.disabled = true;
+      saveUniversalPremium({ enabled: !!input.checked });
+    };
+  });
+  document.querySelectorAll('[data-prem-limit-save]').forEach((btn) => {
+    btn.onclick = () => {
+      const box = btn.closest('.prem-limit-box');
+      const lim = Number(box?.querySelector('[data-prem-limit-in]')?.value || 6);
+      btn.disabled = true;
+      saveUniversalPremium({ dailyFreeMatchLimit: lim });
+    };
+  });
   document.querySelectorAll('[data-open-match]').forEach((el) => el.onclick = () => openMatchDrawer(el.dataset.openMatch));
   document.querySelectorAll('[data-jump]').forEach((el) => el.onclick = () => switchView(el.dataset.jump));
   document.querySelectorAll('[data-mod]').forEach((el) => el.onclick = async () => {
@@ -890,6 +1052,7 @@ function bindViewEvents() {
   const bindIn = (id, fn) => { const n = document.getElementById(id); if (n) n.oninput = (e) => { fn(e.target.value); renderView(); }; };
   const bindCh = (id, fn) => { const n = document.getElementById(id); if (n) n.onchange = (e) => { fn(e.target.value); renderView(); }; };
   bindIn('pl-q', (v) => S.playerFilter.q = v);
+  bindCh('pl-tier', (v) => S.playerFilter.tier = v);
   bindCh('pl-bot', (v) => S.playerFilter.bot = v);
   bindCh('pl-acct-type', (v) => S.playerFilter.acctType = v);
   bindCh('pl-acct-state', (v) => S.playerFilter.acctState = v);
@@ -979,6 +1142,10 @@ function renderDrawer() {
     const hasSpecial = grantedList.includes(SPECIAL_ID);
     const isPrem = !!(pr.isPremium || pi.tierStatus === 'premium');
     const isAdm = !!pr.isAdmin;
+    const dm = p.dailyMatches || pr.dailyMatches || { used: 0, limit: 6, unlimited: isPrem || isAdm, enforced: true };
+    const dailyTxt = dm.unlimited
+      ? dm.used + ' played today · UNLIMITED (' + (dm.enforced ? (isAdm ? 'Admin' : 'Premium') : 'System Closed') + ')'
+      : dm.used + ' / ' + dm.limit + ' matches today · ' + (dm.remaining ?? 0) + ' left';
     const customKnives = KNIFE_CAT.filter((k) => k.type !== 'default');
     const knifeName = (id) => (KNIFE_CAT.find((k) => k.id === id)?.name || id || 'tactical');
 
@@ -991,15 +1158,25 @@ function renderDrawer() {
       '</div>' +
       '<div class="card" style="margin-bottom:12px;padding:12px 14px;background:var(--panel2);border:1px solid var(--border2)">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap">' +
-          '<h4 style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber)">Knife, Admin &amp; Premium Entitlements</h4>' +
+          '<h4 style="margin:0;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber)">Premium Account, Daily Quota &amp; Entitlements</h4>' +
           '<span class="badge info">' + unlockedList.length + ' / ' + KNIFE_CAT.length + ' Knives Unlocked</span>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 11px;border-radius:7px;background:var(--bg2);border:1px solid ' + (isPrem ? 'rgba(167,139,250,.5)' : 'var(--border)') + ';margin-bottom:10px">' +
+          '<div style="display:flex;align-items:center;gap:10px">' +
+            '<label class="sw" aria-label="Toggle Premium Membership">' +
+              '<input type="checkbox" id="dr-prem-sw"' + (isPrem ? ' checked' : '') + '>' +
+              '<span class="sw-track"></span>' +
+            '</label>' +
+            '<div>' +
+              '<div style="font-weight:800;font-size:12.5px">' + (isPrem ? '◆ Premium Account ACTIVE' : 'Freemium Account') + '</div>' +
+              '<div style="font-size:11px;color:var(--muted)">' + esc(dailyTxt) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<button class="btn sm" data-p-ent="reset_daily_matches" title="Reset daily match counter to 0">Reset Today (' + dm.used + ')</button>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' +
           '<button class="btn sm ' + (isAdm ? 'danger' : '') + '" data-p-ent="' + (isAdm ? 'revoke_admin' : 'grant_admin') + '" style="' + (!isAdm ? 'border-color:var(--amber);color:var(--amber)' : '') + '">' +
             (isAdm ? 'Revoke Admin (Sovereign Void)' : '★ Grant Admin (Sovereign · Void Relic)') +
-          '</button>' +
-          '<button class="btn sm ' + (isPrem ? 'danger' : '') + '" data-p-ent="' + (isPrem ? 'revoke_premium' : 'grant_premium') + '" style="' + (!isPrem ? 'border-color:var(--purple);color:var(--purple)' : '') + '">' +
-            (isPrem ? 'Revoke Premium' : '◆ Grant Premium (Karambit · Solar Fade)') +
           '</button>' +
           '<button class="btn sm ' + (hasSpecial ? 'danger' : '') + '" data-p-ent="' + (hasSpecial ? 'revoke_special' : 'grant_special') + '" style="' + (!hasSpecial ? 'border-color:var(--amber);color:var(--amber)' : '') + '">' +
             (hasSpecial ? 'Revoke Sovereign Grant' : '★ Grant Sovereign · Void Relic') +
@@ -1048,6 +1225,31 @@ function renderDrawer() {
       openPlayerDrawer(pi.playerId);
       loadOverview();
     });
+    const drPremSw = document.getElementById('dr-prem-sw');
+    if (drPremSw) {
+      drPremSw.onchange = async () => {
+        const active = !!drPremSw.checked;
+        drPremSw.disabled = true;
+        try {
+          const res = await api('/api/admin/player/entitlements', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ playerKey: pi.playerId, action: 'set_premium', active })
+          });
+          if (res?.detail) {
+            S.drawer = { type: 'player', data: res.detail, tab: 'info' };
+            renderDrawer();
+          } else {
+            openPlayerDrawer(pi.playerId);
+          }
+          loadOverview();
+        } catch (err) {
+          drPremSw.checked = !active;
+          drPremSw.disabled = false;
+          alert('Premium update failed: ' + err.message);
+        }
+      };
+    }
     bodyEl.querySelectorAll('[data-p-ent]').forEach((b) => b.onclick = async () => {
       const mode = b.dataset.pEnt;
       const pick = document.getElementById('dr-knife-pick')?.value || SPECIAL_ID;
@@ -1058,6 +1260,7 @@ function renderDrawer() {
       else if (mode === 'revoke_special') payload = { playerKey: pi.playerId, action: 'revoke_knife', knifeId: SPECIAL_ID };
       else if (mode === 'grant_premium') payload = { playerKey: pi.playerId, action: 'set_premium', active: true };
       else if (mode === 'revoke_premium') payload = { playerKey: pi.playerId, action: 'set_premium', active: false };
+      else if (mode === 'reset_daily_matches') payload = { playerKey: pi.playerId, action: 'reset_daily_matches' };
       else if (mode === 'grant_pick') payload = { playerKey: pi.playerId, action: 'grant_knife', knifeId: pick };
       else if (mode === 'revoke_pick') payload = { playerKey: pi.playerId, action: 'revoke_knife', knifeId: pick };
       else if (mode === 'adjust_rp') payload = { playerKey: pi.playerId, action: 'adjust_rp', delta: Number(document.getElementById('dr-rp-delta')?.value || 0) };
@@ -1152,6 +1355,9 @@ document.querySelectorAll('#range-seg button').forEach((b) => b.onclick = () => 
   loadOverview();
 });
 document.getElementById('ref-btn').onclick = () => loadOverview();
+document.getElementById('prem-top-sw').onchange = (e) => {
+  saveUniversalPremium({ enabled: !!e.target.checked });
+};
 document.getElementById('auto-btn').onclick = (e) => {
   S.auto = !S.auto;
   e.target.textContent = 'Auto 10s: ' + (S.auto ? 'ON' : 'OFF');

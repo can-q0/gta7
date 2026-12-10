@@ -92,6 +92,7 @@ import {
   sanitizeUnlockedKnife,
   unlockedKnives
 } from './knives.js'
+import { isPremiumGatingActive } from './premium.js'
 
 export {
   GRENADES,
@@ -373,6 +374,15 @@ export function primaryUnlockState(index, ctx = {}) {
     }
   }
   if (access === 'premium') {
+    if (!isPremiumGatingActive(ctx)) {
+      return {
+        unlocked: true,
+        access: 'premium',
+        badge: 'FREE ACCESS',
+        shortReq: 'Free Play',
+        requirement: 'Unlocked · Premium gate currently open to all players'
+      }
+    }
     const isPremium = Boolean(
       ctx?.isPremium ||
         ctx?.premium ||

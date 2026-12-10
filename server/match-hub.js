@@ -36,6 +36,13 @@ import {
 } from '../shared/knives.js'
 import { unlockedPrimaries } from '../shared/arena.js'
 import { extractRequestBotSignals } from '../shared/bot-detect.js'
+import {
+  DEFAULT_FREE_DAILY_MATCHES,
+  computeDailyMatchAllowance,
+  dailyLimitErrorMessage,
+  normalizePremiumSettings,
+  utcDayKey
+} from '../shared/premium.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const roomCode = () =>
@@ -125,12 +132,14 @@ function defaultNameFor(key) {
   return crewNames[h % crewNames.length]
 }
 
-function hydrateProfile(row, isPremiumExternal = false) {
+function hydrateProfile(row, isPremiumExternal = false, opts = {}) {
   const rank = rankForRp(row.rp)
   const peakRank = rankForRp(row.peak_rp)
   const grantedKnives = normalizeKnifeGrants(row.granted_knives)
   const isPremium = Boolean(row.is_premium || isPremiumExternal)
   const isAdmin = Boolean(row.is_admin)
+  const premiumSystem = normalizePremiumSettings(opts?.premiumSystem || {})
+  const premiumSystemEnabled = premiumSystem.enabled
   const knifeCtx = {
     matches: row.matches,
     wins: row.wins,
@@ -141,6 +150,7 @@ function hydrateProfile(row, isPremiumExternal = false) {
     rp: row.rp,
     isPremium,
     isAdmin,
+    premiumSystemEnabled,
     grantedKnives
   }
   const loadout = {
@@ -148,6 +158,15 @@ function hydrateProfile(row, isPremiumExternal = false) {
     knife: sanitizeUnlockedKnife(row.knife, knifeCtx)
   }
   const kd = row.frags / Math.max(1, row.deaths)
+  const dailyMatches =
+    opts?.dailyMatches ||
+    computeDailyMatchAllowance({
+      isPremium,
+      isAdmin,
+      premiumSystemEnabled,
+      dailyFreeMatchLimit: premiumSystem.dailyFreeMatchLimit,
+      usedToday: opts?.usedToday || 0
+    })
   return {
     key: row.key,
     name: row.name,
@@ -164,9 +183,11 @@ function hydrateProfile(row, isPremiumExternal = false) {
     kd: Number(kd.toFixed(2)),
     isAdmin,
     isPremium,
+    premiumSystemEnabled,
+    dailyMatches,
     grantedKnives,
     unlockedKnives: unlockedKnives(knifeCtx),
-    unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium }),
+    unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium, premiumSystemEnabled }),
     loadout,
     unlocked: unlockedRewards(row.peak_rp)
   }
@@ -295,6 +316,21 @@ export class MatchHub extends DurableObject {
         status TEXT NOT NULL DEFAULT 'pending',
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS daily_match_usage (
+        player_key TEXT NOT NULL,
+        day TEXT NOT NULL,
+        matches_used INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (player_key, day)
+      );
+      CREATE TABLE IF NOT EXISTS daily_match_ledger (
+        match_ref TEXT NOT NULL,
+        player_key TEXT NOT NULL,
+        day TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (match_ref, player_key)
+      );
     `)
     try {
       this.sql.exec('ALTER TABLE accounts ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0')
@@ -348,6 +384,236 @@ export class MatchHub extends DurableObject {
       k,
       String(v)
     )
+  }
+
+  getPremiumSettings() {
+    const rawEnabled = this.getSeasonMeta('premium_system_enabled')
+    const rawLimit = this.getSeasonMeta('premium_daily_match_limit')
+    const rawUpdated = this.getSeasonMeta('premium_updated_at')
+    return normalizePremiumSettings({
+      enabled: rawEnabled == null ? true : rawEnabled === '1' || rawEnabled === 'true',
+      dailyFreeMatchLimit: rawLimit == null ? DEFAULT_FREE_DAILY_MATCHES : Number(rawLimit),
+      updatedAt: rawUpdated == null ? 0 : Number(rawUpdated)
+    })
+  }
+
+  getPremiumSettingsSummary(now = Date.now()) {
+    const settings = this.getPremiumSettings()
+    const day = utcDayKey(now)
+    const usageRows = this.sql
+      .exec('SELECT player_key, matches_used FROM daily_match_usage WHERE day = ?', day)
+      .toArray()
+    const usageMap = new Map(usageRows.map((r) => [r.player_key, Number(r.matches_used) || 0]))
+    const profileRows = this.sql
+      .exec('SELECT key, is_premium, is_admin FROM profiles')
+      .toArray()
+    let premiumAccounts = 0
+    let freemiumAccounts = 0
+    let atCapToday = 0
+    for (const p of profileRows) {
+      const prem = this.isPlayerPremium(p.key, p)
+      if (prem) premiumAccounts++
+      else freemiumAccounts++
+      const used = usageMap.get(p.key) || 0
+      if (settings.enabled && !prem && !p.is_admin && used >= settings.dailyFreeMatchLimit) {
+        atCapToday++
+      }
+    }
+    const matchesTodayTotal = usageRows.reduce((s, r) => s + (Number(r.matches_used) || 0), 0)
+    return {
+      ...settings,
+      day,
+      premiumAccounts,
+      freemiumAccounts,
+      atCapToday,
+      matchesTodayTotal
+    }
+  }
+
+  setPremiumSettings(patch = {}, now = Date.now()) {
+    const cur = this.getPremiumSettings()
+    const next = normalizePremiumSettings({
+      enabled: patch.enabled !== undefined ? patch.enabled : cur.enabled,
+      dailyFreeMatchLimit:
+        patch.dailyFreeMatchLimit !== undefined
+          ? patch.dailyFreeMatchLimit
+          : patch.dailyLimit !== undefined
+            ? patch.dailyLimit
+            : cur.dailyFreeMatchLimit,
+      updatedAt: now
+    })
+    this.setSeasonMeta('premium_system_enabled', next.enabled ? '1' : '0')
+    this.setSeasonMeta('premium_daily_match_limit', String(next.dailyFreeMatchLimit))
+    this.setSeasonMeta('premium_updated_at', String(now))
+    this.analytics.recordServerEvent(
+      'premium_system_toggled',
+      {
+        playerKey: 'admin',
+        playerName: 'Admin',
+        value: next.enabled ? 1 : 0,
+        meta: {
+          enabled: next.enabled,
+          dailyFreeMatchLimit: next.dailyFreeMatchLimit
+        }
+      },
+      now
+    )
+    this.broadcastPresenceWithProfiles()
+    return {
+      ok: true,
+      premiumSystem: this.getPremiumSettingsSummary(now)
+    }
+  }
+
+  getDailyMatchesUsed(key, day = utcDayKey()) {
+    if (!validPlayerKey(key)) return 0
+    const row = this.sql
+      .exec('SELECT matches_used FROM daily_match_usage WHERE player_key = ? AND day = ?', key, day)
+      .toArray()[0]
+    return Math.max(0, Number(row?.matches_used) || 0)
+  }
+
+  hasRecordedMatchRef(key, matchRef) {
+    if (!validPlayerKey(key) || !matchRef) return false
+    const cleanRef = String(matchRef).slice(0, 96)
+    const row = this.sql
+      .exec('SELECT 1 AS hit FROM daily_match_ledger WHERE match_ref = ? AND player_key = ?', cleanRef, key)
+      .toArray()[0]
+    return Boolean(row?.hit)
+  }
+
+  getDailyMatchAllowance(key, { row = null, now = Date.now(), matchRef = '' } = {}) {
+    const settings = this.getPremiumSettings()
+    const day = utcDayKey(now)
+    if (!validPlayerKey(key)) {
+      return computeDailyMatchAllowance({
+        isPremium: false,
+        isAdmin: false,
+        premiumSystemEnabled: settings.enabled,
+        dailyFreeMatchLimit: settings.dailyFreeMatchLimit,
+        usedToday: 0,
+        now
+      })
+    }
+    const profileRow =
+      row || this.sql.exec('SELECT key, is_premium, is_admin FROM profiles WHERE key = ?', key).toArray()[0] || null
+    const isPremium = this.isPlayerPremium(key, profileRow)
+    const isAdmin = Boolean(profileRow?.is_admin)
+    const usedToday = this.getDailyMatchesUsed(key, day)
+    const allowance = computeDailyMatchAllowance({
+      isPremium,
+      isAdmin,
+      premiumSystemEnabled: settings.enabled,
+      dailyFreeMatchLimit: settings.dailyFreeMatchLimit,
+      usedToday,
+      now
+    })
+    if (matchRef && this.hasRecordedMatchRef(key, matchRef)) {
+      return { ...allowance, allowed: true, alreadyEntered: true }
+    }
+    return allowance
+  }
+
+  checkDailyMatchAllowance(key = '', { token = '', matchRef = '', now = Date.now() } = {}) {
+    const session = validSessionToken(token) ? this.resolveSessionRow(token, now) : null
+    const targetKey = session?.player_key || key
+    const settings = this.getPremiumSettings()
+    const allowance = this.getDailyMatchAllowance(targetKey, { now, matchRef })
+    return {
+      ok: allowance.allowed,
+      status: allowance.allowed ? 200 : 403,
+      ...(allowance.allowed ? {} : { code: 'daily-limit-reached', error: dailyLimitErrorMessage(allowance) }),
+      dailyMatches: allowance,
+      premiumSystem: settings
+    }
+  }
+
+  consumeDailyMatch(key, { mode = 'friendly', matchRef = '', now = Date.now(), token = '' } = {}) {
+    const session = validSessionToken(token) ? this.resolveSessionRow(token, now) : null
+    const targetKey = session?.player_key || key
+    if (!validPlayerKey(targetKey)) {
+      return { ok: false, status: 400, error: 'Valid player key required.' }
+    }
+    const profileBefore = this.ensureProfile(targetKey, session?.username || '')
+    const settings = this.getPremiumSettings()
+    const cleanRef = String(matchRef || '').trim().slice(0, 96)
+    const allowance = this.getDailyMatchAllowance(targetKey, { now, matchRef: cleanRef })
+    if (allowance.alreadyEntered) {
+      return {
+        ok: true,
+        status: 200,
+        consumed: false,
+        alreadyEntered: true,
+        dailyMatches: allowance,
+        premiumSystem: settings,
+        profile: profileBefore
+      }
+    }
+    if (!allowance.allowed) {
+      this.analytics.recordServerEvent(
+        'daily_limit_blocked',
+        {
+          playerKey: targetKey,
+          playerName: profileBefore?.name || '',
+          mode: String(mode || 'friendly').slice(0, 32),
+          value: allowance.used,
+          meta: { limit: allowance.limit, day: allowance.day, resetAt: allowance.resetAt }
+        },
+        now
+      )
+      return {
+        ok: false,
+        status: 403,
+        code: 'daily-limit-reached',
+        error: dailyLimitErrorMessage(allowance),
+        dailyMatches: allowance,
+        premiumSystem: settings,
+        profile: profileBefore
+      }
+    }
+    const day = utcDayKey(now)
+    const refToStore = cleanRef || `m:${day}:${now}:${randomHex(6)}`
+    const cleanMode = String(mode || 'friendly').slice(0, 32)
+    this.sql.exec(
+      'INSERT OR IGNORE INTO daily_match_ledger(match_ref, player_key, day, mode, at) VALUES(?, ?, ?, ?, ?)',
+      refToStore,
+      targetKey,
+      day,
+      cleanMode,
+      now
+    )
+    this.sql.exec(
+      `INSERT INTO daily_match_usage(player_key, day, matches_used, updated_at)
+       VALUES(?, ?, 1, ?)
+       ON CONFLICT(player_key, day) DO UPDATE SET
+         matches_used = matches_used + 1,
+         updated_at = excluded.updated_at`,
+      targetKey,
+      day,
+      now
+    )
+    // Prune stale daily ledger entries older than 7 days to keep SQLite lean
+    this.sql.exec('DELETE FROM daily_match_ledger WHERE at < ?', now - 7 * 86400 * 1000)
+    const updatedProfile = this.ensureProfile(targetKey)
+    this.pushProfileToPlayer(targetKey)
+    return {
+      ok: true,
+      status: 200,
+      consumed: true,
+      dailyMatches: updatedProfile?.dailyMatches || this.getDailyMatchAllowance(targetKey, { now }),
+      premiumSystem: settings,
+      profile: updatedProfile
+    }
+  }
+
+  resetDailyMatches(key, now = Date.now()) {
+    if (!validPlayerKey(key)) return { ok: false, error: 'Valid player key required.' }
+    const day = utcDayKey(now)
+    this.sql.exec('DELETE FROM daily_match_usage WHERE player_key = ? AND day = ?', key, day)
+    this.sql.exec('DELETE FROM daily_match_ledger WHERE player_key = ? AND day = ?', key, day)
+    const updated = this.ensureProfile(key)
+    this.pushProfileToPlayer(key)
+    return { ok: true, profile: updated, dailyMatches: updated?.dailyMatches }
   }
 
   settleSeason(seasonId, now = Date.now()) {
@@ -498,9 +764,20 @@ export class MatchHub extends DurableObject {
     }
   }
 
-  hydrateRow(row) {
+  hydrateRow(row, now = Date.now()) {
     if (!row) return null
-    return hydrateProfile(row, this.isPlayerPremium(row.key, row))
+    const premiumSystem = this.getPremiumSettings()
+    const isPremium = this.isPlayerPremium(row.key, row)
+    const usedToday = this.getDailyMatchesUsed(row.key, utcDayKey(now))
+    const dailyMatches = computeDailyMatchAllowance({
+      isPremium,
+      isAdmin: Boolean(row.is_admin),
+      premiumSystemEnabled: premiumSystem.enabled,
+      dailyFreeMatchLimit: premiumSystem.dailyFreeMatchLimit,
+      usedToday,
+      now
+    })
+    return hydrateProfile(row, isPremium, { premiumSystem, dailyMatches, usedToday })
   }
 
   ensureProfile(key, preferredName = '') {
@@ -991,13 +1268,14 @@ export class MatchHub extends DurableObject {
   }
 
   getSession(token = '') {
+    const premiumSystem = this.getPremiumSettings()
     const row = this.resolveSessionRow(token)
-    if (!row) return { authenticated: false, account: null }
+    if (!row) return { authenticated: false, account: null, premiumSystem }
     const account = publicAccount(row)
     const profile = this.ensureProfile(row.player_key, row.username)
     const history = this.getHistory(row.player_key, 8)
     const seasonResults = this.getPlayerSeasonResults(row.player_key, 6)
-    return { authenticated: true, account, profile, history, seasonResults }
+    return { authenticated: true, account, profile, history, seasonResults, premiumSystem }
   }
 
   logoutSession(token = '') {
@@ -1482,7 +1760,8 @@ export class MatchHub extends DurableObject {
       onlineList,
       leaderboard: this.leaderboard(25),
       season: seasonCountdown(now),
-      lastSeason: this.getLastSeason()
+      lastSeason: this.getLastSeason(),
+      premiumSystem: this.getPremiumSettings()
     }
   }
 
@@ -1522,6 +1801,27 @@ export class MatchHub extends DurableObject {
           /* ignore */
         }
       }
+    }
+  }
+
+  broadcastPresenceWithProfiles() {
+    const summary = this.presenceSummary()
+    this.analytics.recordConcurrencySnapshot(summary)
+    for (const [ws, info] of this.clients) {
+      if (ws.readyState !== 1) continue
+      const hasKey = validPlayerKey(info.key)
+      const profile = hasKey ? this.ensureProfile(info.key) : null
+      this.send(ws, {
+        t: 'presence',
+        ...summary,
+        ...(profile
+          ? {
+              profile,
+              history: this.getHistory(profile.key, 8),
+              seasonResults: this.getPlayerSeasonResults(profile.key, 6)
+            }
+          : {})
+      })
     }
   }
 
@@ -1689,11 +1989,19 @@ export class MatchHub extends DurableObject {
 
   createSoloTicket(key, teamSize = 2) {
     if (!validPlayerKey(key)) return null
-    const profile = this.ensureProfile(key)
-    const size = teamSize === 1 ? 1 : 2
-    const rivals = rankedRivalsFor(profile.rp, size, profile.name)
     const ticket = crypto.randomUUID().replaceAll('-', '')
     const now = Date.now()
+    const entry = this.consumeDailyMatch(key, {
+      mode: 'rivals',
+      matchRef: `solo:${ticket}`,
+      now
+    })
+    if (!entry.ok) {
+      return entry
+    }
+    const profile = entry.profile || this.ensureProfile(key)
+    const size = teamSize === 1 ? 1 : 2
+    const rivals = rankedRivalsFor(profile.rp, size, profile.name)
     // Prune stale tickets older than 2 hours
     this.sql.exec('DELETE FROM solo_tickets WHERE created_at < ?', now - 2 * 60 * 60 * 1000)
     this.sql.exec(
@@ -1703,7 +2011,7 @@ export class MatchHub extends DurableObject {
       JSON.stringify(rivals),
       now
     )
-    return { ticket, rivals, profile }
+    return { ok: true, ticket, rivals, profile, dailyMatches: entry.dailyMatches }
   }
 
   completeSoloTicket(key, payload = {}) {
@@ -2025,6 +2333,25 @@ export class MatchHub extends DurableObject {
         }
       }
       if (validPlayerKey(info.key)) {
+        const allowance = this.getDailyMatchAllowance(info.key)
+        if (!allowance.allowed) {
+          const settings = this.getPremiumSettings()
+          this.analytics.recordServerEvent('daily_limit_blocked', {
+            playerKey: info.key,
+            playerName: info.name,
+            mode: m.mode,
+            value: allowance.used,
+            meta: { limit: allowance.limit, day: allowance.day, source: 'queue' }
+          })
+          this.send(ws, {
+            t: 'queue-error',
+            code: 'daily-limit-reached',
+            error: dailyLimitErrorMessage(allowance),
+            dailyMatches: allowance,
+            premiumSystem: settings
+          })
+          return
+        }
         const profile = this.ensureProfile(info.key)
         if (profile) {
           info.rp = profile.rp
@@ -2113,7 +2440,8 @@ export class MatchHub extends DurableObject {
 
   getAdminOverview(range = '7d') {
     this.pruneRooms()
-    const presence = this.presenceSummary()
+    const now = Date.now()
+    const presence = this.presenceSummary(now)
     if (!presence.liveMatches) {
       presence.liveMatches = [...this.rooms.values()]
         .filter((r) => r.players > 0 && r.phase !== 'finished')
@@ -2127,11 +2455,54 @@ export class MatchHub extends DurableObject {
           capacity: 8
         }))
     }
-    return this.analytics.getOverview({ range, presence })
+    const overview = this.analytics.getOverview({ range, presence })
+    const premiumSummary = this.getPremiumSettingsSummary(now)
+    const day = utcDayKey(now)
+    const usageRows = this.sql
+      .exec('SELECT player_key, matches_used FROM daily_match_usage WHERE day = ?', day)
+      .toArray()
+    const usageByKey = new Map(usageRows.map((r) => [r.player_key, Number(r.matches_used) || 0]))
+    if (Array.isArray(overview.players)) {
+      overview.players = overview.players.map((p) => {
+        const usedToday = usageByKey.get(p.key) || 0
+        const dailyMatches = computeDailyMatchAllowance({
+          isPremium: Boolean(p.isPremium || p.tierStatus === 'premium'),
+          isAdmin: Boolean(p.isAdmin),
+          premiumSystemEnabled: premiumSummary.enabled,
+          dailyFreeMatchLimit: premiumSummary.dailyFreeMatchLimit,
+          usedToday,
+          now
+        })
+        return {
+          ...p,
+          isPremium: Boolean(p.isPremium || p.tierStatus === 'premium'),
+          isAdmin: Boolean(p.isAdmin),
+          matchesToday: usedToday,
+          dailyLimit: dailyMatches.unlimited ? null : dailyMatches.limit,
+          atDailyCap: !dailyMatches.allowed,
+          dailyMatches
+        }
+      })
+    }
+    overview.premiumSystem = premiumSummary
+    return overview
   }
 
   getAdminPlayer(key) {
-    return this.analytics.getPlayerDetail(key)
+    const now = Date.now()
+    const settings = this.getPremiumSettings()
+    const detail = this.analytics.getPlayerDetail(key, now, {
+      premiumSystemEnabled: settings.enabled
+    })
+    if (!detail) return null
+    const dailyMatches = this.getDailyMatchAllowance(detail.playerInfo?.playerId || key, { now })
+    detail.premiumSystem = settings
+    detail.dailyMatches = dailyMatches
+    if (detail.profile) {
+      detail.profile.premiumSystemEnabled = settings.enabled
+      detail.profile.dailyMatches = dailyMatches
+    }
+    return detail
   }
 
   getAdminMatch(id) {
@@ -2226,6 +2597,25 @@ export class MatchHub extends DurableObject {
         key
       )
       this.analytics.upsertPlayerMeta(key, { tierStatus: isPremium ? 'premium' : 'free' }, now)
+      if (!isPremium) {
+        try {
+          this.sql.exec(
+            "UPDATE analytics_subscriptions SET status = 'cancelled', cancelled_at = ? WHERE player_key = ? AND status = 'active'",
+            now,
+            key
+          )
+        } catch {}
+      }
+      this.analytics.recordServerEvent(
+        isPremium ? 'premium_granted' : 'premium_revoked',
+        {
+          playerKey: key,
+          playerName: current.name,
+          value: isPremium ? 1 : 0,
+          meta: { source: 'admin_toggle' }
+        },
+        now
+      )
       if (isPremium) {
         this.analytics.recordServerEvent(
           'cosmetic_unlocked',
@@ -2237,6 +2627,11 @@ export class MatchHub extends DurableObject {
           now
         )
       }
+    } else if (action === 'reset_daily_matches') {
+      const day = utcDayKey(now)
+      this.sql.exec('DELETE FROM daily_match_usage WHERE player_key = ? AND day = ?', key, day)
+      this.sql.exec('DELETE FROM daily_match_ledger WHERE player_key = ? AND day = ?', key, day)
+      detailNote = `Reset daily match counter (${day})`
     } else if (action === 'set_admin') {
       isAdmin = Boolean(data.active)
       detailNote = isAdmin ? 'Granted Admin access (Sovereign · Void Relic)' : 'Revoked Admin access'

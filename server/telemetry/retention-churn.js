@@ -437,7 +437,12 @@ export function buildPlayerRollups({
     const cancelledSub = subs.find((s) => s.status === 'cancelled') || null
     const expiredSub = subs.find((s) => s.status === 'expired') || null
     const failedRenewalSub = subs.find((s) => (s.failed_renewals || 0) > 0) || null
-    const isPremium = !!(activeSub || meta?.tier_status === 'premium' || lifetimeSpendCents > 0)
+    const isPremium = !!(
+      groupProfiles.some((p) => p.is_premium) ||
+      activeSub ||
+      meta?.tier_status === 'premium' ||
+      lifetimeSpendCents > 0
+    )
     const isFormerPremium =
       !activeSub && (!!cancelledSub || !!expiredSub || meta?.tier_status === 'former_premium')
 

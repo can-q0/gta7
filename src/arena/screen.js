@@ -5,6 +5,12 @@ import {
   calculateCreatorPayout
 } from '../../shared/creator-program.js'
 import {
+  DEFAULT_FREE_DAILY_MATCHES,
+  PREMIUM_PERKS,
+  computeDailyMatchAllowance,
+  formatResetCountdown
+} from '../../shared/premium.js'
+import {
   landing as harbor,
   boatHeld,
   boatState,
@@ -180,6 +186,7 @@ export function makeScreen() {
               <button id="ar-op-identity" type="button" data-arena="account" class="ar-op-identity" title="Manage account">
                 <b id="ar-op-handle">Guest</b>
                 <span id="ar-op-acct-badge" class="ar-acct-badge is-guest">GUEST</span>
+                <span id="ar-op-prem-badge" class="ar-acct-badge is-premium" hidden>◆ PREMIUM</span>
               </button>
               <span id="ar-op-rank" class="ar-op-rank"></span>
             </div>
@@ -194,6 +201,13 @@ export function makeScreen() {
             </div>
           </div>
         </div>
+        <button id="ar-op-quota" type="button" data-arena="premium" class="ar-op-quota" hidden aria-label="Daily match allowance and Premium membership">
+          <span class="ar-op-quota-main">
+            <i class="ar-op-quota-dot" aria-hidden="true"></i>
+            <span id="ar-op-quota-text">Matches today: 0 / 6</span>
+          </span>
+          <b id="ar-op-quota-cta">Premium ›</b>
+        </button>
         <div id="ar-op-auth-bar" class="ar-op-auth-bar">
           <button id="ar-op-auth-btn" type="button" data-arena="auth-register" class="ar-op-acct-cta">Create Account</button>
           <button id="ar-op-signin-btn" type="button" data-arena="auth-login" class="ar-op-signin">Sign In</button>
@@ -677,6 +691,53 @@ export function makeScreen() {
             </form>
             <div id="ar-creator-list" class="ar-creator-list"></div>
           </div>
+        </div>
+      </section>
+    </div>
+    <div id="ar-premium-modal" class="ar-overlay" hidden>
+      <section class="ar-dialog ar-premium-dialog" role="dialog" aria-modal="true" aria-labelledby="ar-prem-title">
+        <div class="ar-rewards-top">
+          <div>
+            <div class="ar-eyebrow">Port Calder Arena <i></i> Premium membership</div>
+            <h2 id="ar-prem-title">Unlock Unlimited Matches &amp; Premium Perks</h2>
+          </div>
+          <button type="button" data-arena="close-premium" class="ar-icon-btn" aria-label="Close Premium modal">${icon('close')}</button>
+        </div>
+        <div class="ar-modal-body ar-prem-body">
+          <div id="ar-prem-banner" class="ar-prem-banner"></div>
+          <div class="ar-prem-compare">
+            <div class="ar-prem-plan">
+              <div class="ar-prem-plan-head">
+                <span>FREEMIUM</span>
+                <strong>Free</strong>
+              </div>
+              <ul>
+                <li id="ar-prem-free-cap">Up to <b>${DEFAULT_FREE_DAILY_MATCHES} matches / day</b> (resets UTC midnight)</li>
+                <li>Standard tactical melee &amp; mission-unlockable blades</li>
+                <li>Competitive ranked ladder &amp; monthly Top 10 cash prizes</li>
+              </ul>
+            </div>
+            <div class="ar-prem-plan is-pro">
+              <div class="ar-prem-plan-head">
+                <span>◆ PREMIUM ACCOUNT</span>
+                <strong>UNLIMITED</strong>
+              </div>
+              <ul>
+                <li><b>Unlimited daily matches</b> across Competitive, Rivals &amp; Friendly</li>
+                <li>Instant unlock of <b>Karambit · Solar Fade</b> &amp; Premium drops</li>
+                <li><b>◆ PREMIUM</b> Operator crest &amp; supporter priority status</li>
+              </ul>
+            </div>
+          </div>
+          <div class="ar-prem-perks">
+            ${PREMIUM_PERKS.map(
+              (perk) => `<div class="ar-prem-perk">
+                <b>${esc(perk.title)}</b>
+                <small>${esc(perk.detail)}</small>
+              </div>`
+            ).join('')}
+          </div>
+          <div id="ar-prem-footer" class="ar-prem-footer"></div>
         </div>
       </section>
     </div>
@@ -1433,7 +1494,7 @@ export function renderHomeRules(r) {
   byId('home-rules').innerHTML = rulesControlHtml('home', r)
 }
 
-export function renderProfileCard(profile, account = null) {
+export function renderProfileCard(profile, account = null, premiumSystem = null) {
   const r = profile.rank
   const crest = byId('op-crest')
   if (crest) {
@@ -1451,6 +1512,52 @@ export function renderProfileCard(profile, account = null) {
     badgeEl.classList.toggle('is-verified', verified)
     badgeEl.classList.toggle('is-unverified', signedIn && !verified)
     badgeEl.classList.toggle('is-guest', !signedIn)
+  }
+  const premBadge = byId('op-prem-badge')
+  if (premBadge) {
+    premBadge.hidden = !profile.isPremium
+  }
+  const quotaEl = byId('op-quota')
+  if (quotaEl) {
+    const sysEnabled =
+      premiumSystem?.enabled !== undefined
+        ? Boolean(premiumSystem.enabled)
+        : profile.premiumSystemEnabled !== false
+    const limit =
+      premiumSystem?.dailyFreeMatchLimit ?? profile.dailyMatches?.limit ?? DEFAULT_FREE_DAILY_MATCHES
+    const dm =
+      profile.dailyMatches ||
+      computeDailyMatchAllowance({
+        isPremium: profile.isPremium,
+        isAdmin: profile.isAdmin,
+        premiumSystemEnabled: sysEnabled,
+        dailyFreeMatchLimit: limit,
+        usedToday: 0
+      })
+    if (!sysEnabled) {
+      quotaEl.hidden = true
+    } else {
+      quotaEl.hidden = false
+      const qTxt = byId('op-quota-text')
+      const qCta = byId('op-quota-cta')
+      const isPremOrAdmin = Boolean(profile.isPremium || profile.isAdmin)
+      const atCap = !isPremOrAdmin && !dm.allowed
+      const isLow = !isPremOrAdmin && dm.allowed && (dm.remaining ?? limit) <= 1
+      quotaEl.classList.toggle('is-premium', isPremOrAdmin)
+      quotaEl.classList.toggle('is-cap', atCap)
+      quotaEl.classList.toggle('is-low', isLow)
+      if (isPremOrAdmin) {
+        if (qTxt) qTxt.textContent = profile.isPremium ? 'PREMIUM · Unlimited matches' : 'ADMIN · Unlimited matches'
+        if (qCta) qCta.textContent = 'Perks ›'
+      } else if (atCap) {
+        if (qTxt)
+          qTxt.textContent = `Daily cap ${dm.used}/${dm.limit} · Resets ${formatResetCountdown(dm.resetAt)}`
+        if (qCta) qCta.textContent = 'Unlock Unlimited ›'
+      } else {
+        if (qTxt) qTxt.textContent = `Matches today: ${dm.used}/${dm.limit} · ${dm.remaining} left`
+        if (qCta) qCta.textContent = 'Go Unlimited ›'
+      }
+    }
   }
   const authBar = byId('op-auth-bar')
   if (authBar) authBar.hidden = signedIn
@@ -1529,6 +1636,7 @@ export function renderAccountModal(
           <div class="ar-acct-head">
             <strong>${esc(account.username)}</strong>
             <span class="ar-acct-badge ${verified ? 'is-verified' : 'is-unverified'}">${verified ? 'VERIFIED' : 'EMAIL UNVERIFIED'}</span>
+            ${profile.isPremium ? '<span class="ar-acct-badge is-premium">◆ PREMIUM</span>' : ''}
           </div>
           <div class="ar-acct-meta">
             <b style="color:${r.color}">${esc(r.label)}</b> · ${profile.rp} RP · ${profile.wins}W–${profile.losses}L · Member ${esc(joined)}
@@ -1561,6 +1669,73 @@ export function renderAccountModal(
   if (errEl) {
     errEl.hidden = !error
     errEl.textContent = error || ''
+  }
+}
+
+export function renderPremiumModal(
+  profile,
+  account = null,
+  { reason = 'browse', premiumSystem = null } = {}
+) {
+  const sysEnabled =
+    premiumSystem?.enabled !== undefined
+      ? Boolean(premiumSystem.enabled)
+      : profile?.premiumSystemEnabled !== false
+  const limit =
+    premiumSystem?.dailyFreeMatchLimit ?? profile?.dailyMatches?.limit ?? DEFAULT_FREE_DAILY_MATCHES
+  const dm =
+    profile?.dailyMatches ||
+    computeDailyMatchAllowance({
+      isPremium: Boolean(profile?.isPremium),
+      isAdmin: Boolean(profile?.isAdmin),
+      premiumSystemEnabled: sysEnabled,
+      dailyFreeMatchLimit: limit,
+      usedToday: 0
+    })
+  const isPrem = Boolean(profile?.isPremium)
+  const titleEl = byId('prem-title')
+  const bannerEl = byId('prem-banner')
+  const capLi = byId('prem-free-cap')
+  const footerEl = byId('prem-footer')
+
+  if (capLi) {
+    capLi.innerHTML = `Up to <b>${limit} matches / day</b> (resets UTC midnight)`
+  }
+  if (titleEl) {
+    if (reason === 'limit' && !dm.allowed) {
+      titleEl.textContent = `Daily Match Limit Reached (${dm.used}/${dm.limit})`
+    } else if (isPrem) {
+      titleEl.textContent = 'Premium Membership Active'
+    } else {
+      titleEl.textContent = 'Unlock Unlimited Matches & Premium Perks'
+    }
+  }
+  if (bannerEl) {
+    bannerEl.className =
+      'ar-prem-banner' +
+      (isPrem ? ' is-active' : !sysEnabled ? ' is-open' : !dm.allowed ? ' is-cap' : '')
+    if (!sysEnabled) {
+      bannerEl.innerHTML =
+        '<strong>Open Access Active</strong><span>Premium restrictions are currently closed — all accounts have unlimited daily matches and open access to Premium perks.</span>'
+    } else if (isPrem) {
+      bannerEl.innerHTML = `<strong>◆ Premium Account Active</strong><span>You have unlimited daily matches (${dm.used} played today) and full access to Premium blades &amp; perks.</span>`
+    } else if (!dm.allowed) {
+      bannerEl.innerHTML = `<strong>${dm.used} / ${dm.limit} Freemium Matches Used Today</strong><span>Your free daily allowance resets in <b>${formatResetCountdown(dm.resetAt)}</b> (UTC midnight). Switch to a Premium account to play unlimited matches right now.</span>`
+    } else {
+      bannerEl.innerHTML = `<strong>Freemium Account · ${dm.remaining} of ${dm.limit} Matches Left Today</strong><span>Resets in ${formatResetCountdown(dm.resetAt)} (UTC midnight). Upgrade to Premium for unlimited matches and exclusive Karambit · Solar Fade.</span>`
+    }
+  }
+  if (footerEl) {
+    const signedIn = !!account?.username
+    footerEl.innerHTML = [
+      !signedIn
+        ? '<button type="button" data-arena="premium-signin" class="ar-btn ar-primary">Sign In / Create Account</button>'
+        : '',
+      '<button type="button" data-arena="premium-knives" class="ar-btn ar-secondary">Inspect Premium Blade</button>',
+      '<button type="button" data-arena="close-premium" class="ar-btn ar-secondary">Close</button>'
+    ]
+      .filter(Boolean)
+      .join('')
   }
 }
 

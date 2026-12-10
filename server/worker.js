@@ -145,6 +145,14 @@ export default {
         if (!result?.ok) return json(req, { error: result?.error || 'Could not update entitlements.' }, 400)
         return json(req, result, 200)
       }
+      if (path === '/api/admin/premium-settings' && req.method === 'GET') {
+        return json(req, { ok: true, premiumSystem: await hub.getPremiumSettingsSummary() })
+      }
+      if (path === '/api/admin/premium-settings' && req.method === 'POST') {
+        const body = await readJson(req, 4096)
+        if (!body) return json(req, { error: 'Invalid premium settings payload.' }, 400)
+        return json(req, await hub.setPremiumSettings(body), 200)
+      }
       if (path === '/api/admin/match' && req.method === 'GET') {
         const id = url.searchParams.get('id') || ''
         const detail = await hub.getAdminMatch(id)
@@ -316,6 +324,16 @@ export default {
         if (!profile) return json(req, { error: 'Unauthorized or invalid player key.' }, 401)
         return json(req, { profile })
       }
+      if (path === '/api/hub/match/enter' && req.method === 'POST') {
+        const body = await readJson(req, 4096)
+        if (!body) return json(req, { error: 'Invalid match entry payload.' }, 400)
+        const res = await hub.consumeDailyMatch(body.key || '', {
+          token: bearerToken(req),
+          mode: body.mode || 'friendly',
+          matchRef: body.matchRef || ''
+        })
+        return json(req, res, res.status || (res.ok ? 200 : 403))
+      }
       return json(req, { error: 'Unknown hub endpoint.' }, 404)
     }
     const rooms = collection === 'arenas' ? env.ARENAS : env.ROOMS
@@ -325,6 +343,12 @@ export default {
     if (['/api/rooms', '/api/arenas'].includes(path) && req.method === 'POST') {
       const body = collection === 'arenas' ? await readJson(req) : {}
       if (body === null) return json(req, { error: 'Invalid room options.' }, 400)
+      if (collection === 'arenas' && env.HUB && (body.playerKey || bearerToken(req))) {
+        const check = await env.HUB.getByName('global').checkDailyMatchAllowance(body.playerKey || '', {
+          token: bearerToken(req)
+        })
+        if (!check?.ok) return json(req, check, 403)
+      }
       for (let attempt = 0; attempt < 3; attempt++) {
         const code = roomCode()
         const room = rooms.getByName(code)
