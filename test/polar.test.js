@@ -24,13 +24,18 @@ test('Polar config, player key extraction, and Standard Webhooks HMAC verificati
   assert.equal(uncfg.priceCents, 499)
 
   const sand = polarConfig({
-    POLAR_ACCESS_TOKEN: 'polar_oat_test',
-    POLAR_PRODUCT_ID: 'prod_123',
+    POLAR_ACCESS_TOKEN: 'POLAR_ACCESS_TOKEN="polar_oat_test"',
+    POLAR_PRODUCT_ID: "'prod_123'",
     POLAR_WEBHOOK_SECRET: 'whsec_dGVzdF9zZWNyZXRfa2V5XzEyMzQ1Njc4OTA=',
     POLAR_ENV: 'sandbox'
   })
   assert.equal(sand.configured, true)
   assert.equal(sand.webhookConfigured, true)
+  assert.equal(sand.hasAccessToken, true)
+  assert.equal(sand.hasProductId, true)
+  assert.equal(sand.hasWebhookSecret, true)
+  assert.equal(sand.accessToken, 'polar_oat_test')
+  assert.equal(sand.productId, 'prod_123')
   assert.equal(sand.sandbox, true)
   assert.equal(sand.apiBase, POLAR_SANDBOX_API)
 

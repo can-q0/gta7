@@ -11,23 +11,61 @@ function trimStr(v) {
   return typeof v === 'string' ? v.trim() : ''
 }
 
+function cleanEnvVal(raw, keyNames = []) {
+  let s = trimStr(raw)
+  if (!s) return ''
+  for (const k of keyNames) {
+    const prefix = `${k}=`
+    if (s.startsWith(prefix)) {
+      s = s.slice(prefix.length).trim()
+      break
+    }
+  }
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim()
+  }
+  return s
+}
+
 export function polarConfig(env = {}) {
-  const accessToken = trimStr(env?.POLAR_ACCESS_TOKEN)
-  const productId = trimStr(env?.POLAR_PRODUCT_ID)
-  const webhookSecret = trimStr(env?.POLAR_WEBHOOK_SECRET)
-  const envFlag = trimStr(env?.POLAR_ENV).toLowerCase()
+  const buildAccessToken =
+    typeof __BUILD_POLAR_ACCESS_TOKEN__ === 'string' ? __BUILD_POLAR_ACCESS_TOKEN__ : ''
+  const buildProductId =
+    typeof __BUILD_POLAR_PRODUCT_ID__ === 'string' ? __BUILD_POLAR_PRODUCT_ID__ : ''
+  const buildWebhookSecret =
+    typeof __BUILD_POLAR_WEBHOOK_SECRET__ === 'string' ? __BUILD_POLAR_WEBHOOK_SECRET__ : ''
+  const buildEnvFlag = typeof __BUILD_POLAR_ENV__ === 'string' ? __BUILD_POLAR_ENV__ : ''
+  const buildSandbox = typeof __BUILD_POLAR_SANDBOX__ === 'string' ? __BUILD_POLAR_SANDBOX__ : ''
+
+  const accessToken = cleanEnvVal(
+    env?.POLAR_ACCESS_TOKEN ||
+      env?.POLAR_ORGANIZATION_ACCESS_TOKEN ||
+      env?.POLAR_API_KEY ||
+      buildAccessToken,
+    ['POLAR_ACCESS_TOKEN', 'POLAR_ORGANIZATION_ACCESS_TOKEN', 'POLAR_API_KEY']
+  )
+  const productId = cleanEnvVal(
+    env?.POLAR_PRODUCT_ID || env?.NEXT_PUBLIC_POLAR_PRODUCT_ID || buildProductId,
+    ['POLAR_PRODUCT_ID', 'NEXT_PUBLIC_POLAR_PRODUCT_ID']
+  )
+  const webhookSecret = cleanEnvVal(env?.POLAR_WEBHOOK_SECRET || buildWebhookSecret, [
+    'POLAR_WEBHOOK_SECRET'
+  ])
+  const envFlag = cleanEnvVal(env?.POLAR_ENV || buildEnvFlag, ['POLAR_ENV']).toLowerCase()
+  const sandboxRaw = cleanEnvVal(env?.POLAR_SANDBOX || buildSandbox, ['POLAR_SANDBOX']).toLowerCase()
   const sandbox =
-    envFlag === 'sandbox' ||
-    trimStr(env?.POLAR_SANDBOX) === '1' ||
-    trimStr(env?.POLAR_SANDBOX).toLowerCase() === 'true'
-  const apiBase = trimStr(env?.POLAR_API_BASE) || (sandbox ? POLAR_SANDBOX_API : POLAR_PROD_API)
-  const priceLabel = trimStr(env?.POLAR_PRICE_LABEL) || PREMIUM_PRICE_LABEL
+    envFlag === 'sandbox' || sandboxRaw === '1' || sandboxRaw === 'true'
+  const apiBase = cleanEnvVal(env?.POLAR_API_BASE) || (sandbox ? POLAR_SANDBOX_API : POLAR_PROD_API)
+  const priceLabel = cleanEnvVal(env?.POLAR_PRICE_LABEL) || PREMIUM_PRICE_LABEL
   const configured = Boolean(accessToken && productId)
   const webhookConfigured = Boolean(webhookSecret)
   return {
     provider: 'polar',
     configured,
     webhookConfigured,
+    hasAccessToken: Boolean(accessToken),
+    hasProductId: Boolean(productId),
+    hasWebhookSecret: Boolean(webhookSecret),
     sandbox,
     apiBase: apiBase.replace(/\/+$/, ''),
     accessToken,
@@ -46,6 +84,9 @@ export function publicPolarConfig(env = {}) {
     provider: cfg.provider,
     configured: cfg.configured,
     webhookConfigured: cfg.webhookConfigured,
+    hasAccessToken: cfg.hasAccessToken,
+    hasProductId: cfg.hasProductId,
+    hasWebhookSecret: cfg.hasWebhookSecret,
     sandbox: cfg.sandbox,
     priceUsd: cfg.priceUsd,
     priceCents: cfg.priceCents,
