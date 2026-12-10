@@ -839,8 +839,26 @@ function renderMaps(d) {
 
 function renderMonetization(d) {
   const m = d.monetization, pr = d.progression;
+  const bp = d.billingProvider || { provider: 'polar', configured: false, webhookConfigured: false, sandbox: false, priceLabel: '$4.99/mo', activeSubscribers: 0, webhookEventsProcessed: 0 };
+  const bpCls = bp.configured && bp.webhookConfigured ? 'ok' : bp.configured ? 'warn' : 'muted';
+  const bpState = bp.configured && bp.webhookConfigured
+    ? (bp.sandbox ? 'POLAR.SH · SANDBOX LIVE' : 'POLAR.SH · LIVE')
+    : bp.configured
+      ? 'POLAR.SH · MISSING WEBHOOK SECRET'
+      : 'POLAR.SH · AWAITING SECRETS';
+  const whUrl = location.origin + '/api/webhooks/polar';
   return '<div class="page-head"><div><h2>Monetization, Subscriptions &amp; Economy</h2><p>Domains 15 (All 86 Financial, Conversion, Funnel &amp; Subscription Metrics) and 18 (All 31 Progression, Cosmetics &amp; Economy Metrics)</p></div></div>' +
     renderPremiumControlCard(d) +
+    '<div class="card" style="border-color:rgba(56,189,248,.35)">' +
+      '<div class="card-h"><div><h3>Polar.sh Billing Integration (' + esc(bp.priceLabel || '$4.99/mo') + ')</h3><small>Hosted Checkout, Customer Portal &amp; Standard Webhooks auto-syncing Premium accounts</small></div><span class="badge ' + bpCls + '">' + esc(bpState) + '</span></div>' +
+      '<div class="kv-grid">' +
+        kv('Checkout API', bp.configured ? (bp.sandbox ? 'Configured (Sandbox)' : 'Configured (Production)') : 'Set POLAR_ACCESS_TOKEN + POLAR_PRODUCT_ID') +
+        kv('Webhook Verification', bp.webhookConfigured ? 'Active (HMAC-SHA256)' : 'Set POLAR_WEBHOOK_SECRET') +
+        kv('Webhook Endpoint', whUrl) +
+        kv('Active Polar Subscribers', fmtNum(bp.activeSubscribers || 0)) +
+        kv('Webhooks Processed', fmtNum(bp.webhookEventsProcessed || 0)) +
+      '</div>' +
+    '</div>' +
     '<div class="kpi-grid">' +
       kpi('Lifetime Net / Gross', fmtUsd(m.revenue.lifetimeNet) + ' / ' + fmtUsd(m.revenue.lifetimeGross), 'Daily ' + fmtUsd(m.revenue.dailyRevenue) + ' · Monthly ' + fmtUsd(m.revenue.monthlyRevenue), 'ok') +
       kpi('MRR / ARR', fmtUsd(m.revenue.mrr) + ' / ' + fmtUsd(m.revenue.arr), 'Growth ' + m.revenue.growthRatePct + '%', 'cyan') +

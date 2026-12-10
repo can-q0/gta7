@@ -1,6 +1,10 @@
 export const DEFAULT_FREE_DAILY_MATCHES = 6
 export const MIN_FREE_DAILY_MATCHES = 1
 export const MAX_FREE_DAILY_MATCHES = 100
+export const PREMIUM_PRICE_USD = 4.99
+export const PREMIUM_PRICE_CENTS = 499
+export const PREMIUM_PRICE_LABEL = '$4.99/mo'
+export const PREMIUM_PLAN_NAME = 'Nightshift Arena Premium'
 
 export const DEFAULT_PREMIUM_SETTINGS = Object.freeze({
   enabled: true,

@@ -7,6 +7,7 @@ import {
 import {
   DEFAULT_FREE_DAILY_MATCHES,
   PREMIUM_PERKS,
+  PREMIUM_PRICE_LABEL,
   computeDailyMatchAllowance,
   formatResetCountdown
 } from '../../shared/premium.js'
@@ -516,6 +517,7 @@ export function makeScreen() {
           <div id="ar-acct-msg" class="ar-auth-msg" role="status" hidden></div>
           <div class="ar-acct-footer">
             <button type="button" data-arena="rewards" class="ar-btn ar-secondary">Rank &amp; Loadout</button>
+            <button id="ar-acct-prem-btn" type="button" data-arena="premium" class="ar-btn ar-secondary">Premium · $4.99/mo</button>
             <button type="button" data-arena="auth-logout" class="ar-btn ar-btn-danger">Sign Out</button>
           </div>
         </div>
@@ -720,12 +722,12 @@ export function makeScreen() {
             <div class="ar-prem-plan is-pro">
               <div class="ar-prem-plan-head">
                 <span>◆ PREMIUM ACCOUNT</span>
-                <strong>UNLIMITED</strong>
+                <strong id="ar-prem-price-tag">${PREMIUM_PRICE_LABEL}</strong>
               </div>
               <ul>
                 <li><b>Unlimited daily matches</b> across Competitive, Rivals &amp; Friendly</li>
                 <li>Instant unlock of <b>Karambit · Solar Fade</b> &amp; Premium drops</li>
-                <li><b>◆ PREMIUM</b> Operator crest &amp; supporter priority status</li>
+                <li><b>◆ PREMIUM</b> Operator crest · Cancel anytime via Polar.sh</li>
               </ul>
             </div>
           </div>
@@ -737,6 +739,7 @@ export function makeScreen() {
               </div>`
             ).join('')}
           </div>
+          <div id="ar-prem-msg" class="ar-auth-msg" role="status" hidden></div>
           <div id="ar-prem-footer" class="ar-prem-footer"></div>
         </div>
       </section>
@@ -1651,6 +1654,16 @@ export function renderAccountModal(
       const clerkEmail = byId('clerk-email')
       if (clerkEmail) clerkEmail.textContent = account.email || 'Clerk Account'
     }
+    const acctPremBtn = byId('acct-prem-btn')
+    if (acctPremBtn) {
+      const hasPolarSub = Boolean(profile.isPremium && profile.subscription?.hasCustomer)
+      acctPremBtn.dataset.arena = hasPolarSub ? 'polar-portal' : 'premium'
+      acctPremBtn.textContent = hasPolarSub
+        ? 'Manage Subscription'
+        : profile.isPremium
+          ? '◆ Premium Active'
+          : `Upgrade · ${PREMIUM_PRICE_LABEL}`
+    }
     return
   }
 
@@ -1675,7 +1688,7 @@ export function renderAccountModal(
 export function renderPremiumModal(
   profile,
   account = null,
-  { reason = 'browse', premiumSystem = null } = {}
+  { reason = 'browse', premiumSystem = null, billing = null, busy = false, message = '', isError = false } = {}
 ) {
   const sysEnabled =
     premiumSystem?.enabled !== undefined
@@ -1683,6 +1696,7 @@ export function renderPremiumModal(
       : profile?.premiumSystemEnabled !== false
   const limit =
     premiumSystem?.dailyFreeMatchLimit ?? profile?.dailyMatches?.limit ?? DEFAULT_FREE_DAILY_MATCHES
+  const priceLabel = billing?.priceLabel || PREMIUM_PRICE_LABEL
   const dm =
     profile?.dailyMatches ||
     computeDailyMatchAllowance({
@@ -1693,13 +1707,23 @@ export function renderPremiumModal(
       usedToday: 0
     })
   const isPrem = Boolean(profile?.isPremium)
+  const sub = profile?.subscription || null
   const titleEl = byId('prem-title')
   const bannerEl = byId('prem-banner')
   const capLi = byId('prem-free-cap')
+  const priceTag = byId('prem-price-tag')
+  const msgEl = byId('prem-msg')
   const footerEl = byId('prem-footer')
 
+  if (priceTag) priceTag.textContent = priceLabel
   if (capLi) {
     capLi.innerHTML = `Up to <b>${limit} matches / day</b> (resets UTC midnight)`
+  }
+  if (msgEl) {
+    msgEl.hidden = !message
+    msgEl.textContent = message || ''
+    msgEl.classList.toggle('is-error', Boolean(message && isError))
+    msgEl.classList.toggle('is-ok', Boolean(message && !isError))
   }
   if (titleEl) {
     if (reason === 'limit' && !dm.allowed) {
@@ -1707,7 +1731,7 @@ export function renderPremiumModal(
     } else if (isPrem) {
       titleEl.textContent = 'Premium Membership Active'
     } else {
-      titleEl.textContent = 'Unlock Unlimited Matches & Premium Perks'
+      titleEl.textContent = `Upgrade to Premium · ${priceLabel}`
     }
   }
   if (bannerEl) {
@@ -1718,19 +1742,30 @@ export function renderPremiumModal(
       bannerEl.innerHTML =
         '<strong>Open Access Active</strong><span>Premium restrictions are currently closed — all accounts have unlimited daily matches and open access to Premium perks.</span>'
     } else if (isPrem) {
-      bannerEl.innerHTML = `<strong>◆ Premium Account Active</strong><span>You have unlimited daily matches (${dm.used} played today) and full access to Premium blades &amp; perks.</span>`
+      const endNote =
+        sub?.cancelAtPeriodEnd && sub?.currentPeriodEnd
+          ? ` Cancels on ${new Date(sub.currentPeriodEnd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.`
+          : ''
+      bannerEl.innerHTML = `<strong>◆ Premium Account Active</strong><span>You have unlimited daily matches (${dm.used} played today) and full access to Premium blades &amp; perks.${endNote}</span>`
     } else if (!dm.allowed) {
-      bannerEl.innerHTML = `<strong>${dm.used} / ${dm.limit} Freemium Matches Used Today</strong><span>Your free daily allowance resets in <b>${formatResetCountdown(dm.resetAt)}</b> (UTC midnight). Switch to a Premium account to play unlimited matches right now.</span>`
+      bannerEl.innerHTML = `<strong>${dm.used} / ${dm.limit} Freemium Matches Used Today</strong><span>Your free daily allowance resets in <b>${formatResetCountdown(dm.resetAt)}</b> (UTC midnight). Upgrade to Premium (${esc(priceLabel)}) to play unlimited matches right now.</span>`
     } else {
-      bannerEl.innerHTML = `<strong>Freemium Account · ${dm.remaining} of ${dm.limit} Matches Left Today</strong><span>Resets in ${formatResetCountdown(dm.resetAt)} (UTC midnight). Upgrade to Premium for unlimited matches and exclusive Karambit · Solar Fade.</span>`
+      bannerEl.innerHTML = `<strong>Freemium Account · ${dm.remaining} of ${dm.limit} Matches Left Today</strong><span>Resets in ${formatResetCountdown(dm.resetAt)} (UTC midnight). Upgrade to Premium (${esc(priceLabel)}) for unlimited matches and exclusive Karambit · Solar Fade.</span>`
     }
   }
   if (footerEl) {
     const signedIn = !!account?.username
+    const checkoutReady = billing?.configured !== false
+    const hasPortal = Boolean(signedIn && isPrem && (sub?.hasCustomer || billing?.configured))
+    const primaryBtn = isPrem
+      ? hasPortal
+        ? `<button type="button" data-arena="polar-portal" class="ar-btn ar-primary"${busy ? ' disabled' : ''}>${busy ? 'Opening Portal…' : 'Manage Subscription'}</button>`
+        : ''
+      : !signedIn
+        ? `<button type="button" data-arena="premium-signin" class="ar-btn ar-primary">Sign In to Upgrade · ${esc(priceLabel)}</button>`
+        : `<button type="button" data-arena="polar-checkout" class="ar-btn ar-primary ar-prem-cta"${busy ? ' disabled' : ''}>${busy ? 'Opening Polar Checkout…' : checkoutReady ? `Upgrade to Premium · ${esc(priceLabel)}` : `Upgrade · ${esc(priceLabel)}`}</button>`
     footerEl.innerHTML = [
-      !signedIn
-        ? '<button type="button" data-arena="premium-signin" class="ar-btn ar-primary">Sign In / Create Account</button>'
-        : '',
+      primaryBtn,
       '<button type="button" data-arena="premium-knives" class="ar-btn ar-secondary">Inspect Premium Blade</button>',
       '<button type="button" data-arena="close-premium" class="ar-btn ar-secondary">Close</button>'
     ]

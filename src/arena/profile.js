@@ -121,6 +121,7 @@ export function hydrateLocalProfile(raw = {}) {
     isPremium,
     premiumSystemEnabled,
     dailyMatches,
+    subscription: raw.subscription && typeof raw.subscription === 'object' ? raw.subscription : null,
     grantedKnives,
     unlockedKnives: unlockedKnives(knifeCtx),
     unlockedPrimaries: unlockedPrimaries({ isAdmin, isPremium, premiumSystemEnabled }),

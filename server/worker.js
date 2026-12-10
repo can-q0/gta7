@@ -4,6 +4,7 @@ import { RoomUpdates } from './room-updates.js'
 import { capacity, cloudOrigin, protocol, siteOrigin, validCode } from '../shared/network.js'
 import { renderAdminHtml } from './admin-page.js'
 import { clerkConfig } from './clerk.js'
+import { polarConfig, publicPolarConfig, verifyPolarWebhookSignature } from './polar.js'
 import { extractRequestBotSignals } from '../shared/bot-detect.js'
 export { ArenaDirectory } from './arena-directory.js'
 export { ArenaRoom } from './arena-room.js'
@@ -83,6 +84,30 @@ export default {
     if (!allowedOrigin(req)) return new Response('Origin unavailable', { status: 403 })
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(req) })
     const collection = path.split('/')[2]
+    if (collection === 'webhooks' && env.HUB) {
+      if (path === '/api/webhooks/polar' && req.method === 'POST') {
+        const rawBody = await req.text()
+        const cfg = polarConfig(env)
+        const verified = await verifyPolarWebhookSignature({
+          rawBody,
+          headers: req.headers,
+          secret: cfg.webhookSecret
+        })
+        if (!verified.ok) {
+          return json(req, { ok: false, error: verified.error }, verified.status || 403)
+        }
+        let event
+        try {
+          event = JSON.parse(rawBody)
+        } catch {
+          return json(req, { ok: false, error: 'Malformed Polar webhook JSON.' }, 400)
+        }
+        const hub = env.HUB.getByName('global')
+        const out = await hub.handlePolarWebhookEvent({ eventId: verified.id, event })
+        return json(req, out, out.status || 200)
+      }
+      return json(req, { error: 'Unknown webhook endpoint.' }, 404)
+    }
     if (collection === 'telemetry' && env.HUB) {
       if (path === '/api/telemetry/ingest' && req.method === 'POST') {
         const body = await readJson(req, 32768)
@@ -323,6 +348,28 @@ export default {
         const profile = await hub.updateProfile(body.key, body, bearerToken(req), reqMeta)
         if (!profile) return json(req, { error: 'Unauthorized or invalid player key.' }, 401)
         return json(req, { profile })
+      }
+      if (path === '/api/hub/billing/config' && req.method === 'GET') {
+        return json(req, publicPolarConfig(env))
+      }
+      if (path === '/api/hub/billing/checkout' && req.method === 'POST') {
+        const body = await readJson(req, 4096)
+        const token = bearerToken(req) || body?.token || ''
+        const res = await hub.createPolarCheckoutSession(token, { origin: url.origin })
+        return json(req, res, res.status || (res.ok ? 200 : 400))
+      }
+      if (path === '/api/hub/billing/confirm' && req.method === 'POST') {
+        const body = await readJson(req, 4096)
+        if (!body?.checkoutId) return json(req, { ok: false, error: 'Missing checkoutId.' }, 400)
+        const token = bearerToken(req) || body?.token || ''
+        const res = await hub.confirmPolarCheckout(token, body.checkoutId)
+        return json(req, res, res.status || (res.ok ? 200 : 400))
+      }
+      if (path === '/api/hub/billing/portal' && req.method === 'POST') {
+        const body = await readJson(req, 4096)
+        const token = bearerToken(req) || body?.token || ''
+        const res = await hub.createPolarPortalSession(token, { origin: url.origin })
+        return json(req, res, res.status || (res.ok ? 200 : 400))
       }
       if (path === '/api/hub/match/enter' && req.method === 'POST') {
         const body = await readJson(req, 4096)

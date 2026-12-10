@@ -22,6 +22,14 @@ import { crewNames } from '../shared/network.js'
 import { AnalyticsStore } from './analytics-store.js'
 import { emailConfig, sendPasswordResetEmail, sendVerificationEmail } from './email.js'
 import { clerkConfig, verifyClerkToken } from './clerk.js'
+import {
+  createPolarCheckout,
+  createPolarCustomerPortal,
+  extractPolarPlayerKey,
+  getPolarCheckout,
+  polarConfig,
+  publicPolarConfig
+} from './polar.js'
 import { calculateCreatorPayout, validateCreatorSubmission } from '../shared/creator-program.js'
 import {
   ADMIN_SPECIAL_KNIFE_ID,
@@ -330,6 +338,21 @@ export class MatchHub extends DurableObject {
         mode TEXT NOT NULL,
         at INTEGER NOT NULL,
         PRIMARY KEY (match_ref, player_key)
+      );
+      CREATE TABLE IF NOT EXISTS polar_customers (
+        player_key TEXT PRIMARY KEY,
+        polar_customer_id TEXT NOT NULL DEFAULT '',
+        polar_subscription_id TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT '',
+        current_period_end INTEGER NOT NULL DEFAULT 0,
+        cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS polar_webhook_events (
+        event_id TEXT PRIMARY KEY,
+        event_type TEXT NOT NULL,
+        player_key TEXT NOT NULL DEFAULT '',
+        at INTEGER NOT NULL
       );
     `)
     try {
@@ -777,7 +800,24 @@ export class MatchHub extends DurableObject {
       usedToday,
       now
     })
-    return hydrateProfile(row, isPremium, { premiumSystem, dailyMatches, usedToday })
+    const profile = hydrateProfile(row, isPremium, { premiumSystem, dailyMatches, usedToday })
+    const subRow = this.sql
+      .exec(
+        'SELECT polar_customer_id, polar_subscription_id, status, current_period_end, cancel_at_period_end, updated_at FROM polar_customers WHERE player_key = ?',
+        row.key
+      )
+      .toArray()[0]
+    if (subRow) {
+      profile.subscription = {
+        provider: 'polar',
+        status: subRow.status || '',
+        hasCustomer: Boolean(subRow.polar_customer_id),
+        cancelAtPeriodEnd: Boolean(subRow.cancel_at_period_end),
+        currentPeriodEnd: Number(subRow.current_period_end) || 0,
+        updatedAt: Number(subRow.updated_at) || 0
+      }
+    }
+    return profile
   }
 
   ensureProfile(key, preferredName = '') {
@@ -1269,13 +1309,14 @@ export class MatchHub extends DurableObject {
 
   getSession(token = '') {
     const premiumSystem = this.getPremiumSettings()
+    const billing = publicPolarConfig(this.env)
     const row = this.resolveSessionRow(token)
-    if (!row) return { authenticated: false, account: null, premiumSystem }
+    if (!row) return { authenticated: false, account: null, premiumSystem, billing }
     const account = publicAccount(row)
     const profile = this.ensureProfile(row.player_key, row.username)
     const history = this.getHistory(row.player_key, 8)
     const seasonResults = this.getPlayerSeasonResults(row.player_key, 6)
-    return { authenticated: true, account, profile, history, seasonResults, premiumSystem }
+    return { authenticated: true, account, profile, history, seasonResults, premiumSystem, billing }
   }
 
   logoutSession(token = '') {
@@ -1761,7 +1802,8 @@ export class MatchHub extends DurableObject {
       leaderboard: this.leaderboard(25),
       season: seasonCountdown(now),
       lastSeason: this.getLastSeason(),
-      premiumSystem: this.getPremiumSettings()
+      premiumSystem: this.getPremiumSettings(),
+      billing: publicPolarConfig(this.env)
     }
   }
 
@@ -2485,6 +2527,17 @@ export class MatchHub extends DurableObject {
       })
     }
     overview.premiumSystem = premiumSummary
+    const polarActive =
+      this.sql
+        .exec("SELECT COUNT(*) AS n FROM polar_customers WHERE status IN ('active', 'trialing')")
+        .toArray()[0]?.n || 0
+    const polarWebhookCount =
+      this.sql.exec('SELECT COUNT(*) AS n FROM polar_webhook_events').toArray()[0]?.n || 0
+    overview.billingProvider = {
+      ...publicPolarConfig(this.env),
+      activeSubscribers: Number(polarActive) || 0,
+      webhookEventsProcessed: Number(polarWebhookCount) || 0
+    }
     return overview
   }
 
@@ -2525,9 +2578,9 @@ export class MatchHub extends DurableObject {
       const now = Date.now()
       this.ensureProfile(key)
       const isActive =
-        data?.kind === 'subscription'
-          ? (data?.status || 'active') === 'active'
-          : (data?.status || 'succeeded') === 'succeeded' && data?.txType !== 'refund'
+        data?.kind === 'subscription' || data?.kind === 'subscription_start' || data?.kind === 'subscription_update'
+          ? (data?.subStatus || data?.status || 'active') === 'active'
+          : (data?.status || 'succeeded') === 'succeeded' && data?.txType !== 'refund' && data?.kind !== 'refund'
       const stillPremium = isActive || this.isPlayerPremium(key, { is_premium: 0 })
       this.sql.exec(
         'UPDATE profiles SET is_premium = ?, updated_at = ? WHERE key = ?',
@@ -2538,6 +2591,517 @@ export class MatchHub extends DurableObject {
       this.pushProfileToPlayer(key)
     }
     return res
+  }
+
+  getBillingConfig() {
+    return publicPolarConfig(this.env)
+  }
+
+  upsertPolarCustomer(
+    playerKey,
+    { customerId = '', subscriptionId = '', status = '', currentPeriodEnd = 0, cancelAtPeriodEnd = false } = {},
+    now = Date.now()
+  ) {
+    if (!validPlayerKey(playerKey)) return
+    const prev = this.sql
+      .exec('SELECT * FROM polar_customers WHERE player_key = ?', playerKey)
+      .toArray()[0]
+    this.sql.exec(
+      `INSERT INTO polar_customers(
+         player_key, polar_customer_id, polar_subscription_id, status,
+         current_period_end, cancel_at_period_end, updated_at
+       ) VALUES(?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(player_key) DO UPDATE SET
+         polar_customer_id = CASE WHEN excluded.polar_customer_id != '' THEN excluded.polar_customer_id ELSE polar_customers.polar_customer_id END,
+         polar_subscription_id = CASE WHEN excluded.polar_subscription_id != '' THEN excluded.polar_subscription_id ELSE polar_customers.polar_subscription_id END,
+         status = CASE WHEN excluded.status != '' THEN excluded.status ELSE polar_customers.status END,
+         current_period_end = CASE WHEN excluded.current_period_end > 0 THEN excluded.current_period_end ELSE polar_customers.current_period_end END,
+         cancel_at_period_end = excluded.cancel_at_period_end,
+         updated_at = excluded.updated_at`,
+      playerKey,
+      String(customerId || prev?.polar_customer_id || ''),
+      String(subscriptionId || prev?.polar_subscription_id || ''),
+      String(status || prev?.status || ''),
+      Math.max(0, Math.round(Number(currentPeriodEnd) || Number(prev?.current_period_end) || 0)),
+      cancelAtPeriodEnd ? 1 : 0,
+      now
+    )
+  }
+
+  resolvePolarPlayerKey(data = {}) {
+    const direct = extractPolarPlayerKey(data)
+    if (direct) return direct
+    const custId = String(data?.customer_id || data?.customer?.id || '').trim()
+    if (custId) {
+      const hit = this.sql
+        .exec('SELECT player_key FROM polar_customers WHERE polar_customer_id = ? LIMIT 1', custId)
+        .toArray()[0]
+      if (hit?.player_key) return hit.player_key
+    }
+    const subId = String(data?.subscription_id || (data?.recurring_interval ? data?.id : '') || '').trim()
+    if (subId) {
+      const hit = this.sql
+        .exec('SELECT player_key FROM polar_customers WHERE polar_subscription_id = ? LIMIT 1', subId)
+        .toArray()[0]
+      if (hit?.player_key) return hit.player_key
+    }
+    const emailNorm = String(data?.customer?.email || data?.customer_email || '').trim().toLowerCase()
+    if (emailNorm) {
+      const acct = this.sql
+        .exec('SELECT player_key FROM accounts WHERE email_norm = ? ORDER BY email_verified DESC, last_login_at DESC LIMIT 1', emailNorm)
+        .toArray()[0]
+      if (acct?.player_key) return acct.player_key
+    }
+    return ''
+  }
+
+  parsePolarTimestamp(val) {
+    if (!val) return 0
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      return val > 1e12 ? Math.round(val) : Math.round(val * 1000)
+    }
+    const parsed = Date.parse(String(val))
+    return Number.isFinite(parsed) ? parsed : 0
+  }
+
+  applyPolarPremiumStatus(
+    playerKey,
+    {
+      active = true,
+      customerId = '',
+      subscriptionId = '',
+      status = '',
+      currentPeriodEnd = 0,
+      cancelAtPeriodEnd = false,
+      source = 'polar_webhook'
+    } = {},
+    now = Date.now()
+  ) {
+    if (!validPlayerKey(playerKey)) return null
+    const current = this.ensureProfile(playerKey)
+    if (!current) return null
+    this.upsertPolarCustomer(
+      playerKey,
+      {
+        customerId,
+        subscriptionId,
+        status: status || (active ? 'active' : 'revoked'),
+        currentPeriodEnd,
+        cancelAtPeriodEnd
+      },
+      now
+    )
+    const nextCtx = { ...current, isPremium: Boolean(active) }
+    const nextKnife = sanitizeUnlockedKnife(current.loadout.knife, nextCtx)
+    this.sql.exec(
+      'UPDATE profiles SET is_premium = ?, knife = ?, updated_at = ? WHERE key = ?',
+      active ? 1 : 0,
+      nextKnife,
+      now,
+      playerKey
+    )
+    this.analytics.upsertPlayerMeta(
+      playerKey,
+      { tierStatus: active ? 'premium' : 'former_premium' },
+      now
+    )
+    if (!active) {
+      try {
+        this.sql.exec(
+          "UPDATE analytics_subscriptions SET status = 'cancelled', cancelled_at = ? WHERE player_key = ? AND status = 'active'",
+          now,
+          playerKey
+        )
+      } catch {}
+    }
+    this.analytics.recordServerEvent(
+      active ? 'premium_granted' : 'premium_revoked',
+      {
+        playerKey,
+        playerName: current.name,
+        value: active ? 1 : 0,
+        meta: { source, status: status || (active ? 'active' : 'revoked'), subscriptionId }
+      },
+      now
+    )
+    const updated = this.ensureProfile(playerKey)
+    this.pushProfileToPlayer(playerKey)
+    return updated
+  }
+
+  async createPolarCheckoutSession(token = '', { origin = '' } = {}) {
+    const session = this.resolveSessionRow(token)
+    if (!session) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'auth-required',
+        error: 'Sign in to your Arena account first so Premium stays linked to your profile across devices.'
+      }
+    }
+    const cfg = polarConfig(this.env)
+    if (!cfg.configured) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'polar-not-configured',
+        error: 'Polar.sh checkout is not configured yet on this server.'
+      }
+    }
+    const cleanOrigin = String(origin || '').replace(/\/+$/, '') || 'https://nightshift-after-hours.hotel-atlas-can.workers.dev'
+    const successUrl = `${cleanOrigin}/?arena=1&polar_checkout={CHECKOUT_ID}`
+    const returnUrl = `${cleanOrigin}/?arena=1`
+    const created = await createPolarCheckout(this.env, {
+      playerKey: session.player_key,
+      username: session.username,
+      email: session.email || '',
+      accountId: session.id,
+      successUrl,
+      returnUrl
+    })
+    if (!created.ok) return created
+    this.analytics.recordServerEvent('checkout_started', {
+      playerKey: session.player_key,
+      playerName: session.username,
+      value: cfg.priceCents,
+      meta: { provider: 'polar', checkoutId: created.checkoutId, plan: cfg.planName }
+    })
+    return {
+      ok: true,
+      status: 200,
+      provider: 'polar',
+      checkoutId: created.checkoutId,
+      url: created.url,
+      priceLabel: cfg.priceLabel
+    }
+  }
+
+  async confirmPolarCheckout(token = '', checkoutId = '') {
+    const session = this.resolveSessionRow(token)
+    if (!session) {
+      return { ok: false, status: 401, error: 'Sign in to confirm your Premium checkout.' }
+    }
+    const res = await getPolarCheckout(this.env, checkoutId)
+    if (!res.ok) return res
+    const checkout = res.data || {}
+    const checkoutKey = extractPolarPlayerKey(checkout)
+    if (checkoutKey && checkoutKey !== session.player_key) {
+      return { ok: false, status: 403, error: 'Checkout does not belong to this account.' }
+    }
+    const st = String(checkout.status || '').toLowerCase()
+    const paid = st === 'succeeded' || st === 'confirmed'
+    const now = Date.now()
+    if (paid) {
+      const cfg = polarConfig(this.env)
+      const dedupeId = `checkout_confirm:${checkout.id || checkoutId}`
+      const already = this.sql
+        .exec('SELECT event_id FROM polar_webhook_events WHERE event_id = ?', dedupeId)
+        .toArray()[0]
+      const profile = this.applyPolarPremiumStatus(
+        session.player_key,
+        {
+          active: true,
+          customerId: checkout.customer_id || checkout.customer?.id || '',
+          subscriptionId: checkout.subscription_id || '',
+          status: 'active',
+          source: 'polar_checkout_confirm'
+        },
+        now
+      )
+      if (!already) {
+        this.sql.exec(
+          'INSERT OR IGNORE INTO polar_webhook_events(event_id, event_type, player_key, at) VALUES(?, ?, ?, ?)',
+          dedupeId,
+          'checkout.confirmed',
+          session.player_key,
+          now
+        )
+        this.analytics.recordServerEvent(
+          'checkout_completed',
+          {
+            playerKey: session.player_key,
+            playerName: session.username,
+            value: Number(checkout.total_amount ?? checkout.amount ?? cfg.priceCents) || cfg.priceCents,
+            meta: { provider: 'polar', checkoutId: checkout.id || checkoutId }
+          },
+          now
+        )
+      }
+      return { ok: true, status: 200, activated: true, checkoutStatus: st, profile }
+    }
+    return {
+      ok: true,
+      status: 200,
+      activated: false,
+      checkoutStatus: st,
+      profile: this.ensureProfile(session.player_key, session.username)
+    }
+  }
+
+  async createPolarPortalSession(token = '', { origin = '' } = {}) {
+    const session = this.resolveSessionRow(token)
+    if (!session) {
+      return { ok: false, status: 401, error: 'Sign in to manage your subscription.' }
+    }
+    const cust = this.sql
+      .exec('SELECT polar_customer_id FROM polar_customers WHERE player_key = ?', session.player_key)
+      .toArray()[0]
+    const cleanOrigin = String(origin || '').replace(/\/+$/, '') || 'https://nightshift-after-hours.hotel-atlas-can.workers.dev'
+    return createPolarCustomerPortal(this.env, {
+      externalCustomerId: session.player_key,
+      customerId: cust?.polar_customer_id || '',
+      returnUrl: `${cleanOrigin}/?arena=1`
+    })
+  }
+
+  handlePolarWebhookEvent({ eventId = '', event = {} } = {}, now = Date.now()) {
+    const type = String(event?.type || '').trim()
+    const data = event?.data && typeof event.data === 'object' ? event.data : {}
+    if (!type) return { ok: false, status: 400, error: 'Missing webhook event type.' }
+
+    const cleanEventId = String(eventId || `${type}:${data.id || now}`).slice(0, 128)
+    const seen = this.sql
+      .exec('SELECT event_id FROM polar_webhook_events WHERE event_id = ?', cleanEventId)
+      .toArray()[0]
+    if (seen) {
+      return { ok: true, status: 200, duplicate: true, type }
+    }
+
+    const playerKey = this.resolvePolarPlayerKey(data)
+    this.sql.exec(
+      'INSERT OR IGNORE INTO polar_webhook_events(event_id, event_type, player_key, at) VALUES(?, ?, ?, ?)',
+      cleanEventId,
+      type,
+      playerKey,
+      now
+    )
+    if (!validPlayerKey(playerKey)) {
+      return { ok: true, status: 200, ignored: true, reason: 'no_matching_player', type }
+    }
+
+    const cfg = polarConfig(this.env)
+    const customerId = String(data.customer_id || data.customer?.id || '').trim()
+    const subscriptionId = String(
+      type.startsWith('subscription.') ? data.id || '' : data.subscription_id || ''
+    ).trim()
+    const periodEnd = this.parsePolarTimestamp(data.current_period_end || data.ends_at)
+    const amountCents = Math.max(
+      0,
+      Math.round(Number(data.net_amount ?? data.total_amount ?? data.amount ?? cfg.priceCents) || cfg.priceCents)
+    )
+    const grossCents = Math.max(
+      amountCents,
+      Math.round(Number(data.total_amount ?? data.subtotal_amount ?? data.amount ?? amountCents) || amountCents)
+    )
+    const currency = String(data.currency || 'USD').toUpperCase().slice(0, 8)
+
+    if (
+      type === 'subscription.active' ||
+      type === 'subscription.created' ||
+      type === 'subscription.uncanceled' ||
+      type === 'subscription.updated'
+    ) {
+      const subStatus = String(data.status || 'active').toLowerCase()
+      const isActive = subStatus === 'active' || subStatus === 'trialing'
+      const isRevoked = subStatus === 'revoked' || subStatus === 'unpaid' || subStatus === 'incomplete_expired'
+      if (isActive) {
+        const profile = this.applyPolarPremiumStatus(
+          playerKey,
+          {
+            active: true,
+            customerId,
+            subscriptionId,
+            status: subStatus,
+            currentPeriodEnd: periodEnd,
+            cancelAtPeriodEnd: Boolean(data.cancel_at_period_end),
+            source: `polar:${type}`
+          },
+          now
+        )
+        this.analytics.recordBillingEvent(
+          {
+            kind: type === 'subscription.created' || type === 'subscription.active' ? 'subscription_start' : 'subscription_update',
+            playerKey,
+            planId: String(data.product_id || cfg.productId || 'polar_premium_monthly'),
+            planName: String(data.product?.name || cfg.planName),
+            subStatus: 'active',
+            grossCents: 0,
+            netCents: 0,
+            currency
+          },
+          now
+        )
+        return { ok: true, status: 200, type, playerKey, isPremium: true, profile }
+      }
+      if (isRevoked) {
+        const profile = this.applyPolarPremiumStatus(
+          playerKey,
+          {
+            active: false,
+            customerId,
+            subscriptionId,
+            status: subStatus,
+            currentPeriodEnd: periodEnd,
+            cancelAtPeriodEnd: true,
+            source: `polar:${type}`
+          },
+          now
+        )
+        return { ok: true, status: 200, type, playerKey, isPremium: false, profile }
+      }
+      return { ok: true, status: 200, type, playerKey, subscriptionStatus: subStatus }
+    }
+
+    if (type === 'subscription.canceled') {
+      const endsAt = this.parsePolarTimestamp(data.ends_at || data.current_period_end)
+      const endedNow = String(data.status || '').toLowerCase() === 'revoked' || (endsAt > 0 && endsAt <= now)
+      if (endedNow) {
+        const profile = this.applyPolarPremiumStatus(
+          playerKey,
+          {
+            active: false,
+            customerId,
+            subscriptionId,
+            status: 'revoked',
+            currentPeriodEnd: endsAt,
+            cancelAtPeriodEnd: true,
+            source: 'polar:subscription.canceled'
+          },
+          now
+        )
+        return { ok: true, status: 200, type, playerKey, isPremium: false, profile }
+      }
+      // Polar keeps access active until current_period_end (when subscription.revoked fires)
+      this.upsertPolarCustomer(
+        playerKey,
+        {
+          customerId,
+          subscriptionId,
+          status: 'active',
+          currentPeriodEnd: endsAt,
+          cancelAtPeriodEnd: true
+        },
+        now
+      )
+      this.analytics.recordBillingEvent(
+        {
+          kind: 'subscription_update',
+          playerKey,
+          planId: String(data.product_id || cfg.productId || 'polar_premium_monthly'),
+          planName: String(data.product?.name || cfg.planName),
+          subStatus: 'cancelled',
+          cancelReason: String(data.customer_cancellation_reason || 'user_canceled'),
+          grossCents: 0,
+          netCents: 0,
+          currency
+        },
+        now
+      )
+      // Re-assert tier_status = 'premium' while still inside paid billing cycle
+      this.analytics.upsertPlayerMeta(playerKey, { tierStatus: 'premium' }, now)
+      this.pushProfileToPlayer(playerKey)
+      return { ok: true, status: 200, type, playerKey, isPremium: true, cancelAtPeriodEnd: true }
+    }
+
+    if (type === 'subscription.revoked') {
+      const profile = this.applyPolarPremiumStatus(
+        playerKey,
+        {
+          active: false,
+          customerId,
+          subscriptionId,
+          status: 'revoked',
+          currentPeriodEnd: periodEnd,
+          cancelAtPeriodEnd: true,
+          source: 'polar:subscription.revoked'
+        },
+        now
+      )
+      return { ok: true, status: 200, type, playerKey, isPremium: false, profile }
+    }
+
+    if (type === 'order.paid') {
+      const reason = String(data.billing_reason || '').toLowerCase()
+      const txKind = reason === 'subscription_cycle' ? 'renewal' : 'purchase'
+      const orderDedup = data.id ? `polar_order:${data.id}` : ''
+      const dupOrder = orderDedup
+        ? this.sql.exec('SELECT event_id FROM polar_webhook_events WHERE event_id = ?', orderDedup).toArray()[0]
+        : null
+      if (!dupOrder) {
+        if (orderDedup) {
+          this.sql.exec(
+            'INSERT OR IGNORE INTO polar_webhook_events(event_id, event_type, player_key, at) VALUES(?, ?, ?, ?)',
+            orderDedup,
+            'order.paid.recorded',
+            playerKey,
+            now
+          )
+        }
+        this.analytics.recordBillingEvent(
+          {
+            kind: txKind,
+            playerKey,
+            productId: String(data.product_id || cfg.productId || 'polar_premium'),
+            productName: String(data.product?.name || cfg.planName),
+            planId: String(data.product_id || cfg.productId || 'polar_premium_monthly'),
+            category: 'subscription',
+            grossCents,
+            netCents: amountCents,
+            currency,
+            status: 'succeeded',
+            renewed: txKind === 'renewal'
+          },
+          now
+        )
+      }
+      const profile = this.applyPolarPremiumStatus(
+        playerKey,
+        {
+          active: true,
+          customerId,
+          subscriptionId,
+          status: 'active',
+          source: 'polar:order.paid'
+        },
+        now
+      )
+      return { ok: true, status: 200, type, playerKey, isPremium: true, grossCents, profile }
+    }
+
+    if (type === 'order.refunded') {
+      const refundedCents = Math.max(0, Math.round(Number(data.refunded_amount ?? grossCents) || grossCents))
+      this.analytics.recordBillingEvent(
+        {
+          kind: 'refund',
+          playerKey,
+          productId: String(data.product_id || cfg.productId || 'polar_premium'),
+          productName: String(data.product?.name || cfg.planName),
+          grossCents: refundedCents,
+          netCents: refundedCents,
+          currency,
+          status: 'refunded'
+        },
+        now
+      )
+      const fullRefund = refundedCents >= grossCents && grossCents > 0
+      if (fullRefund) {
+        this.applyPolarPremiumStatus(
+          playerKey,
+          {
+            active: false,
+            customerId,
+            subscriptionId,
+            status: 'refunded',
+            cancelAtPeriodEnd: true,
+            source: 'polar:order.refunded'
+          },
+          now
+        )
+      }
+      return { ok: true, status: 200, type, playerKey, refundedCents, revoked: fullRefund }
+    }
+
+    return { ok: true, status: 200, ignored: true, type }
   }
 
   updatePlayerEntitlements(data = {}) {

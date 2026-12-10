@@ -675,6 +675,16 @@ class ArenaGame {
       } catch {}
       this.verifyEmailFromLink(verifyTok)
     }
+    const polarCheckoutId = initParams.get('polar_checkout')
+    if (polarCheckoutId) {
+      const cleanUrl = new URL(location.href)
+      cleanUrl.searchParams.delete('polar_checkout')
+      try {
+        history.replaceState(null, '', cleanUrl)
+      } catch {}
+      this.pendingPolarCheckoutId = polarCheckoutId
+      this.confirmPolarCheckoutIfPending()
+    }
     const code = initParams.get('arena')
     if (code && code !== '1') {
       byId('code').value = code
@@ -751,7 +761,11 @@ class ArenaGame {
     if (byId('premium-modal') && !byId('premium-modal').hidden) {
       renderPremiumModal(this.profile, this.auth?.account || null, {
         reason: this.premiumModalReason || 'browse',
-        premiumSystem: this.premiumSystem || null
+        premiumSystem: this.premiumSystem || null,
+        billing: this.billingConfig || null,
+        busy: Boolean(this.billingBusy),
+        message: this.billingMessage || '',
+        isError: Boolean(this.billingMessageIsError)
       })
     }
   }
@@ -793,12 +807,16 @@ class ArenaGame {
   }
   openPremiumModal(reason = 'browse') {
     this.premiumModalReason = reason
+    this.billingBusy = false
+    this.billingMessage = ''
+    this.billingMessageIsError = false
     if (byId('auth-modal')) byId('auth-modal').hidden = true
     if (byId('creator-modal')) byId('creator-modal').hidden = true
     if (byId('rewards-modal')) byId('rewards-modal').hidden = true
     renderPremiumModal(this.profile, this.auth?.account || null, {
       reason,
-      premiumSystem: this.premiumSystem || null
+      premiumSystem: this.premiumSystem || null,
+      billing: this.billingConfig || null
     })
     const modal = byId('premium-modal')
     if (modal) modal.hidden = false
@@ -807,6 +825,135 @@ class ArenaGame {
       meta: { reason, used: dm.used || 0, limit: dm.limit || DEFAULT_FREE_DAILY_MATCHES, isPremium: !!this.profile.isPremium }
     })
     trackEvent('premium_offer_impression', { meta: { reason } })
+  }
+  async startPolarCheckout() {
+    if (this.billingBusy) return
+    if (location.protocol === 'file:') {
+      this.billingMessage = 'Checkout requires the online game server.'
+      this.billingMessageIsError = true
+      this.refreshProfileUi()
+      return
+    }
+    if (!this.auth?.token) {
+      if (byId('premium-modal')) byId('premium-modal').hidden = true
+      this.openAuthModal(
+        'register',
+        'Sign in or create an account to activate Nightshift Arena Premium ($4.99/mo) across all your devices.',
+        () => {
+          this.openPremiumModal(this.premiumModalReason || 'browse')
+          this.startPolarCheckout()
+        }
+      )
+      return
+    }
+    this.billingBusy = true
+    this.billingMessage = 'Creating secure Polar.sh checkout…'
+    this.billingMessageIsError = false
+    this.refreshProfileUi()
+    trackEvent('checkout_started', { meta: { provider: 'polar' } })
+    try {
+      const res = await fetch(base + '/api/hub/billing/checkout', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + this.auth.token
+        },
+        body: JSON.stringify({})
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok || !data.url) {
+        if (data?.code === 'auth-required') {
+          this.billingBusy = false
+          this.openAuthModal('login', data.error || 'Sign in to continue to checkout.', () =>
+            this.startPolarCheckout()
+          )
+          return
+        }
+        this.billingBusy = false
+        this.billingMessage = data.error || 'Could not start Polar checkout. Try again in a moment.'
+        this.billingMessageIsError = true
+        this.refreshProfileUi()
+        return
+      }
+      location.assign(data.url)
+    } catch {
+      this.billingBusy = false
+      this.billingMessage = 'Network error reaching billing server.'
+      this.billingMessageIsError = true
+      this.refreshProfileUi()
+    }
+  }
+  async openPolarPortal() {
+    if (this.billingBusy || !this.auth?.token || location.protocol === 'file:') return
+    this.billingBusy = true
+    this.billingMessage = 'Opening Polar customer portal…'
+    this.billingMessageIsError = false
+    this.refreshProfileUi()
+    try {
+      const res = await fetch(base + '/api/hub/billing/portal', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + this.auth.token
+        },
+        body: JSON.stringify({})
+      })
+      const data = await res.json().catch(() => ({}))
+      this.billingBusy = false
+      if (!res.ok || !data.ok || !data.url) {
+        this.billingMessage = data.error || 'Subscription portal is unavailable for this account.'
+        this.billingMessageIsError = true
+        this.refreshProfileUi()
+        return
+      }
+      window.open(data.url, '_blank', 'noopener,noreferrer')
+      this.billingMessage = 'Opened Polar billing portal in a new tab.'
+      this.billingMessageIsError = false
+      this.refreshProfileUi()
+    } catch {
+      this.billingBusy = false
+      this.billingMessage = 'Could not reach Polar billing portal.'
+      this.billingMessageIsError = true
+      this.refreshProfileUi()
+    }
+  }
+  async confirmPolarCheckoutIfPending() {
+    const checkoutId = this.pendingPolarCheckoutId
+    if (!checkoutId || !this.auth?.token || this.confirmingPolarCheckout || location.protocol === 'file:') return
+    this.confirmingPolarCheckout = true
+    this.notice('Confirming your Premium subscription…')
+    try {
+      const res = await fetch(base + '/api/hub/billing/confirm', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + this.auth.token
+        },
+        body: JSON.stringify({ checkoutId })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (data?.profile) {
+        this.profile = mergeServerProfile(this.profile, data.profile)
+        this.refreshProfileUi()
+      }
+      if (res.ok && data?.activated) {
+        this.pendingPolarCheckoutId = null
+        this.notice('◆ Welcome to Premium! Unlimited daily matches & Karambit · Solar Fade are now unlocked.')
+        this.openPremiumModal('browse')
+        this.billingMessage = '◆ Payment confirmed! Your Premium membership is active.'
+        this.billingMessageIsError = false
+        this.refreshProfileUi()
+      } else if (res.ok && data?.checkoutStatus === 'open') {
+        this.pendingPolarCheckoutId = null
+      } else {
+        this.pendingPolarCheckoutId = null
+        if (data?.error) this.notice(data.error)
+      }
+    } catch {
+      /* keep pending for retry if transient */
+    } finally {
+      this.confirmingPolarCheckout = false
+    }
   }
   async enterOnlineMatch(mode, matchRef = '') {
     if (location.protocol === 'file:') return { ok: true }
@@ -931,6 +1078,9 @@ class ArenaGame {
         this.presence = m
         if (m.premiumSystem) {
           this.premiumSystem = normalizePremiumSettings(m.premiumSystem)
+        }
+        if (m.billing) {
+          this.billingConfig = m.billing
         }
         if (m.account && this.auth?.token) {
           this.auth = { token: this.auth.token, account: m.account }
@@ -1326,12 +1476,16 @@ class ArenaGame {
       if (data.premiumSystem) {
         this.premiumSystem = normalizePremiumSettings(data.premiumSystem)
       }
+      if (data.billing) {
+        this.billingConfig = data.billing
+      }
       if (data.authenticated && data.account && data.profile) {
         this.auth = { token: this.auth.token, account: data.account }
         saveAuthSession(this.auth.token, data.account)
         this.profile = mergeServerProfile(this.profile, data.profile, data.history, data.seasonResults)
         this.refreshProfileUi()
         this.refreshHubUi()
+        this.confirmPolarCheckoutIfPending()
       } else {
         this.auth = null
         clearAuthSession()
@@ -1436,6 +1590,7 @@ class ArenaGame {
       } catch {}
     }
     this.connectHub()
+    this.confirmPolarCheckoutIfPending()
     const needsVerify = !data.account?.emailVerified && (keepOpenForVerify || !!data.verification)
     if (needsVerify) {
       this.refreshProfileUi()
@@ -2325,7 +2480,22 @@ class ArenaGame {
     }
     if (key === 'premium-signin') {
       if (byId('premium-modal')) byId('premium-modal').hidden = true
-      this.openAuthModal('register', 'Create or sign in to your account to keep Premium membership and unlimited matches synced across devices.')
+      this.openAuthModal(
+        'register',
+        'Create or sign in to your account to upgrade to Premium ($4.99/mo) and keep unlimited matches synced across devices.',
+        () => {
+          this.openPremiumModal(this.premiumModalReason || 'browse')
+          this.startPolarCheckout()
+        }
+      )
+      return
+    }
+    if (key === 'polar-checkout') {
+      this.startPolarCheckout()
+      return
+    }
+    if (key === 'polar-portal') {
+      this.openPolarPortal()
       return
     }
     if (key === 'premium-knives') {

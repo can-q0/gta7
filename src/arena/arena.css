@@ -4165,6 +4165,16 @@ html.ar-cursor-hidden #ar-hud *,
   gap: 8px;
   flex-wrap: wrap;
 }
+.ar-prem-cta {
+  background: linear-gradient(135deg, #a855f7, #f59e0b);
+  border-color: rgba(255, 224, 166, 0.55);
+  color: #120d17;
+  font-weight: 800;
+  box-shadow: 0 8px 22px rgba(168, 85, 247, 0.34);
+}
+.ar-prem-cta:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
 @media (max-width: 640px) {
   .ar-prem-compare,
   .ar-prem-perks {
